@@ -1,7 +1,8 @@
-import React, { useEffect, useMemo } from 'react';
+import React, { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
-import { useFrame } from '@react-three/fiber';
+import { useFrame, useThree } from '@react-three/fiber';
 import { EffectComposer, Bloom, N8AO, ChromaticAberration, SMAA } from '@react-three/postprocessing';
+import type { EffectComposer as EffectComposerImpl } from 'postprocessing';
 import { useEnvironmentStore } from '@state/EnvironmentStore';
 import { useGroveStore } from '@state/GroveStore';
 import { GroveGradeEffect, SunShaftsEffect, ScrubEffect } from '@features/environment/effects/GroveEffects';
@@ -57,6 +58,13 @@ export const CinematicComposer: React.FC<CinematicComposerProps> = (props) => {
     godRays = false, godRaysIntensity = 0.55,
     antialias = true, filmGrain = 0.025, skipPost,
   } = props;
+
+  // The composer resizes itself with the window but not with the pixel ratio, so
+  // dynamic resolution shrank the canvas while every pass still drew full size.
+  const composer = useRef<EffectComposerImpl>(null);
+  const dpr = useThree((s) => s.viewport.dpr);
+  const size = useThree((s) => s.size);
+  useEffect(() => { composer.current?.setSize(size.width, size.height); }, [dpr, size]);
 
   // Only a boolean crosses into React; the blend itself goes to uniforms.
   const underwater = useEnvironmentStore((s) => s.underwaterBlend > 0.05);
@@ -127,7 +135,7 @@ export const CinematicComposer: React.FC<CinematicComposerProps> = (props) => {
   if (skipPost) return null;
 
   return (
-    <EffectComposer multisampling={0}>
+    <EffectComposer ref={composer} multisampling={0}>
       <>
         {shafts && <primitive object={shafts} />}
         {scrub && bloomEnabled && <primitive object={scrub} />}

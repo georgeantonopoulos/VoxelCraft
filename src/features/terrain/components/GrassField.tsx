@@ -150,6 +150,7 @@ const VERTEX = /* glsl */ `
 `;
 
 const FRAGMENT = /* glsl */ `
+  #define SUN_CHEAP
   varying float vT;
   varying float vSide;
   varying vec3 vBladeColor;

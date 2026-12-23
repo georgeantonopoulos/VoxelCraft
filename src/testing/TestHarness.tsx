@@ -84,7 +84,7 @@ const frameWaiters: { at: number; resolve: () => void }[] = [];
 
 let rootState: (() => RootState) | null = null;
 
-async function measureCost(frames = 20): Promise<Record<string, unknown>> {
+async function measureCost(frames = 40): Promise<Record<string, unknown>> {
   if (!rootState) return {};
   const root = rootState();
   const gl = root.gl.getContext() as WebGL2RenderingContext;
@@ -96,17 +96,19 @@ async function measureCost(frames = 20): Promise<Record<string, unknown>> {
   await new Promise((r) => setTimeout(r, 300));
   const px = new Uint8Array(4);
   const run = async () => {
-    const times: number[] = [];
-    for (let i = 0; i < frames + 4; i++) {
+    // Frames go out back to back and are waited for once at the end: waiting after
+    // each one lets the GPU clock down and doubles every number.
+    const batch = (n: number) => {
       const t0 = performance.now();
-      root.advance(root.clock.elapsedTime + 1 / 60, true);
+      for (let i = 0; i < n; i++) root.advance(root.clock.elapsedTime + 1 / 60, true);
       const cpu = performance.now() - t0;
       gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
-      if (i >= 4) times.push(performance.now() - t0, cpu);
-      await new Promise((r) => setTimeout(r, 0));
-    }
-    const mid = (a: number[]) => +a.sort((x, y) => x - y)[a.length >> 1].toFixed(1);
-    return { ms: mid(times.filter((_, i) => i % 2 === 0)), cpu: mid(times.filter((_, i) => i % 2 === 1)) };
+      return { ms: +((performance.now() - t0) / n).toFixed(1), cpu: +(cpu / n).toFixed(1) };
+    };
+    batch(8);
+    const r = batch(frames);
+    await new Promise((res) => setTimeout(res, 0));
+    return { width: gl.drawingBufferWidth, ...r };
   };
   const groups = new Map<string, THREE.Object3D[]>();
   const casters: THREE.Object3D[] = [];
@@ -124,6 +126,15 @@ async function measureCost(frames = 20): Promise<Record<string, unknown>> {
   const drawn = { calls: info.render.calls, triangles: info.render.triangles };
   info.autoReset = true;
   const out: Record<string, unknown> = { whole: await run(), drawn };
+  const { ao, bloom, godRays, antialias } = settings;
+  const lighter = { 'without ao': { ao: false }, 'with only the grade': { ao: false, bloom: false, godRays: false, antialias: false } };
+  for (const [name, off] of Object.entries(lighter)) {
+    useSettingsStore.setState(off);
+    await new Promise((r) => setTimeout(r, 500));
+    out[name] = await run();
+    useSettingsStore.setState({ ao, bloom, godRays, antialias });
+  }
+  await new Promise((r) => setTimeout(r, 500));
   casters.forEach((m) => { m.castShadow = false; });
   out['without shadow casters'] = await run();
   casters.forEach((m) => { m.castShadow = true; });

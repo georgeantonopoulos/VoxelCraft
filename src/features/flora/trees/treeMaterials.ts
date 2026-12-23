@@ -270,6 +270,7 @@ const LEAF_VERTEX = /* glsl */ `
 `;
 
 const LEAF_FRAGMENT = /* glsl */ `
+  #define SUN_CHEAP
   uniform sampler2D uLeafMap;
   uniform float uRain;
   uniform vec2 uLeafFade;

@@ -11,7 +11,11 @@ import { AIR_BLOCK_GLSL } from './airBlock';
  *    soft, sharper at contact); map 3 looks straight down and tells how much
  *    sky a point sees, which shades everything under trees and roofs.
  *
- * A shader can define AIR_LIGHT (a float expression) to say how much daylight
+ * The four shadow coordinates are worked out per pixel, not carried by every
+ * vertex: grass and leaves have far more vertices than one matrix costs.
+ *
+ * A shader can define SUN_CHEAP to take few shadow samples (thin, busy things:
+ * grass, leaves), and AIR_LIGHT (a float expression) to say how much daylight
  * reaches its own air, e.g. terrain inside a cave seen from outside.
  */
 
@@ -91,6 +95,11 @@ const SUN_SHADOW_PARS = /* glsl */ `
   // World-space softness: a sharp contact that widens with distance to the caster.
   float sunCascade(sampler2D map, vec3 c, float texel, float bias, float depthRange, float phi) {
     float inv = 1.0 / (texel * directionalLightShadows[ 0 ].shadowMapSize.x);
+    #ifdef SUN_CHEAP
+    float few = 0.0;
+    for (int j = 0; j < 3; j++) few += texture2DCompare(map, c.xy + shadowDisk(j, 3, phi) * max(texel * 1.5, 0.03) * inv, c.z + bias);
+    return few / 3.0;
+    #else
     float blockers = 0.0, sum = 0.0;
     float search = max(0.35, texel * 2.0) * inv;
     for (int j = 0; j < 5; j++) {
@@ -103,6 +112,7 @@ const SUN_SHADOW_PARS = /* glsl */ `
     float lit = 0.0;
     for (int j = 0; j < 9; j++) lit += texture2DCompare(map, c.xy + shadowDisk(j, 9, phi) * soft, c.z + bias);
     return lit / 9.0;
+    #endif
   }
   float sunShadow() {
     float phi = shadowNoise() * 6.2831853;
@@ -128,14 +138,19 @@ const SUN_SHADOW_PARS = /* glsl */ `
     float phi = shadowNoise() * 6.2831853;
     float inv = 1.0 / (airCascade.w * directionalLightShadows[ 3 ].shadowMapSize.x);
     float open = 0.0;
-    for (int j = 0; j < 7; j++) {
-      vec2 o = shadowDisk(j, 7, phi);
+    #ifdef SUN_CHEAP
+    const int LOOKS = 3;
+    #else
+    const int LOOKS = 7;
+    #endif
+    for (int j = 0; j < LOOKS; j++) {
+      vec2 o = shadowDisk(j, LOOKS, phi);
       // Farther samples only count casters that rise above a slanted cone.
       float rise = length(o) * 1.2 / 300.0;
       open += texture2DCompare(directionalShadowMap[ 3 ], c.xy + o * 3.4 * inv, c.z - rise - 0.0009);
     }
     vec2 e = abs(c.xy - 0.5) * 2.0;
-    float v = mix(open / 7.0, 1.0, smoothstep(0.8, 0.98, max(e.x, e.y)));
+    float v = mix(open / float(LOOKS), 1.0, smoothstep(0.8, 0.98, max(e.x, e.y)));
     return mix(1.0, v, airSky.x);
   }
 #endif
@@ -150,6 +165,12 @@ const SUN_LIGHT = /* glsl */ `
   directionalLight = directionalLights[ 0 ];
   getDirectionalLightInfo( directionalLight, directLight );
   #if defined( USE_SHADOWMAP )
+    vec3 sunAt = cameraPosition + geometryPosition * mat3( viewMatrix );
+    vec3 sunOff = nonPerturbedNormal * mat3( viewMatrix );
+    vDirectionalShadowCoord[ 0 ] = directionalShadowMatrix[ 0 ] * vec4( sunAt + sunOff * directionalLightShadows[ 0 ].shadowNormalBias, 1.0 );
+    vDirectionalShadowCoord[ 1 ] = directionalShadowMatrix[ 1 ] * vec4( sunAt + sunOff * directionalLightShadows[ 1 ].shadowNormalBias, 1.0 );
+    vDirectionalShadowCoord[ 2 ] = directionalShadowMatrix[ 2 ] * vec4( sunAt + sunOff * directionalLightShadows[ 2 ].shadowNormalBias, 1.0 );
+    vDirectionalShadowCoord[ 3 ] = directionalShadowMatrix[ 3 ] * vec4( sunAt + sunOff * directionalLightShadows[ 3 ].shadowNormalBias, 1.0 );
     float sunVisible = receiveShadow ? sunShadow() : 1.0;
     float skyVisible = receiveShadow ? skyOpen() : 1.0;
     directLight.color *= sunVisible;
@@ -196,6 +217,19 @@ export function applyShaderPatches(): void {
   if (!C.lights_fragment_begin.includes(DIR_LIGHT_OPEN)) throw new Error('three.js light chunk changed: update shaderPatches.ts');
   C.lights_fragment_begin = C.lights_fragment_begin.replace(DIR_LIGHT_OPEN, SUN_LIGHT);
   C.lights_fragment_maps += SKY_VISIBLE;
+  const swap = (chunk: string, from: string, to: string) => {
+    if (!C[chunk].includes(from)) throw new Error(`three.js ${chunk} changed: update shaderPatches.ts`);
+    C[chunk] = C[chunk].replace(from, to);
+  };
+  const COORD = 'varying vec4 vDirectionalShadowCoord[ NUM_DIR_LIGHT_SHADOWS ];';
+  swap('shadowmap_pars_vertex', COORD, `#if NUM_DIR_LIGHT_SHADOWS != 4\n${COORD}\n#endif`);
+  swap('shadowmap_vertex', '#if NUM_DIR_LIGHT_SHADOWS > 0', '#if NUM_DIR_LIGHT_SHADOWS > 0 && NUM_DIR_LIGHT_SHADOWS != 4');
+  swap('shadowmap_pars_fragment', COORD, `#if NUM_DIR_LIGHT_SHADOWS == 4
+    uniform mat4 directionalShadowMatrix[ NUM_DIR_LIGHT_SHADOWS ];
+    vec4 vDirectionalShadowCoord[ NUM_DIR_LIGHT_SHADOWS ];
+  #else
+    ${COORD}
+  #endif`);
   C.shadowmap_pars_fragment += SUN_SHADOW_PARS;
 }
 
