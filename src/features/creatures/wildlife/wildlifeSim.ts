@@ -8,6 +8,10 @@
  *    an approaching player and bolt away together when it gets too close.
  *  - Hares: sit and nibble, move in a few hops, freeze when someone comes near,
  *    then bolt in a zigzag.
+ *  - Boars: a small sounder rooting in the soil. They let you come nearer than deer,
+ *    then one may rush at you and break off (a bluff) before they all run.
+ *  - Butterflies: each on its own crooked way just above the grass, resting now
+ *    and then with slowly beating wings.
  *  - Fish: schools that cruise under the surface of rivers and the sea, dart away
  *    from the player and occasionally leap.
  *  - Rootling: a forest spirit that leads the player to the nearest dormant Root
@@ -53,9 +57,9 @@ export interface Agent {
 }
 
 export type FlockState = 'fly' | 'landing' | 'ground' | 'takeoff';
-export type HerdState = 'graze' | 'walk' | 'alert' | 'flee';
+export type HerdState = 'graze' | 'walk' | 'alert' | 'flee' | 'charge';
 
-export type GroupKind = 'bird' | 'deer' | 'fish' | 'hare';
+export type GroupKind = 'bird' | 'deer' | 'fish' | 'hare' | 'boar' | 'butterfly';
 
 export interface Group {
   kind: GroupKind;
@@ -83,6 +87,8 @@ type Rand = () => number;
 export const TUNING = {
   bird: { speed: 7, groundHop: 0.8, scatter: 10, scatterHigh: 4.5, altitude: [9, 20] as [number, number] },
   deer: { walk: 1.3, run: 9.5, alertDist: 24, fleeDist: 14, calmDist: 45 },
+  boar: { walk: 1.1, run: 7.5, alertDist: 15, fleeDist: 7, calmDist: 34, bluff: 0.6, stopShort: 2.4 },
+  butterfly: { speed: 1.5, startle: 1.6, low: 0.45, high: 1.7, perch: 0.3 },
   hare: { hop: 1.5, run: 11, alertDist: 13, fleeDist: 6.5, calmDist: 32 },
   fish: { speed: 1.6, dart: 5.5, fleeDist: 4.5 },
   rootling: { speed: 3.4, runSpeed: 9, leadGap: 7, waitDist: 18, startDist: 10, arriveDist: 5 },
@@ -254,8 +260,7 @@ export function updateBirds(g: Group, dt: number, player: PlayerInfo, world: Wil
 // Deer
 // ---------------------------------------------------------------------------
 
-export function updateDeer(g: Group, dt: number, player: PlayerInfo, world: WildlifeWorld, rand: Rand): void {
-  const T = TUNING.deer;
+export function updateDeer(g: Group, dt: number, player: PlayerInfo, world: WildlifeWorld, rand: Rand, T: { walk: number; run: number; alertDist: number; fleeDist: number; calmDist: number } = TUNING.deer): void {
   g.timer -= dt;
   const m = g.members;
   let cx = 0, cz = 0;
@@ -335,6 +340,79 @@ export function updateDeer(g: Group, dt: number, player: PlayerInfo, world: Wild
     const wantHead = g.state === 'graze' && ns < 0.2 ? 1 : 0;
     a.head += (wantHead - a.head) * Math.min(1, dt * (wantHead ? 1.2 : 5));
     a.pitch = 0;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Boars
+// ---------------------------------------------------------------------------
+
+/** A herd like the deer, except that the first of them may stand up to whoever comes too close. */
+export function updateBoars(g: Group, dt: number, player: PlayerInfo, world: WildlifeWorld, rand: Rand): void {
+  const T = TUNING.boar, [first] = g.members;
+  const reach = Math.hypot(player.x - first.x, player.z - first.z);
+  if (g.state === 'charge') {
+    g.timer -= dt;
+    const pace = Math.hypot(first.vx, first.vz);
+    // It runs straight at you, and thinks better of it at the last moment.
+    if (g.timer > 0 && reach > T.stopShort) {
+      first.yaw = approachAngle(first.yaw, Math.atan2(player.x - first.x, player.z - first.z), Math.min(1, dt * 7));
+      const go = Math.min(T.run, pace + 11 * dt);
+      first.vx = Math.sin(first.yaw) * go; first.vz = Math.cos(first.yaw) * go;
+      const nx = first.x + first.vx * dt, nz = first.z + first.vz * dt;
+      if (world.waterAt(nx, nz) === null) {
+        first.x = nx; first.z = nz;
+        first.y += (ground(first, world) - first.y) * Math.min(1, dt * 12);
+        first.head = 0;
+        for (const a of g.members) if (a !== first) { a.vx = a.vz = 0; a.head = 0; }
+        return;
+      }
+    }
+    g.state = 'graze'; // and now the herd runs, below: someone is far too close
+  } else if (g.state !== 'flee' && reach < T.fleeDist && reach > T.stopShort + 1 && rand() < T.bluff) {
+    g.state = 'charge'; g.timer = 2.4;
+    return;
+  }
+  updateDeer(g, dt, player, world, rand, T);
+}
+
+// ---------------------------------------------------------------------------
+// Butterflies
+// ---------------------------------------------------------------------------
+
+/** Each flies alone: `t` is the time left before it changes its mind, `amp` the height it wants, `sat` when it rests. */
+export function updateButterflies(g: Group, dt: number, player: PlayerInfo, world: WildlifeWorld, rand: Rand): void {
+  const T = TUNING.butterfly;
+  for (const a of g.members) {
+    a.t -= dt;
+    const near = Math.hypot(player.x - a.x, player.z - a.z);
+    const startled = near < T.startle && (player.speed ?? 0) > 0.4;
+    if (a.sat && (a.t <= 0 || startled)) { a.sat = false; a.t = 2 + rand() * 6; a.amp = T.low + rand() * (T.high - T.low); a.spot = undefined; if (startled) a.yaw = Math.atan2(a.x - player.x, a.z - player.z); }
+    if (a.sat) { a.vx = a.vy = a.vz = 0; a.pitch = 0; a.roll = 0; continue; }
+    const gy = ground(a, world);
+    if (a.t <= 0) {
+      if (a.spot === undefined && rand() < 0.4) { a.spot = { x: a.x, y: gy, z: a.z, high: false }; a.t = 6; }
+      else { a.spot = undefined; a.t = 2 + rand() * 5; a.amp = T.low + rand() * (T.high - T.low); }
+    }
+    // A crooked way: two slow swings and a quick one, never quite where it was going.
+    a.phase += dt;
+    const p = a.phase + a.seed * 50;
+    let turn = Math.sin(p * 1.7) * 1.6 + Math.sin(p * 4.3 + 1) * 2.4 + Math.sin(p * 0.6) * 0.8;
+    const hx = g.tx - a.x, hz = g.tz - a.z, home = Math.hypot(hx, hz);
+    if (home > 7) turn += wrapAngle(Math.atan2(hx, hz) - a.yaw) * 1.5;
+    if (world.waterAt(a.x + a.vx, a.z + a.vz) !== null && home > 0.5) turn += wrapAngle(Math.atan2(hx, hz) - a.yaw) * 3;
+    a.yaw = wrapAngle(a.yaw + turn * dt);
+    const landing = a.spot !== undefined;
+    const pace = T.speed * (landing ? 0.35 : 0.7 + 0.5 * Math.sin(p * 2.3));
+    const want = gy + (landing ? T.perch : a.amp + 0.3 * Math.sin(p * 1.1));
+    // It is lifted by every wing beat and drops between them.
+    const lift = Math.max(-1.1, Math.min(1.4, (want - a.y) * 1.6)) + (landing ? 0.1 : 0.55) * Math.sin(p * 21);
+    a.vx += (Math.sin(a.yaw) * pace - a.vx) * Math.min(1, dt * 4);
+    a.vz += (Math.cos(a.yaw) * pace - a.vz) * Math.min(1, dt * 4);
+    a.vy += (lift - a.vy) * Math.min(1, dt * 14);
+    a.x += a.vx * dt; a.y = Math.max(gy + 0.12, a.y + a.vy * dt); a.z += a.vz * dt;
+    a.pitch = 0.35; a.roll = Math.max(-0.6, Math.min(0.6, -turn * 0.14));
+    if (landing && Math.abs(a.y - gy - T.perch) < 0.06) { a.sat = true; a.t = 4 + rand() * 12; }
   }
 }
 

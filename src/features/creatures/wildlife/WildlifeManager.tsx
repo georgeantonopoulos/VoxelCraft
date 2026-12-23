@@ -17,7 +17,7 @@ import { useCreatureBodies } from '../body/useCreatureBodies';
 import { createCreatureMaterial, getCreatureGeometry, CreatureKind } from './wildlifeMeshes';
 import {
   Group, GroupKind, PlayerInfo, RootlingState, WildlifeWorld, makeAgent,
-  updateBirds, updateDeer, updateFish, updateHares, updateRootling,
+  updateBirds, updateBoars, updateButterflies, updateDeer, updateFish, updateHares, updateRootling,
 } from './wildlifeSim';
 
 /**
@@ -41,7 +41,9 @@ interface Kind {
   most: number;
   together: [number, number];
   /** Groups around the player when the land is this alive (0..1). */
-  groups: (life: number, daylight: number) => number;
+  groups: (life: number, daylight: number, rain: number) => number;
+  /** Small things live closer to the player than the usual ring: nearest, furthest, and where they are let go (metres). */
+  ring?: [number, number, number];
   /** How well a place suits it (0..1). */
   suits: (biome: BiomeType, depth: number) => number;
   /** Which body the nth of a group wears (`body/species.ts`). */
@@ -74,6 +76,17 @@ const KINDS: Record<GroupKind, Kind> = {
     most: 12, together: [1, 3], groups: (life) => Math.max(1, Math.round(3 * life)),
     suits: lands({ PLAINS: 1, THE_GROVE: 0.8, SAVANNA: 0.7, MOUNTAINS: 0.4, BEACH: 0.2 }),
     body: () => 'hare', spread: 6, begins: 'graze', height: onGround, live: updateHares,
+  },
+  boar: {
+    most: 10, together: [2, 4], groups: () => 1,
+    suits: lands({ THE_GROVE: 0.8, JUNGLE: 0.7, SAVANNA: 0.35, PLAINS: 0.25, MOUNTAINS: 0.2 }),
+    body: () => 'boar', spread: 6, begins: 'graze', height: onGround, live: updateBoars,
+  },
+  butterfly: {
+    most: 24, together: [2, 5], groups: (life, day, rain) => (day > 0.5 && rain < 0.15 ? Math.max(2, Math.round(5 * life)) : 0), ring: [9, 28, 45],
+    suits: lands({ THE_GROVE: 1, PLAINS: 1, JUNGLE: 1, SAVANNA: 0.5, SKY_ISLANDS: 0.6 }),
+    body: (_n, rand) => ['butterfly', 'butterflyBlue', 'butterflyWhite'][Math.floor(rand() * 3)],
+    spread: 5, begins: 'fly', height: (y, rand) => y + 0.6 + rand(), live: updateButterflies,
   },
   fish: {
     most: 48, together: [3, 6], groups: () => 3, suits: (_biome, depth) => (depth > 1.5 ? 1 : 0),
@@ -243,6 +256,7 @@ export const WildlifeManager: React.FC<{ enabled: boolean }> = ({ enabled }) => 
     lastPlayer.current = { x: playerState.x, z: playerState.z, speed: playerSpeed };
     const player = { x: playerState.x, y: playerState.y, z: playerState.z, speed: playerSpeed };
     const daylight = THREE.MathUtils.smoothstep(sharedUniforms.uSunDir.value.y, -0.1, 0.15);
+    const rain = sharedUniforms.uRain.value;
     const vitality = useGroveStore.getState().vitality;
     const life = 0.35 + 0.65 * vitality;
 
@@ -253,15 +267,18 @@ export const WildlifeManager: React.FC<{ enabled: boolean }> = ({ enabled }) => 
       // Despawn far groups (and birds at night: they roost out of sight).
       groups.current = groups.current.filter((g) => {
         const a = g.members[0];
-        const far = Math.hypot(a.x - player.x, a.z - player.z) > DESPAWN;
+        const away = Math.hypot(a.x - player.x, a.z - player.z), k = KINDS[g.kind];
+        if (g.kind === 'butterfly' && away > 12 && k.groups(life, daylight, rain) === 0) return false; // gone to shelter
+        const far = away > (k.ring?.[2] ?? DESPAWN);
         const roost = g.kind === 'bird' && daylight < 0.15 && Math.hypot(a.x - player.x, a.z - player.z) > 40;
         return !far && !roost;
       });
       const count = (k: Group['kind']) => groups.current.filter((g) => g.kind === k).length;
       const members = (k: Group['kind']) => groups.current.filter((g) => g.kind === k).reduce((n, g) => n + g.members.length, 0);
       for (const [kind, k] of KIND_LIST) {
-        if (count(kind) >= k.groups(life, daylight)) continue;
-        const ang = rand() * Math.PI * 2, r = SPAWN_MIN + rand() * (SPAWN_MAX - SPAWN_MIN);
+        if (count(kind) >= k.groups(life, daylight, rain)) continue;
+        const [nearest, furthest] = k.ring ?? [SPAWN_MIN, SPAWN_MAX];
+        const ang = rand() * Math.PI * 2, r = nearest + rand() * (furthest - nearest);
         const x = player.x + Math.cos(ang) * r, z = player.z + Math.sin(ang) * r;
         if (rand() > world.habitat(kind, x, z)) continue;
         const n = k.together[0] + Math.floor(rand() * (k.together[1] - k.together[0] + 1));

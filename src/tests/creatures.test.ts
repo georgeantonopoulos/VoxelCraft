@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { readCreature } from '@features/creatures/body/creatureFile';
 import { Pose, writeBones } from '@features/creatures/body/pose';
-import { makeAgent, updateHares, type Group, type WildlifeWorld } from '@features/creatures/wildlife/wildlifeSim';
+import { makeAgent, TUNING, updateBoars, updateButterflies, updateHares, type Group, type WildlifeWorld } from '@features/creatures/wildlife/wildlifeSim';
 
 const load = (name: string) => {
   const b = readFileSync(new URL(`../assets/creatures/${name}.bin`, import.meta.url));
@@ -10,7 +10,7 @@ const load = (name: string) => {
 };
 const CLIPS: Record<string, string[]> = {
   doe: ['idle', 'look', 'graze', 'run', 'stand', 'walk', 'trot'], stag: ['idle', 'look', 'graze', 'run', 'stand', 'walk', 'trot'],
-  hare: ['idle', 'look', 'run', 'hop'], bird: ['fly', 'glide', 'land', 'stand', 'look', 'peck', 'hop'], fish: ['swim'],
+  hare: ['idle', 'look', 'run', 'hop'], boar: ['stand', 'walk', 'trot', 'run'], butterfly: ['fly', 'open', 'shut'], bird: ['fly', 'glide', 'land', 'stand', 'look', 'peck', 'hop'], fish: ['swim'],
 };
 
 describe('creature bodies', () => {
@@ -85,5 +85,44 @@ describe('hares', () => {
     for (const a of g.members) a.x -= 26;
     run(g, 12, { x: 0, y: 10, z: 0, speed: 6 });
     for (const a of g.members) expect(a.x).toBeGreaterThan(-31);
+  });
+});
+
+describe('boars and butterflies', () => {
+  const field: WildlifeWorld = { groundAt: () => 10, waterAt: (x) => (x < -30 ? 4.5 : null), habitat: () => 1 };
+  const rand = (() => { let s = 11; return () => (s = (s * 16807) % 2147483647) / 2147483647; })();
+  const make = (kind: Group['kind'], state: Group['state'], n: number, y: number): Group => ({
+    kind, state, timer: 1, tx: 0, ty: 10, tz: 0, members: Array.from({ length: n }, (_, i) => makeAgent(i * 1.5, y, 0, 0, rand)),
+  });
+
+  it('a boar that charges breaks off before it reaches you, and then the sounder runs', () => {
+    let bluffs = 0;
+    for (let round = 0; round < 12; round++) {
+      const g = make('boar', 'graze', 3, 10), player = { x: 0, y: 10, z: 6, speed: 0 };
+      let nearest = Infinity;
+      for (let t = 0; t < 14; t += 1 / 60) {
+        updateBoars(g, 1 / 60, player, field, rand);
+        if (g.state === 'charge') bluffs++;
+        nearest = Math.min(nearest, Math.hypot(g.members[0].x - player.x, g.members[0].z - player.z));
+      }
+      expect(nearest).toBeGreaterThan(1);
+      for (const a of g.members) expect(Math.hypot(a.x - player.x, a.z - player.z)).toBeGreaterThan(TUNING.boar.calmDist * 0.8);
+    }
+    expect(bluffs).toBeGreaterThan(0);
+  });
+
+  it('butterflies stay low over dry land near their patch, and rest now and then', () => {
+    const g = make('butterfly', 'fly', 4, 11);
+    let rests = 0;
+    for (let t = 0; t < 120; t += 1 / 60) {
+      updateButterflies(g, 1 / 60, { x: 200, y: 10, z: 200 }, field, rand);
+      for (const a of g.members) {
+        if (a.sat) rests++;
+        expect(a.y).toBeGreaterThan(10);
+        expect(a.y).toBeLessThan(13.2);
+        expect(Math.hypot(a.x, a.z)).toBeLessThan(22);
+      }
+    }
+    expect(rests).toBeGreaterThan(60);
   });
 });

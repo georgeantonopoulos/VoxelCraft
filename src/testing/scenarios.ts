@@ -180,7 +180,7 @@ const placeAnimals = (t: VcTestApi, cast: Cast[]): void => {
   if (!life) throw new Error('no wildlife in this scene');
   life.hold(cast.map(({ who, speed = 0, ahead, right = 0, turn = 1.9, state = 'alert', pose = {} }) => {
     const p = at(ahead, right);
-    const kind = who === 'doe' || who === 'stag' ? 'deer' : who;
+    const kind = who === 'doe' || who === 'stag' ? 'deer' : who.replace(/^butterfly.*/, 'butterfly');
     const yaw = Math.atan2(fwd.x, fwd.z) + turn;
     return { kind, x: p.x, z: p.z, yaw, state, pose: { amp: 0, head: 0, species: who, vx: Math.sin(yaw) * speed, vz: Math.cos(yaw) * speed, ...pose } };
   }));

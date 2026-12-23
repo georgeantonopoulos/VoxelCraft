@@ -9,6 +9,12 @@ import hareFile from '@assets/creatures/hare.bin?url';
 import hareColours from '@assets/creatures/hare.webp?url';
 import birdFile from '@assets/creatures/bird.bin?url';
 import birdColours from '@assets/creatures/bird.webp?url';
+import boarFile from '@assets/creatures/boar.bin?url';
+import boarColours from '@assets/creatures/boar.webp?url';
+import butterflyFile from '@assets/creatures/butterfly.bin?url';
+import monarchColours from '@assets/creatures/butterfly.webp?url';
+import blueColours from '@assets/creatures/butterfly-blue.webp?url';
+import whiteColours from '@assets/creatures/butterfly-white.webp?url';
 import fishFile from '@assets/creatures/fish.bin?url';
 import fishColours from '@assets/creatures/fish.webp?url';
 
@@ -31,6 +37,8 @@ export interface Species {
   /** Smallest and largest size. */
   size: [number, number];
   look: CreatureLook;
+  /** Walkers stand on the ground and lean with it; the others go where they please. */
+  lives?: 'air' | 'water';
   move: (pose: Pose, m: Moment) => void;
 }
 
@@ -48,7 +56,7 @@ const flick = (time: number, seed: number, every: number, lasts: number): number
 const necks = new WeakMap<Agent, { yaw: number; pitch: number }>();
 
 /** Turn the head to the player when they matter, and let the ears live. */
-const attend = (pose: Pose, m: Moment, joints: { neck: string; head: string; ears: [string, string] }, notices: number): void => {
+const attend = (pose: Pose, m: Moment, joints: { neck: string; head: string; ears: string[] }, notices: number): void => {
   const { agent, watch, dt, time } = m;
   let n = necks.get(agent);
   if (!n) necks.set(agent, n = { yaw: 0, pitch: 0 });
@@ -66,7 +74,7 @@ const attend = (pose: Pose, m: Moment, joints: { neck: string; head: string; ear
   });
 };
 
-const DEER_JOINTS = { neck: 'Backbone.002', head: 'Head', ears: ['Head_L.001', 'Head_R.001'] as [string, string] };
+const DEER_JOINTS = { neck: 'Backbone.002', head: 'Head', ears: ['Head_L.001', 'Head_R.001'] };
 /** Metres one round of the running clip should cover, and how long it lasts. */
 const DEER_RUN = { stride: 5.0, seconds: 0.54 };
 
@@ -82,6 +90,15 @@ const deer: Species['move'] = (pose, m) => {
   attend(pose, m, DEER_JOINTS, state === 'alert' ? 40 : 14);
 };
 
+const butterfly = (colours: string): Species => ({
+  file: butterflyFile, colours, capacity: 24, size: [0.8, 1.1], lives: 'air', look: { cutout: true, roughness: 0.7 },
+  move: (pose, { agent, dt, time }) => {
+    if (!agent.sat) pose.play('fly', dt, { rate: 3.2, fade: 0.1, start: agent.seed });
+    // At rest the wings open to the sun and close again, slowly.
+    else pose.play(Math.sin(time * (0.9 + agent.seed * 0.5) + agent.seed * 60) > 0.1 ? 'open' : 'shut', dt, { fade: 0.7 });
+  },
+});
+
 export const SPECIES = {
   doe: { file: doeFile, colours: doeColours, capacity: 24, size: [0.86, 1.0], look: {}, move: deer },
   stag: { file: stagFile, colours: stagColours, capacity: 12, size: [0.94, 1.08], look: { hair: 0.0019 }, move: deer },
@@ -96,8 +113,28 @@ export const SPECIES = {
       attend(pose, m, { neck: 'Neck', head: 'Head', ears: ['Ear_L', 'Ear_R'] }, 0);
     },
   },
+  boar: {
+    file: boarFile, colours: boarColours, capacity: 10, size: [0.82, 1.12], look: { hair: 0.0032 },
+    move: (pose, m) => {
+      const { speed, dt, agent, time, state } = m, metres = speed * dt;
+      if (speed > 4.2) pose.play('run', dt, { metres, fade: 0.2 });
+      else if (speed > 1.7) pose.play('trot', dt, { metres, fade: 0.22 });
+      else if (speed > 0.1) pose.play('walk', dt, { metres, fade: 0.3 });
+      else pose.play('stand', dt, { fade: 0.35 });
+      attend(pose, m, { neck: 'body.002', head: 'head', ears: [] }, state === 'alert' ? 24 : 8);
+      // Rooting: snout in the soil, pushing and sniffing.
+      const s = time + agent.seed * 40, push = Math.sin(s * 2.1) * Math.sin(s * 0.53);
+      pose.turn('body.002', 1, 0, 0, agent.head * (0.3 + 0.05 * push));
+      pose.turn('head', 1, 0, 0, agent.head * (0.42 + 0.1 * push + 0.02 * Math.sin(s * 19)) + (speed > 4.2 ? 0.12 : 0));
+      pose.turn('head', 0, 1, 0, agent.head * 0.22 * Math.sin(s * 1.3));
+      pose.turn('tail.001', 0, 0, 1, 0.5 * Math.sin(s * 5) * flick(time, agent.seed, 4, 1.4));
+    },
+  },
+  butterfly: butterfly(monarchColours),
+  butterflyBlue: butterfly(blueColours),
+  butterflyWhite: butterfly(whiteColours),
   bird: {
-    file: birdFile, colours: birdColours, capacity: 48, size: [0.9, 1.12], look: { cutout: true, roughness: 0.62 },
+    file: birdFile, colours: birdColours, capacity: 48, size: [0.9, 1.12], lives: 'air', look: { cutout: true, roughness: 0.62 },
     move: (pose, { state, dt, agent, time, speed }) => {
       const nap = agent.seed * 60;
       if (agent.sat || state === 'ground') {
@@ -111,7 +148,7 @@ export const SPECIES = {
     },
   },
   fish: {
-    file: fishFile, colours: fishColours, capacity: 48, size: [0.75, 1.3], look: { cutout: true, roughness: 0.32, scales: true },
+    file: fishFile, colours: fishColours, capacity: 48, size: [0.75, 1.3], lives: 'water', look: { cutout: true, roughness: 0.32, scales: true },
     move: (pose, { speed, dt, agent }) => pose.play('swim', dt, { rate: 0.7 + speed * 1.1, start: agent.seed }),
   },
 } satisfies Record<string, Species>;

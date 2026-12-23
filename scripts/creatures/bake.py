@@ -53,8 +53,18 @@ SPECS = {
         length=0.34, axis_meshes=['Sardinicus'], level=1, tiles=1,
         images={'Fish': ('Fish', 0, 0), 'Fish-PL': ('Fish', 0, 0), 'Eyes.001': ('Fish', 0, 0)},
         clips=dict(swim=('swim', 0, 80, 2)), stand=None, gait=None),
+    'boar': dict(
+        length=1.42, warm=0.0, dark=1.75, axis_meshes=['boar_mesh.000'], level=2, tiles=1, faces=1, uv='UVMap',
+        images={'Material': ('boar', 0, 0)}, clips={}, stand='default',
+        gait=dict(feet=dict(BL='body_L.004', FL='body.001_L.004', BR='body_R.004', FR='body.001_R.004'),
+                  hip='Hips', chest='body.001', head='head', ground_bones=('Hips', 'body.001', 'head'))),
+    'butterfly': dict(
+        length=0.048, axis_meshes=['Butterfly'], level=0, tiles=1, uv='UVMap', images={'Butterfly': ('butterfly-skin', 0, 0)},
+        clips=dict(fly=('Flying', 0, 10, 1), open=('Sitting1', 0, 1, 1), shut=('Sitting2', 0, 1, 1)), stand=None, gait=None),
 }
 spec = SPECS[kind]
+FACES = spec.get('faces', -1)  # which way along Blender's Y the animal looks
+PLAIN = kind in ('fish', 'bird', 'butterfly')  # pictures with holes, no coat
 if kind == 'bird':
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     import bird_rig
@@ -99,6 +109,8 @@ corners = [rig.matrix_world.inverted() @ (main.matrix_world @ Vector(c)) for c i
 size = max(c.y for c in corners) - min(c.y for c in corners)
 scale = spec['length'] / size
 TURN = Matrix(((1, 0, 0, 0), (0, 0, 1, 0), (0, -1, 0, 0), (0, 0, 0, 1)))  # (x, y, z) -> (x, z, -y)
+if FACES > 0:
+    TURN = TURN @ Matrix.Rotation(math.pi, 4, 'Z')
 rest_z = min((rig.matrix_world @ rig.matrix_world.inverted() @ o.matrix_world @ Vector(c)).z for o in meshes for c in o.bound_box)
 mid_y = (max(c.y for c in corners) + min(c.y for c in corners)) / 2
 CENTRE = Matrix.Translation(Vector((0, -(rig.matrix_world @ Vector((0, mid_y, 0))).y, 0 if kind == 'fish' else -rest_z)))
@@ -133,11 +145,21 @@ def nearest_kept(b):
 
 parents = [nearest_kept(b.parent) for b in bones]
 
+
+def nearest_bone(at):
+    """The bone a loose point lies closest to."""
+    def away(b):
+        a, z = rig.matrix_world @ b.head_local, rig.matrix_world @ b.tail_local
+        k = min(1, max(0, (at - a).dot(z - a) / max((z - a).length_squared, 1e-9)))
+        return (at - (a + (z - a) * k)).length
+    return min(range(len(bones)), key=lambda i: away(bones[i]))
+
 # ---- mesh ----
 rig.data.pose_position = 'REST'
 for o in meshes:
     for m in list(o.modifiers):
-        o.modifiers.remove(m)
+        if m.type != 'MIRROR':  # half an animal is drawn, the other half is its mirror
+            o.modifiers.remove(m)
     for p in o.data.polygons:
         p.use_smooth = True
     if spec['level']:
@@ -153,7 +175,7 @@ for o in meshes:
     e = o.evaluated_get(graph)
     me = e.to_mesh(preserve_all_data_layers=True, depsgraph=graph)
     me.calc_loop_triangles()
-    uv = me.uv_layers[0].data
+    uv = (me.uv_layers[spec['uv']] if 'uv' in spec else me.uv_layers[0]).data
     to_game = SPACE @ o.matrix_world
     turn = to_game.to_3x3().normalized()
     group = [index.get(g.name, -1) for g in o.vertex_groups]
@@ -174,7 +196,8 @@ for o in meshes:
                 positions.append(to_game @ v.co)
                 normals.append((turn @ n).normalized())
                 uvs.append(((min(max(u.x, 0.002), 0.998) + col) / tiles, (min(max(u.y, 0.002), 0.998) + row) / tiles))
-                w = sorted(((g.weight, group[g.group]) for g in v.groups if group[g.group] >= 0), reverse=True)[:4] or [(1, 0)]
+                w = sorted(((g.weight, group[g.group]) for g in v.groups if group[g.group] >= 0 and g.weight > 1e-4), reverse=True)[:4]
+                w = w or [(1, nearest_bone(o.matrix_world @ v.co))]  # left loose by its maker
                 total = sum(x for x, _ in w)
                 w += [(0, 0)] * (4 - len(w))
                 joints.append([j for _, j in w])
@@ -213,7 +236,7 @@ for i in range(len(P)):
 
 # ---- coat: hair length, and the way it lies ----
 L = spec['length']
-head = index.get('Head')
+head = index.get('Head', index.get('head'))
 joint = np.array(joints)
 weight = np.array(weights, np.float32)
 of_head = np.where(joint == head, weight, 0).sum(1) if head is not None else np.zeros(len(P))
@@ -227,7 +250,9 @@ for i, (image, mat, mesh) in enumerate(tile_of):
     elif mat == 'Antlers':
         part[i] = 2
 top = P[:, 1].max()
-if kind in ('doe', 'stag', 'hare'):
+if kind == 'boar':  # tusks: the pale corner of its picture
+    part[(UV[:, 0] > 0.14) & (UV[:, 0] < 0.265) & (UV[:, 1] > 0.835)] = 2
+if kind in ('doe', 'stag', 'hare', 'boar'):
     body = part == 0
     y, z = P[:, 1], P[:, 2]
     front = z.max()
@@ -242,6 +267,13 @@ if kind in ('doe', 'stag', 'hare'):
         length *= 1 - 0.75 * np.clip(ears, 0, 1)
         nose = smooth(front - 0.025 * L, front - 0.002 * L, z)
         length *= 1 - 0.9 * nose
+    elif kind == 'boar':
+        # Bristles: short on the legs and face, a crest from the brow over the shoulders.
+        spine = np.exp(-(P[:, 0] / (0.045 * L)) ** 2) * smooth(0.25, 0.75, N[:, 1])
+        crest = spine * smooth(-0.32 * L, 0.12 * L, z) * (1 - smooth(0.36 * L, 0.42 * L, z))
+        length[:] = 0.036 * (1 - 0.6 * legs) * (1 - 0.5 * np.clip(of_head, 0, 1)) + 0.06 * crest
+        nose_ = np.where(joint == index['nose'], weight, 0).sum(1)
+        length *= (1 - 0.8 * np.clip(nose_, 0, 1)) * smooth(0.03 * L, 0.06 * L, y)
     else:
         neck = np.where((joint == index['Backbone.002']) | (joint == index['Backbone.001']), weight, 0).sum(1)
         length[:] = 0.013 * (1 - 0.68 * legs)
@@ -331,7 +363,8 @@ if spec['gait']:
     use(None)
     unit = 1 / scale
 
-    def gait(name, order, duty, stride, lift, bob, nod, seconds, count):
+    def gait(name, order, duty, stride, lift, bob, nod, seconds, count, rock=False):
+        """`rock`: a gallop, hips and shoulders rising in turn, once a round."""
         rows = []
         for f in range(count):
             t = f / count
@@ -351,13 +384,15 @@ if spec['gait']:
                     up = math.sin(math.pi * min(1.0, s * 1.08)) ** 1.3 * lift * (1.15 if leg[0] == 'B' else 1.0)
                     roll = 0.45 * (1 - s) ** 2 + 0.75 * math.sin(math.pi * s) * (1 - s)
                 m = base[bone]
-                move = Matrix.Translation(Vector((0, -along * reach_ * unit, max(0.0, up) * unit)))
+                move = Matrix.Translation(Vector((0, FACES * along * reach_ * unit, max(0.0, up) * unit)))
                 pivot = m.translation
-                turn_ = Matrix.Translation(pivot) @ Matrix.Rotation(roll, 4, 'X') @ Matrix.Translation(-pivot)
+                turn_ = Matrix.Translation(pivot) @ Matrix.Rotation(-FACES * roll, 4, 'X') @ Matrix.Translation(-pivot)
                 rig.pose.bones[bone].matrix = move @ turn_ @ m
             w = 2 * math.pi
             for b_, amount, phase in ((g['hip'], 1.0, 0.0), (g['chest'], 0.8, 0.25), (g['head'], 0.9, 0.25)):
                 dz = math.cos(2 * w * (t + phase)) * bob * amount
+                if rock:
+                    dz = math.cos(w * (t - (0.35 if b_ == g['hip'] else 0.85))) * bob * amount
                 dy = 0.0
                 if b_ == g['head']:
                     dz = dz * 0.4 + math.cos(2 * w * (t + phase) + 1.2) * nod
@@ -368,9 +403,11 @@ if spec['gait']:
             rows.append(read_pose())
         add_clip(name, rows, seconds, stride)
 
-    k = L / 1.62
+    k = L / (2.1 if kind == 'boar' else 1.62)  # a boar's legs are short for its length
     gait('walk', dict(BL=0.0, FL=0.75, BR=0.5, FR=0.25), 0.64, 1.02 * k, 0.085 * k, 0.012 * k, 0.022 * k, 0.95, 24)
     gait('trot', dict(BL=0.0, FL=0.5, BR=0.5, FR=0.0), 0.44, 1.75 * k, 0.15 * k, 0.03 * k, 0.012 * k, 0.56, 20)
+    if kind == 'boar':
+        gait('run', dict(BL=0.0, BR=0.1, FL=0.5, FR=0.62), 0.32, 2.6 * k, 0.17 * k, 0.05 * k, 0.0, 0.42, 20, rock=True)
 
 # ---- colours ----
 SIDE = 1024
@@ -386,7 +423,7 @@ for mat, (image, col, row) in spec['images'].items():
     img.pixels.foreach_get(px)
     px = px.reshape(img.size[1], img.size[0], 4)
     # Pixels no triangle uses take the colour of their neighbours, so edges never show the paper colour.
-    member = np.array([t[1] == mat or (kind in ('fish', 'bird')) for t in tile_of])
+    member = np.array([t[1] == mat or PLAIN for t in tile_of])
     mask = np.zeros((SIDE, SIDE), bool)
     local = (UV * tiles - np.array([col, row])) * SIDE
     for f in F[member[F[:, 0]]]:
@@ -415,7 +452,7 @@ for mat, (image, col, row) in spec['images'].items():
         fill = (have == 0) & (n_ > 0)
         rgb[fill] = s[fill] / n_[fill][:, None]
         have[fill] = 1
-    if kind not in ('fish', 'bird'):
+    if not PLAIN:
         rgb[..., 3] = 1
         # The photos lean to purple; real coats are tan to umber: less red over green, no blue over green.
         r, g_, b = rgb[..., 0], rgb[..., 1], rgb[..., 2]
@@ -426,6 +463,16 @@ for mat, (image, col, row) in spec['images'].items():
         rgb[..., :3] *= spec.get('dark', 1.0)
         g_ += np.maximum(0, r - g_) * warm
         b[:] = np.minimum(b, g_ * ((0.80 if kind == 'hare' else 0.90) if warm else 1.0))
+    if kind == 'boar':  # grizzled: black-brown bristles with pale tips, not a tiger
+        grey = rgb[..., :3].mean(-1, keepdims=True)
+        rgb[..., :3] = (grey + (rgb[..., :3] - grey) * 0.62) * np.array([1.0, 0.93, 0.8], np.float32)
+        rgb[..., :3] = np.clip((rgb[..., :3] - 0.09) * 1.25 + 0.07, 0.02, 1)
+        ys, xs = np.mgrid[0:SIDE, 0:SIDE] / SIDE
+        eye = np.hypot(xs - 0.695, (ys - 0.18) * 0.7) < 0.03  # painted white: a small dark eye instead
+        rgb[eye & (grey[..., 0] > 0.2), :3] = (0.03, 0.018, 0.01)
+    if kind == 'butterfly':  # powder, not print: deeper orange, cream spots
+        grey = rgb[..., :3].mean(-1, keepdims=True)
+        rgb[..., :3] = (grey + (rgb[..., :3] - grey) * 0.86) * np.array([0.86, 0.72, 0.8], np.float32)
     if kind == 'bird':  # ash and umber, only the bill stays yellow
         grey = rgb[..., :3].mean(-1, keepdims=True)
         vivid = smooth(0.28, 0.5, (rgb[..., 0] - rgb[..., 2])[..., None])
@@ -436,6 +483,23 @@ picture = bpy.data.images.new('atlas', SIDE * tiles, SIDE * tiles, alpha=True)
 picture.pixels.foreach_set(atlas.ravel())
 picture.file_format = 'WEBP'
 picture.save(filepath=os.path.join(os.path.abspath(out_dir), f'{kind}.webp'), quality=88)
+
+# The same wings in other colours.
+if kind == 'butterfly':
+    pale = atlas[..., 0] - atlas[..., 2]
+    ink = 1 - smooth(0.12, 0.4, atlas[..., :3].max(-1))
+    for name, tint, edge in (('blue', (0.16, 0.36, 0.82), (0.05, 0.05, 0.09)), ('white', (0.88, 0.87, 0.74), (0.2, 0.19, 0.16))):
+        wing = atlas.copy()
+        shade = 0.75 + 0.5 * (atlas[..., 1] - atlas[..., 1].mean())
+        field = np.clip(smooth(0.05, 0.3, pale) + smooth(0.5, 0.8, atlas[..., 2]) * (name == 'white'), 0, 1)
+        # Fewer dark veins than a monarch: they fade into the colour.
+        field = np.maximum(field, (1 - field) * ink * (0.72 if name == 'white' else 0.45) * (atlas[..., 3] > 0.5))
+        for c in range(3):
+            wing[..., c] = np.clip(tint[c] * shade * field + edge[c] * (1 - field), 0, 1)
+        other = bpy.data.images.new(name, SIDE * tiles, SIDE * tiles, alpha=True)
+        other.pixels.foreach_set(wing.ravel())
+        other.file_format = 'WEBP'
+        other.save(filepath=os.path.join(os.path.abspath(out_dir), f'butterfly-{name}.webp'), quality=88)
 
 # ---- file ----
 to_i8 = lambda a: np.clip(np.round(a * 127), -127, 127).astype(np.int8)
