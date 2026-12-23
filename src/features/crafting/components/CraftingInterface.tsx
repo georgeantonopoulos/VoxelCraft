@@ -1,6 +1,7 @@
 import React, { useEffect, useState, useMemo, useCallback } from 'react';
 import { useThree } from '@react-three/fiber';
 import { ItemStage } from '@ui/grove/ItemStage';
+import { Paper, Place, Sign } from '@ui/grove/Carved';
 import { Vector2, AdditiveBlending, CanvasTexture } from 'three';
 
 import { useCraftingStore } from '@/state/CraftingStore';
@@ -51,34 +52,33 @@ const ToolStatsPanel: React.FC<{ attachedItems: Record<string, ItemType> }> = ({
 
   const statRow = (label: string, value: string, color: string) => (
     <div className="flex items-baseline gap-3">
-      <span className="h-1.5 w-1.5 translate-y-[-1px] rotate-45 rounded-[1px]" style={{ background: color, boxShadow: `0 0 6px ${color}` }} />
+      <span className="h-2 w-2 translate-y-[-1px] rounded-[0_70%]" style={{ background: color }} />
       <span className="text-parchment/90">{label}</span>
       <span className="grove-num ml-auto text-lichen/75">{value}</span>
     </div>
   );
 
   return (
-    <div className="grove-panel absolute left-8 top-1/2 min-w-[220px] -translate-y-1/2 px-5 py-4 pointer-events-none">
+    <Paper plain className="work-note left-6 w-[300px]">
       {attachmentCount === 0 ? (
-        <p className="max-w-[200px] font-display text-[16px] italic leading-snug text-lichen/75">
-          Drag stones, shards or flora from your items onto the glowing points of the stick, or tap one, then a point.
-        </p>
+        <>
+          <h2>Shape a tool</h2>
+          <p className="mt-2 text-[16.5px] leading-snug">Pick up a stone, a shard or a plant below, then a glowing point of the stick to bind it there.</p>
+        </>
       ) : (
         <>
           <div className="mb-3 border-b border-lichen/15 pb-3">
-            <div className="grove-eyebrow" style={{ color: '#b5d178' }}>Taking shape</div>
-            <p className="font-display text-[22px] font-semibold text-parchment">{formName}</p>
+            <h2>{formName}</h2>
           </div>
 
-          <div className="grove-eyebrow mb-2">What it can do</div>
-          <div className="space-y-1.5 text-[14px]">
+          <div className="space-y-1.5 text-[16px]">
             {caps.canDig && statRow('Mining', caps.digPower.toFixed(1), '#f2cf7c')}
             {caps.canChop && statRow('Chopping', caps.woodDamage.toFixed(1), '#9dbd62')}
             {caps.canSmash && statRow('Smashing', caps.shatterForce.toFixed(1), '#f0b3a3')}
             {caps.canSaw && statRow('Sawing', 'felled trees', '#d9b98a')}
             {caps.isLuminaTool && statRow('Lumina', `×${caps.luminaCount}`, '#a4f2e4')}
             {caps.isLuminaTool && (
-              <p className="pl-4 font-display text-[13px] italic text-lumina/70">In a cave, tap three times to follow the light out.</p>
+              <p className="pl-4 font-display text-[15px] italic text-lumina">In a cave, tap three times to follow the light out.</p>
             )}
             {!caps.canDig && !caps.canChop && !caps.canSmash && !caps.canSaw && (
               <>
@@ -89,12 +89,12 @@ const ToolStatsPanel: React.FC<{ attachedItems: Record<string, ItemType> }> = ({
           </div>
 
           {!caps.canDig && !caps.canChop && attachmentCount < 2 && (
-            <p className="mt-3 font-display text-[14px] italic text-lichen/55">More shards will give it purpose.</p>
+            <p className="mt-3 font-display text-[15px] italic text-lichen">More shards will give it purpose.</p>
           )}
-          <p className="mt-3 text-[12px] text-lichen/50">Click a bound part to take it off.</p>
+          <p className="mt-3 text-[14px] text-lichen">Click a bound part to take it off.</p>
         </>
       )}
-    </div>
+    </Paper>
   );
 };
 
@@ -258,25 +258,14 @@ export const CraftingInterface: React.FC = () => {
 
   return (
     <div className="absolute inset-0 z-[55] pointer-events-none">
-      {/* Semi-transparent blur background only in a central vignette to keep inventory clear */}
-      <div className="absolute inset-0" style={{ background: 'radial-gradient(ellipse 55% 55% at 50% 50%, rgba(7,11,10,0.35), rgba(7,11,10,0.8))', backdropFilter: 'blur(3px)' }} />
-
-      {/* UI Overlay */}
-      <div className="absolute top-12 left-0 right-0 text-center pointer-events-none">
-        <div className="grove-eyebrow">The Keeper&apos;s bench</div>
-        <h2 className="grove-text-shadow mt-1 font-display text-[44px] font-semibold leading-none text-parchment">Shape a tool</h2>
-        <p className="mt-2 font-display text-[17px] italic text-lichen/70">Bind what the land gave you to a sturdy stick.</p>
-      </div>
-
-      {/* Tool Stats Panel */}
-      <ToolStatsPanel attachedItems={attachedItems} />
+      <Place where="stump" />
 
       {/* 3D Scene */}
       <div className="w-full h-full pointer-events-auto">
         {/* Framed so the whole stick sits between the title and the buttons. */}
         <ItemStage camera={{ position: [0, 0, 2.5], fov: 45 }} near={1.2} far={3.2} spin={draggedItem ? false : 0.5} shadow={{ y: -0.5, size: 1.6 }}>
           <DropManager onDrop={handleSlotDrop} />
-          <group position={[0, 0.05, 0]}>
+          <group position={[0, 0.08, 0]} rotation={[0, 0, -0.6]}>
             {/* Base Item */}
             <StickMesh />
 
@@ -332,28 +321,18 @@ export const CraftingInterface: React.FC = () => {
         </ItemStage>
       </div>
 
+      <ToolStatsPanel attachedItems={attachedItems} />
+
       {/* Action Buttons (above the hotbar, which stays usable for dragging) */}
-      <div className="absolute bottom-[132px] left-0 right-0 flex justify-center gap-4 pointer-events-auto">
-        <button onClick={cancelCrafting} className="grove-button-quiet px-7 py-2.5 text-[14px]">
-          Set aside
-        </button>
-        <button
+      <div className="work-actions">
+        <button type="button" onClick={cancelCrafting} className="menu-back">Set aside</button>
+        <Sign
           onClick={handleFinish}
           disabled={!editingToolId && Object.keys(attachedItems).length === 0}
-          className="grove-button px-10 py-2.5 text-[18px]"
         >
           {editingToolId && Object.keys(attachedItems).length === 0 ? 'Take it apart' : 'Bind the tool'}
-        </button>
+        </Sign>
       </div>
-
-      <button
-        onClick={cancelCrafting}
-        className="absolute right-8 top-8 z-[70] flex h-11 w-11 items-center justify-center rounded-full border border-lichen/20 bg-night/50 text-lichen/70 transition-colors hover:border-lichen/45 hover:text-parchment pointer-events-auto"
-        title="Close (C)"
-        aria-label="Close crafting"
-      >
-        <svg viewBox="0 0 20 20" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"><path d="M5 5 L15 15 M15 5 L5 15" /></svg>
-      </button>
     </div>
   );
 };

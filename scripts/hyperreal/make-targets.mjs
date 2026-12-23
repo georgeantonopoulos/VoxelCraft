@@ -8,7 +8,9 @@
  *                                                               (also tool-*, thing-*, ui-*, land-*: see EXTRA)
  *
  * One picture at a time, and none once the allowance is nearly at its limit (MOST_USED).
- * The targets are what the renderer is tuned toward. They never ship.
+ * The targets are what the renderer is tuned toward. They never ship,
+ * but for the menus' materials, which cut_ui.py takes from plate-* and ui-*.
+ * One picture costs some 5% of the weekly allowance.
  */
 import { spawn } from 'node:child_process';
 import fs from 'node:fs/promises';
@@ -65,6 +67,9 @@ const EXTRA = {
   'ui-hud': { from: 'meadow', text: SCREEN + 'The view while playing. Work over the attached game picture, making it photoreal. Very little on screen: a slim row of nine small slots at the bottom centre made of worn wood and cord, real miniature items lying in some (stick, stone, flint flake, flint axe, saw, torch), the chosen one raised and lit; a hair-thin compass at the top; one short line about the current goal at the upper left with a small carved mark.' },
   'ui-pause': { from: 'meadow', text: SCREEN + 'The pause menu over the attached game picture, softened and darkened: a tall narrow plank of weathered oak bound with cord at the left with the entries Resume, Sketchbook, Settings, Leave; at the right a worn sheet with sound and picture settings as simple carved sliders.' },
   'ui-craft': { from: null, text: SCREEN + 'The crafting screen: seen from above, a flat mossy stone work surface in soft forest light; a wooden handle lies in the middle with three marked places for parts, flint flakes, stones, sticks and cord lie around it ready to be used, a small handwritten name of what is being made.' },
+  // The menus' two places with nothing on them; cut_ui.py takes the rest out of the ui-* pictures.
+  'plate-title': { from: '../targets/ui-title', text: 'The very same photograph as the attached one, but with nothing of the interface in it: no word GROVE, no wooden signs, no post, no candle, no text. Where they were, only the dark forest, the mossy trunk at the left edge, ferns and mist. Keep everything else exactly as it is.' },
+  'plate-lands': { from: '../targets/ui-lands', text: 'The very same photograph as the attached one, but the top of the stump is empty: no wooden tokens, no cords on them, no text, no logo, no dice, no Begin plank. Keep the candle, the forest behind, moss, ferns, flint, cord and glowing plants at the edges exactly as they are.' },
   'land-ecotone': { from: null, text: PLACE + 'The gradual change from temperate broadleaf forest through scattered trees, shrubs and tall grass into dry open grassland, following soil, slope and water: trees thicker along the stream and in the hollows, thin on the ridge.' },
   'land-valley': { from: null, text: PLACE + 'A river valley shaped by water over a long time: branching side valleys and gullies, spurs, a meandering river with gravel bars, cut banks, terraces and a flood plain, woods on the shaded slopes.' },
   'land-mountain': { from: null, text: PLACE + 'A mountain range beyond foothills: sharp ridges, cirques, scree fans below cliffs, layered rock, tree line, snow in gullies, a lake in the valley.' },

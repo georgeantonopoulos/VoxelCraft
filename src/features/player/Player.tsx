@@ -88,7 +88,7 @@ const CAMERA_PUSH_DIRECTIONS = [
   { x: -0.707, y: 0, z: 0.707 },
   { x: -0.707, y: 0, z: -0.707 },
 ];
-export const Player = ({ position = [16, 32, 16] }: { position?: [number, number, number] }) => {
+export const Player = ({ position = [16, 32, 16], yaw = null }: { position?: [number, number, number]; yaw?: number | null }) => {
   const body = useRef<any>(null);
   const collider = useRef<any>(null);
   const [isLuminaDashing, setIsLuminaDashing] = useState(false);
@@ -125,7 +125,7 @@ export const Player = ({ position = [16, 32, 16] }: { position?: [number, number
   // (The camera kept the title flyover's steep downward look, or with
   // ?autostart whatever it had, so the first frame was often sky or ground.)
   useEffect(() => {
-    camera.rotation.set(-0.08, camera.rotation.y, 0, 'YXZ');
+    camera.rotation.set(-0.08, yaw ?? camera.rotation.y, 0, 'YXZ');
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   useEffect(() => {

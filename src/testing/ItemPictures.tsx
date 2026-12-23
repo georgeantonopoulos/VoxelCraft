@@ -1,0 +1,65 @@
+import React, { useEffect, useRef } from 'react';
+import * as THREE from 'three';
+import { useFrame } from '@react-three/fiber';
+import { ItemStage } from '@ui/grove/ItemStage';
+import { UniversalTool } from '@features/interaction/components/UniversalTool';
+import { ItemType, type CustomTool } from '@/types';
+
+/**
+ * ?debug=items&item=<name>: one item on nothing, posed for the hotbar.
+ * scripts/hyperreal/item-pictures.mjs photographs them into src/assets/items.
+ */
+const S = ItemType.SHARD;
+const tool = (attachments: CustomTool['attachments']): CustomTool => ({ id: 'tool_picture', baseType: ItemType.STICK, attachments });
+
+/** What it is, and how it lies in its place: turned in the picture, then towards the eye. */
+const PICTURES: Record<string, { item: ItemType | CustomTool; roll: number; yaw?: number; pitch?: number }> = {
+  stick: { item: ItemType.STICK, roll: -0.8, yaw: 0.5 },
+  stone: { item: ItemType.STONE, roll: 0.3, yaw: 0.6, pitch: 0.5 },
+  shard: { item: ItemType.SHARD, roll: -0.65, yaw: 3.5, pitch: 0.2 },
+  flora: { item: ItemType.FLORA, roll: 0, yaw: 0.5, pitch: 0.12 },
+  torch: { item: ItemType.TORCH, roll: -0.7 },
+  pickaxe: { item: ItemType.PICKAXE, roll: -0.7, yaw: 0.25 },
+  axe: { item: ItemType.AXE, roll: -0.7, yaw: Math.PI + 0.25 },
+  saw: { item: tool({ edge_1: S, edge_2: S, edge_3: S }), roll: -0.75, yaw: 0.25 },
+  spear: { item: tool({ tip_center: S }), roll: -0.78, yaw: 0.3 },
+  maul: { item: tool({ tip_center: ItemType.STONE }), roll: -0.75, yaw: 0.3 },
+  lamp: { item: tool({ tip_center: ItemType.FLORA }), roll: -0.6, yaw: 0.3 },
+  staff: { item: tool({ side_right: ItemType.STICK }), roll: -0.75, yaw: 0.3 },
+};
+
+/** Fills the frame whatever the item's size, and says when it has been drawn often enough to photograph. */
+const Framed: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const group = useRef<THREE.Group>(null);
+  const frames = useRef(0);
+  useEffect(() => () => { delete document.body.dataset.ready; }, []);
+  useFrame(() => {
+    const g = group.current;
+    if (!g) return;
+    if (++frames.current === 20) {
+      const box = new THREE.Box3().setFromObject(g, true), size = box.getSize(new THREE.Vector3()), mid = box.getCenter(new THREE.Vector3());
+      const k = 1 / Math.max(size.x, size.y);
+      g.scale.setScalar(k);
+      g.position.copy(mid).multiplyScalar(-k);
+    }
+    if (frames.current === 90) document.body.dataset.ready = 'true';
+  });
+  return <group ref={group}>{children}</group>;
+};
+
+export const ItemPictures: React.FC = () => {
+  const p = PICTURES[new URLSearchParams(window.location.search).get('item') ?? 'axe'];
+  if (!p) return null;
+  return (
+    <div style={{ position: 'fixed', inset: 0 }}>
+      <style>{'html, body, #root { background: transparent !important; }'}</style>
+      <ItemStage camera={{ position: [0, 0, 4], fov: 20 }} near={1} far={9} light={1.25} shadow={{ y: -50, size: 0.01 }}>
+        <Framed>
+          <group rotation={[p.pitch ?? 0, 0, 0]}><group rotation={[0, 0, p.roll]}><group rotation={[0, p.yaw ?? 0, 0]}><UniversalTool item={p.item} /></group></group></group>
+        </Framed>
+      </ItemStage>
+    </div>
+  );
+};
+
+export const PICTURE_NAMES = Object.keys(PICTURES);

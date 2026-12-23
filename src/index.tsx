@@ -2,6 +2,7 @@ import React from 'react';
 import ReactDOM from 'react-dom/client';
 import { loadGpuEngine } from '@core/gpu/gpu';
 import './index.css';
+import './ui/menus.css';
 
 // Suppress specific library warnings that are known to be benign
 const originalWarn = console.warn;

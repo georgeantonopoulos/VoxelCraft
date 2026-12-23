@@ -11,7 +11,7 @@ const SelectedName: React.FC<{ name: string; slot: number }> = ({ name, slot }) 
     }, [name, slot]);
     return (
         <div
-            className="grove-text-shadow mb-3 h-6 font-display text-[19px] font-semibold text-parchment transition-opacity duration-500"
+            className="grove-text-shadow mb-3 h-6 font-display text-[20px] font-medium text-parchment transition-opacity duration-500"
             style={{ opacity: visible ? 1 : 0 }}
         >
             {name}
@@ -47,8 +47,8 @@ import { useInventoryStore, InventoryItemId } from '@/state/InventoryStore';
 import { useCraftingStore } from '@/state/CraftingStore';
 import { getItemMetadata } from '@/features/interaction/logic/ItemRegistry';
 import { ItemType } from '@/types';
-import { useHudPresence, presenceStyle } from '@/state/HudPresenceStore';
-import { ItemGlyph } from '@/ui/grove/ItemGlyph';
+import { useHudPresence } from '@/state/HudPresenceStore';
+import { ItemPicture } from '@/ui/grove/ItemPicture';
 
 export const InventoryBar: React.FC = React.memo(() => {
     const inventorySlots = useInventoryStore(state => state.inventorySlots);
@@ -65,6 +65,7 @@ export const InventoryBar: React.FC = React.memo(() => {
     const isCraftingOpen = useCraftingStore(state => state.isOpen);
     const heldForCrafting = useCraftingStore(state => state.draggedItem);
     const hudAwake = useHudPresence(state => state.awake);
+    const paused = useHudPresence(state => !!state.holds.paused) && !isCraftingOpen;
 
     const getCount = (item: InventoryItemId) => {
         if (!item) return 0;
@@ -97,8 +98,8 @@ export const InventoryBar: React.FC = React.memo(() => {
     const inHand = carried ? `${pieceName(carried.kind, carried.notches)}${carried.kind === 'door' ? '' : ` (${placeMode}, R turns)`}` : '';
     const selectedName = carried
         ? (loadCount > 1
-            ? `Carrying ${loadCount} pieces · right click places the ${inHand} · Q sets the load down`
-            : `Carrying a ${inHand} · right click to place · Q to set down`)
+            ? `Carrying ${loadCount} pieces. Right click places the ${inHand}, Q sets the load down`
+            : `Carrying a ${inHand}. Right click places it, Q sets it down`)
         : !selectedItem ? ''
         : (typeof selectedItem === 'string' && selectedItem.startsWith('tool_'))
             ? toolDisplayName(customTools[selectedItem])
@@ -108,9 +109,8 @@ export const InventoryBar: React.FC = React.memo(() => {
         <div className={`absolute bottom-5 left-1/2 flex -translate-x-1/2 flex-col items-center pointer-events-auto transition-all duration-300 ${isCraftingOpen ? 'z-[60] -translate-y-3 scale-110' : 'z-50'}`}>
             <HudNote />
             <SelectedName name={selectedName} slot={selectedSlotIndex} />
-            {/* No tray: a row of hollows strung on a faint vine thread. */}
-            <div className="relative flex items-center gap-1" style={presenceStyle(hudAwake || isCraftingOpen, 0.28)}>
-            <div aria-hidden="true" className="grove-thread pointer-events-none absolute inset-x-2 top-1/2 h-px -translate-y-1/2" />
+            {/* A rack of lashed branches; at rest only what lies in it shows, faintly. */}
+            <div className="grove-rack" data-awake={hudAwake || isCraftingOpen} style={{ visibility: paused ? 'hidden' : undefined }}>
             {inventorySlots.map((item, index) => {
                 const isSelected = index === selectedSlotIndex;
                 const metadata = item ? getItemMetadata(item) : null;
@@ -137,25 +137,13 @@ export const InventoryBar: React.FC = React.memo(() => {
                         data-selected={isCraftingOpen ? heldForCrafting === item && !!item : isSelected}
                         data-empty={!item}
                         title={metadata?.name}
-                        className={`grove-slot relative flex h-[54px] w-[54px] items-center justify-center
+                        className={`grove-slot
               ${isCraftingOpen && !!item && (count > 0 || isCustom) ? 'cursor-grab active:cursor-grabbing' : ''}
             `}
                     >
-                        {item ? (
-                            <ItemGlyph item={item} className="grove-slot-glyph relative h-8 w-8" />
-                        ) : (
-                            <span className="relative h-[3px] w-[3px] rounded-full bg-lichen/35" />
-                        )}
+                        {item && <ItemPicture item={item} className="grove-slot-item" />}
 
-                        {showCount && count > 0 && (
-                            <span className="grove-num grove-text-shadow absolute bottom-1 right-1.5 text-[11px] font-semibold text-parchment/90">
-                                {count}
-                            </span>
-                        )}
-                        <span className={`grove-num grove-text-shadow absolute -top-2.5 text-[9px] transition-opacity duration-500 ${isSelected ? 'text-ember/85' : 'text-lichen/40'}`}
-                            style={{ opacity: hudAwake || isCraftingOpen ? 1 : 0 }}>
-                            {index + 1}
-                        </span>
+                        {showCount && count > 1 && <span className="grove-slot-count grove-num">{count}</span>}
                     </div>
                 );
             })}

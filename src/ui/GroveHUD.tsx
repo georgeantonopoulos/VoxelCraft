@@ -87,27 +87,38 @@ const QuestTracker: React.FC = () => {
   const next = RANKS[rankIdx + 1];
   const rankPct = next ? ((essence - rank.minEssence) / (next.minEssence - rank.minEssence)) * 100 : 100;
 
+  // One line while playing. How to do it shows when it is new, and everything with Tab held.
+  const asked = useHudPresence((s) => !!s.holds.tab);
+  const [fresh, setFresh] = useState(true);
+  // The announcement says how; the line does not repeat it meanwhile.
+  const told = useGroveStore((s) => s.toasts[0]?.notice.kind === 'quest-start');
+  useEffect(() => {
+    setFresh(true);
+    const id = window.setTimeout(() => setFresh(false), 14000);
+    return () => window.clearTimeout(id);
+  }, [progression.questIndex]);
+
   return (
-    <div className="grove-veil grove-text-shadow w-[300px]">
-      <div className="grove-eyebrow">Keeper&apos;s Path</div>
-      <h2 className="mt-0.5 font-display text-[27px] font-semibold leading-[1.05] text-parchment">{quest.title}</h2>
-      <p className="mt-1 font-display text-[16px] font-semibold italic leading-snug text-lichen">{quest.lore}</p>
-      <div className="mt-2.5 flex items-center gap-3">
-        <ProgressPips value={value} goal={goal} />
-        <span className="grove-num text-[12px] text-lichen/90">{value} / {goal}</span>
-      </div>
-      <p className="mt-2 text-[14px] font-medium leading-snug text-parchment">{renderHint(touch && quest.touchHint ? quest.touchHint : quest.hint)}</p>
-
-      <HollowAsks />
-
-      <div className="mt-4 flex items-center gap-2 text-[12px]" title={next ? `${next.minEssence - essence} essence to ${next.title}` : 'Highest rank'}>
-        <span className="font-display text-[16px] font-semibold italic text-ember">{rank.title}</span>
-        <span className="h-[3px] w-16 overflow-hidden rounded-full bg-ember/15">
-          <span className="block h-full rounded-full bg-ember/80 transition-[width] duration-700" style={{ width: `${rankPct}%` }} />
-        </span>
-        <span className="grove-num font-medium text-lumina">{essence}</span>
-        <span className="font-medium text-lichen">essence</span>
-      </div>
+    <div className="grove-text-shadow w-[320px]">
+      <h2 className="flex items-center gap-2.5 font-display text-[21px] font-medium leading-tight text-parchment">
+        <svg viewBox="0 0 24 24" className="h-5 w-5 shrink-0 text-ember" fill="currentColor" aria-hidden="true"><path d="M3.4 21.4 9 15.8C6.6 10.2 10.4 4 20.6 2.8 21.2 12.8 15.4 18.2 9.7 16.5L4.3 22.2Z" /></svg>
+        <span>{quest.title}</span>
+        <span className="grove-num text-[15px] text-lichen/85">{value} of {goal}</span>
+      </h2>
+      {((fresh && !told) || asked) && (
+        <p className="grove-fade-in mt-1.5 pl-[30px] text-[15px] leading-snug text-parchment/90">{renderHint(touch && quest.touchHint ? quest.touchHint : quest.hint)}</p>
+      )}
+      {asked && (
+        <div className="grove-fade-in pl-[30px]">
+          <p className="mt-1.5 font-display text-[15px] italic leading-snug text-lichen/85">{quest.lore}</p>
+          <div className="mt-3 flex items-center gap-2 text-[14px]" title={next ? `${next.minEssence - essence} essence to ${next.title}` : 'Highest rank'}>
+            <span className="font-display text-[16px] text-ember">{rank.title}</span>
+            <span className="h-[3px] w-16 overflow-hidden rounded-full bg-ember/20"><span className="block h-full rounded-full bg-ember/80 transition-[width] duration-700" style={{ width: `${rankPct}%` }} /></span>
+            <span className="grove-num text-lichen/85">{essence} essence</span>
+          </div>
+        </div>
+      )}
+      <div className="pl-[30px]"><HollowAsks /></div>
     </div>
   );
 };
@@ -120,10 +131,10 @@ export const VitalityRing: React.FC = () => {
   const c = 2 * Math.PI * r;
   const pct = Math.max(0, Math.min(1, vitality));
   return (
-    <div className="flex items-center gap-2.5 grove-text-shadow" title={`World vitality · ${restored} hollow${restored === 1 ? '' : 's'} restored`}>
+    <div className="flex items-center gap-2.5 grove-text-shadow" title={`Life in the land: ${restored} hollow${restored === 1 ? '' : 's'} restored`}>
       <div className="text-right leading-tight">
-        <div className="grove-eyebrow">Vitality</div>
-        <div className="text-[11.5px] font-medium text-lichen">{restored} hollow{restored === 1 ? '' : 's'}</div>
+        <div className="font-display text-[15px] text-parchment">The land</div>
+        <div className="text-[13px] text-lichen/85">{restored} hollow{restored === 1 ? '' : 's'} woken</div>
       </div>
       <div className="relative h-11 w-11">
         <svg viewBox="0 0 44 44" className="h-11 w-11 -rotate-90">
@@ -171,6 +182,7 @@ const wrapAngle = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 
 const LuminaCompass: React.FC = () => {
   const compass = useGroveStore((s) => s.compass);
+  const asked = useHudPresence((s) => !!s.holds.tab);
   const markerRef = useRef<HTMLDivElement>(null);
   const cardinalRefs = useRef<Array<HTMLSpanElement | null>>([]);
   const compassRef = useRef(compass);
@@ -200,7 +212,7 @@ const LuminaCompass: React.FC = () => {
     return subscribeThrottled(update);
   }, [compass]);
 
-  const label = compass ? (compass.kind === 'hollow' ? 'Root Hollow' : 'Sacred Grove') : '';
+  const label = compass ? (compass.kind === 'hollow' ? 'Hollow oak' : 'Sacred grove') : '';
   const dist = compass
     ? (compass.distance < 1000 ? `${Math.round(compass.distance)} m` : `${(compass.distance / 1000).toFixed(1)} km`)
     : '';
@@ -229,9 +241,11 @@ const LuminaCompass: React.FC = () => {
           </div>
         )}
       </div>
-      <div className="mt-0.5 text-[11px] font-medium tracking-[0.2em] text-lumina uppercase">
-        {compass ? <>Lumina Sense · {label} · <span className="grove-num tracking-normal">{dist}</span></> : <span className="text-lichen/55">The Lumina is silent here</span>}
-      </div>
+      {(asked || (compass && compass.distance < 60)) && (
+        <div className="grove-fade-in mt-0.5 font-display text-[15px] text-lumina">
+          {compass ? <>{label}, <span className="grove-num">{dist}</span></> : <span className="text-lichen/70">No sleeping oak near here</span>}
+        </div>
+      )}
     </div>
   );
 };
@@ -262,7 +276,7 @@ const ToastItem: React.FC<{ toast: GroveToast }> = ({ toast }) => {
       eyebrow = 'A new path'; title = n.title; detail = renderHint(touchMode && n.touchHint ? n.touchHint : n.hint); tone = '#a4f2e4';
       break;
     case 'rank-up':
-      eyebrow = 'You are now'; title = n.title; detail = `Keeper's Stride +${Math.round(STRIDE_PER_RANK * 100)}% · The Grove remembers your name`; tone = '#f2cf7c';
+      eyebrow = 'You are now'; title = n.title; detail = `Keeper's Stride +${Math.round(STRIDE_PER_RANK * 100)}%. The Grove remembers your name`; tone = '#f2cf7c';
       break;
     case 'discovery':
       eyebrow = n.detail; title = n.title; detail = ''; tone = '#d7dcb6';
@@ -282,7 +296,7 @@ const ToastItem: React.FC<{ toast: GroveToast }> = ({ toast }) => {
       <div className="grove-eyebrow" style={{ color: tone }}>{eyebrow}</div>
       <div className="mt-0.5 font-display text-[30px] font-semibold leading-tight text-parchment">{title}</div>
       <VineRule className="my-1 opacity-90" width={150} />
-      {detail && <div className="text-[14px] font-medium text-parchment/90">{detail}</div>}
+      {detail && <div className="text-[16px] text-parchment/95">{detail}</div>}
     </div>
   );
 };
@@ -306,13 +320,13 @@ const ToastStack: React.FC = () => {
 
 const CONTROL_ROWS: Array<[string[], string]> = [
   [['W', 'A', 'S', 'D'], 'Walk'],
-  [['Space'], 'Jump · double-tap to fly'],
+  [['Space'], 'Jump (twice to fly)'],
   [['Shift'], 'Run'],
   [['Z'], 'Crouch'],
   [['Shift'], 'Descend when flying or swimming'],
-  [['Left click'], 'Dig · chop · saw · strike'],
-  [['Right click'], 'Place · throw · use'],
-  [['Q'], 'Gather · take up or set down a log'],
+  [['Left click'], 'Dig, chop, saw or strike'],
+  [['Right click'], 'Place, throw or use'],
+  [['Q'], 'Gather; lift or set down a log'],
   [['R'], 'Turn a carried log (or scroll)'],
   [['J'], 'Building sketches'],
   [['B'], 'Book of the Grove'],
@@ -349,39 +363,40 @@ const ControlsHelp: React.FC = () => {
 
   if (!open) {
     return (
-      <div className="grove-text-shadow text-[12px] text-lichen/60">
+      <div className="grove-text-shadow text-[14px] text-lichen/70">
         <span className="grove-key">H</span> controls
       </div>
     );
   }
 
   return (
-    <div className="grove-text-shadow text-[12.5px]">
+    <div className="grove-text-shadow text-[15px]">
       <div className="grove-eyebrow mb-1.5 text-right">Controls</div>
       {CONTROL_ROWS.map(([keys, action]) => (
-        <div key={action} className="flex items-center justify-end gap-3 leading-[25px]">
+        <div key={action} className="flex items-center justify-end gap-3 leading-[28px]">
           <span className="text-right font-medium text-parchment">{action}</span>
           <span className="min-w-[88px] whitespace-nowrap text-right">{keys.map((k) => <span key={k} className="grove-key">{k}</span>)}</span>
         </div>
       ))}
-      <div className="mt-1.5 text-right text-[11px] text-lichen/75"><span className="grove-key">H</span> to hide</div>
+      <div className="mt-1.5 text-right text-[13.5px] text-lichen/75"><span className="grove-key">H</span> to hide</div>
     </div>
   );
 };
 
 export const GroveHUD: React.FC<{ showControls?: boolean }> = ({ showControls = true }) => {
   const awake = useHudPresence((s) => s.awake);
+  const paused = useHudPresence((s) => !!s.holds.paused);
   return (
     <>
-      <div className="absolute left-7 top-6" style={presenceStyle(awake, 0)}>
+      <div className="absolute left-7 top-6" style={presenceStyle(awake && !paused, 0)}>
         <QuestTracker />
       </div>
-      <div className="absolute left-1/2 top-3 -translate-x-1/2" style={presenceStyle(awake, 0.5)}>
+      <div className="absolute left-1/2 top-3 -translate-x-1/2" style={presenceStyle(awake && !paused, paused ? 0 : 0.5)}>
         <LuminaCompass />
       </div>
       <ToastStack />
       {showControls && (
-        <div className="absolute bottom-6 right-6 max-w-[320px]" style={presenceStyle(awake, 0)}>
+        <div className="absolute bottom-6 right-6 max-w-[360px]" style={presenceStyle(awake && !paused, 0)}>
           <ControlsHelp />
         </div>
       )}

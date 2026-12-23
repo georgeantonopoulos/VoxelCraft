@@ -48,12 +48,12 @@ const benchHint = (id: string) => {
   const f = frameOf(piece);
   const p = new THREE.Vector3(...piece.position);
   if (piece.kind === 'plank' && isUpright(f)) {
-    if (benchLegPairNear(all, p, 3.1)) note('Bench legs set · now lay a plank across them');
+    if (benchLegPairNear(all, p, 3.1)) note('Bench legs set. Now lay a plank across them');
     else if (!all.some((o) => o.id !== id && o.kind === 'plank' && isUpright(frameOf(o)) && Math.hypot(o.position[0] - p.x, o.position[2] - p.z) < 1.8)) {
-      note('A bench leg · set a second standing plank beside it');
+      note('A bench leg. Set a second standing plank beside it');
     }
   } else if ((piece.kind ?? 'log') === 'log' && !isUpright(f) && piece.length <= SAWHORSE_MAX_LENGTH && logPairNear(all, p, 3.1)) {
-    note('Two sawhorses · lay a plank flat across them for a bench');
+    note('Two sawhorses. Lay a plank flat across them for a bench');
   }
 };
 
@@ -105,7 +105,7 @@ export const BuildPreview: React.FC<{ benches: Bench[] }> = ({ benches }) => {
           rotation: [p.rotation.x, p.rotation.y, p.rotation.z, p.rotation.w],
         });
         logs.release(id);
-        window.dispatchEvent(new CustomEvent('vc-hud-note', { detail: { text: 'Nothing holds it there · it falls' } }));
+        window.dispatchEvent(new CustomEvent('vc-hud-note', { detail: { text: 'Nothing holds it there, so it falls' } }));
         return;
       }
       logs.updateLog(id, {

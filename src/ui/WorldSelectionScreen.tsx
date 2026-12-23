@@ -1,76 +1,56 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { audioManager } from '@core/audio/AudioManager';
 import { WorldType } from '@features/terrain/logic/BiomeManager';
 import { WorldSeed } from '@core/WorldSeed';
 import { forgetWorld, listWorlds, playedAgo, worldNameFor, type SavedWorld } from '@state/savedWorlds';
 import { peekGroveProgress } from '@state/GroveStore';
+import { useSettingsStore } from '@/state/SettingsStore';
 import { RANKS, rankIndexFor } from '@features/grove/questLine';
-import logo from '@assets/images/thegrove_logo.jpg';
-import { FireflyField, GroveLogo, RealmGlyph, RealmGlyphKind, VineRule } from '@ui/grove/GroveOrnaments';
+import { FireflyField } from '@ui/grove/GroveOrnaments';
+import { Paper, Place, Sign, knock, menuKeys } from '@ui/grove/Carved';
+import logo from '@assets/ui/logo.webp';
+import grove from '@assets/ui/land-DEFAULT.webp';
+import sky from '@assets/ui/land-SKY_ISLANDS.webp';
+import frozen from '@assets/ui/land-FROZEN.webp';
+import lush from '@assets/ui/land-LUSH.webp';
+import chaos from '@assets/ui/land-CHAOS.webp';
 
 interface WorldSelectionScreenProps {
   onSelect: (type: WorldType, seed: number) => void;
 }
 
-interface RealmOption {
-  type: WorldType;
-  name: string;
-  line: string;
-  glyph: RealmGlyphKind;
-  tint: string;
-}
-
-const REALMS: RealmOption[] = [
-  { type: WorldType.DEFAULT, name: 'The Grove', glyph: 'grove', tint: '#9dbd62',
-    line: 'Temperate valleys, old forests and quiet rivers. Where the Lumina began.' },
-  { type: WorldType.SKY_ISLANDS, name: 'Sky Archipelago', glyph: 'sky', tint: '#9fd3e6',
-    line: 'Islands adrift above an endless haze. Mind the edges.' },
-  { type: WorldType.FROZEN, name: 'Frozen Wastes', glyph: 'frozen', tint: '#cfe0ea',
-    line: 'An eternal winter. The Lumina sleeps inside the ice.' },
-  { type: WorldType.LUSH, name: 'Lush Jungle', glyph: 'lush', tint: '#6fbf73',
-    line: 'Dense, humid canopy and towering trees, loud with life.' },
-  { type: WorldType.CHAOS, name: 'Chaos Realm', glyph: 'chaos', tint: '#c7a3e6',
-    line: 'A fractured land where the old laws of nature no longer hold.' },
+/** In the order they lie on the stump: the first land in the middle. */
+const LANDS: { type: WorldType; name: string; line: string; token: string }[] = [
+  { type: WorldType.SKY_ISLANDS, name: 'Sky Archipelago', token: sky, line: 'Islands adrift above an endless haze. Mind the edges.' },
+  { type: WorldType.FROZEN, name: 'Frozen Wastes', token: frozen, line: 'Winter that never ends. Something still glows inside the ice.' },
+  { type: WorldType.DEFAULT, name: 'The Grove', token: grove, line: 'Mild valleys, old forests and quiet rivers.' },
+  { type: WorldType.LUSH, name: 'Lush Jungle', token: lush, line: 'Towering trees and wet air, loud with life.' },
+  { type: WorldType.CHAOS, name: 'Chaos Realm', token: chaos, line: 'A broken land that keeps its own rules.' },
 ];
 
-const realmName = (type: WorldType) => REALMS.find((r) => r.type === type)?.name ?? 'Unknown land';
+const landOf = (type: WorldType) => LANDS.find((l) => l.type === type) ?? LANDS[2];
 
-const worldSummary = (w: SavedWorld): string => {
-  const parts = [realmName(w.type)];
+const summary = (w: SavedWorld): string => {
   const progress = peekGroveProgress(w.seed);
-  if (progress) {
-    parts.push(RANKS[rankIndexFor(progress.essence)].title);
-    if (progress.hollowsRestored > 0) {
-      parts.push(`${progress.hollowsRestored} hollow${progress.hollowsRestored === 1 ? '' : 's'} restored`);
-    }
-  }
-  return parts.join(' · ');
+  const rank = progress ? `, ${RANKS[rankIndexFor(progress.essence)].title}` : '';
+  const woken = progress?.hollowsRestored ? `, ${progress.hollowsRestored} hollow${progress.hollowsRestored === 1 ? '' : 's'} woken` : '';
+  return `${landOf(w.type).name}${rank}${woken}`;
 };
 
+type View = 'title' | 'lands' | 'saved';
+
 /**
- * Title screen: the key art over a night backdrop, Continue for the last world,
- * the other saved worlds (terrain edits, Keeper progress and builds are saved
- * per world), or a new world.
+ * The title: a clearing at first light with the choices on a signpost. New
+ * lands are chosen on the top of a stump, saved ones from a sheet of paper.
+ * Terrain edits, progress and builds are saved per world.
  */
 export const WorldSelectionScreen: React.FC<WorldSelectionScreenProps> = ({ onSelect }) => {
   const [worlds, setWorlds] = useState<SavedWorld[]>(() => listWorlds());
-  const lastWorld = worlds[0] ?? null;
-  const others = worlds.slice(1);
-  const [confirming, setConfirming] = useState<string | null>(null);
-  const letGo = useCallback((w: SavedWorld) => {
-    void forgetWorld(w.type, w.seed);
-    setWorlds((list) => list.filter((x) => !(x.type === w.type && x.seed === w.seed)));
-    setConfirming(null);
-  }, []);
-
-  const [choosing, setChoosing] = useState(!lastWorld);
-  useEffect(() => { if (!lastWorld) setChoosing(true); }, [lastWorld]);
-  const [selected, setSelected] = useState<WorldType>(WorldType.DEFAULT);
-  const [hovered, setHovered] = useState<WorldType | null>(null);
-  const [seedInput, setSeedInput] = useState<string>(() => String(WorldSeed.fromURLOrRandom()));
-  const [editingSeed, setEditingSeed] = useState(false);
-
-  const parsedSeed = parseInt(seedInput, 10) || 1337;
+  const last = worlds[0] ?? null;
+  const [view, setView] = useState<View>('title');
+  const first = useRef<HTMLDivElement>(null);
+  const settingsOpen = useSettingsStore((s) => s.isSettingsOpen);
+  const toggleSettings = useSettingsStore((s) => s.toggleSettings);
 
   // A night glade plays behind the title (it starts on the first click or key,
   // as browsers require); the world's own ambience takes over in game.
@@ -83,180 +63,129 @@ export const WorldSelectionScreen: React.FC<WorldSelectionScreenProps> = ({ onSe
     window.dispatchEvent(new CustomEvent('vc-music-cue', { detail: { kind: 'quest-start' } }));
     onSelect(type, seed);
   }, [onSelect]);
-  const shown = REALMS.find((r) => r.type === (hovered ?? selected)) ?? REALMS[0];
 
-  const reroll = useCallback(() => setSeedInput(String(WorldSeed.generateRandom())), []);
-
-  const continueLabel = useMemo(() => (lastWorld ? worldSummary(lastWorld) : ''), [lastWorld]);
-  const existing = worlds.find((w) => w.type === selected && w.seed === parsedSeed);
+  // The first entry is chosen from the start, so Enter works at once; Escape goes back.
+  useEffect(() => {
+    first.current?.querySelector<HTMLElement>('[data-first]')?.focus({ preventScroll: true });
+    if (view === 'title') return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !useSettingsStore.getState().isSettingsOpen) setView('title'); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [view]);
 
   return (
-    <div className="absolute inset-0 z-50 overflow-y-auto overflow-x-hidden bg-night text-parchment select-none">
-      {/* Night backdrop */}
-      <div
-        className="pointer-events-none fixed inset-0"
-        style={{
-          background:
-            'radial-gradient(ellipse 70% 55% at 50% 38%, rgba(38, 58, 44, 0.55), rgba(7, 11, 10, 0) 70%),' +
-            'radial-gradient(ellipse 90% 60% at 50% 110%, rgba(20, 34, 30, 0.9), rgba(7, 11, 10, 0) 70%),' +
-            '#070b0a',
-        }}
-      />
-      <div className="grove-mist pointer-events-none fixed inset-0" />
-      <FireflyField count={70} className="fixed" />
+    <div ref={first} className="absolute inset-0 z-50 select-none overflow-hidden bg-night text-parchment">
+      <Place key={view === 'lands' ? 'stump' : 'forest'} where={view === 'lands' ? 'stump' : 'forest'} dim={view === 'saved'} />
+      <FireflyField count={view === 'lands' ? 10 : 26} />
 
-      <div className="relative flex min-h-full flex-col items-center justify-center px-6 py-6">
-        {/* The logo gives way to the height the rest needs, so Continue and the
-            other worlds fit on a laptop screen without scrolling. */}
-        <div style={{ width: `max(340px, min(860px, 94vw, calc((100svh - ${!choosing && others.length > 0 ? 600 : 420}px) * 2.4)))` }}>
-          <GroveLogo src={logo} />
-        </div>
-
-        <p className="grove-rise -mt-2 max-w-[560px] text-center font-display text-[19px] italic leading-snug text-parchment/75" style={{ animationDelay: '250ms' }}>
-          The Lumina that once joined every land is fading.
-          Follow its light to the sleeping Root Hollows and wake them.
-        </p>
-
-        <VineRule className="grove-rise my-6" width={220} />
-
-        {!choosing && lastWorld ? (
-          <div className="grove-rise flex flex-col items-center gap-4" style={{ animationDelay: '450ms' }}>
-            <button
-              className="grove-button px-14 py-3.5 text-[22px]"
-              onClick={() => enter(lastWorld.type, lastWorld.seed)}
-            >
-              Continue
-            </button>
-            <div className="-mt-1 text-center">
-              <div className="font-display text-[19px] italic text-parchment/85">{lastWorld.name}</div>
-              <div className="text-[13px] tracking-wide text-lichen/80">
-                {continueLabel}
-                <span className="text-lichen/55"> · {playedAgo(lastWorld.lastPlayed)}</span>
-              </div>
-            </div>
-
-            {others.length > 0 && (
-              <div className="mt-3 flex w-[min(460px,90vw)] flex-col items-stretch">
-                <div className="grove-eyebrow mb-2 text-center">Other worlds</div>
-                <div className="grove-scroll flex max-h-[180px] flex-col overflow-y-auto">
-                  {others.map((w) => {
-                    const id = `${w.type}:${w.seed}`;
-                    const asking = confirming === id;
-                    return (
-                      <div key={id} className="group flex items-center gap-3 border-t border-lichen/10 py-2 first:border-t-0">
-                        {asking ? (
-                          <>
-                            <span className="flex-1 text-[13.5px] text-parchment/80">
-                              Let <span className="font-display text-[16px] italic">{w.name}</span> go? Its hollows and builds are lost.
-                            </span>
-                            <button className="grove-button-quiet px-3 py-1 text-[12.5px]" onClick={() => letGo(w)}>Let go</button>
-                            <button className="grove-button-quiet px-3 py-1 text-[12.5px]" onClick={() => setConfirming(null)}>Keep</button>
-                          </>
-                        ) : (
-                          <>
-                            <button className="flex flex-1 flex-col items-start rounded px-1 text-left" onClick={() => enter(w.type, w.seed)}>
-                              <span className="font-display text-[18px] leading-tight text-parchment/85 transition-colors group-hover:text-parchment">{w.name}</span>
-                              <span className="text-[12.5px] tracking-wide text-lichen/60">
-                                {worldSummary(w)} · {playedAgo(w.lastPlayed)}
-                              </span>
-                            </button>
-                            <button
-                              className="rounded-full p-1.5 text-lichen/30 opacity-0 transition-opacity hover:text-parchment focus:opacity-100 group-hover:opacity-100"
-                              onClick={() => setConfirming(id)}
-                              title="Let this world go"
-                              aria-label={`Let ${w.name} go`}
-                            >
-                              <svg viewBox="0 0 20 20" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round">
-                                <path d="M5.5 5.5 L14.5 14.5 M14.5 5.5 L5.5 14.5" />
-                              </svg>
-                            </button>
-                          </>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
+      {view === 'title' && (
+        <div className="menu-title grove-fade-in">
+          <h1 style={{ opacity: settingsOpen ? 0 : 1 }}><img src={logo} alt="Grove" draggable={false} /></h1>
+          <nav aria-label="Main menu" onKeyDown={menuKeys} style={{ visibility: settingsOpen ? 'hidden' : undefined }}>
+            {last && (
+              <Sign data-first cut="sign-1" note={`${last.name}, ${playedAgo(last.lastPlayed)}`} onClick={() => enter(last.type, last.seed)}>Continue</Sign>
             )}
+            <Sign data-first={last ? undefined : true} cut="sign-2" onClick={() => setView('lands')}>New land</Sign>
+            {worlds.length > 1 && <Sign cut="sign-3" onClick={() => setView('saved')}>Your lands</Sign>}
+            <Sign cut={worlds.length > 1 ? 'sign-1' : 'sign-3'} onClick={toggleSettings}>Settings</Sign>
+          </nav>
+        </div>
+      )}
 
-            <button className="grove-button-quiet mt-2 px-6 py-1.5 text-[13px]" onClick={() => setChoosing(true)}>
-              Begin a new world
-            </button>
-          </div>
-        ) : (
-          <div className="grove-rise flex w-full max-w-[780px] flex-col items-center" style={{ animationDelay: '450ms' }}>
-            <div className="grove-eyebrow mb-4">Choose a land</div>
+      {view === 'lands' && <Lands worlds={worlds} onEnter={enter} onBack={() => setView('title')} />}
 
-            <div className="flex flex-wrap justify-center gap-2 sm:gap-3" onMouseLeave={() => setHovered(null)}>
-              {REALMS.map((realm) => {
-                const on = realm.type === selected;
-                return (
-                  <button
-                    key={realm.type}
-                    onClick={() => setSelected(realm.type)}
-                    onMouseEnter={() => setHovered(realm.type)}
-                    onFocus={() => setHovered(realm.type)}
-                    className="group relative flex w-[128px] flex-col items-center gap-2 rounded-xl px-2 pb-3 pt-4 transition-all duration-300"
-                    style={{
-                      color: on ? realm.tint : 'rgba(215, 220, 182, 0.62)',
-                      background: on ? 'rgba(241, 234, 211, 0.06)' : 'transparent',
-                      boxShadow: on ? `inset 0 0 0 1px ${realm.tint}55, 0 0 30px ${realm.tint}22` : 'inset 0 0 0 1px rgba(215,220,182,0.08)',
-                    }}
-                  >
-                    <RealmGlyph kind={realm.glyph} className="h-9 w-9 transition-transform duration-300 group-hover:-translate-y-0.5" />
-                    <span className={`font-display text-[17px] font-semibold leading-tight ${on ? 'text-parchment' : 'text-lichen/80 group-hover:text-parchment'}`}>
-                      {realm.name}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
+      {view === 'saved' && (
+        <Saved worlds={worlds} onEnter={enter} onBack={() => setView('title')} onForget={(w) => {
+          void forgetWorld(w.type, w.seed);
+          const left = worlds.filter((x) => x !== w);
+          setWorlds(left);
+          if (left.length < 2) setView('title');
+        }} />
+      )}
+    </div>
+  );
+};
 
-            <p className="mt-4 h-6 text-center font-display text-[17px] italic text-lichen/75">{shown.line}</p>
-
-            <div className="mt-4 flex items-center gap-2 text-[13px] text-lichen/55">
-              <span className="tracking-wide">Seed</span>
-              {editingSeed ? (
-                <input
-                  autoFocus
-                  value={seedInput}
-                  onChange={(e) => setSeedInput(e.target.value.replace(/[^0-9]/g, '').slice(0, 10))}
-                  onBlur={() => setEditingSeed(false)}
-                  onKeyDown={(e) => { if (e.key === 'Enter') setEditingSeed(false); }}
-                  className="grove-input grove-num w-32 px-2 py-0.5 text-center text-[13px]"
-                  aria-label="World seed"
-                />
-              ) : (
-                <button onClick={() => setEditingSeed(true)} className="grove-num rounded px-1.5 py-0.5 text-lichen/80 underline decoration-lichen/25 underline-offset-4 hover:text-parchment" title="Type a seed">
-                  {parsedSeed}
-                </button>
-              )}
-              <button onClick={reroll} className="rounded-full px-2 py-0.5 text-lichen/60 hover:text-parchment" title="Roll a new seed" aria-label="Roll a new seed">
-                <svg viewBox="0 0 20 20" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round">
-                  <path d="M16 7 A6.5 6.5 0 1 0 16.5 12" />
-                  <path d="M16.5 3.5 V7.5 H12.5" />
-                </svg>
-              </button>
-            </div>
-
-            <div className="mt-6 flex items-center gap-4">
-              {lastWorld && (
-                <button className="grove-button-quiet px-5 py-2 text-[13px]" onClick={() => setChoosing(false)}>
-                  Back
-                </button>
-              )}
-              <button className="grove-button px-14 py-3.5 text-[20px]" onClick={() => enter(selected, parsedSeed)}>
-                {existing ? 'Continue' : 'Begin'}
-              </button>
-            </div>
-            <p className="mt-3 h-5 text-center text-[12.5px] tracking-wide text-lichen/55">
-              {existing
-                ? <>You have walked this land before: <span className="font-display text-[15px] italic text-parchment/70">{existing.name}</span></>
-                : <>It will be called <span className="font-display text-[15px] italic text-parchment/70">{worldNameFor(parsedSeed)}</span></>}
-            </p>
-          </div>
-        )}
+const Lands: React.FC<{ worlds: SavedWorld[]; onEnter: (type: WorldType, seed: number) => void; onBack: () => void }> = ({ worlds, onEnter, onBack }) => {
+  const [chosen, setChosen] = useState<WorldType>(WorldType.DEFAULT);
+  const [seedText, setSeedText] = useState(() => String(WorldSeed.fromURLOrRandom()));
+  const seed = parseInt(seedText, 10) || 1337;
+  const land = landOf(chosen);
+  const existing = worlds.find((w) => w.type === chosen && w.seed === seed);
+  return (
+    <form className="menu-lands grove-fade-in" onSubmit={(e) => { e.preventDefault(); onEnter(chosen, seed); }}>
+      <h2>Choose a land</h2>
+      <div className="menu-tokens" role="radiogroup" aria-label="Land" onKeyDown={(e) => {
+        const step = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
+        if (!step) return;
+        e.preventDefault();
+        const next = (LANDS.indexOf(land) + step + LANDS.length) % LANDS.length;
+        setChosen(LANDS[next].type);
+        (e.currentTarget.children[next] as HTMLElement).focus();
+      }}>
+        {LANDS.map((l) => (
+          <button key={l.type} type="button" role="radio" aria-checked={l.type === chosen} aria-label={l.name} tabIndex={l.type === chosen ? 0 : -1}
+            data-first={l.type === WorldType.DEFAULT || undefined}
+            className="menu-token" onClick={() => { knock(); setChosen(l.type); }} onDoubleClick={() => onEnter(l.type, seed)}>
+            <img src={l.token} alt="" draggable={false} />
+          </button>
+        ))}
       </div>
+      <div className="menu-land-words" aria-live="polite">
+        <div key={land.type} className="grove-fade-in" style={{ animationDuration: '350ms' }}>
+          <h3>{land.name}</h3>
+          <p>{land.line}</p>
+        </div>
+        <div className="menu-seed">
+          <label htmlFor="land-seed">Seed</label>
+          <input id="land-seed" inputMode="numeric" autoComplete="off" value={seedText}
+            onChange={(e) => setSeedText(e.target.value.replace(/[^0-9]/g, '').slice(0, 10))} onFocus={(e) => e.target.select()} />
+          <button type="button" onClick={() => { knock(); setSeedText(String(WorldSeed.generateRandom())); }} title="Another seed" aria-label="Another seed">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" aria-hidden="true">
+              <path d="M12 2.8 20 7v9.6L12 21.2 4 16.6V7Z M4 7l8 4.6L20 7 M12 11.6v9.6" />
+              <path d="M12 6.9v.2 M8 13.2v.2 M8 16.6v.2 M16 15v.2" strokeWidth="2" strokeLinecap="round" />
+            </svg>
+          </button>
+        </div>
+        <p className="menu-land-name">{existing ? <>You have been here before: {existing.name}</> : <>It will be called {worldNameFor(seed)}</>}</p>
+      </div>
+      <Sign cut="board" type="submit" className="menu-begin">{existing ? 'Continue' : 'Begin'}</Sign>
+      <button type="button" className="menu-back" onClick={() => { knock(); onBack(); }}>Back</button>
+    </form>
+  );
+};
+
+const Saved: React.FC<{ worlds: SavedWorld[]; onEnter: (type: WorldType, seed: number) => void; onForget: (w: SavedWorld) => void; onBack: () => void }> = ({ worlds, onEnter, onForget, onBack }) => {
+  const [asking, setAsking] = useState<SavedWorld | null>(null);
+  return (
+    <div className="menu-saved grove-fade-in">
+      <Paper>
+        <h2>Your lands</h2>
+        <ul>
+          {worlds.map((w, i) => (
+            <li key={`${w.type}:${w.seed}`}>
+              {asking === w ? (
+                <>
+                  <span className="menu-saved-ask">Let {w.name} go? Everything built there is lost.</span>
+                  <button type="button" className="paper-button" onClick={() => { setAsking(null); onForget(w); }}>Let go</button>
+                  <button type="button" className="paper-button" autoFocus onClick={() => setAsking(null)}>Keep</button>
+                </>
+              ) : (
+                <>
+                  <button type="button" data-first={i === 0 || undefined} className="menu-saved-land" onClick={() => { knock(); onEnter(w.type, w.seed); }}>
+                    <img src={landOf(w.type).token} alt="" />
+                    <span><b>{w.name}</b><small>{summary(w)}. {playedAgo(w.lastPlayed)}</small></span>
+                  </button>
+                  <button type="button" className="paper-cross" onClick={() => setAsking(w)} title="Let this land go" aria-label={`Let ${w.name} go`}>
+                    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round"><path d="M5 5.6 14.6 15 M15 5 5.4 14.6" /></svg>
+                  </button>
+                </>
+              )}
+            </li>
+          ))}
+        </ul>
+        <button type="button" className="paper-button" onClick={onBack}>Back</button>
+      </Paper>
     </div>
   );
 };

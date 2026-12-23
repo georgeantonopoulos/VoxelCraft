@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState, useCallback } from 'react';
 import * as THREE from 'three';
 import { ItemStage } from '@ui/grove/ItemStage';
+import { Paper, Place, Sign } from '@ui/grove/Carved';
 import { useCarpentryStore } from '@/state/CarpentryStore';
 import { useLogStore, type LogData, type NotchFormation } from '@/state/LogStore';
 import { useMaterialsStore } from '@/state/MaterialsStore';
@@ -171,7 +172,7 @@ export const CarpentryInterface: React.FC = () => {
   const takeBack = () => {
     if (!piece) return;
     if (!useLogStore.getState().pickUp(piece.id)) {
-      window.dispatchEvent(new CustomEvent('vc-hud-note', { detail: { text: 'Your arms are full · set the load down first' } }));
+      window.dispatchEvent(new CustomEvent('vc-hud-note', { detail: { text: 'Your arms are full. Set the load down first' } }));
       return;
     }
     close();
@@ -183,7 +184,7 @@ export const CarpentryInterface: React.FC = () => {
   const needRow = (label: string, ok: boolean, detail?: string) => (
     <div className="flex items-baseline gap-3 text-[14px]">
       <span className="h-1.5 w-1.5 translate-y-[-1px] rotate-45 rounded-[1px]" style={{ background: ok ? '#9dbd62' : '#b4745f' }} />
-      <span className={ok ? 'text-parchment/90' : 'text-[#e0a58f]'}>{label}</span>
+      <span className={ok ? 'text-parchment/90' : 'text-[#8c2f1c]'}>{label}</span>
       {detail && <span className="grove-num ml-auto text-lichen/70">{detail}</span>}
     </div>
   );
@@ -192,13 +193,7 @@ export const CarpentryInterface: React.FC = () => {
 
   return (
     <div className="absolute inset-0 z-[55] pointer-events-none">
-      <div className="absolute inset-0" style={{ background: 'radial-gradient(ellipse 60% 60% at 50% 50%, rgba(7,11,10,0.4), rgba(7,11,10,0.85))', backdropFilter: 'blur(3px)' }} />
-
-      <div className="absolute top-10 left-0 right-0 text-center">
-        <div className="grove-eyebrow">The workbench</div>
-        <h2 className="grove-text-shadow mt-1 font-display text-[42px] font-semibold leading-none text-parchment">Shape the {pieceName(piece.kind, piece.notches)}</h2>
-        <p className="mt-2 font-display text-[17px] italic text-lichen/70">{describe(piece)} · choose what comes off the bench</p>
-      </div>
+      <Place where="stump" />
 
       <div className="absolute inset-0 pointer-events-auto">
         <ItemStage camera={{ position: [0, 0.9, 4.6], fov: 40 }} near={1.6} far={7} spin={0.25} shadow={{ y: -1.1, size: 4 }}>
@@ -207,8 +202,9 @@ export const CarpentryInterface: React.FC = () => {
       </div>
 
       {/* Cuts */}
-      <div className="grove-panel absolute left-8 top-1/2 w-[270px] -translate-y-1/2 px-3 py-3 pointer-events-auto">
-        <div className="grove-eyebrow mb-2 px-2">Cuts</div>
+      <Paper plain className="work-note left-6 w-[340px]">
+        <h2>Shape the {pieceName(piece.kind, piece.notches)}</h2>
+        <p className="mb-3 mt-1 text-[15px] text-lichen">{describe(piece)}</p>
         <div className="flex flex-col gap-1">
           {cuts.map((c) => {
             const why = missingFor(c, piece, tools, { copper, hinges }, { formation, pieces: c.lengths ? Number(c.lengths[0]?.id ?? 1) : undefined });
@@ -226,19 +222,19 @@ export const CarpentryInterface: React.FC = () => {
             );
           })}
         </div>
-      </div>
+      </Paper>
 
       {/* Details */}
-      <div className="grove-panel absolute right-8 top-1/2 w-[320px] -translate-y-1/2 px-5 py-4 pointer-events-auto">
-        <p className="font-display text-[24px] font-semibold leading-tight text-parchment">{cut.title}</p>
-        <p className="mt-1 text-[14px] leading-snug text-lichen/80">{cut.blurb}</p>
+      <Paper plain className="work-note right-6 w-[380px]">
+        <h2>{cut.title}</h2>
+        <p className="mt-1 text-[16px] leading-snug">{cut.blurb}</p>
 
         {cut.formations && (
           <div className="mt-4">
             <div className="grove-eyebrow mb-1.5">Notches</div>
             <div className="grid grid-cols-3 gap-1.5">
               {cut.formations.map((f) => (
-                <button key={f.id} onClick={() => setFormation(f.id)} data-on={formation === f.id} className="grove-choice rounded-lg px-1 py-1.5 text-[12px] font-medium leading-tight">
+                <button key={f.id} onClick={() => setFormation(f.id)} data-on={formation === f.id} className="grove-choice rounded-lg px-1 py-1.5 text-[14px] font-medium leading-tight">
                   {f.label}
                 </button>
               ))}
@@ -250,7 +246,7 @@ export const CarpentryInterface: React.FC = () => {
             <div className="grove-eyebrow mb-1.5">Lengths</div>
             <div className="flex flex-col gap-1.5">
               {cut.lengths.map((l) => (
-                <button key={l.id} onClick={() => setPieces(Number(l.id))} data-on={effOpts.pieces === Number(l.id)} className="grove-choice rounded-lg px-3 py-1.5 text-left text-[13px] font-medium">
+                <button key={l.id} onClick={() => setPieces(Number(l.id))} data-on={effOpts.pieces === Number(l.id)} className="grove-choice rounded-lg px-3 py-1.5 text-left text-[15px] font-medium">
                   {l.label}
                 </button>
               ))}
@@ -261,9 +257,9 @@ export const CarpentryInterface: React.FC = () => {
         <div className="mt-4 border-t border-lichen/15 pt-3">
           <div className="grove-eyebrow mb-1.5">Comes off the bench</div>
           {counts.size === 0 && result?.materials.hinges ? (
-            <p className="text-[14px] text-parchment/90">A pair of hinges, into your pouch</p>
+            <p className="text-[16px]">A pair of hinges, into your pouch</p>
           ) : (
-            [...counts].map(([label, k]) => <p key={label} className="text-[14px] text-parchment/90">{k} × {label}</p>)
+            [...counts].map(([label, k]) => <p key={label} className="text-[16px]">{k} × {label}</p>)
           )}
         </div>
 
@@ -276,16 +272,16 @@ export const CarpentryInterface: React.FC = () => {
           {need.minLength ? needRow(`At least ${need.minLength.toFixed(1)} m long`, piece.length >= need.minLength - 1e-6) : null}
           {!need.axe && !needsSawFor(cut, effOpts) && !need.copper && !need.hinges && needRow('Your hands', true)}
         </div>
-        {missing && <p className="mt-3 font-display text-[15px] italic text-[#e0a58f]">{missing}</p>}
-        <p className="mt-3 text-[12px] text-lichen/55">Pouch: {copper} copper · {hinges} {hinges === 1 ? 'pair' : 'pairs'} of hinges</p>
-      </div>
+        {missing && <p className="mt-3 font-display text-[15px] italic text-[#8c2f1c]">{missing}</p>}
+        <p className="mt-3 text-[14px] text-lichen">Pouch: {copper} copper, {hinges} {hinges === 1 ? 'pair' : 'pairs'} of hinges</p>
+      </Paper>
 
-      <div className="absolute bottom-[132px] left-0 right-0 flex justify-center gap-4 pointer-events-auto">
-        <button onClick={close} className="grove-button-quiet px-6 py-2.5 text-[14px]">Leave it on the bench</button>
-        <button onClick={takeBack} className="grove-button-quiet px-6 py-2.5 text-[14px]">Take it back</button>
-        <button onClick={doCut} disabled={!!missing} className="grove-button px-10 py-2.5 text-[18px]">
+      <div className="work-actions work-actions-between">
+        <button type="button" onClick={close} className="menu-back">Leave it on the bench</button>
+        <button type="button" onClick={takeBack} className="menu-back">Take it back</button>
+        <Sign onClick={doCut} disabled={!!missing}>
           {cut.id === 'apart' ? 'Take apart' : cut.id === 'hinges' ? 'Carve' : 'Cut'}
-        </button>
+        </Sign>
       </div>
     </div>
   );

@@ -88,7 +88,7 @@ const Box: React.FC<{ v: View; c: V3; size: V3; shade?: string }> = ({ v, c, siz
 };
 
 const Label: React.FC<{ x: number; y: number; children: React.ReactNode; anchor?: 'start' | 'middle' | 'end' }> = ({ x, y, children, anchor = 'start' }) => (
-  <text x={x} y={y} textAnchor={anchor} fontSize={12} fontStyle="italic" fill={INK} fontFamily="Cormorant Garamond, serif">{children}</text>
+  <text x={x} y={y} textAnchor={anchor} fontSize={12} fontStyle="italic" fill={INK} fontFamily="Alegreya, serif">{children}</text>
 );
 
 const Tick: React.FC<{ x: number; y: number; ok: boolean }> = ({ x, y, ok }) => (ok
@@ -238,7 +238,7 @@ export const Sketchbook: React.FC = () => {
   return (
     <WornPage onClose={() => setOpen(false)}>
         <div className="flex items-baseline justify-between">
-          <div className="font-display text-[13px] italic tracking-wide opacity-70">Sketches for building · {page + 1} of {PAGES.length}</div>
+          <div className="font-display text-[13px] italic tracking-wide opacity-70">Sketches for building, {page + 1} of {PAGES.length}</div>
           <button className="font-display text-[13px] italic opacity-70 hover:opacity-100" onClick={() => setOpen(false)}>close <K>J</K></button>
         </div>
         <h2 className="mt-1 font-display text-[30px] font-semibold italic leading-tight">{p.title}</h2>

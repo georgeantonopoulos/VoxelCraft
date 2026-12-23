@@ -29,53 +29,6 @@ export const VineRule: React.FC<{ className?: string; width?: number }> = ({ cla
   </svg>
 );
 
-export type RealmGlyphKind = 'grove' | 'sky' | 'frozen' | 'lush' | 'chaos';
-
-/** Line-drawn glyph for each world type. */
-export const RealmGlyph: React.FC<{ kind: RealmGlyphKind; className?: string }> = ({ kind, className = '' }) => {
-  const common = { stroke: 'currentColor', strokeWidth: 1.3, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const, fill: 'none' };
-  return (
-    <svg className={className} viewBox="0 0 32 32" aria-hidden="true">
-      {kind === 'grove' && (
-        <g {...common}>
-          <path d="M16 28 V14" />
-          <path d="M16 18 C11 17, 8 13, 9 8 C13 8, 16 11, 16 16" />
-          <path d="M16 15 C20 14, 23 10, 23 5 C19 5, 16 8, 16 13" />
-          <path d="M10 28 C13 26, 19 26, 22 28" />
-        </g>
-      )}
-      {kind === 'sky' && (
-        <g {...common}>
-          <path d="M6 14 H26 L22 18 L19 24 L16 20 L12 22 L10 18 Z" />
-          <path d="M14 14 V9 M14 9 C12 8, 11 6, 12 4 C14 5, 15 7, 14 9" />
-          <path d="M4 8 H9 M22 7 H28" opacity="0.6" />
-        </g>
-      )}
-      {kind === 'frozen' && (
-        <g {...common}>
-          <path d="M16 4 V28 M5.6 10 L26.4 22 M26.4 10 L5.6 22" />
-          <path d="M13 6 L16 9 L19 6 M13 26 L16 23 L19 26" />
-          <path d="M6 13.5 L10 12.5 L8.5 8.8 M26 18.5 L22 19.5 L23.5 23.2" />
-        </g>
-      )}
-      {kind === 'lush' && (
-        <g {...common}>
-          <path d="M8 28 C8 18, 12 10, 24 5" />
-          <path d="M10 21 C6 20, 4 17, 4 14 M12 16 C9 13, 9 10, 10 8 M15 12 C15 9, 17 7, 19 6" />
-          <path d="M11 22 C15 23, 18 22, 20 19 M13 17 C17 17, 20 15, 22 12 M17 12 C20 11, 23 9, 25 9" />
-        </g>
-      )}
-      {kind === 'chaos' && (
-        <g {...common}>
-          <path d="M16 16 C16 13, 19 12, 20.5 14 C22.5 17, 19.5 21, 15.5 20.5 C10.5 20, 9.5 13.5, 13 10.5 C17.5 6.5, 25 9, 25.5 15.5 C26 23, 17 27.5, 10.5 24 C3.5 20, 4.5 9, 11 5.5" />
-          <circle cx="24" cy="25" r="1" fill="currentColor" />
-          <circle cx="6" cy="27" r="0.8" fill="currentColor" />
-        </g>
-      )}
-    </svg>
-  );
-};
-
 interface Firefly {
   x: number; y: number;
   vx: number; vy: number;
@@ -185,36 +138,3 @@ export const FireflyField: React.FC<{ count?: number; className?: string }> = ({
 
   return <canvas ref={canvasRef} className={`pointer-events-none absolute inset-0 h-full w-full ${className}`} aria-hidden="true" />;
 };
-
-/**
- * The key-art logo, cropped to the lettering. Its near-black background is
- * turned into transparency by an SVG filter (alpha from luminance, with gain),
- * so it sits cleanly over any backdrop. A screen blend only worked over the
- * title's black page: over the loading flyover it showed a dark box, because
- * the overlay's own layer isolated the blend from the canvas behind it.
- */
-export const GroveLogo: React.FC<{ src: string; className?: string }> = ({ src, className = '' }) => (
-  <div className={`relative aspect-[2.3/1] w-full select-none ${className}`}>
-    <svg width="0" height="0" className="absolute" aria-hidden="true">
-      <filter id="grove-logo-alpha" colorInterpolationFilters="sRGB">
-        {/* RGB kept (slightly lifted); A = 3.2 * luma - 0.3 (clamped). */}
-        <feColorMatrix
-          type="matrix"
-          values={'1.08 0 0 0 0  0 1.08 0 0 0  0 0 1.08 0 0  0.68 2.29 0.23 0 -0.3'}
-        />
-      </filter>
-    </svg>
-    <img
-      src={src}
-      alt="The Grove"
-      draggable={false}
-      className="grove-fade-in absolute inset-0 h-full w-full object-cover"
-      style={{
-        objectPosition: '50% 47%',
-        filter: 'url(#grove-logo-alpha)',
-        WebkitMaskImage: 'radial-gradient(ellipse 60% 50% at 50% 50%, #000 62%, transparent 96%)',
-        maskImage: 'radial-gradient(ellipse 60% 50% at 50% 50%, #000 62%, transparent 96%)',
-      }}
-    />
-  </div>
-);

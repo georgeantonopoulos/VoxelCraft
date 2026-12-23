@@ -103,7 +103,7 @@ export function useItemPickup({
             window.dispatchEvent(new CustomEvent('vc-hud-note', { detail: { text: `Carrying ${loadSummary(st.carried.map((c) => st.logs[c]))}` } }));
           }
         } else {
-          window.dispatchEvent(new CustomEvent('vc-hud-note', { detail: { text: 'Your arms are full · Q at open ground sets the load down' } }));
+          window.dispatchEvent(new CustomEvent('vc-hud-note', { detail: { text: 'Your arms are full. Q at open ground sets the load down' } }));
         }
         return;
       }
