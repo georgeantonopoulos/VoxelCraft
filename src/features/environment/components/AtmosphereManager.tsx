@@ -10,6 +10,7 @@ import { sharedUniforms } from '@core/graphics/SharedUniforms';
 import { canopyAt } from '@features/environment/logic/canopy';
 import { airBlock } from '@core/render/airBlock';
 import { SUN_ILLUMINANCE, skyRadiance, sunTransmittance } from '@core/render/atmosphereModel';
+import { shaderMaterial } from '@core/render/materials';
 import { SKY_LOOKUP_GLSL, SkyRenderer, type SkyState } from '@core/render/skyRenderer';
 
 /**
@@ -152,6 +153,10 @@ export const AtmosphereManager: React.FC<AtmosphereProps> = ({ sunDirection, sun
     uStars: { value: 0 }, uTime: { value: 0 }, uOpen: { value: 1 },
   }), [sky, state]);
 
+  const domeMaterial = useMemo(() => shaderMaterial({
+    side: THREE.BackSide, depthWrite: false, fog: false, toneMapped: false, uniforms: domeUniforms, vertexShader: SKY_VERTEX, fragmentShader: SKY_FRAGMENT,
+  }), [domeUniforms]);
+
   const work = useMemo(() => ({
     offset: new THREE.Vector3(), forward: new THREE.Vector3(), centre: new THREE.Vector3(), dir: new THREE.Vector3(),
     right: new THREE.Vector3(), up: new THREE.Vector3(), a: new THREE.Color(), b: new THREE.Color(),
@@ -237,13 +242,13 @@ export const AtmosphereManager: React.FC<AtmosphereProps> = ({ sunDirection, sun
       sharedUniforms.uSkyTop.value.copy(state.ambientTop);
       sharedUniforms.uSkyBottom.value.copy(side);
       if (scene.fog) scene.fog.color.copy(side).multiplyScalar(1 - undergroundBlend * 0.97);
-      if (old) sky.updateAir(state);
+      sky.updateAir(state);
     }
 
     // --- Clouds and the light of the whole sky ---
     state.cover = THREE.MathUtils.lerp(0.26, 0.97, overcast);
     state.rain = Math.max(rain, overcast * 0.6);
-    if (!old) { /* clouds and sky light: not ported yet */ } else if (!w.started || jumped || Math.abs(state.cover - w.lastCover) > 0.2) {
+    if (!w.started || jumped || Math.abs(state.cover - w.lastCover) > 0.2) {
       sky.rebuildClouds(state);
       w.lastCover = state.cover;
       w.lastEnv = -Infinity;
@@ -251,7 +256,7 @@ export const AtmosphereManager: React.FC<AtmosphereProps> = ({ sunDirection, sun
       sky.stepClouds(state, Math.min(delta, 0.1));
       w.lastCover += (state.cover - w.lastCover) * 0.02;
     }
-    if (old && (t - w.lastEnv > 2.5 || t < w.lastEnv)) {
+    if (t - w.lastEnv > 2.5 || t < w.lastEnv) {
       w.lastEnv = t;
       scene.environment = sky.updateEnvironment(state);
     }
@@ -361,7 +366,7 @@ export const AtmosphereManager: React.FC<AtmosphereProps> = ({ sunDirection, sun
       {targets.map((o, i) => <primitive key={i} object={o} />)}
       <mesh frustumCulled={false} renderOrder={1000}>
         <icosahedronGeometry args={[1, 4]} />
-        <shaderMaterial side={THREE.BackSide} depthWrite={false} fog={false} toneMapped={false} uniforms={domeUniforms} vertexShader={SKY_VERTEX} fragmentShader={SKY_FRAGMENT} />
+        <primitive object={domeMaterial} attach="material" />
       </mesh>
     </>
   );

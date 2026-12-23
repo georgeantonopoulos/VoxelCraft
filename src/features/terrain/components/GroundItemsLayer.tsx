@@ -190,6 +190,7 @@ const GroundItemBatch: React.FC<{
   useLayoutEffect(() => {
     if (!meshRef.current) return;
     const interleaved = new THREE.InstancedInterleavedBuffer(data, 7);
+    instGeo.instanceCount = data.length / 7;
     instGeo.setAttribute('aInstancePos', new THREE.InterleavedBufferAttribute(interleaved, 3, 0));
     instGeo.setAttribute('aInstanceNormal', new THREE.InterleavedBufferAttribute(interleaved, 3, 3));
     instGeo.setAttribute('aSeed', new THREE.InterleavedBufferAttribute(interleaved, 1, 6));

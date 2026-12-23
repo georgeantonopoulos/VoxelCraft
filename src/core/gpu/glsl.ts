@@ -2,6 +2,8 @@ import * as THREE from 'three/webgpu';
 import * as TSL from 'three/tsl';
 import GLSLDecoder from 'three/addons/transpiler/GLSLDecoder.js';
 import TSLEncoder from 'three/addons/transpiler/TSLEncoder.js';
+import { addBraces } from './braces';
+import * as AST from 'three/addons/transpiler/AST.js';
 import Linker from 'three/addons/transpiler/Linker.js';
 
 /**
@@ -10,8 +12,8 @@ import Linker from 'three/addons/transpiler/Linker.js';
  * WGSL (WebGPU) or GLSL (its WebGL 2 fallback).
  *
  * Rules for GLSL that has to pass through here:
- *  - `main` may not `return` early (use if/else); other functions may.
- *  - A function that returns early may not read varyings or take samplers.
+ *  - A function that reads varyings or takes samplers is written out in place:
+ *    it may return early, but not from inside a loop.
  *  - No `#include`; conditions may use defined(), numbers and names.
  */
 
@@ -100,14 +102,48 @@ const visit = (node: Nd, see: (n: AstNode) => void): void => {
   for (const key of Object.keys(node)) if (key !== 'parent' && key !== 'linker') visit(node[key], see);
 };
 
+/** Does this statement return on every path? */
+const returns = (s: AstNode): boolean => {
+  if (s.isReturn) return true;
+  if (!s.isConditional) return false;
+  let c: AstNode = s;
+  for (;;) {
+    if (!c.body.some(returns)) return false;
+    if (!c.elseConditional) return false;
+    c = c.elseConditional;
+    if (!c.cond) return c.body.some(returns);
+  }
+};
+
+const mentionsReturn = (s: AstNode): boolean => { let yes = false; visit(s, (n) => { yes ||= !!n.isReturn; }); return yes; };
+
+/** Early returns as nested if/else, for functions that have no body of their own to leave. */
+const nestReturns = (body: AstNode[]): AstNode[] => {
+  for (let i = 0; i < body.length; i++) {
+    const s = body[i];
+    if ((s.isFor || s.isWhile) && mentionsReturn(s)) throw new Error('GLSL bridge: return inside a loop of a function that is written out in place');
+    if (!s.isConditional || !mentionsReturn(s)) continue;
+    const rest = body.slice(i + 1);
+    for (let c: AstNode = s; ; c = c.elseConditional) {
+      c.body = nestReturns(c.body.some(returns) ? c.body : [...c.body, ...rest]);
+      if (!c.cond) break;
+      if (!c.elseConditional) { if (rest.length) { c.elseConditional = new (AST as Nd).Conditional(null, nestReturns(rest)); c.elseConditional.parent = c; } break; }
+    }
+    return body.slice(0, i + 1);
+  }
+  return body;
+};
+
 const LOOKUPS: Record<string, string> = { texture: '$tex', texture2D: '$tex', texture3D: '$tex', textureLod: '$lod', texelFetch: '$fetch', textureGrad: '$grad' };
 
 class Encoder extends (TSLEncoder as unknown as { new(): Nd }) {
   emitVariables(node: AstNode, isRoot = true): string {
     const parts: string[] = [];
+    const global = node.parent?.isProgram === true; // constants: a variable could not be seen from every function
     for (let n: AstNode | null = node; n; n = n.next) {
       let value: string;
-      if (n.value) value = `$var( '${n.type}', ${this.emitExpression(n.value)} )`;
+      if (global && n.value) value = `$const( '${n.type}', ${this.emitExpression(n.value)} )`;
+      else if (n.value) value = `$var( '${n.type}', ${this.emitExpression(n.value)} )`;
       else value = n.getProgram().structTypes.has(n.type) ? `${n.type}().toVar()` : `$var( '${n.type}' )`;
       parts.push(`${n.name} = ${value}`);
     }
@@ -115,6 +151,7 @@ class Encoder extends (TSLEncoder as unknown as { new(): Nd }) {
   }
 
   emitExpression(node: AstNode, output: Nd = null): string {
+    if (node.isReturn && node.nested) return node.value ? `$ret.assign( ${this.emitExpression(node.value)} )` : '0';
     if (node.isFunctionCall && LOOKUPS[node.name]) return `${LOOKUPS[node.name]}( ${node.params.map((p: AstNode) => this.emitExpression(p)).join(', ')} )`;
     return super.emitExpression(node, output);
   }
@@ -122,12 +159,22 @@ class Encoder extends (TSLEncoder as unknown as { new(): Nd }) {
   emitFunction(node: AstNode): string {
     // Written-back parameters are the caller's own variables.
     for (const p of node.params) if (p.qualifier === 'out' || p.qualifier === 'inout') p.linker.assignments.length = 0;
-    return super.emitFunction(node);
+    // Written out in place: three.js only needs to know what comes back ('void' makes a call a statement).
+    const typed = (js: string) => (node.layout === false ? `${js.slice(0, js.lastIndexOf('}') + 1)}, '${node.type}' );\n` : js);
+    if (node.layout !== false || !node.body.some((s: AstNode) => !s.isReturn && mentionsReturn(s))) return typed(super.emitFunction(node));
+    node.body = nestReturns(node.body);
+    visit(node.body, (n) => { if (n.isReturn) n.nested = true; });
+    const js = typed(super.emitFunction(node));
+    if (node.type === 'void') return js;
+    const open = js.indexOf('=> {') + 4, close = js.lastIndexOf('}');
+    return `${js.slice(0, open)}\nconst $ret = $var( '${node.type}' );${js.slice(open, close)}\nreturn $ret;\n${js.slice(close)}`;
   }
 }
 
 const toTsl = (code: string, inline: Set<string>): { js: string; functions: string[] } => {
-  const ast: AstNode = new (GLSLDecoder as unknown as { new(): Nd })().parse(code);
+  const decoder: Nd = new (GLSLDecoder as unknown as { new(): Nd })();
+  decoder.keywords.length = 0; // its own stand-ins for gl_ names: ours are in the scope
+  const ast: AstNode = decoder.parse(code);
   new (Linker as unknown as { new(): Nd })().process(ast);
   const functions = ast.body.filter((s: AstNode) => s.isFunctionDeclaration) as AstNode[];
   const reads = new Map(functions.map((f) => {
@@ -161,6 +208,7 @@ const HELPERS: Scope = {
   $lod: (t: Nd, p: Nd, level: Nd) => at(t, p).level(level),
   $grad: (t: Nd, p: Nd, x: Nd, y: Nd) => at(t, p).grad(x, y),
   $fetch: (t: Nd, p: Nd, level: Nd) => (isArray(t) ? t.load(p.xy).depth(p.z) : t.load(p)).level(level),
+  $const: (type: string, value: Nd) => (maker(type) ? maker(type)(value) : value),
   $var: (type: string, value?: Nd) => {
     const make = maker(type);
     if (value === undefined) return make().toVar();
@@ -192,12 +240,13 @@ const uniformNode = (name: string, type: string, count: number, uniforms: Unifor
     return node.onObjectUpdate((frame: Nd) => now(frame) ?? empty);
   }
   if (count > 0) return TSL.uniformArray(given.value as never[], type);
-  const node: Nd = TSL.uniform(given.value as never, type as never);
+  const colour = (given.value as { isColor?: boolean } | null)?.isColor === true; // read as r, g, b instead of x, y, z
+  const node: Nd = TSL.uniform(given.value as never, (colour ? 'color' : type) as never);
   return node.onObjectUpdate(now);
 };
 
 const builtIns = (): Scope => ({
-  position: TSL.positionGeometry, normal: TSL.normalGeometry,
+  position: TSL.positionGeometry, normal: TSL.normalGeometry, uv: TSL.uv(),
   modelMatrix: TSL.modelWorldMatrix, viewMatrix: TSL.cameraViewMatrix, projectionMatrix: TSL.cameraProjectionMatrix,
   modelViewMatrix: TSL.modelViewMatrix, normalMatrix: TSL.modelNormalMatrix, cameraPosition: TSL.cameraPosition,
   gl_FragCoord: TSL.vec4(TSL.screenCoordinate.xy, 0, TSL.float(1).div(TSL.positionView.z.negate())),
@@ -232,10 +281,11 @@ export const buildGlsl = (source: string, stage: Stage, uniforms: Uniforms, defi
   for (const name of Object.keys(scope)) if (name.startsWith('csm_') || scope[name]?.stageOnly) stageOnly.add(name);
   const hookText = hooks.map(([name, value]) => `${HOOKS[name]} ${name}_hook() { return ${value}; }`).join('\n');
   hooks.forEach(([name]) => stageOnly.add(`${name}_hook`));
-  const { js, functions } = toTsl(`${declared.code}\n${hookText}\n`, stageOnly);
+  const { js, functions } = toTsl(addBraces(`${declared.code}\n${hookText}\n`), stageOnly);
   const all: Scope = { ...(TSL as Scope), ...HELPERS, ...scope };
   const own = new Set(functions);
   const names = [...new Set(js.match(/[$A-Za-z_][$\w]*/g) ?? [])].filter((n) => n in all && !own.has(n));
+  if (import.meta.env.DEV) ((window as unknown as { __glsl?: string[] }).__glsl ??= []).push(js); // for reading what came out
   let run: (...a: Nd[]) => Record<string, (...args: Nd[]) => Nd>;
   try {
     run = new Function(...names, `${js}\nreturn { ${functions.join(', ')} };`) as typeof run;

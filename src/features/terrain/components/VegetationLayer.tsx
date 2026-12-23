@@ -262,6 +262,7 @@ const VegetationBatch: React.FC<{
   useLayoutEffect(() => {
     if (!meshRef.current) return;
     const interleaved = new THREE.InstancedInterleavedBuffer(batch.positions, 6);
+    geometry.instanceCount = batch.positions.length / 6;
     geometry.setAttribute('aInstancePos', new THREE.InterleavedBufferAttribute(interleaved, 3, 0));
     geometry.setAttribute('aInstanceNormal', new THREE.InterleavedBufferAttribute(interleaved, 3, 3));
     if (meshRef.current) {

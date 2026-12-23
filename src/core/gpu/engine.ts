@@ -1,5 +1,11 @@
 import * as THREE from 'three/webgpu';
 import { GPU_FORCE_WEBGL } from './gpu';
+import { TextMaterial, type TextOptions } from './textMaterial';
+
+export const createText = (options: TextOptions): TextMaterial => new TextMaterial(options);
+
+/** Turns a drawn sky into light for rough and smooth surfaces. */
+export const createSkyLight = (renderer: unknown): THREE.PMREMGenerator => new THREE.PMREMGenerator(renderer as THREE.Renderer);
 
 /** Everything the game needs from the new renderer, in one lazily loaded module. */
 export const createRenderer = async (canvas: HTMLCanvasElement): Promise<THREE.WebGPURenderer> => {

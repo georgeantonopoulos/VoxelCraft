@@ -1,5 +1,6 @@
 import { gpuEngine } from '@core/gpu/gpu';
 import * as THREE from 'three';
+import { FULLSCREEN_VERTEX, shaderMaterial, type UniformMaterial } from './materials';
 import { ATMOSPHERE_GLSL, SUN_ILLUMINANCE } from './atmosphereModel';
 
 /**
@@ -15,11 +16,6 @@ import { ATMOSPHERE_GLSL, SUN_ILLUMINANCE } from './atmosphereModel';
 const CLOUD_SIZE = 1024;
 const CLOUD_STRIPS = 48;
 const NOISE_SIZE = 64;
-
-const FULLSCREEN_VERTEX = /* glsl */ `
-  varying vec2 vUv;
-  void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }
-`;
 
 /** Lookups shared by the dome, the environment map and the water. */
 export const SKY_LOOKUP_GLSL = /* glsl */ `
@@ -259,21 +255,21 @@ export class SkyRenderer {
   private readonly lut = halfFloatTarget(256, 192, THREE.RepeatWrapping);
   private readonly clouds = [halfFloatTarget(CLOUD_SIZE, CLOUD_SIZE), halfFloatTarget(CLOUD_SIZE, CLOUD_SIZE), halfFloatTarget(CLOUD_SIZE, CLOUD_SIZE)];
   private readonly equirect = halfFloatTarget(512, 256, THREE.RepeatWrapping);
-  private readonly noise = new THREE.WebGL3DRenderTarget(NOISE_SIZE, NOISE_SIZE, NOISE_SIZE, { depthBuffer: false });
-  private readonly pmrem: THREE.PMREMGenerator | null;
+  private readonly noise = new (gpuEngine() ? THREE.RenderTarget3D : THREE.WebGL3DRenderTarget)(NOISE_SIZE, NOISE_SIZE, NOISE_SIZE, { depthBuffer: false });
+  private readonly pmrem: Pick<THREE.PMREMGenerator, 'fromEquirectangular' | 'dispose'>;
   private envTarget: THREE.WebGLCubeRenderTarget | null = null;
   private readonly scene = new THREE.Scene();
   private readonly camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   private readonly quad: THREE.Mesh;
-  private readonly lutMat: THREE.ShaderMaterial;
-  private readonly cloudMat: THREE.ShaderMaterial;
-  private readonly envMat: THREE.ShaderMaterial;
+  private readonly lutMat: UniformMaterial;
+  private readonly cloudMat: UniformMaterial;
+  private readonly envMat: UniformMaterial;
   private building = 0;
   private strip = 0;
   private readonly wind = new THREE.Vector2(13, 5);
 
   constructor(private readonly renderer: THREE.WebGLRenderer) {
-    const make = (fragmentShader: string, uniforms: Record<string, THREE.IUniform>) => new THREE.ShaderMaterial({
+    const make = (fragmentShader: string, uniforms: Record<string, THREE.IUniform>) => shaderMaterial({
       vertexShader: FULLSCREEN_VERTEX, fragmentShader, uniforms, depthTest: false, depthWrite: false, toneMapped: false,
     });
     this.lutMat = make(LUT_FRAGMENT, {
@@ -287,7 +283,7 @@ export class SkyRenderer {
     this.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.lutMat);
     this.quad.frustumCulled = false;
     this.scene.add(this.quad);
-    this.pmrem = gpuEngine() ? null : new THREE.PMREMGenerator(renderer);
+    this.pmrem = (gpuEngine()?.createSkyLight(renderer) as unknown as THREE.PMREMGenerator) ?? new THREE.PMREMGenerator(renderer);
     this.uniforms.uSkyLut.value = this.lut.texture;
     this.uniforms.uCloudA.value = this.clouds[0].texture;
     this.uniforms.uCloudB.value = this.clouds[1].texture;
@@ -296,11 +292,11 @@ export class SkyRenderer {
   }
 
   private buildNoise(): void {
-    const t = this.noise.texture;
+    const t = this.noise.texture as THREE.Data3DTexture;
     t.wrapS = t.wrapT = t.wrapR = THREE.RepeatWrapping;
     t.minFilter = t.magFilter = THREE.LinearFilter;
     const slice = { value: 0 };
-    const mat = new THREE.ShaderMaterial({ vertexShader: FULLSCREEN_VERTEX, fragmentShader: NOISE_FRAGMENT, uniforms: { uSlice: slice }, depthTest: false, depthWrite: false });
+    const mat = shaderMaterial({ vertexShader: FULLSCREEN_VERTEX, fragmentShader: NOISE_FRAGMENT, uniforms: { uSlice: slice }, depthTest: false, depthWrite: false });
     for (let z = 0; z < NOISE_SIZE; z++) {
       slice.value = (z + 0.5) / NOISE_SIZE;
       this.pass(mat, this.noise, z);
@@ -308,7 +304,7 @@ export class SkyRenderer {
     mat.dispose();
   }
 
-  private pass(material: THREE.ShaderMaterial, target: THREE.WebGLRenderTarget, layer = 0): void {
+  private pass(material: UniformMaterial, target: THREE.RenderTarget, layer = 0): void {
     const r = this.renderer;
     const prev = r.getRenderTarget();
     const autoClear = r.autoClear;
@@ -316,7 +312,7 @@ export class SkyRenderer {
     r.autoClear = false;
     r.shadowMap.autoUpdate = false;
     this.quad.material = material;
-    r.setRenderTarget(target, layer);
+    r.setRenderTarget(target as THREE.WebGLRenderTarget, layer);
     r.render(this.scene, this.camera);
     r.setRenderTarget(prev);
     r.autoClear = autoClear;
@@ -380,7 +376,7 @@ export class SkyRenderer {
     this.envMat.uniforms.uGround.value.copy(s.ground);
     this.pass(this.envMat, this.equirect);
     this.equirect.texture.mapping = THREE.EquirectangularReflectionMapping;
-    this.envTarget = this.pmrem!.fromEquirectangular(this.equirect.texture, this.envTarget);
+    this.envTarget = this.pmrem.fromEquirectangular(this.equirect.texture, this.envTarget);
     return this.envTarget.texture;
   }
 
@@ -388,7 +384,7 @@ export class SkyRenderer {
     [this.lut, ...this.clouds, this.equirect, this.noise].forEach((t) => t.dispose());
     [this.lutMat, this.cloudMat, this.envMat].forEach((m) => m.dispose());
     this.envTarget?.dispose();
-    this.pmrem?.dispose();
+    this.pmrem.dispose();
     this.quad.geometry.dispose();
   }
 }
