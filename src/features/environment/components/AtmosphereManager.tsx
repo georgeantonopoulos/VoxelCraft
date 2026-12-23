@@ -1,3 +1,4 @@
+import { waterWaves } from '@core/render/waterWaves';
 import React, { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { useFrame, useThree } from '@react-three/fiber';
@@ -298,6 +299,7 @@ export const AtmosphereManager: React.FC<AtmosphereProps> = ({ sunDirection, sun
         if (i === 0) {
           light.color.copy(state.keyColor);
           light.intensity = cloudDim * sunIntensityMul * (1 - underwaterBlend * 0.5);
+          sharedUniforms.uKeyLight.value.copy(state.keyColor).multiplyScalar(cloudDim * sunIntensityMul);
         }
         const shadow = light.shadow;
         shadow.autoUpdate = false;
@@ -324,6 +326,7 @@ export const AtmosphereManager: React.FC<AtmosphereProps> = ({ sunDirection, sun
     }
     airBlock.eye.set(camera.position.x, camera.position.y, camera.position.z, airBlock.eye.w);
     airBlock.upload(gl);
+    waterWaves.update(gl, t);
     w.frame++;
     frameProfiler.end('atmosphere');
   });

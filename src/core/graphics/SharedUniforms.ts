@@ -54,6 +54,8 @@ export const sharedUniforms = {
     // Sky dome gradient (SkyDomeRefLink), so water can reflect the real sky.
     uSkyTop: { value: new THREE.Color('#87CEEB') },
     uSkyBottom: { value: new THREE.Color('#bcd4de') },
+    /** Light of the sun (or moon) on a surface facing it, clouds included (AtmosphereManager). */
+    uKeyLight: { value: new THREE.Color(1, 1, 1) },
     // Last tree struck (TreeLayer shudders the tree whose base is here).
     uTreeHitPos: { value: new THREE.Vector3(0, -9999, 0) },
     uTreeHitTime: { value: -100 },

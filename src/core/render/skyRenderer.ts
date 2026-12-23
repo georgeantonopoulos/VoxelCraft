@@ -245,13 +245,16 @@ const halfFloatTarget = (w: number, h: number, wrapS: THREE.Wrapping = THREE.Cla
   return rt;
 };
 
+/** The sky as it is now, for SKY_LOOKUP_GLSL. One object for every reader (dome, light, water). */
+export const skyUniforms = {
+  uSkyLut: { value: null as THREE.Texture | null },
+  uCloudA: { value: null as THREE.Texture | null },
+  uCloudB: { value: null as THREE.Texture | null },
+  uCloudMix: { value: 0 },
+};
+
 export class SkyRenderer {
-  readonly uniforms = {
-    uSkyLut: { value: null as THREE.Texture | null },
-    uCloudA: { value: null as THREE.Texture | null },
-    uCloudB: { value: null as THREE.Texture | null },
-    uCloudMix: { value: 0 },
-  };
+  readonly uniforms = skyUniforms;
   private readonly lut = halfFloatTarget(256, 192, THREE.RepeatWrapping);
   private readonly clouds = [halfFloatTarget(CLOUD_SIZE, CLOUD_SIZE), halfFloatTarget(CLOUD_SIZE, CLOUD_SIZE), halfFloatTarget(CLOUD_SIZE, CLOUD_SIZE)];
   private readonly equirect = halfFloatTarget(512, 256, THREE.RepeatWrapping);

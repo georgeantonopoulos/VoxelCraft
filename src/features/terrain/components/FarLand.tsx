@@ -7,6 +7,7 @@ import { WATER_LEVEL } from '@/constants';
 import { AIR_BLOCK_GLSL } from '@core/render/airBlock';
 import { sharedUniforms } from '@core/graphics/SharedUniforms';
 import { createFarTreeGeometry, createFarTreeMaterials, getFarTreeSheet, type FarTreeMaterials } from '@features/flora/trees/farTrees';
+import { createFarWaterMaterial } from '../materials/WaterMaterial';
 import type { WorldType } from '../logic/BiomeManager';
 import { FAR_TILE, type FarTile } from '../logic/farLand';
 import { GROUND_ATLAS_GLSL, groundAtlas } from '../logic/groundAtlas';
@@ -30,26 +31,21 @@ const VERTEX = /* glsl */ `
   varying vec3 vAt;
   varying vec3 vUp;
   varying float vBiomeId;
-  varying float vBed;
   void main() {
     vTint = aTint;
     vBiomeId = aBiome;
-    vBed = position.y;
     vUp = normal;
-    // Land under the sea is drawn as the sea.
-    vAt = vec3(position.x, max(position.y, ${WATER_LEVEL.toFixed(2)}), position.z);
+    vAt = position;
     csm_Position = vAt;
   }
 `;
 
 const FRAGMENT = /* glsl */ `
   uniform float uRain;
-  uniform float uTime;
   varying vec4 vTint;
   varying vec3 vAt;
   varying vec3 vUp;
   varying float vBiomeId;
-  varying float vBed;
   ${AIR_BLOCK_GLSL}
   ${GROUND_ATLAS_GLSL}
   ${MEADOW_TINT_GLSL}
@@ -65,28 +61,26 @@ const FRAGMENT = /* glsl */ `
     vec3 N = normalize(vUp);
     float a = texture(uMeadowMap, vAt.xz / 61.0).g;
     float b = texture(uMeadowMap, vAt.xz / 410.0 + 0.3).r;
-    if (vBed < ${WATER_LEVEL.toFixed(2)}) {
-      // Far water: sky in it, bed showing through at the edge.
-      float depth = ${WATER_LEVEL.toFixed(2)} - vBed;
-      vec3 bed = vTint.rgb * exp(-depth * vec3(1.3, 0.55, 0.45));
-      vec2 w = vec2(texture(uMeadowMap, vAt.xz / 37.0 + uTime * 0.004).g, texture(uMeadowMap, vAt.zx / 29.0 - uTime * 0.005).b) - 0.5;
-      csm_DiffuseColor = vec4(mix(vec3(0.010, 0.030, 0.034), bed * 0.6, exp(-depth * 0.7)), 1.0);
-      csm_Roughness = 0.12 + 0.18 * smoothstep(100.0, 900.0, dist);
-      csm_FragNormal = normalize((viewMatrix * vec4(normalize(vec3(w.x * 0.12, 1.0, w.y * 0.12)), 0.0)).xyz);
-    } else {
-      Meadow m = meadowAt(vAt.xz, vBiomeId);
-      vec3 sward = farSward(m, vAt.xz);
-      vec3 bare = vTint.rgb * mix(0.72, 1.22, a) * mix(0.84, 1.12, b) * mix(1.0, farMottle(vAt.xz), 0.45);
-      // The border between turf and bare ground wanders instead of following the grid.
-      float turf = smoothstep(0.35, 0.65, vTint.a + (a - 0.5) * 0.5 * step(0.02, vTint.a) * step(vTint.a, 0.98));
-      csm_DiffuseColor = vec4(mix(bare, sward, turf) * mix(1.0, 0.6, uRain * 0.7), 1.0);
-      csm_Roughness = mix(0.92, 0.6, uRain * 0.6);
-      csm_FragNormal = normalize((viewMatrix * vec4(N, 0.0)).xyz);
-    }
+    Meadow m = meadowAt(vAt.xz, vBiomeId);
+    vec3 sward = farSward(m, vAt.xz);
+    vec3 bare = vTint.rgb * mix(0.72, 1.22, a) * mix(0.84, 1.12, b) * mix(1.0, farMottle(vAt.xz), 0.45);
+    // The border between turf and bare ground wanders instead of following the grid.
+    float turf = smoothstep(0.35, 0.65, vTint.a + (a - 0.5) * 0.5 * step(0.02, vTint.a) * step(vTint.a, 0.98));
+    csm_DiffuseColor = vec4(mix(bare, sward, turf) * mix(1.0, 0.6, uRain * 0.7), 1.0);
+    csm_Roughness = mix(0.92, 0.6, uRain * 0.6);
+    csm_FragNormal = normalize((viewMatrix * vec4(N, 0.0)).xyz);
   }
 `;
 
-interface Slot { step: number; ground: THREE.Mesh; trees: THREE.Mesh | null }
+interface Slot { step: number; meshes: THREE.Mesh[] }
+
+const dropSlot = (slot: Slot): void => slot.meshes.forEach((mesh) => {
+  mesh.removeFromParent();
+  if (mesh.geometry !== waterSquare) mesh.geometry.dispose();
+});
+
+/** One tile of sea. */
+const waterSquare = new THREE.PlaneGeometry(FAR_TILE, FAR_TILE).rotateX(-Math.PI / 2).translate(FAR_TILE / 2, 0, FAR_TILE / 2);
 
 const tileKey = (x: number, z: number): string => `${x},${z}`;
 
@@ -97,9 +91,11 @@ export const FarLand: React.FC<{ seed?: number; worldType: WorldType }> = ({ see
 
   const material = useMemo(() => new CustomShaderMaterial({
     baseMaterial: THREE.MeshStandardMaterial, vertexShader: VERTEX, fragmentShader: FRAGMENT, metalness: 0,
-    uniforms: { uGround: { value: groundAtlas.texture }, uMeadowMap: { value: getMeadowMap() }, uRain: sharedUniforms.uRain, uTime: sharedUniforms.uTime },
+    uniforms: { uGround: { value: groundAtlas.texture }, uMeadowMap: { value: getMeadowMap() }, uRain: sharedUniforms.uRain },
   }), []);
   useEffect(() => () => material.dispose(), [material]);
+  const water = useMemo(() => createFarWaterMaterial(), []);
+  useEffect(() => () => water.dispose(), [water]);
 
   useEffect(() => {
     let gone = false;
@@ -115,9 +111,6 @@ export const FarLand: React.FC<{ seed?: number; worldType: WorldType }> = ({ see
     const worker = new Worker(new URL('../workers/farLand.worker.ts', import.meta.url), { type: 'module' });
     work.worker = worker;
     worker.postMessage({ type: 'CONFIGURE', payload: { seed, worldType } });
-    const drop = (slot: Slot) => {
-      for (const mesh of [slot.ground, slot.trees]) { if (mesh) { mesh.removeFromParent(); mesh.geometry.dispose(); } }
-    };
     worker.onmessage = (e: MessageEvent<FarLandReply>) => {
       const { request, tile, error } = e.data;
       work.inFlight--;
@@ -125,7 +118,7 @@ export const FarLand: React.FC<{ seed?: number; worldType: WorldType }> = ({ see
       if (error) { console.error('[FarLand]', error); return; }
       if (!tile || !group.current || work.asked.get(key) !== request.step) return;
       const old = work.slots.get(key);
-      if (old) drop(old);
+      if (old) dropSlot(old);
       work.slots.set(key, build(tile, request.step));
     };
     const build = (tile: FarTile, step: number): Slot => {
@@ -141,28 +134,36 @@ export const FarLand: React.FC<{ seed?: number; worldType: WorldType }> = ({ see
       ground.userData.cost = 'far land';
       ground.renderOrder = DRAW_ORDER.farLand;
       group.current?.add(ground);
-      let trees: THREE.Mesh | null = null;
+      const meshes = [ground];
       if (tile.trees.length > 0) {
-        trees = new THREE.Mesh(createFarTreeGeometry(tile.trees), treeMaterials.card);
+        const trees = new THREE.Mesh(createFarTreeGeometry(tile.trees), treeMaterials.card);
         trees.customDepthMaterial = treeMaterials.depth;
         trees.castShadow = trees.receiveShadow = true;
         trees.userData.cost = 'far trees';
         trees.renderOrder = DRAW_ORDER.farTrees;
         group.current?.add(trees);
+        meshes.push(trees);
       }
-      return { step, ground, trees };
+      if (tile.minY < WATER_LEVEL) {
+        const sea = new THREE.Mesh(waterSquare, water);
+        sea.position.set(tile.positions[0], WATER_LEVEL, tile.positions[2]);
+        sea.userData.cost = 'far water';
+        group.current?.add(sea);
+        meshes.push(sea);
+      }
+      return { step, meshes };
     };
     return () => {
       worker.terminate();
       work.worker = null;
-      work.slots.forEach(drop);
+      work.slots.forEach(dropSlot);
       work.slots.clear();
       work.asked.clear();
       work.queue = [];
       work.inFlight = 0;
       work.tile = '';
     };
-  }, [seed, worldType, material, treeMaterials, work]);
+  }, [seed, worldType, material, water, treeMaterials, work]);
 
   useFrame(({ camera }) => {
     if (!work.worker) return;
@@ -179,7 +180,7 @@ export const FarLand: React.FC<{ seed?: number; worldType: WorldType }> = ({ see
       work.slots.forEach((slot, key) => {
         const [x, z] = key.split(',').map(Number);
         if (Math.max(Math.abs(x - px), Math.abs(z - pz)) <= RADIUS + 1) return;
-        for (const mesh of [slot.ground, slot.trees]) { if (mesh) { mesh.removeFromParent(); mesh.geometry.dispose(); } }
+        dropSlot(slot);
         work.slots.delete(key);
         work.asked.delete(key);
       });
