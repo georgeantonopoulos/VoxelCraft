@@ -531,6 +531,7 @@ export const Player = ({ position = [16, 32, 16] }: { position?: [number, number
 
   return (
     <RigidBody
+      canSleep={false} /* asleep in the air after spawning, gravity forgot them until the first key */
       ref={body}
       colliders={false}
       mass={1}
