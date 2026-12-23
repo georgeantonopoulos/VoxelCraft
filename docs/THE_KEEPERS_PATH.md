@@ -1,6 +1,6 @@
 # The Keeper's Path — progression and mythos (proposal)
 
-Status: **draft for approval** (updated 2026-09-26). The journey below marks what exists and what is proposed.
+Status: **being built** since 2026-12-23, for better story and progression (state per part: `HYPERREAL.md`, "The whole game"). First written 2026-09-26. The journey below marks what exists and what is proposed.
 
 ## Where we are (updated 2026-09-26)
 

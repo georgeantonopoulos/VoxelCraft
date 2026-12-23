@@ -5,8 +5,12 @@ browser. The same day he added WebGPU to the goal. Look targets are Codex
 (gpt-image-2) re-renders of in-game captures:
 `node scripts/hyperreal/make-targets.mjs shots|targets` -> `output/refs`, `output/targets`.
 
-Gameplay, world generation, physics and saves stay as they are. What changes is
-everything between the world data and the pixel.
+Later that day the goal grew from the picture to the whole game: better land,
+better logic, more to create, a better story and progression. The parts are below
+("The whole game"). Saves keep loading: a change to land generation bumps
+`GEN_VERSION`, builds settle on the new ground (`settleLogs`).
+
+## The picture
 
 | # | Part | What | State |
 |---|------|------|-------|
@@ -17,15 +21,31 @@ everything between the world data and the pixel.
 | 5 | Grass | One field of blades to 110 m | blades done; ferns, flowers, litter to do |
 | 6 | Trees | Scanned bark and leaves, full crowns, individuals per kind | done (WebGL) |
 | 7 | Water | Wave spectrum, refraction, traced banks, sky reflection | done (WebGL); wet sand to do |
-| 8 | WebGPU | Move to WebGPURenderer + TSL, WebGL2 as its fallback | trial first |
-| 9 | Image | Temporal anti-aliasing, contact shadows, film response | after 8 |
-| 10 | Things | Wood, stone, tools, cabin, creatures, cave, rain, night | after 8 |
+| 8 | WebGPU | Move to WebGPURenderer, WebGL2 as its fallback | every scenario draws (`?gpu`); fallback checked in meadow and shore; not the default yet |
+| 9 | Image | Temporal anti-aliasing, contact shadows, film response | done (`core/render/picture.ts`) |
+| 10 | Things | Wood, stone, tools, cabin, creatures, cave, rain, night | night, rain, cave light done |
 | 11 | Speed | Frame budget per preset, compressed textures, load time | ongoing |
+
+## The whole game
+
+Story and progression follow `THE_KEEPERS_PATH.md`.
+
+| # | Part | What | State |
+|---|------|------|-------|
+| A | Story | Hollows ask for more each time; a verse for each one woken; the Book of the Grove | next |
+| B | Land heals | Grass, flowers and birds return around each woken hollow, for good | to do |
+| C | Gifts | Each hollow gives an ability you choose (stride, night-sight, deep sense, soft step) | to do |
+| D | Making | Resin and fibre; lantern, offering bowl, rope | to do |
+| E | Home | The Keeper's Hearth: where you wake, store and read; grows with the story | to do |
+| F | The Weave | Wayshrines on hilltops, threads of light between woken hollows, the Heart as the ending | to do |
+| G | Land | Rivers that run downhill, eroded valleys and scree, cliffs, lakes, landmarks to walk toward | to do |
+| H | Life | Animals with needs and daily habits, more kinds per land | to do |
+| I | Logic | One table of what each thing is and can do, instead of checks spread over files | to do |
+| J | Creative | Free building beyond the hut: more pieces, shaping, decoration | to do |
 
 ## WebGPU (8)
 
-- One set of shaders in TSL, never a WGSL and a GLSL copy: three.js builds both from it.
-- No new GLSL from here on, except to fix a fault.
+- One set of shaders: the game's GLSL text, turned into TSL at load by `core/gpu/glsl.ts`. Never a second copy.
 - What cannot come along: `ShaderMaterial`, `three-custom-shader-material`, the
   `ShaderChunk` patches (`shaderPatches.ts`), `postprocessing`, `n8ao`, raw GL calls
   (`airBlock.ts`, `sceneBehind.ts`, `ExposureMeter.ts`).
