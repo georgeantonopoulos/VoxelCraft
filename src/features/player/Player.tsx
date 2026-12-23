@@ -9,6 +9,7 @@ import { useGroveStore } from '@state/GroveStore';
 import { strideMultiplier } from '@features/grove/questLine';
 import { climbOut } from './climbOut';
 import { Eye, Walker, type Mover } from './walker';
+import { hand } from '@features/interaction/logic/pickup';
 import { terrainRuntime } from '@features/terrain/logic/TerrainRuntime';
 import { addWaterRipple } from '@core/graphics/waterRipples';
 import { emitImpact } from '@features/interaction/components/ImpactFX';
@@ -553,6 +554,7 @@ export const Player = ({ position = [16, 32, 16] }: { position?: [number, number
     // Start with intended eye position (lower when crouching)
     const eyeHeight = isCrouching.current ? EYE_HEIGHT_CROUCHED : EYE_HEIGHT;
     scratchCameraPos.set(pos.x, pos.y + eyeHeight, pos.z);
+    if (hand.stoop > 0) { eye.stoop(hand.stoop); hand.stoop = 0; }
     scratchCameraPos.add(eye.step(dt, horizSpeed, walker.grounded && !inWater && !isFlying, strides.current, scratchSide.x, scratchSide.z));
     scratchPushDir.set(0, 0, 0);
 

@@ -1720,7 +1720,8 @@ export const VoxelTerrain: React.FC<VoxelTerrainProps> = React.memo(({
       {floraPickups.map((fx) => (
         <ItemPickupFlight
           key={fx.id}
-          start={fx.start}
+          id={fx.id}
+          from={fx.from}
           item={fx.tool ?? fx.item ?? ItemType.STONE}
           onDone={() => {
             setFloraPickups((prev) => prev.filter((p) => p.id !== fx.id));

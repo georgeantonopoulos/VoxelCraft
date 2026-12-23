@@ -28,6 +28,8 @@ export interface ImpactOptions {
   color: string;
   /** 0.5 = a light tap, 1 = a normal strike, 2 = something breaking. */
   strength?: number;
+  /** False: chips only (something lifted out, not struck). */
+  dust?: boolean;
   /** Ground height chips settle on (defaults to a little below the impact). */
   floorY?: number;
 }
@@ -270,7 +272,7 @@ export const ImpactFX: React.FC = () => {
       for (const a of [aOrigin, aVel, aParams, aShape, aColor]) a.needsUpdate = true;
 
       // Dust
-      const puffs = Math.round(prof.dust * (strength > 1.5 ? 3 : 1.5));
+      const puffs = o.dust === false ? 0 : Math.round(prof.dust * (strength > 1.5 ? 3 : 1.5));
       if (puffs > 0) {
         const dg = dust.geometry;
         const dPos = dg.getAttribute('position') as THREE.BufferAttribute;

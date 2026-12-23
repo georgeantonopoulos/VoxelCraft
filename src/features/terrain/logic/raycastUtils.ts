@@ -54,10 +54,10 @@ export const getMaterialColor = (matId: number): string => {
     case MaterialType.BEDROCK: return '#222222';
     case MaterialType.SAND: return '#dcd0a0';
     case MaterialType.DIRT: return '#5d4037';
-    case MaterialType.GRASS: return '#55aa33';
+    case MaterialType.GRASS: return '#6c8038';
     case MaterialType.CLAY: return '#a67b5b';
     case MaterialType.WATER: return '#6ec2f7';
-    case MaterialType.MOSSY_STONE: return '#5c8a3c';
+    case MaterialType.MOSSY_STONE: return '#646a55';
     default: return '#888888';
   }
 };
@@ -271,7 +271,7 @@ export const rayHitsGeneratedGroundPickup = (
   const maxCz = Math.floor((origin.z + maxDist) / CHUNK_SIZE_XZ);
 
   let best: GroundHit | null = null;
-  let bestT = maxDist + 1;
+  let bestScore = Infinity;
 
   const consider = (key: string, array: GroundPickupArrayKey, data: Float32Array) => {
     const chunk = chunks.get(key);
@@ -289,12 +289,13 @@ export const rayHitsGeneratedGroundPickup = (
       tmp.copy(hitPos).sub(origin);
       const t = tmp.dot(dir);
       if (t < 0 || t > maxDist) continue;
-      if (t >= bestT) continue;
       proj.copy(dir).multiplyScalar(t);
       tmp.sub(proj);
       const distSq = tmp.lengthSq();
-      if (distSq <= radius * radius) {
-        bestT = t;
+      // The one looked at, not the first one near the line of sight.
+      const score = distSq / (radius * radius) + (t / maxDist) * 0.35;
+      if (distSq <= radius * radius && score < bestScore) {
+        bestScore = score;
         best = { key, array, index: i, t, position: hitPos.clone() };
       }
     }

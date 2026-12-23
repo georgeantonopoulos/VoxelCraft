@@ -114,6 +114,9 @@ export class Eye {
 
   land(speed: number): void { if (speed > 3) this.dipSpeed -= Math.min(2.2, speed * 0.13); }
 
+  /** Bending a little for something low (0..1). */
+  stoop(depth: number): void { this.dipSpeed -= depth * 1.5; }
+
   /** `phase` counts strides: the eye is lowest as each foot comes down (whole numbers). */
   step(dt: number, speed: number, grounded: boolean, phase: number, sideX: number, sideZ: number): THREE.Vector3 {
     this.lag *= Math.exp(-dt / 0.065);

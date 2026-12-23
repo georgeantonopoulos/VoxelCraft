@@ -7,6 +7,7 @@ import { TorchTool } from './TorchTool';
 import { RIGHT_HAND_HELD_ITEM_POSES, PICKAXE_POSE, TORCH_POSE } from '@features/interaction/logic/HeldItemPoses';
 import { ItemType } from '@/types';
 import { UniversalTool } from './UniversalTool';
+import { hand } from '../logic/pickup';
 import { getToolCapabilities } from '@features/interaction/logic/ToolCapabilities';
 import { frameProfiler } from '@core/utils/FrameProfiler';
 import { useInputStore } from '@/state/InputStore';
@@ -330,6 +331,8 @@ export const FirstPersonTools: React.FC = () => {
             if (m.lastVy < -4 && vy > -1) m.dip = Math.min(0.07, -m.lastVy * 0.008);
             m.lastVy = vy;
             m.dip *= Math.exp(-dt * 7);
+            // A weight just taken in: the hand gives under it and comes back.
+            if (hand.give > 0) { m.dip = Math.max(m.dip, hand.give * 0.06); hand.give = 0; }
             // Look lag: the hands trail a turn a little, then catch up.
             let dYaw = m.euler.y - m.lastYaw;
             if (dYaw > Math.PI) dYaw -= Math.PI * 2; else if (dYaw < -Math.PI) dYaw += Math.PI * 2;
@@ -479,6 +482,9 @@ export const FirstPersonTools: React.FC = () => {
             setShownRight(wantedRight);
         }
         if (!switching) swapPending.current = false;
+        // On its way up from the ground: the hold is ready, the flight fills it.
+        const awaited = rightHandShown && hand.incoming !== null;
+        if (awaited) rightItemProgress.current = 1;
         if (rightItemRef.current) {
             const rease = rightItemProgress.current * rightItemProgress.current * (3 - 2 * rightItemProgress.current);
             const pose = shownRight
@@ -537,7 +543,12 @@ export const FirstPersonTools: React.FC = () => {
                 rightItemRef.current.quaternion.copy(sw.qFinal);
 
                 rightItemRef.current.scale.setScalar(pose.scale);
-                rightItemRef.current.visible = rease > 0.01;
+                rightItemRef.current.visible = rease > 0.01 && !awaited;
+                if (awaited && groupRef.current) {
+                    groupRef.current.updateMatrix();
+                    rightItemRef.current.updateMatrix();
+                    hand.hold.multiplyMatrices(groupRef.current.matrix, rightItemRef.current.matrix);
+                }
             } else {
                 rightItemRef.current.visible = false;
             }

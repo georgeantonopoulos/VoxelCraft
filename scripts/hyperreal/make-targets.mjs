@@ -5,12 +5,14 @@
  *   node scripts/hyperreal/make-targets.mjs shots [scene...]    capture output/refs/<scene>.png from the game
  *   node scripts/hyperreal/make-targets.mjs tools               capture output/refs/tool-<name>.png, each tool close up
  *   node scripts/hyperreal/make-targets.mjs targets [scene...]  Codex image generation -> output/targets/<scene>.png
- *                                                               (also tool-*, ui-*, land-*: see EXTRA)
+ *                                                               (also tool-*, thing-*, ui-*, land-*: see EXTRA)
  *
+ * One picture at a time, and none once the allowance is nearly at its limit (MOST_USED).
  * The targets are what the renderer is tuned toward. They never ship.
  */
 import { spawn } from 'node:child_process';
 import fs from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -44,6 +46,7 @@ const NEW = (out, size) => `Use your built-in image generation tool (gpt-image-2
 `;
 const HELD = 'A close first-person view over grass; what matters is the hand-made object floating at the right (no hand, no arm: do not add one). Keep its shape, size, angle and place. Show the finest real detail of a museum photograph of a stone-age find: ';
 const PLACE = 'A real landscape photograph from a low hill, full-frame camera, 24mm, f/8, morning light, natural colour, no people, no buildings, no text. ';
+const THING = 'A real photograph, full-frame camera, 35mm, natural exposure, no people, no text, everything made only from what a forest gives. ';
 const SCREEN = 'A finished screen of a top studio first-person nature exploration game called GROVE, a quiet, slightly eerie, hyperreal forest sandbox (gather, craft with flint and cord, build log cabins, wake sleeping hollow oaks with turquoise glowing plants called Lumina). The interface is made of real things from that world: carved and worn wood, bark, flint, twisted cord, pressed leaves, beeswax light; refined, legible, plenty of quiet space, elegant old serif lettering; no glass cards, no rounded web buttons, no neon, no fantasy gold. ';
 
 /** `from`: the picture to work over (default output/refs/<name>.png); null: made from words alone. */
@@ -54,6 +57,9 @@ const EXTRA = {
   'tool-stone': { text: HELD + 'a fist-sized field stone, weathered, with lichen specks, grain and broken faces.' },
   'tool-shard': { text: HELD + 'a freshly knapped flint flake: glassy dark grey, rippled conchoidal scars, razor-thin translucent edge, a little chalky white rind.' },
   'tool-stick': { text: HELD + 'a fallen dead branch with peeling bark, lichen, a side twig and splintered broken ends.' },
+  'thing-campfire': { from: null, text: THING + 'A small campfire on forest ground at dusk, seen from standing height two metres away: a ring of eight sooty field stones half sunk in ash and soil, five charred branches leaning together over glowing coals with grey ash flakes, real flames, a thin wisp of smoke, a few sparks, warm light on the nearest grass.' },
+  'thing-torch': { from: null, text: THING + 'A hand-made torch, held up in view at the left against a dark forest at night (no hand, no arm): a rough ash stick with some bark left on, its head wrapped in resin-soaked birch bark and plant fibre bound tightly with twisted cord, blackened and glowing at the edges, a real flame with a dark root and torn tongues.' },
+  'thing-crafts': { from: null, text: THING + 'Six stages of stone-age work laid out on bare earth, seen from above: a round cobble, a cobble with one flake struck off, sharp flint flakes, a stripped straight stick, twisted plant-fibre cord, a finished flint axe.' },
   'ui-title': { from: 'title', text: SCREEN + 'The title screen. The attached picture is the present one: keep the wooden, mossy word GROVE as the logo, but set the whole screen in a breathtaking photoreal forest at first light with depth, mist and sun shafts. Few choices: Continue, New land, Settings, as carved wooden or cut-in-bark entries at the lower left, one of them chosen and softly lit.' },
   'ui-lands': { from: null, text: SCREEN + 'The screen to choose a land for a new world: five hand-carved wooden tokens hanging on cord or lying on a mossy stump, each with a small landscape painted or burnt into it (temperate valley, sky islands, frozen waste, jungle, strange desert), the chosen one lifted and lit; its name and one line of text beneath; a small seed field; a Begin action.' },
   'ui-hud': { from: 'meadow', text: SCREEN + 'The view while playing. Work over the attached game picture, making it photoreal. Very little on screen: a slim row of nine small slots at the bottom centre made of worn wood and cord, real miniature items lying in some (stick, stone, flint flake, flint axe, saw, torch), the chosen one raised and lit; a hair-thin compass at the top; one short line about the current goal at the upper left with a small carved mark.' },
@@ -74,6 +80,23 @@ const run = (cmd, args, { input, log, cwd = ROOT } = {}) => new Promise((resolve
   child.on('exit', async (code) => { if (log) await fs.writeFile(log, out); resolve({ code, out }); });
   if (input != null) child.stdin.end(input);
 });
+
+/** Image generation shares its allowance with other work: never start a picture above this (percent of either window). */
+const MOST_USED = 60;
+
+/** Percent used of the fuller window, as the newest session log has it; null when no log tells. */
+const used = async () => {
+  const root = path.join(os.homedir(), '.codex/sessions');
+  const logs = (await fs.readdir(root, { recursive: true }).catch(() => [])).filter((f) => f.endsWith('.jsonl')).sort((a, b) => path.basename(b).localeCompare(path.basename(a)));
+  for (const f of logs.slice(0, 5)) {
+    const line = (await fs.readFile(path.join(root, f), 'utf8')).split('\n').reverse().find((l) => l.includes('"rate_limits":{'));
+    if (!line) continue;
+    const limits = JSON.parse(line).payload?.rate_limits;
+    const open = [limits?.primary, limits?.secondary].filter((w) => w && w.resets_at * 1000 > Date.now());
+    if (limits) return Math.max(0, ...open.map((w) => w.used_percent));
+  }
+  return null;
+};
 
 const [mode, ...names] = process.argv.slice(2);
 const scenes = names.length ? names : Object.keys(SCENES);
@@ -96,7 +119,9 @@ if (mode === 'tools') {
     console.log(s, r.out.match(/errors: \d+/)?.[0]);
   }
 } else if (mode === 'targets') {
-  await Promise.all(scenes.map(async (s) => {
+  for (const s of scenes) {
+    const now = await used();
+    if (now === null || now >= MOST_USED) { console.log(`${s}: not made, allowance ${now === null ? 'unknown' : `at ${now}%`} (limit ${MOST_USED}%)`); break; }
     const extra = EXTRA[s];
     const from = extra && 'from' in extra ? extra.from : s;
     const held = s.startsWith('tool-');
@@ -105,8 +130,9 @@ if (mode === 'tools') {
       cwd: TARGETS, input, log: path.join(TARGETS, `codex-${s}.log`),
     });
     const ok = await fs.stat(path.join(TARGETS, `${s}.png`)).then(() => true, () => false);
-    console.log(s, ok ? 'ok' : 'MISSING (see log)');
-  }));
+    console.log(s, ok ? 'ok' : 'MISSING (see log)', `allowance was at ${now}%`);
+  }
 } else {
-  console.log('usage: make-targets.mjs shots|targets [scene...]');
+  if (mode === 'used') console.log(await used());
+  else console.log('usage: make-targets.mjs shots|tools|used|targets [scene...]');
 }

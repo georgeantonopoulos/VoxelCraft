@@ -648,6 +648,42 @@ export class ProceduralAmbience {
   }
 
   /** Woodworking: rasping saw strokes, the creak of a trunk parting, the crack of a log splitting. */
+  /** Something is taken up: grass and soil let go, the thing itself is heard, then a dull pat as it lands in the hand. */
+  gather(what: string, fromGround: boolean): void {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== 'running' || !this.stepNoise) return;
+    const t = ctx.currentTime + 0.005;
+    // A short burst; a high `q` rings like the thing itself.
+    const touch = (at: number, dur: number, type: BiquadFilterType, freq: number, q: number, gain: number) => {
+      const src = ctx.createBufferSource();
+      src.buffer = this.stepNoise;
+      const f = ctx.createBiquadFilter();
+      f.type = type; f.frequency.value = freq * (0.9 + this.rand() * 0.2); f.Q.value = q;
+      const env = ctx.createGain();
+      env.gain.setValueAtTime(0, at);
+      env.gain.linearRampToValueAtTime(gain * (0.8 + this.rand() * 0.4), at + Math.min(0.012, dur * 0.3));
+      env.gain.exponentialRampToValueAtTime(0.0001, at + dur);
+      src.connect(f).connect(env).connect(this.muffle);
+      src.start(at, this.rand() * 0.4);
+      src.stop(at + dur + 0.05);
+    };
+    if (fromGround || what === 'flora') touch(t, 0.16, 'bandpass', 2400, 0.7, 0.05);
+    let lands = t + 0.42;
+    if (what === 'stone') {
+      for (let i = 0; i < 4; i++) touch(t + 0.02 + this.rand() * 0.12, 0.035, 'bandpass', 1300 + this.rand() * 1500, 2, 0.05);
+      lands += 0.06;
+      touch(lands, 0.07, 'bandpass', 620, 9, 0.22);
+    } else if (what === 'shard') {
+      touch(t + 0.03, 0.09, 'bandpass', 4300, 34, 0.3);
+      touch(t + 0.055, 0.07, 'bandpass', 6100, 34, 0.16);
+    } else if (what !== 'flora') {
+      // Wood.
+      touch(t + 0.03, 0.06, 'bandpass', 780, 12, 0.24);
+      touch(t + 0.09, 0.05, 'bandpass', 1240, 12, 0.13);
+    }
+    touch(lands, 0.09, 'lowpass', 420, 0.8, 0.1);
+  }
+
   woodwork(kind: WoodworkSound, loudness = 1): void {
     const ctx = this.ctx;
     if (!ctx || ctx.state !== 'running' || !this.stepNoise) return;

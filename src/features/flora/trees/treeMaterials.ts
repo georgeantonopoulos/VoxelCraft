@@ -298,6 +298,8 @@ const LEAF_FRAGMENT = /* glsl */ `
   #define LEAF_TRANSMIT (diffuseColor.rgb * vec3(1.5, 1.55, 0.45) * mix(0.45, 1.15, vLeafAo))
   void main() {
     if (swapNoise() < treeSwap(vTreeDist)) discard;
+    // With the face among the leaves they part: one card would fill the view.
+    if (swapNoise() > smoothstep(0.55, 1.5, 1.0 / max(gl_FragCoord.w, 1e-4))) discard;
     // Alpha sharpened by its screen derivative: crisp up close, and coverage
     // survives mipmapping far away.
     vec4 leaf = texture(uLeafMap, vLeafUv);
