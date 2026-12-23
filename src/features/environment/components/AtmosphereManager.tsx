@@ -5,6 +5,7 @@ import { useEnvironmentStore } from '@state/EnvironmentStore';
 import { calculateOrbitAngle, getOrbitOffset } from '@core/graphics/celestial';
 import { frameProfiler } from '@core/utils/FrameProfiler';
 import { sharedUniforms } from '@core/graphics/SharedUniforms';
+import { canopyAt } from '@features/environment/logic/canopy';
 import { airBlock } from '@core/render/airBlock';
 import { SUN_ILLUMINANCE, skyRadiance, sunTransmittance } from '@core/render/atmosphereModel';
 import { SKY_LOOKUP_GLSL, SkyRenderer, type SkyState } from '@core/render/skyRenderer';
@@ -152,7 +153,7 @@ export const AtmosphereManager: React.FC<AtmosphereProps> = ({ sunDirection, sun
     offset: new THREE.Vector3(), forward: new THREE.Vector3(), centre: new THREE.Vector3(), dir: new THREE.Vector3(),
     right: new THREE.Vector3(), up: new THREE.Vector3(), a: new THREE.Color(), b: new THREE.Color(),
     sunColor: new THREE.Color(), moonColor: new THREE.Color(), lastSun: new THREE.Vector3(0, -2, 0),
-    lastSky: -Infinity, lastEnv: -Infinity, lastCover: -1, frame: 0, started: false,
+    lastSky: -Infinity, lastEnv: -Infinity, lastCanopy: -Infinity, canopy: 0, lastCover: -1, frame: 0, started: false,
     keyDir: new THREE.Vector3(0, 1, 0), snapped: new THREE.Vector3(0, -2, 0),
   }), []);
 
@@ -270,6 +271,13 @@ export const AtmosphereManager: React.FC<AtmosphereProps> = ({ sunDirection, sun
     airBlock.shape.set(1 / 170, 4.5, (0.0006 + morning * 0.0042 + rain * 0.003) * sharedUniforms.uBiomeFogHeightMul.value, 1 / 11);
     airBlock.tint.w = t;
     airBlock.sky.set(0.88, rain, overcast, w.frame % 1024);
+    if (t - w.lastCanopy > 0.3 || t < w.lastCanopy) {
+      w.canopy = canopyAt(camera.position.x, camera.position.y, camera.position.z);
+      if (w.lastCanopy === -Infinity || jumped) airBlock.shade.x = w.canopy;
+      w.lastCanopy = t;
+    }
+    airBlock.shade.x += (w.canopy - airBlock.shade.x) * (1 - Math.exp(-Math.min(delta, 0.1) * 1.5));
+    airBlock.shade.z = 1 - 0.8 * airBlock.shade.x;
     airBlock.view.set(size.width, size.height, CASCADES[2].half, undergroundBlend);
 
     // Keeper's glow: enough to read a cave wall a few metres away.

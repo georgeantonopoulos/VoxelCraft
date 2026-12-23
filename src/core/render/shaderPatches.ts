@@ -42,7 +42,10 @@ vec3 applyAir(vec3 col, vec3 ray, float light) {
   float od = airColumn(airHaze.w, airShape.x, airShape.y, cameraPosition.y, ray.y, dist);
   float mist = airColumn(airShape.z, airShape.w, airShape.y, cameraPosition.y, ray.y, dist);
   vec3 T = exp(-od * airTint.rgb - mist);
-  return col * T + airInscatter(dir) * (1.0 - T) * airSun.w * light;
+  // Air under the trees is in shade; sunlit haze only starts where the forest opens.
+  vec3 shaded = pow(T, vec3(min(1.0, airShade.y / max(dist, 1e-3))));
+  vec3 lit = (1.0 - shaded) * airShade.z * mix(vec3(1.0), vec3(0.92, 1.04, 0.74), airShade.x) + (shaded - T);
+  return col * T + airInscatter(dir) * lit * airSun.w * light;
 }
 #endif
 `;
@@ -197,8 +200,10 @@ const SUN_LIGHT = /* glsl */ `
 
 const SKY_VISIBLE = /* glsl */ `
 #if ( NUM_DIR_LIGHTS >= 4 ) && ( NUM_DIR_LIGHT_SHADOWS == 4 ) && defined( USE_SHADOWMAP ) && defined( RE_Direct ) && defined( RE_IndirectDiffuse )
-  irradiance *= skyVisible;
-  iblIrradiance *= skyVisible;
+  // Where leaves hide the sky, some of its light still comes through them, green and warm.
+  vec3 skyShade = vec3( skyVisible ) + vec3( 0.30, 0.34, 0.12 ) * ( ( 1.0 - skyVisible ) * airShade.x );
+  irradiance *= skyShade;
+  iblIrradiance *= skyShade;
   #if defined( RE_IndirectSpecular )
     radiance *= skyVisible * skyVisible;
   #endif
