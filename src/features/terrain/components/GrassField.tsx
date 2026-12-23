@@ -1,3 +1,4 @@
+import { DRAW_ORDER } from '@core/render/drawOrder';
 import React, { useEffect, useMemo } from 'react';
 import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
@@ -258,13 +259,14 @@ const patchTurn = (i: number, j: number) => Math.abs(Math.imul(i * 73856093 ^ j 
 
 export const GrassField: React.FC = () => {
   const density = useSettingsStore((s) => s.grassDensity);
-  const rings = useMemo(() => RINGS.map((ring) => {
+  const rings = useMemo(() => RINGS.map((ring, r) => {
     const patch = createPatch(ring);
     const material = makeMaterial(ring);
     const steps = Array.from({ length: STEPS }, () => {
       const geometry = createStep(patch, ring);
       const mesh = new THREE.Mesh(geometry, material);
       mesh.userData.cost = `grass ${ring.to} m`;
+      mesh.renderOrder = [DRAW_ORDER.grassNear, DRAW_ORDER.grassMiddle, DRAW_ORDER.grassFar][r];
       mesh.frustumCulled = false;
       mesh.receiveShadow = true;
       mesh.castShadow = false;

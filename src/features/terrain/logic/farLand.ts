@@ -1,6 +1,6 @@
 import { CHUNK_SIZE_XZ, WATER_LEVEL } from '@/constants';
 import { MaterialType } from '@/types';
-import { treeRotationY, treeVariant } from '@features/flora/logic/treeInstance';
+import { TREE_VARIANTS, treeRotationY, treeVariant } from '@features/flora/logic/treeInstance';
 import { BiomeManager, type BiomeType } from './BiomeManager';
 import { TerrainService } from './terrainService';
 import { columnInfo } from './terrainShape';
@@ -33,17 +33,8 @@ export const BIOME_IDS: Record<BiomeType, number> = {
 };
 
 /** Which picture of a tree stands for (type, variant): a row of the far-tree sheet. */
-export const FAR_TREE_ROWS: ReadonlyArray<{ type: TreeType; variant: number }> = [
-  { type: TreeType.OAK, variant: 0 },
-  { type: TreeType.PINE, variant: 0 },
-  { type: TreeType.PALM, variant: 0 },
-  { type: TreeType.JUNGLE, variant: 0 },
-  { type: TreeType.JUNGLE, variant: 1 },
-  { type: TreeType.JUNGLE, variant: 2 },
-  { type: TreeType.JUNGLE, variant: 3 },
-  { type: TreeType.ACACIA, variant: 0 },
-  { type: TreeType.CACTUS, variant: 0 },
-];
+export const FAR_TREE_ROWS: ReadonlyArray<{ type: TreeType; variant: number }> = Object.entries(TREE_VARIANTS)
+  .flatMap(([type, count]) => Array.from({ length: count }, (_, variant) => ({ type: Number(type) as TreeType, variant })));
 export const farTreeRow = (type: number, variant: number): number => {
   const i = FAR_TREE_ROWS.findIndex((r) => r.type === type && r.variant === variant);
   return i < 0 ? 0 : i;

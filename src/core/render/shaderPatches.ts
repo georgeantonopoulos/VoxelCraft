@@ -205,10 +205,18 @@ const SKY_VISIBLE = /* glsl */ `
 #if ( NUM_DIR_LIGHTS >= 4 ) && ( NUM_DIR_LIGHT_SHADOWS == 4 ) && defined( USE_SHADOWMAP ) && defined( RE_Direct ) && defined( RE_IndirectDiffuse )
   // Where leaves hide the sky, some of its light still comes through them, green and warm.
   vec3 skyShade = vec3( skyVisible ) + vec3( 0.30, 0.34, 0.12 ) * ( ( 1.0 - skyVisible ) * airShade.x );
+  #ifdef LEAF_TRANSMIT
+    // Inside a crown the sky's blue is filtered to green.
+    skyShade *= vec3( 0.92, 1.0, 0.62 );
+  #endif
   irradiance *= skyShade;
   iblIrradiance *= skyShade;
   #if defined( RE_IndirectSpecular )
     radiance *= skyVisible * skyVisible;
+    #ifdef LEAF_TRANSMIT
+      // Leaves mirror each other far more than the open sky.
+      radiance *= 0.22;
+    #endif
   #endif
 #endif
 `;

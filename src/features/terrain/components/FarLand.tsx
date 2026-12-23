@@ -1,3 +1,4 @@
+import { DRAW_ORDER } from '@core/render/drawOrder';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { useFrame, useThree } from '@react-three/fiber';
@@ -138,6 +139,7 @@ export const FarLand: React.FC<{ seed?: number; worldType: WorldType }> = ({ see
       const ground = new THREE.Mesh(g, material);
       ground.receiveShadow = true;
       ground.userData.cost = 'far land';
+      ground.renderOrder = DRAW_ORDER.farLand;
       group.current?.add(ground);
       let trees: THREE.Mesh | null = null;
       if (tile.trees.length > 0) {
@@ -145,6 +147,7 @@ export const FarLand: React.FC<{ seed?: number; worldType: WorldType }> = ({ see
         trees.customDepthMaterial = treeMaterials.depth;
         trees.castShadow = trees.receiveShadow = true;
         trees.userData.cost = 'far trees';
+        trees.renderOrder = DRAW_ORDER.farTrees;
         group.current?.add(trees);
       }
       return { step, ground, trees };

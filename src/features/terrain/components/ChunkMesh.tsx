@@ -1,3 +1,4 @@
+import { DRAW_ORDER } from '@core/render/drawOrder';
 import React, { useRef, useMemo, useEffect } from 'react';
 import * as THREE from 'three';
 import { RigidBody, HeightfieldCollider, TrimeshCollider } from '@react-three/rapier';
@@ -275,6 +276,7 @@ export const ChunkMesh: React.FC<ChunkMeshProps> = React.memo(({
         <mesh
           ref={meshRef}
           userData={{ type: 'terrain', key: chunk.key }}
+          renderOrder={DRAW_ORDER.terrain}
           scale={[VOXEL_SCALE, VOXEL_SCALE, VOXEL_SCALE]}
           castShadow
           receiveShadow

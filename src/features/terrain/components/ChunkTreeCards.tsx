@@ -1,3 +1,4 @@
+import { DRAW_ORDER } from '@core/render/drawOrder';
 import React, { useEffect, useMemo, useState } from 'react';
 import * as THREE from 'three';
 import { useThree } from '@react-three/fiber';
@@ -35,6 +36,7 @@ export const ChunkTreeCards: React.FC<{ cx: number; cz: number; trees?: Float32A
     m.customDepthMaterial = materials.depth;
     m.castShadow = m.receiveShadow = true;
     m.userData.cost = 'far trees';
+    m.renderOrder = DRAW_ORDER.farTrees;
     return m;
   }, [cx, cz, trees, materials]);
   useEffect(() => () => mesh?.geometry.dispose(), [mesh]);

@@ -58,6 +58,12 @@ interface Species {
   wobble: number;
   /** Whorled branching (pines): children evenly around the node. */
   whorl?: boolean;
+  /**
+   * Broad crowns: limbs leave the trunk all the way up from childStart and each
+   * reaches for an egg-shaped hull, `radius` m wide, centred at `center` of the trunk's
+   * height with half-height `tall` of it. Low limbs lie flatter than high ones.
+   */
+  crown?: { limbs: [number, number]; radius: [number, number]; center: number; tall: number };
   /** Crown shape for leaf normals: centre height fraction and flattening. */
   crownCenter: number;
   crownFlatten: number;
@@ -74,10 +80,11 @@ const DEG = Math.PI / 180;
 
 const SPECIES: Record<number, Species> = {
   [TreeType.OAK]: {
-    trunkLength: [3.2, 4.2], trunkRadius: 0.36, taper: 0.22, step: 0.55, depth: 4,
-    children: [2, 4], childStart: 0.35, angle: 42 * DEG, angleJitter: 14 * DEG,
-    lengthRatio: 0.72, radiusRatio: 0.62, gravitropism: 0.18, wobble: 0.35,
-    crownCenter: 0.72, crownFlatten: 0.85, leafSize: [0.95, 0.95], leafDensity: 7, buttress: 0.35,
+    trunkLength: [5.2, 7.2], trunkRadius: 0.36, taper: 0.22, step: 0.5, depth: 3,
+    children: [3, 5], childStart: 0.42, angle: 46 * DEG, angleJitter: 16 * DEG,
+    lengthRatio: 0.52, radiusRatio: 0.55, gravitropism: 0.10, wobble: 0.34,
+    crown: { limbs: [10, 13], radius: [3.0, 4.0], center: 0.74, tall: 0.62 },
+    crownCenter: 0.6, crownFlatten: 0.95, leafSize: [1.12, 1.12], leafDensity: 4.8, buttress: 0.35,
   },
   [TreeType.PINE]: {
     trunkLength: [10, 13], trunkRadius: 0.32, taper: 0.08, step: 0.6, depth: 2,
@@ -92,21 +99,23 @@ const SPECIES: Record<number, Species> = {
     crownCenter: 0.95, crownFlatten: 0.6, leafSize: [3.4, 3.8], leafDensity: 0, buttress: 0.25,
   },
   [TreeType.JUNGLE]: {
-    trunkLength: [11, 15], trunkRadius: 0.6, taper: 0.3, step: 0.7, depth: 4,
-    children: [2, 3], childStart: 0.62, angle: 55 * DEG, angleJitter: 15 * DEG,
-    lengthRatio: 0.5, radiusRatio: 0.55, gravitropism: 0.08, wobble: 0.25,
-    crownCenter: 0.88, crownFlatten: 0.55, leafSize: [1.5, 1.5], leafDensity: 14, buttress: 1.0,
+    trunkLength: [11, 15], trunkRadius: 0.6, taper: 0.3, step: 0.7, depth: 3,
+    children: [3, 5], childStart: 0.6, angle: 50 * DEG, angleJitter: 16 * DEG,
+    lengthRatio: 0.5, radiusRatio: 0.5, gravitropism: 0.08, wobble: 0.25,
+    crown: { limbs: [8, 10], radius: [4.6, 6.2], center: 0.98, tall: 0.42 },
+    crownCenter: 0.72, crownFlatten: 0.8, leafSize: [1.6, 1.6], leafDensity: 4, buttress: 1.0,
   },
   [TreeType.ACACIA]: {
-    trunkLength: [2.2, 3.0], trunkRadius: 0.26, taper: 0.25, step: 0.5, depth: 4,
-    children: [2, 3], childStart: 0.7, angle: 38 * DEG, angleJitter: 12 * DEG,
-    lengthRatio: 0.85, radiusRatio: 0.66, gravitropism: 0.05, wobble: 0.3,
-    crownCenter: 0.92, crownFlatten: 0.3, leafSize: [1.0, 1.0], leafDensity: 14, leafFlat: 0.85, buttress: 0.2,
+    trunkLength: [3.0, 4.2], trunkRadius: 0.26, taper: 0.3, step: 0.45, depth: 3,
+    children: [4, 6], childStart: 0.5, angle: 48 * DEG, angleJitter: 14 * DEG,
+    lengthRatio: 0.48, radiusRatio: 0.55, gravitropism: 0.02, wobble: 0.3,
+    crown: { limbs: [7, 9], radius: [3.2, 4.4], center: 1.0, tall: 0.45 },
+    crownCenter: 0.7, crownFlatten: 0.7, leafSize: [1.1, 1.1], leafDensity: 7, leafFlat: 0.55, buttress: 0.2,
   },
   [TreeType.CACTUS]: {
-    trunkLength: [3.0, 4.2], trunkRadius: 0.32, taper: 0.8, step: 0.35, depth: 1,
-    children: [1, 3], childStart: 0.3, angle: 80 * DEG, angleJitter: 10 * DEG,
-    lengthRatio: 0.45, radiusRatio: 0.72, gravitropism: 2.2, wobble: 0.02,
+    trunkLength: [3.0, 4.2], trunkRadius: 0.3, taper: 0.85, step: 0.22, depth: 1,
+    children: [2, 4], childStart: 0.3, angle: 84 * DEG, angleJitter: 6 * DEG,
+    lengthRatio: 0.45, radiusRatio: 0.68, gravitropism: 0.95, wobble: 0.02,
     crownCenter: 0.5, crownFlatten: 1, leafSize: [0, 0], leafDensity: 0, buttress: 0,
   },
 };
@@ -167,6 +176,13 @@ export function growTree(type: TreeType, variant = 0, lod: Lod = 'high'): TreeMe
       const t = i / steps;
       nodes.push({ p: p.clone(), r: Math.max(radius * (1 - (1 - sp.taper) * t), 0.012) });
     }
+    if (type === TreeType.CACTUS) {
+      // Stems end in a dome, not a cut.
+      const end = nodes.pop()!, before = nodes[nodes.length - 1].p;
+      const along = end.p.clone().sub(before), reach = Math.max(0.01, along.length());
+      along.divideScalar(reach);
+      for (const a of [0, 0.35, 0.65, 0.88, 0.99]) nodes.push({ p: before.clone().addScaledVector(along, reach + a * end.r), r: end.r * Math.sqrt(1 - a * a) });
+    }
     const br: Branch = { nodes, depth, length };
     branches.push(br);
     return br;
@@ -180,14 +196,20 @@ export function growTree(type: TreeType, variant = 0, lod: Lod = 'high'): TreeMe
     // Both LODs grow the same skeleton (same random stream), so a tree keeps
     // its shape when it switches LOD; 'low' only simplifies the wood mesh.
     if (parent.depth >= sp.depth || sp.children[1] === 0) return;
-    const nodes = parent.nodes;
+    // A cactus never branches from its domed tip.
+    const nodes = type === TreeType.CACTUS ? parent.nodes.slice(0, -7) : parent.nodes;
     const first = Math.max(1, Math.floor(nodes.length * sp.childStart));
     const count = sp.whorl && parent.depth > 0 ? Math.round(rr(1, 3)) : Math.round(rr(sp.children[0], sp.children[1]));
     // Pines: whorls on many nodes; others: children spread over the upper part.
     const forkNodes: number[] = [];
     const whorl = !!sp.whorl && parent.depth === 0;
+    const limbs = parent.depth === 0 ? sp.crown : undefined;
+    const limbCount = limbs ? Math.round(rr(limbs.limbs[0], limbs.limbs[1])) : 0;
+    const hull = limbs ? rr(limbs.radius[0], limbs.radius[1]) : 0;
     if (whorl) {
       for (let i = first; i < nodes.length - 1; i += 2) forkNodes.push(i);
+    } else if (limbs) {
+      for (let c = 0; c < limbCount; c++) forkNodes.push(Math.min(nodes.length - 1, first + Math.round((c / (limbCount - 1)) * (nodes.length - 1 - first))));
     } else {
       for (let c = 0; c < count; c++) forkNodes.push(Math.min(nodes.length - 1, first + Math.floor(rand() * (nodes.length - first))));
       // The branch tip always continues (apical growth) for deciduous crowns.
@@ -201,7 +223,8 @@ export function growTree(type: TreeType, variant = 0, lod: Lod = 'high'): TreeMe
       const perWhorl = whorl ? Math.round(rr(sp.children[0], sp.children[1])) : 1;
       for (let w = 0; w < perWhorl; w++) {
         azimuth += whorl ? (Math.PI * 2) / perWhorl + rr(-0.3, 0.3) : 2.39996 + rr(-0.4, 0.4); // golden angle
-        const angle = sp.angle + rr(-sp.angleJitter, sp.angleJitter);
+        const height = ni / (nodes.length - 1);
+        const angle = (limbs ? THREE.MathUtils.lerp(78, 24, (height - sp.childStart) / (1 - sp.childStart)) * DEG : sp.angle) + rr(-sp.angleJitter, sp.angleJitter) * (limbs ? 0.5 : 1);
         // Rotate parentDir by `angle` around a perpendicular axis chosen by azimuth.
         const ref = Math.abs(parentDir.y) < 0.95 ? up : new THREE.Vector3(1, 0, 0);
         const perp = ref.clone().cross(parentDir).normalize();
@@ -213,7 +236,14 @@ export function growTree(type: TreeType, variant = 0, lod: Lod = 'high'): TreeMe
         let len = remaining * sp.lengthRatio * rr(0.8, 1.15);
         if (whorl) len = Math.max(0.6, parent.length * sp.lengthRatio * (1 - along) * rr(0.85, 1.1) + 0.4);
         else if (sp.whorl) len = Math.max(0.3, parent.length * 0.35 * rr(0.7, 1.1));
-        if (type === TreeType.CACTUS) len = rr(0.9, 1.6);
+        if (type === TreeType.CACTUS) len = rr(1.5, 2.3);
+        if (limbs) {
+          // To the hull along the limb: across for low limbs, up for high ones.
+          const y = (height - limbs.center) / limbs.tall;
+          const wide = hull * Math.sqrt(Math.max(0.15, 1 - y * y));
+          const above = Math.max(0.8, (limbs.center + limbs.tall - height) * parent.length);
+          len = Math.min(wide / Math.max(0.2, Math.sin(angle)), above / Math.max(0.2, Math.cos(angle))) * rr(0.8, 1.05);
+        }
         // Base a little narrower than the parent and starting just behind its
         // axis: at 0.6 radii back, the child's cut face reached past the far
         // side of the (low-poly) parent and showed as a flat plate.
@@ -338,7 +368,7 @@ export function growTree(type: TreeType, variant = 0, lod: Lod = 'high'): TreeMe
     if (br === trunk) continue;
     // Far trees: twigs are sub-pixel, so skip their tubes (their leaves stay).
     if (low && sp.depth >= 2 && br.depth >= sp.depth) continue;
-    const sides = br.depth === 1 ? (low ? 4 : 6) : br.depth === 2 ? (low ? 3 : 4) : 3;
+    const sides = type === TreeType.CACTUS ? (low ? 8 : 16) : br.depth === 1 ? (low ? 4 : 6) : br.depth === 2 ? (low ? 3 : 4) : 3;
     const nodes = br.nodes;
     const base = wood.vertexCount;
     // Parallel-transport frame.
@@ -448,15 +478,16 @@ export function growTree(type: TreeType, variant = 0, lod: Lod = 'high'): TreeMe
 
   if (type === TreeType.PALM) {
     const tip = trunk.nodes[trunk.nodes.length - 1].p;
-    const fronds = 12;
+    const fronds = 26;
     for (let i = 0; i < fronds; i++) {
-      const a = (i / fronds) * Math.PI * 2 + rr(-0.2, 0.2);
-      const outDir = new THREE.Vector3(Math.cos(a), rr(0.15, 0.6), Math.sin(a)).normalize();
+      const age = i / (fronds - 1);
+      const a = i * 2.39996 + rr(-0.2, 0.2);
+      const outDir = new THREE.Vector3(Math.cos(a), THREE.MathUtils.lerp(1.5, -0.35, age) + rr(-0.1, 0.1), Math.sin(a)).normalize();
       const center = tip.clone().addScaledVector(outDir, 0.15);
       const side = new THREE.Vector3(-Math.sin(a), 0, Math.cos(a));
       const normal = outDir.clone().cross(side).normalize();
       if (normal.y < 0) normal.negate();
-      addCard(center, normal, outDir, lw * 0.42, rr(lh * 0.85, lh), rr(0.25, 0.4));
+      addCard(center, normal, outDir, lw * 0.5, rr(lh * 0.85, lh), THREE.MathUtils.lerp(0.42, 0.25, age));
     }
   } else if (sp.leafDensity > 0) {
     const effectiveDepth = sp.depth;

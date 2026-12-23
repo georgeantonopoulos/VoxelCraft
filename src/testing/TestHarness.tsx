@@ -62,7 +62,7 @@ export interface VcTestApi {
    * What a frame costs, in ms of CPU + GPU, whole and with each part taken away
    * (meshes grouped by userData.cost), at a fixed resolution. Uncapped.
    */
-  cost: (frames?: number) => Promise<Record<string, unknown>>;
+  cost: (frames?: number, tries?: CostTries) => Promise<Record<string, unknown>>;
   scenarios: () => { name: string; description: string }[];
 }
 
@@ -84,7 +84,10 @@ const frameWaiters: { at: number; resolve: () => void }[] = [];
 
 let rootState: (() => RootState) | null = null;
 
-async function measureCost(frames = 40): Promise<Record<string, unknown>> {
+/** Experiments for cost(): each changes the scene and returns how to put it back. Only these are timed then. */
+export type CostTries = Record<string, (scene: THREE.Scene, gl: THREE.WebGLRenderer) => (() => void) | void>;
+
+async function measureCost(frames = 40, tries?: CostTries): Promise<Record<string, unknown>> {
   if (!rootState) return {};
   const root = rootState();
   const gl = root.gl.getContext() as WebGL2RenderingContext;
@@ -126,6 +129,16 @@ async function measureCost(frames = 40): Promise<Record<string, unknown>> {
   const drawn = { calls: info.render.calls, triangles: info.render.triangles };
   info.autoReset = true;
   const out: Record<string, unknown> = { whole: await run(), drawn };
+  if (tries) {
+    for (const [name, change] of Object.entries(tries)) {
+      const undo = change(root.scene, root.gl);
+      out[name] = await run();
+      if (undo) undo();
+    }
+    out['whole again'] = await run();
+    useSettingsStore.setState({ dynamicResolution: wasDynamic });
+    return out;
+  }
   const { ao, bloom, godRays, antialias } = settings;
   const lighter = { 'without ao': { ao: false }, 'with only the grade': { ao: false, bloom: false, godRays: false, antialias: false } };
   for (const [name, off] of Object.entries(lighter)) {

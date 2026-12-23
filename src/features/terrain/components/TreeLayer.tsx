@@ -1,3 +1,4 @@
+import { DRAW_ORDER } from '@core/render/drawOrder';
 import React, { useMemo, useRef, useLayoutEffect, useEffect } from 'react';
 import * as THREE from 'three';
 import { InstancedRigidBodies, InstancedRigidBodyProps } from '@react-three/rapier';
@@ -230,6 +231,7 @@ const InstancedTreeBatch: React.FC<{
         <group userData={TREE_COST}>
             <instancedMesh
                 ref={woodMesh}
+                renderOrder={DRAW_ORDER.wood}
                 args={[wood, woodMaterial, count]}
                 castShadow
                 receiveShadow
@@ -238,6 +240,7 @@ const InstancedTreeBatch: React.FC<{
             {leaves.getAttribute('position') && (
                 <instancedMesh
                     ref={leafMesh}
+                    renderOrder={DRAW_ORDER.leaves}
                     args={[leaves, leafMaterial, count]}
                     castShadow
                     receiveShadow

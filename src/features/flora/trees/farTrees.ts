@@ -70,7 +70,7 @@ async function bake(renderer: THREE.WebGLRenderer): Promise<FarTreeSheet> {
   await Promise.all(maps.flatMap((m) => [m.leaf, m.bark]).filter((t): t is THREE.Texture => !!t).map(loaded));
 
   const target = () => new THREE.WebGLRenderTarget(CELL * VIEWS, CELL * FAR_TREE_ROWS.length, {
-    samples: 4, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, anisotropy: 4,
+    generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, anisotropy: 4,
   });
   const color = target(), shape = target();
   const white = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
@@ -131,11 +131,25 @@ async function bake(renderer: THREE.WebGLRenderer): Promise<FarTreeSheet> {
   renderer.setClearColor(before.color, before.alpha);
   renderer.shadowMap.autoUpdate = before.shadows;
   wood.dispose(); leaf.dispose(); white.dispose();
+  if (import.meta.env.DEV) (window as unknown as { __farTreeSheet?: () => void }).__farTreeSheet = () => showSheet(renderer, color);
   return { color: color.texture, shape: shape.texture, frames };
 }
 
 let sheet: Promise<FarTreeSheet> | null = null;
 export const getFarTreeSheet = (renderer: THREE.WebGLRenderer): Promise<FarTreeSheet> => (sheet ??= bake(renderer));
+
+/** Dev: lay the sheet's colours over the page, to judge tree shapes on their own. */
+const showSheet = (renderer: THREE.WebGLRenderer, target: THREE.WebGLRenderTarget): void => {
+  const { width, height } = target;
+  const px = new Uint8Array(width * height * 4);
+  renderer.readRenderTargetPixels(target, 0, 0, width, height, px);
+  const image = new ImageData(width, height);
+  for (let y = 0; y < height; y++) image.data.set(px.subarray((height - 1 - y) * width * 4, (height - y) * width * 4), y * width * 4);
+  const canvas = Object.assign(document.createElement('canvas'), { width, height });
+  canvas.getContext('2d')!.putImageData(image, 0, 0);
+  canvas.style.cssText = 'position:fixed;inset:0;margin:auto;height:100vh;z-index:99999;background:#b8c4cc';
+  document.body.append(canvas);
+};
 
 const CARD_VERTEX = /* glsl */ `
   attribute vec4 aTree;  // place and scale
