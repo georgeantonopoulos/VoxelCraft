@@ -8,9 +8,9 @@ export class TreeGeometryFactory {
     // Cache per (type, variant) so we can keep instancing efficient while allowing a few
     // deterministic jungle templates for variation.
     // Cache per (type, variant, simplified)
-    private static cache: Record<number, Record<number, Record<string, { wood: THREE.BufferGeometry, leaves: THREE.BufferGeometry, collisionData: any[] }>>> = {};
+    private static cache: Record<number, Record<number, Record<string, { wood: THREE.BufferGeometry, leaves: THREE.BufferGeometry, collisionData: any[]; perches: Float32Array }>>> = {};
 
-    static getTreeGeometry(type: TreeType, variant = 0, simplified = false): { wood: THREE.BufferGeometry, leaves: THREE.BufferGeometry, collisionData: any[] } {
+    static getTreeGeometry(type: TreeType, variant = 0, simplified = false): { wood: THREE.BufferGeometry, leaves: THREE.BufferGeometry, collisionData: any[]; perches: Float32Array } {
         if (!this.cache[type]) this.cache[type] = {};
         if (!this.cache[type][variant]) this.cache[type][variant] = {};
 
@@ -21,10 +21,15 @@ export class TreeGeometryFactory {
             return this.cache[type][variant][key];
         }
 
-        const { wood, leaves, collisionData } = this.generateTree(type, variant, simplified);
+        const { wood, leaves, collisionData, perches } = this.generateTree(type, variant, simplified);
         this.ensureLeafRandAttribute(leaves, type, variant);
-        this.cache[type][variant][key] = { wood, leaves, collisionData };
-        return { wood, leaves, collisionData };
+        this.cache[type][variant][key] = { wood, leaves, collisionData, perches };
+        return { wood, leaves, collisionData, perches };
+    }
+
+    /** Places to sit in a tree that has been drawn (both levels of detail grow the same boughs). */
+    static perches(type: TreeType, variant: number): Float32Array | undefined {
+        return Object.values(this.cache[type]?.[variant] ?? {})[0]?.perches;
     }
 
     private static ensureLeafRandAttribute(leaves: THREE.BufferGeometry, type: TreeType, variant: number) {
@@ -68,7 +73,7 @@ export class TreeGeometryFactory {
             leaves.computeBoundingSphere();
         }
 
-        return { wood: packAttributes(wood), leaves: packAttributes(leaves), collisionData: data.collision };
+        return { wood: packAttributes(wood), leaves: packAttributes(leaves), collisionData: data.collision, perches: data.perches };
     }
 }
 

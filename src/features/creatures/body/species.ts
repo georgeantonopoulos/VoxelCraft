@@ -7,6 +7,8 @@ import stagFile from '@assets/creatures/stag.bin?url';
 import stagColours from '@assets/creatures/stag.webp?url';
 import hareFile from '@assets/creatures/hare.bin?url';
 import hareColours from '@assets/creatures/hare.webp?url';
+import birdFile from '@assets/creatures/bird.bin?url';
+import birdColours from '@assets/creatures/bird.webp?url';
 import fishFile from '@assets/creatures/fish.bin?url';
 import fishColours from '@assets/creatures/fish.webp?url';
 
@@ -92,6 +94,20 @@ export const SPECIES = {
       else if (state === 'alert') pose.play('look', dt, { fade: 0.4 });
       else pose.play('idle', dt, { fade: 0.5, start: agent.seed, rate: 0.8 + 0.2 * Math.sin(time * 0.3) });
       attend(pose, m, { neck: 'Neck', head: 'Head', ears: ['Ear_L', 'Ear_R'] }, 0);
+    },
+  },
+  bird: {
+    file: birdFile, colours: birdColours, capacity: 48, size: [0.9, 1.12], look: { cutout: true, roughness: 0.62 },
+    move: (pose, { state, dt, agent, time, speed }) => {
+      const nap = agent.seed * 60;
+      if (agent.sat || state === 'ground') {
+        if (speed > 0.2 || Math.abs(agent.vy) > 0.2) pose.play('hop', dt, { fade: 0.06 });
+        else if (agent.head > 0.5) pose.play('peck', dt, { fade: 0.12, start: agent.seed });
+        else pose.play(Math.sin(time * 0.31 + nap) > -0.4 ? 'look' : 'stand', dt, { fade: 0.2, start: agent.seed });
+      } else if (state === 'landing' && speed < 3.4) pose.play('land', dt, { fade: 0.15, start: agent.seed });
+      // Small birds fly in bursts: a run of wing beats, then a short glide.
+      else if (agent.amp < 0.3 || (agent.amp < 0.8 && Math.sin(time * 2.6 + nap) > 0.35)) pose.play('glide', dt, { fade: 0.12, start: agent.seed });
+      else pose.play('fly', dt, { fade: 0.1, rate: 0.95 + 0.45 * agent.amp, start: agent.seed });
     },
   },
   fish: {

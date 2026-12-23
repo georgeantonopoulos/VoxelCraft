@@ -4,7 +4,10 @@ import { useRapier } from '@react-three/rapier';
 import * as THREE from 'three';
 import { TerrainService } from '@features/terrain/logic/terrainService';
 import { BiomeManager, BiomeType } from '@features/terrain/logic/BiomeManager';
-import { WATER_LEVEL } from '@/constants';
+import { CHUNK_SIZE_XZ, WATER_LEVEL } from '@/constants';
+import { chunkDataManager } from '@core/terrain/ChunkDataManager';
+import { TreeGeometryFactory } from '@features/flora/logic/TreeGeometryFactory';
+import { treeRotationY, treeVariant } from '@features/flora/logic/treeInstance';
 import { playerState } from '@core/player/PlayerState';
 import { sharedUniforms } from '@core/graphics/SharedUniforms';
 import { useGroveStore } from '@state/GroveStore';
@@ -26,11 +29,11 @@ import {
  * A rootling guide appears when the Lumina compass has a target and leads the
  * player there (reward: essence via the `creaturesGuided` stat).
  *
- * Rendering: one InstancedMesh per species; animation is procedural in the
- * vertex shader (wildlifeMeshes.ts), driven by a per-instance aAnim attribute.
+ * Rendering: animals have skinned bodies and coats (`../body/`); the rootling is
+ * still a small instanced mesh animated in its vertex shader (wildlifeMeshes.ts).
  */
 
-const CAPACITY: Record<CreatureKind, number> = { bird: 48, rootling: 1 };
+const CAPACITY: Record<CreatureKind, number> = { rootling: 1 };
 const SPAWN_MIN = 35, SPAWN_MAX = 80, DESPAWN = 130;
 
 interface Kind {
@@ -79,6 +82,36 @@ const KINDS: Record<GroupKind, Kind> = {
 };
 const KIND_LIST = Object.entries(KINDS) as [GroupKind, Kind][];
 
+/** Up to n places on the boughs of the nearest tree that has any, not all in one spot. */
+const findPerches: NonNullable<WildlifeWorld['perches']> = (x, z, n, rand) => {
+  const cx = Math.floor(x / CHUNK_SIZE_XZ), cz = Math.floor(z / CHUNK_SIZE_XZ);
+  const near: { trees: Float32Array; o: number; ox: number; oz: number; d: number }[] = [];
+  for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
+    const trees = chunkDataManager.getChunk(`${cx + i},${cz + j}`)?.treePositions;
+    if (!trees) continue;
+    const ox = (cx + i) * CHUNK_SIZE_XZ, oz = (cz + j) * CHUNK_SIZE_XZ;
+    for (let o = 0; o < trees.length; o += 5) {
+      const d = Math.hypot(ox + trees[o] - x, oz + trees[o + 2] - z);
+      if (d < 20) near.push({ trees, o, ox, oz, d });
+    }
+  }
+  near.sort((a, b) => a.d - b.d);
+  for (const { trees, o, ox, oz } of near) {
+    const [tx, ty, tz, type, scale] = trees.subarray(o, o + 5);
+    const seats = TreeGeometryFactory.perches(type, treeVariant(type, tx, tz));
+    if (!seats?.length) continue;
+    const turn = treeRotationY(tx, tz), c = Math.cos(turn) * scale, s = Math.sin(turn) * scale;
+    const found: { x: number; y: number; z: number }[] = [];
+    for (let k = 0; k < 40 && found.length < n; k++) {
+      const q = Math.floor(rand() * (seats.length / 3)) * 3;
+      const p = { x: ox + tx + c * seats[q] + s * seats[q + 2], y: ty + seats[q + 1] * scale, z: oz + tz - s * seats[q] + c * seats[q + 2] };
+      if (p.y - ty > 1.5 && found.every((f) => Math.hypot(f.x - p.x, f.y - p.y, f.z - p.z) > 0.45)) found.push(p);
+    }
+    if (found.length) return found;
+  }
+  return [];
+};
+
 /** Terrain adapter with a 1 m height cache: creatures query the ground a lot. */
 function createWorld(): WildlifeWorld & { clear: () => void } {
   const cache = new Map<number, number>();
@@ -118,7 +151,7 @@ function useSpeciesMesh(kind: CreatureKind) {
     const anim = new THREE.InstancedBufferAttribute(new Float32Array(CAPACITY[kind] * 4), 4);
     anim.setUsage(THREE.DynamicDrawUsage);
     geo.setAttribute('aAnim', anim);
-    const mesh = new THREE.InstancedMesh(geo, createCreatureMaterial(kind), CAPACITY[kind]);
+    const mesh = new THREE.InstancedMesh(geo, createCreatureMaterial(), CAPACITY[kind]);
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     mesh.count = 0;
     mesh.frustumCulled = false; // instances span a large area around the player
@@ -128,12 +161,13 @@ function useSpeciesMesh(kind: CreatureKind) {
   }, [kind]);
 }
 
-const SCALE: Record<CreatureKind, number> = { bird: 1, rootling: 1 };
+const SCALE: Record<CreatureKind, number> = { rootling: 1 };
 
 export const WildlifeManager: React.FC<{ enabled: boolean }> = ({ enabled }) => {
   const { world: physics, rapier } = useRapier();
   const world = useMemo(() => {
     const w = createWorld();
+    w.perches = findPerches;
     // The rootling walks right beside the player: stand it on the real terrain
     // collider (digs included). The 1 m analytic grid sat it up to half a metre
     // into slopes. A hit far above the creature is a roof overhead: ignore it.
@@ -161,14 +195,14 @@ export const WildlifeManager: React.FC<{ enabled: boolean }> = ({ enabled }) => 
   const glowAnchor = useRef<THREE.Group>(null);
   const glowLight = useRef<VirtualPointLight>(null);
 
-  const birds = useSpeciesMesh('bird');
   const roots = useSpeciesMesh('rootling');
   const bodies = useCreatureBodies();
 
   useEffect(() => () => {
-    for (const s of [birds, roots]) { s.mesh.geometry.dispose(); (s.mesh.material as THREE.Material).dispose(); }
+    roots.mesh.geometry.dispose();
+    (roots.mesh.material as THREE.Material).dispose();
     world.clear();
-  }, [birds, roots, world]);
+  }, [roots, world]);
 
   // Debug: window.__wildlife.summary() / .groups for locating creatures.
   useEffect(() => {
@@ -176,6 +210,7 @@ export const WildlifeManager: React.FC<{ enabled: boolean }> = ({ enabled }) => 
       groups: groups.current,
       summary: () => groups.current.map((g) => ({ kind: g.kind, state: g.state, n: g.members.length, x: Math.round(g.members[0].x), y: Math.round(g.members[0].y), z: Math.round(g.members[0].z) })),
       rootling: () => rootling.current,
+      perches: (x: number, z: number, n = 6) => world.perches?.(x, z, n, Math.random) ?? [],
       /** Stand creatures still for pictures (`pose` over the agent's own fields); an empty list lets the world run on. */
       hold: (list: Array<{ kind: Group['kind']; x: number; z: number; yaw: number; state?: Group['state']; pose?: Partial<Group['members'][number]> }>) => {
         held.current = list.length > 0;
@@ -262,7 +297,7 @@ export const WildlifeManager: React.FC<{ enabled: boolean }> = ({ enabled }) => 
     // --- Behaviour ---
     if (held.current) {
       // Posed animals only keep the speed they were given.
-      for (const g of groups.current) for (const a of g.members) { a.x += a.vx * dt; a.z += a.vz * dt; if (g.state !== 'fly' && g.state !== 'swim') a.y = world.groundAt(a.x, a.z); }
+      for (const g of groups.current) for (const a of g.members) { a.x += a.vx * dt; a.z += a.vz * dt; if (g.state !== 'fly' && g.state !== 'swim' && !a.spot?.high) a.y = world.groundAt(a.x, a.z); }
     } else for (const g of groups.current) {
       KINDS[g.kind].live(g, dt, player, world, rand);
     }
@@ -290,8 +325,6 @@ export const WildlifeManager: React.FC<{ enabled: boolean }> = ({ enabled }) => 
       spec.mesh.instanceMatrix.needsUpdate = true;
       spec.anim.needsUpdate = true;
     };
-    const byKind = (k: Group['kind']) => groups.current.filter((g) => g.kind === k).flatMap((g) => g.members);
-    write(birds, 'bird', byKind('bird'));
     bodies.draw(groups.current, dt, world);
     const r = rootling.current;
     write(roots, 'rootling', r.active ? [r.agent] : [], 0.6 + 0.4 * (1 - daylight));
@@ -302,7 +335,6 @@ export const WildlifeManager: React.FC<{ enabled: boolean }> = ({ enabled }) => 
 
   return (
     <>
-      <primitive object={birds.mesh} />
       <primitive object={bodies.root} />
       <primitive object={roots.mesh} />
       <group ref={glowAnchor}>

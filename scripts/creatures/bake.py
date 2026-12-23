@@ -46,12 +46,18 @@ SPECS = {
         images={'Fur.001': ('rabbot-skinn', 0, 0)},
         clips=dict(idle=('Sitting.000', 0, 550, 8), look=('Guarding', 0, 400, 6), run=('Running', 0, 16, 1), hop=('Jump', 0, 24, 1)),
         stand=None, gait=None),
+    'bird': dict(
+        length=0.27, axis_meshes=['Bird_YBShrike'], level=1, tiles=1, images={'shrike': ('bird_shrike1_diff', 0, 0)},
+        clips={}, stand=None, gait=None),
     'fish': dict(
         length=0.34, axis_meshes=['Sardinicus'], level=1, tiles=1,
         images={'Fish': ('Fish', 0, 0), 'Fish-PL': ('Fish', 0, 0), 'Eyes.001': ('Fish', 0, 0)},
         clips=dict(swim=('swim', 0, 80, 2)), stand=None, gait=None),
 }
 spec = SPECS[kind]
+if kind == 'bird':
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import bird_rig
 
 bpy.ops.wm.open_mainfile(filepath=os.path.abspath(source), use_scripts=False)
 scene = bpy.context.scene
@@ -84,6 +90,8 @@ if spec.get('crumbs'):  # whiskers: loose bits of a few faces, black sticks at o
 for o in bpy.data.objects:
     o.hide_viewport = False
     o.hide_set(False)
+if kind == 'bird':
+    bird_rig.add_fan(rig, meshes[0])
 
 # ---- space: Blender's metres to the game's ----
 main = next(o for o in meshes if o.name == spec['axis_meshes'][0])
@@ -304,6 +312,14 @@ for name, (action, first, last, step) in spec['clips'].items():
     # How far one round of a run carries the animal: the longest sweep of a foot on the ground, backwards.
     add_clip(name, rows, (last - first) / fps)
 
+if kind == 'bird':
+    for name, (seconds, loop, poses) in bird_rig.clips(bird_rig.Bird(rig)).items():
+        rows = []
+        for pose in poses:
+            pose()
+            rows.append(read_pose())
+        add_clip(name, rows, seconds, loop=loop)
+
 if spec['gait']:
     g = spec['gait']
     use(bpy.data.actions[spec['stand']])
@@ -364,11 +380,13 @@ for mat, (image, col, row) in spec['images'].items():
         atlas[row * SIDE:(row + 1) * SIDE, col * SIDE:(col + 1) * SIDE] = (0.035, 0.02, 0.012, 1)
         continue
     img = bpy.data.images[image]
+    if tuple(img.size) != (SIDE, SIDE):
+        img.scale(SIDE, SIDE)
     px = np.empty(img.size[0] * img.size[1] * 4, np.float32)
     img.pixels.foreach_get(px)
     px = px.reshape(img.size[1], img.size[0], 4)
     # Pixels no triangle uses take the colour of their neighbours, so edges never show the paper colour.
-    member = np.array([t[1] == mat or (kind == 'fish') for t in tile_of])
+    member = np.array([t[1] == mat or (kind in ('fish', 'bird')) for t in tile_of])
     mask = np.zeros((SIDE, SIDE), bool)
     local = (UV * tiles - np.array([col, row])) * SIDE
     for f in F[member[F[:, 0]]]:
@@ -397,7 +415,7 @@ for mat, (image, col, row) in spec['images'].items():
         fill = (have == 0) & (n_ > 0)
         rgb[fill] = s[fill] / n_[fill][:, None]
         have[fill] = 1
-    if kind != 'fish':
+    if kind not in ('fish', 'bird'):
         rgb[..., 3] = 1
         # The photos lean to purple; real coats are tan to umber: less red over green, no blue over green.
         r, g_, b = rgb[..., 0], rgb[..., 1], rgb[..., 2]
@@ -408,6 +426,10 @@ for mat, (image, col, row) in spec['images'].items():
         rgb[..., :3] *= spec.get('dark', 1.0)
         g_ += np.maximum(0, r - g_) * warm
         b[:] = np.minimum(b, g_ * ((0.80 if kind == 'hare' else 0.90) if warm else 1.0))
+    if kind == 'bird':  # ash and umber, only the bill stays yellow
+        grey = rgb[..., :3].mean(-1, keepdims=True)
+        vivid = smooth(0.28, 0.5, (rgb[..., 0] - rgb[..., 2])[..., None])
+        rgb[..., :3] = (grey + (rgb[..., :3] - grey) * (0.42 + 0.5 * vivid)) * (0.86 + 0.1 * vivid)
     atlas[row * SIDE:(row + 1) * SIDE, col * SIDE:(col + 1) * SIDE] = rgb
 os.makedirs(out_dir, exist_ok=True)
 picture = bpy.data.images.new('atlas', SIDE * tiles, SIDE * tiles, alpha=True)

@@ -23,6 +23,8 @@ export interface WildlifeWorld {
   /** Water surface height, or null when the column is dry. */
   waterAt(x: number, z: number): number | null;
   /** 0..1: how suitable the biome at (x, z) is for a species. */
+  /** Up to `n` places on branches of a tree near (x, z), if there is one with room. */
+  perches?(x: number, z: number, n: number, rand: Rand): { x: number; y: number; z: number }[];
   habitat(kind: GroupKind, x: number, z: number): number;
   /** Exact walkable surface under (x, yHint, z), e.g. a physics ray (dug terrain included). Optional. */
   surfaceAt?(x: number, z: number, yHint: number): number | null;
@@ -42,6 +44,11 @@ export interface Agent {
   species?: string;
   /** Per-agent timers. */
   t: number;
+  /** Birds: where this one will sit, and whether it sits there (`high`: off the ground, on a branch). */
+  spot?: { x: number; y: number; z: number; high: boolean; yaw?: number };
+  sat?: boolean;
+  /** Birds: lean into the turn (radians). */
+  roll?: number;
   groundY: number; groundX: number; groundZ: number;
 }
 
@@ -74,7 +81,7 @@ export interface PlayerInfo { x: number; y: number; z: number; /** Horizontal sp
 type Rand = () => number;
 
 export const TUNING = {
-  bird: { speed: 7, groundHop: 0.8, scatter: 10, altitude: [9, 20] as [number, number] },
+  bird: { speed: 7, groundHop: 0.8, scatter: 10, scatterHigh: 4.5, altitude: [9, 20] as [number, number] },
   deer: { walk: 1.3, run: 9.5, alertDist: 24, fleeDist: 14, calmDist: 45 },
   hare: { hop: 1.5, run: 11, alertDist: 13, fleeDist: 6.5, calmDist: 32 },
   fish: { speed: 1.6, dart: 5.5, fleeDist: 4.5 },
@@ -105,6 +112,46 @@ function ground(a: Agent, world: WildlifeWorld): number {
 // Birds
 // ---------------------------------------------------------------------------
 
+/** Give every bird of the flock its own place to land: branches of a tree near the goal, else open ground. */
+function chooseSpots(g: Group, world: WildlifeWorld, rand: Rand): boolean {
+  const branches = rand() < 0.75 ? world.perches?.(g.tx, g.tz, g.members.length, rand) ?? [] : [];
+  g.members.forEach((a, i) => {
+    a.sat = false;
+    const b = branches[i];
+    if (b) { a.spot = { ...b, high: true }; return; }
+    const dir = rand() * Math.PI * 2, r = 0.6 + Math.sqrt(rand()) * 2.6;
+    const x = (branches[0]?.x ?? g.tx) + Math.cos(dir) * r, z = (branches[0]?.z ?? g.tz) + Math.sin(dir) * r;
+    a.spot = { x, y: world.groundAt(x, z), z, high: false };
+  });
+  return g.members.every((a) => a.spot!.high || world.waterAt(a.spot!.x, a.spot!.z) === null);
+}
+
+/** On the ground: hops between pecks. On a branch: sits and turns now and then. */
+function sit(a: Agent, dt: number, world: WildlifeWorld, rand: Rand): void {
+  a.t -= dt;
+  a.pitch = 0; a.roll = 0;
+  if (a.spot?.high) {
+    a.vx = a.vy = a.vz = 0;
+    if (a.t <= 0) { a.t = 3 + rand() * 9; if (rand() < 0.4) a.spot.yaw = a.yaw + Math.PI * (rand() < 0.5 ? 1 : -1) * (0.6 + 0.4 * rand()); }
+    if (a.spot.yaw !== undefined) a.yaw = approachAngle(a.yaw, a.spot.yaw, Math.min(1, dt * 12));
+    a.head = 0;
+    return;
+  }
+  if (a.t <= 0) {
+    // One to three hops in a row, then a while of pecking or looking about.
+    a.phase = a.phase > 0 && a.phase < 3 ? a.phase - 1 : 1 + Math.floor(rand() * 3);
+    if (a.phase >= 1) {
+      a.yaw += (rand() - 0.5) * 1.6;
+      a.vx = Math.sin(a.yaw) * TUNING.bird.groundHop; a.vz = Math.cos(a.yaw) * TUNING.bird.groundHop;
+      a.vy = 1.35; a.t = 0.32; a.head = 0;
+    } else { a.vx = a.vz = 0; a.t = 1.2 + rand() * 3; a.head = rand() < 0.65 ? 1 : 0; }
+  }
+  a.vy -= 9.8 * dt;
+  a.x += a.vx * dt; a.z += a.vz * dt; a.y += a.vy * dt;
+  const gy = ground(a, world);
+  if (a.y <= gy) { a.y = gy; a.vy = 0; a.vx = a.vz = 0; }
+}
+
 export function updateBirds(g: Group, dt: number, player: PlayerInfo, world: WildlifeWorld, rand: Rand): void {
   const T = TUNING.bird;
   g.timer -= dt;
@@ -115,80 +162,90 @@ export function updateBirds(g: Group, dt: number, player: PlayerInfo, world: Wil
   const pd = Math.hypot(player.x - cx, player.z - cz);
 
   if (g.state === 'fly') {
-    // Wander: new goal every few seconds, sometimes land to feed.
+    // Wander: new goal every few seconds, sometimes come down to sit and feed.
     if (g.timer <= 0) {
       const a = rand() * Math.PI * 2, r = 25 + rand() * 40;
       g.tx = cx + Math.cos(a) * r; g.tz = cz + Math.sin(a) * r;
+      if (rand() < 0.75) {
+        // Often back toward the player's part of the land, where the trees are near enough to sit in.
+        const b = rand() * Math.PI * 2, d = 8 + rand() * 14;
+        g.tx = player.x + Math.cos(b) * d; g.tz = player.z + Math.sin(b) * d;
+      }
       g.ty = world.groundAt(g.tx, g.tz) + T.altitude[0] + rand() * (T.altitude[1] - T.altitude[0]);
       g.timer = 6 + rand() * 8;
-      if (rand() < 0.35 && pd > 30 && !world.waterAt(g.tx, g.tz)) { g.state = 'landing'; g.ty = world.groundAt(g.tx, g.tz); }
+      if (rand() < 0.5 && Math.hypot(player.x - g.tx, player.z - g.tz) > T.scatterHigh + 3 && world.waterAt(g.tx, g.tz) === null && chooseSpots(g, world, rand)
+        && m.every((b) => Math.hypot(player.x - b.spot!.x, player.z - b.spot!.z) > (b.spot!.high ? T.scatterHigh : T.scatter) + 1)) {
+        g.state = 'landing'; g.timer = 25; g.ty = world.groundAt(g.tx, g.tz);
+      }
     }
   } else if (g.state === 'landing') {
-    if (Math.hypot(cx - g.tx, cz - g.tz) < 6 && Math.abs(cy - g.ty) < 2.5) { g.state = 'ground'; g.timer = 12 + rand() * 20; }
-  } else if (g.state === 'ground') {
-    if (pd < T.scatter || g.timer <= 0) {
-      g.state = 'takeoff'; g.timer = 1.2;
-      g.ty = cy + 14; g.tx = cx + (cx - player.x) * 2; g.tz = cz + (cz - player.z) * 2;
-    }
+    if (m.every((a) => a.sat)) { g.state = 'ground'; g.timer = 14 + rand() * 26; }
+    else if (g.timer <= 0) { g.state = 'fly'; g.timer = 0; }
   } else if (g.state === 'takeoff' && g.timer <= 0) {
     g.state = 'fly'; g.timer = 0;
   }
+  const scared = (a: Agent) => (a.sat ?? g.state === 'ground') && Math.hypot(player.x - a.x, player.z - a.z, a.spot?.high ? player.y - a.y : 0) < (a.spot?.high ? T.scatterHigh : T.scatter);
+  if ((g.state === 'ground' || g.state === 'landing') && ((g.state === 'ground' && g.timer <= 0) || m.some(scared))) {
+    g.state = 'takeoff'; g.timer = 1.2 + rand() * 0.6;
+    g.ty = cy + 14;
+    const away = Math.max(1, pd);
+    g.tx = cx + ((cx - player.x) / away) * 22; g.tz = cz + ((cz - player.z) / away) * 22;
+    // One after the other, not all on the same beat.
+    for (const a of m) { a.spot = undefined; a.t = a.sat === false ? 0 : rand() * 0.35; a.sat = false; }
+  }
+
+  if (g.state === 'fly') for (const a of m) a.spot = undefined;
 
   for (const a of m) {
-    if (g.state === 'ground') {
-      // Feeding: short hops between pecks, wings folded.
-      a.t -= dt;
-      const gy = ground(a, world);
-      if (a.t <= 0) {
-        const dir = rand() * Math.PI * 2;
-        a.vx = Math.cos(dir) * T.groundHop; a.vz = Math.sin(dir) * T.groundHop; a.vy = 1.6;
-        a.t = 0.6 + rand() * 2.2;
+    if (g.state === 'ground' || (g.state === 'landing' && a.sat)) { sit(a, dt, world, rand); continue; }
+    if (g.state === 'takeoff' && a.t > 0) { a.t -= dt; if (a.t <= 0) { a.vy = 3.2; a.y += 0.05; } continue; }
+
+    if (g.state === 'landing' && a.spot) {
+      // Each to its own place: come in slightly high, brake, settle.
+      const dx = a.spot.x - a.x, dz = a.spot.z - a.z, flat = Math.hypot(dx, dz);
+      const dy = a.spot.y + Math.min(2.5, Math.max(0, flat - 0.6) * 0.35) - a.y, d = Math.hypot(dx, dy, dz);
+      if (flat < 0.12 && Math.abs(a.spot.y - a.y) < 0.15) {
+        a.x = a.spot.x; a.y = a.spot.y; a.z = a.spot.z; a.vx = a.vy = a.vz = 0;
+        a.sat = true; a.t = 0.8 + rand() * 2; a.head = 0; a.phase = 0;
+        continue;
       }
-      a.vy -= 9.8 * dt;
-      a.x += a.vx * dt; a.z += a.vz * dt; a.y += a.vy * dt;
-      if (a.y <= gy + 0.06) { a.y = gy + 0.06; a.vy = 0; a.vx *= 0.8; a.vz *= 0.8; }
-      a.head = a.y <= gy + 0.07 ? 0.5 + 0.5 * Math.sin(a.phase * 0.3) : 0;
-      a.amp = a.vy > 0.5 ? 0.9 : 0.05;
-      a.phase += dt * (a.amp > 0.5 ? 26 : 2);
-      if (Math.abs(a.vx) + Math.abs(a.vz) > 0.1) a.yaw = Math.atan2(a.vx, a.vz);
-      a.pitch = 0;
-      continue;
+      const want = Math.min(T.speed, 0.7 + d * 1.5), k = Math.min(1, dt * (d < 3 ? 7 : 2.5));
+      a.vx += ((dx / d) * want - a.vx) * k; a.vy += ((dy / d) * want - a.vy) * k; a.vz += ((dz / d) * want - a.vz) * k;
+    } else {
+      // Boids: separation, alignment, cohesion + goal seeking.
+      let sx = 0, sy = 0, sz = 0, ax = 0, ay = 0, az = 0;
+      for (const b of m) {
+        if (b === a) continue;
+        const dx = a.x - b.x, dy = a.y - b.y, dz = a.z - b.z;
+        const d2 = dx * dx + dy * dy + dz * dz;
+        if (d2 < 2.2) { sx += dx / (d2 + 0.1); sy += dy / (d2 + 0.1); sz += dz / (d2 + 0.1); }
+        ax += b.vx; ay += b.vy; az += b.vz;
+      }
+      const n = Math.max(1, m.length - 1);
+      const speed = g.state === 'takeoff' ? T.speed * 1.3 : T.speed;
+      let gx = g.tx - a.x, gy = g.ty - a.y, gz = g.tz - a.z;
+      const gl = Math.hypot(gx, gy, gz) + 1e-3;
+      gx /= gl; gy /= gl; gz /= gl;
+      a.vx += (sx * 1.4 + (ax / n - a.vx) * 0.5 + (cx - a.x) * 0.25 + gx * speed * 0.9) * dt * 1.6;
+      a.vy += (sy * 1.4 + (ay / n - a.vy) * 0.5 + (cy - a.y) * 0.25 + gy * speed * 0.9) * dt * 1.6;
+      a.vz += (sz * 1.4 + (az / n - a.vz) * 0.5 + (cz - a.z) * 0.25 + gz * speed * 0.9) * dt * 1.6;
+      const v = Math.hypot(a.vx, a.vy, a.vz);
+      if (v > speed) { a.vx *= speed / v; a.vy *= speed / v; a.vz *= speed / v; }
+      // Clear of the ground, eased so it never jumps up.
+      const low = ground(a, world) + 2.5 - a.y;
+      if (low > 0) a.vy = Math.max(a.vy, Math.min(4, 1 + low * 2));
     }
-    // Boids: separation, alignment, cohesion + goal seeking.
-    let sx = 0, sy = 0, sz = 0, ax = 0, ay = 0, az = 0;
-    for (const b of m) {
-      if (b === a) continue;
-      const dx = a.x - b.x, dy = a.y - b.y, dz = a.z - b.z;
-      const d2 = dx * dx + dy * dy + dz * dz;
-      if (d2 < 2.2) { sx += dx / (d2 + 0.1); sy += dy / (d2 + 0.1); sz += dz / (d2 + 0.1); }
-      ax += b.vx; ay += b.vy; az += b.vz;
-    }
-    const n = Math.max(1, m.length - 1);
-    const speed = g.state === 'takeoff' ? T.speed * 1.5 : g.state === 'landing' ? T.speed * 0.6 : T.speed;
-    let gx = g.tx - a.x, gy2 = g.ty - a.y, gz = g.tz - a.z;
-    const gl = Math.hypot(gx, gy2, gz) + 1e-3;
-    gx /= gl; gy2 /= gl; gz /= gl;
-    const steerX = sx * 1.4 + (ax / n - a.vx) * 0.5 + (cx - a.x) * 0.25 + gx * speed * 0.9;
-    const steerY = sy * 1.4 + (ay / n - a.vy) * 0.5 + (cy - a.y) * 0.25 + gy2 * speed * 0.9;
-    const steerZ = sz * 1.4 + (az / n - a.vz) * 0.5 + (cz - a.z) * 0.25 + gz * speed * 0.9;
-    a.vx += steerX * dt * 1.6; a.vy += steerY * dt * 1.6; a.vz += steerZ * dt * 1.6;
-    const v = Math.hypot(a.vx, a.vy, a.vz);
-    if (v > speed) { a.vx *= speed / v; a.vy *= speed / v; a.vz *= speed / v; }
     a.x += a.vx * dt; a.y += a.vy * dt; a.z += a.vz * dt;
-    // Stay above the terrain.
-    const gyH = ground(a, world);
-    const minY = gyH + (g.state === 'landing' ? 0.06 : 2.5);
-    if (a.y < minY) { a.y = minY; a.vy = Math.max(a.vy, 0); }
-    if (g.state === 'landing' && a.y < gyH + 0.5) { a.vx *= 0.9; a.vz *= 0.9; }
-    a.yaw = approachAngle(a.yaw, Math.atan2(a.vx, a.vz), Math.min(1, dt * 6));
-    a.pitch = Math.atan2(a.vy, Math.hypot(a.vx, a.vz)) * 0.6;
-    // Flap harder when climbing, glide when descending.
-    const climbing = a.vy > 0.3 || g.state === 'takeoff';
-    const gliding = a.vy < -0.5 && g.state === 'fly';
-    const targetAmp = climbing ? 1.0 : gliding ? 0.08 : 0.55 + 0.3 * Math.sin(a.seed * 20 + a.t);
-    a.amp += (targetAmp - a.amp) * Math.min(1, dt * 4);
-    a.phase += dt * (climbing ? 24 : 16);
-    a.t += dt;
+    // (The ground height is remembered over a metre or so: near its own spot that would hold it off a slope.)
+    if (!a.spot || Math.hypot(a.spot.x - a.x, a.spot.z - a.z) > 1.5) a.y = Math.max(a.y, ground(a, world));
+    const flat = Math.hypot(a.vx, a.vz), before = a.yaw;
+    if (flat > 0.3) a.yaw = approachAngle(a.yaw, Math.atan2(a.vx, a.vz), Math.min(1, dt * 6));
+    const bank = Math.max(-0.9, Math.min(0.9, -wrapAngle(a.yaw - before) / Math.max(dt, 1e-3) * 0.55));
+    a.roll = (a.roll ?? 0) + (bank - (a.roll ?? 0)) * Math.min(1, dt * 5);
+    a.pitch += (Math.atan2(a.vy, flat + 0.5) * 0.6 - a.pitch) * Math.min(1, dt * 8);
+    // How hard it beats its wings: hard to climb, hardly to come down.
+    const beats = a.vy > 0.5 || g.state === 'takeoff' ? 1 : a.vy < -0.8 ? 0.1 : 0.55;
+    a.amp += (beats - a.amp) * Math.min(1, dt * 4);
     a.head = 0;
   }
 }

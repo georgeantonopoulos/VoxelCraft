@@ -29,7 +29,7 @@ export const PART_TAIL = 8;
 export const PART_GLOW = 9;
 export const PART_SPROUT = 10;
 
-export type CreatureKind = 'bird' | 'rootling';
+export type CreatureKind = 'rootling';
 
 function tag(geo: THREE.BufferGeometry, part: number, pivot: [number, number, number], color: THREE.ColorRepresentation, colorFn?: (y: number, x: number, z: number, c: THREE.Color) => void) {
   const g = geo.index ? geo.toNonIndexed() : geo;
@@ -129,34 +129,6 @@ const loft = (rings: LoftRing[], seg = 12, sub = 4): THREE.BufferGeometry => {
   return g;
 };
 
-function buildBird(): THREE.BufferGeometry {
-  const body = (y: number, _x: number, _z: number, c: THREE.Color) => c.lerp(new THREE.Color('#c9b79a'), THREE.MathUtils.smoothstep(0.0, -0.05, y) * 0.8);
-  const wing = (span: number, mirror: boolean) => {
-    // Tapered wing: a flat quad strip from root to tip. The mirrored wing
-    // reverses its triangle order so both face up (scaling by -1 flipped the
-    // winding and the right wing rendered black from above).
-    const g = new THREE.BufferGeometry();
-    const m = mirror ? -1 : 1;
-    const A = [0, 0, 0.09], B = [m * span, 0, 0.02], C = [m * span, 0, -0.06], D = [0, 0, -0.1];
-    const tris = mirror ? [A, C, B, A, D, C] : [A, B, C, A, C, D];
-    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(tris.flat()), 3));
-    g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(12), 2));
-    g.computeVertexNormals();
-    return g;
-  };
-  const left = wing(0.34, false); left.translate(0.04, 0.02, 0);
-  const right = wing(0.34, true); right.translate(-0.04, 0.02, 0);
-  const parts = [
-    tag(ellipsoid(0.055, 0.05, 0.15, 0, 0, 0, 8), PART_BODY, [0, 0, 0], '#4a3b2c', body),
-    tag(ellipsoid(0.04, 0.04, 0.045, 0, 0.03, 0.13, 8), PART_BODY, [0, 0, 0], '#3a2e24'),
-    tag(new THREE.ConeGeometry(0.012, 0.04, 5).rotateX(Math.PI / 2).translate(0, 0.025, 0.19), PART_BODY, [0, 0, 0], '#d9a441'),
-    tag(new THREE.BoxGeometry(0.1, 0.008, 0.1).translate(0, 0, -0.19), PART_TAIL, [0, 0, -0.14], '#3a2e24'),
-    tag(left, PART_WING_L, [0.04, 0.02, 0], '#51402f'),
-    tag(right, PART_WING_R, [-0.04, 0.02, 0], '#51402f'),
-  ];
-  return BufferGeometryUtils.mergeGeometries(parts)!;
-}
-
 function buildRootling(): THREE.BufferGeometry {
   // A small wood spirit: a knotted trunk-body flaring into root legs, a round
   // head, Lumina eyes, a two-leaf sprout and twig arms. Every limb is lofted
@@ -223,28 +195,23 @@ const geometryCache = new Map<CreatureKind, THREE.BufferGeometry>();
 export function getCreatureGeometry(kind: CreatureKind): THREE.BufferGeometry {
   let g = geometryCache.get(kind);
   if (!g) {
-    g = kind === 'bird' ? buildBird() : buildRootling();
+    g = buildRootling();
     g.computeBoundingSphere();
     geometryCache.set(kind, g);
   }
   return g;
 }
 
-const KIND_ID: Record<CreatureKind, number> = { bird: 0, rootling: 1 };
-
-/** One material per kind (the rig logic branches on a constant uniform). */
-export function createCreatureMaterial(kind: CreatureKind): THREE.Material {
+export function createCreatureMaterial(): THREE.Material {
   return litMaterial({
     baseMaterial: THREE.MeshStandardMaterial,
     vertexColors: true,
     roughness: 0.85,
-    side: kind === 'bird' ? THREE.DoubleSide : THREE.FrontSide,
-    uniforms: { uKind: { value: KIND_ID[kind] }, uTime: sharedUniforms.uTime },
+    uniforms: { uTime: sharedUniforms.uTime },
     vertexShader: /* glsl */ `
       attribute float aPart;
       attribute vec3 aPivot;
       attribute vec4 aAnim;
-      uniform float uKind;
       uniform float uTime;
       varying float vGlow;
 
@@ -264,13 +231,6 @@ export function createCreatureMaterial(kind: CreatureKind): THREE.Material {
         float phase = aAnim.x, amp = aAnim.y, headDown = aAnim.z;
         vGlow = aPart > 8.5 && aPart < 9.5 ? aAnim.w : 0.0;
 
-        if (uKind < 0.5) {
-          // Bird: wings flap about the body axis, more at the tips.
-          float flap = sin(phase) * amp;
-          if (aPart > 0.5 && aPart < 1.5) { float t = clamp(abs(p.x - aPivot.x) / 0.34, 0.0, 1.0); p = rotZ(p, aPivot, flap * (0.8 + 0.5 * t)); }
-          if (aPart > 1.5 && aPart < 2.5) { float t = clamp(abs(p.x - aPivot.x) / 0.34, 0.0, 1.0); p = rotZ(p, aPivot, -flap * (0.8 + 0.5 * t)); }
-          p.y += sin(phase + 1.6) * amp * 0.02;
-        } else {
           // Rootling: waddle and swing while walking; when running (head
           // channel = run 0..1) it leans in and bounds, arms trailing.
           float run = headDown;
@@ -285,7 +245,6 @@ export function createCreatureMaterial(kind: CreatureKind): THREE.Material {
           p = rotZ(p, vec3(0.0), sin(phase) * amp * 0.08 * (1.0 - run));
           p = rotX(p, vec3(0.0, 0.1, 0.0), run * 0.32);
           p.y += abs(sin(phase)) * amp * mix(0.05, 0.3, run);
-        }
         csm_Position = p;
       }
     `,

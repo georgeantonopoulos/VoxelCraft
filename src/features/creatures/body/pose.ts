@@ -122,7 +122,7 @@ export class Pose {
 }
 
 /** How the animal stands in the world. Legs stay upright on a slope: the body shears to follow it. */
-export interface Stand { x: number; y: number; z: number; yaw: number; size: number; /** Rise per metre forwards and to its left. */ rise?: number; lean?: number; /** Nose up (radians), for swimmers and flyers. */ pitch?: number; roll?: number }
+export interface Stand { x: number; y: number; z: number; yaw: number; size: number; /** Rise per metre forwards and to its left. */ rise?: number; lean?: number; /** Nose up (radians), for swimmers and flyers. */ pitch?: number; roll?: number; /** In the air or in the water: no grass around its feet. */ afloat?: boolean }
 
 /** Write each bone's skin matrix in world space: three rows of four numbers per bone. */
 export const writeBones = (file: CreatureFile, now: Float32Array, stand: Stand, out: Float32Array, offset: number): void => {

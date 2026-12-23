@@ -27,6 +27,8 @@ export interface TreeMeshData {
     rand: Float32Array; ao: Float32Array;
   };
   collision: Array<{ position: THREE.Vector3; quaternion: THREE.Quaternion; scale: THREE.Vector3 }>;
+  /** Where a bird can sit: on top of boughs level and thick enough, xyz each. */
+  perches: Float32Array;
   /** Approximate height of the tree (m). */
   height: number;
 }
@@ -132,6 +134,19 @@ function mulberry32(seed: number) {
 
 interface Node { p: THREE.Vector3; r: number; }
 interface Branch { nodes: Node[]; depth: number; length: number; }
+
+const findPerches = (branches: Branch[]): Float32Array => {
+  const out: number[] = [];
+  for (const { nodes, depth } of branches) {
+    if (depth < 1) continue;
+    for (let i = 1; i < nodes.length; i++) {
+      const a = nodes[i - 1], b = nodes[i];
+      if (b.r < 0.02 || a.r > 0.13 || Math.abs(b.p.y - a.p.y) > 0.5 * a.p.distanceTo(b.p)) continue;
+      out.push((a.p.x + b.p.x) / 2, (a.p.y + b.p.y) / 2 + (a.r + b.r) * 0.47, (a.p.z + b.p.z) / 2);
+    }
+  }
+  return new Float32Array(out);
+};
 
 /** Growable arrays for mesh building. */
 class Buf {
@@ -555,6 +570,7 @@ export function growTree(type: TreeType, variant = 0, lod: Lod = 'high'): TreeMe
       rand: f32(leaves.extra[0]), ao: f32(leaves.extra[1]),
     },
     collision,
+    perches: findPerches(branches),
     height: top,
   };
 }
