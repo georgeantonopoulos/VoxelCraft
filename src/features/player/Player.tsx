@@ -221,7 +221,8 @@ export const Player = ({ position = [16, 32, 16] }: { position?: [number, number
 
     if (!spawnSettled) {
       const ray = new rapier.Ray({ x: position[0], y: position[1], z: position[2] }, { x: 0, y: -1, z: 0 });
-      const ground = world.castRay(ray, SPAWN_GROUND_SEARCH, true, undefined, undefined, undefined, body.current);
+      // Real ground only: anything else down there (warm-up samples, a dropped item) let the player fall.
+      const ground = world.castRay(ray, SPAWN_GROUND_SEARCH, true, undefined, undefined, undefined, body.current, isTerrainCollider);
       body.current.setTranslation({ x: position[0], y: position[1], z: position[2] }, true);
       body.current.setLinvel({ x: 0, y: 0, z: 0 }, true);
       if (ground) setSpawnSettled(true);

@@ -16,6 +16,7 @@ export interface PictureOptions { ao: number; shafts: boolean; glow: number }
 
 const GLOW_LEVELS = 6;
 const JITTER_STEPS = 32;
+const DEPTH_TO_VIEW = new THREE.Matrix4().set(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 2, -1, 0, 0, 0, 1);
 
 const halton = (i: number, base: number): number => {
   let f = 1, r = 0;
@@ -132,6 +133,8 @@ export class Picture {
     camera.updateMatrixWorld();
     const view = new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     this.back.copy(view).invert().premultiply(this.lastView);
+    // Depth maps hold 0..1; the WebGL 2 fallback's view space runs -1..1.
+    if (camera.coordinateSystem === THREE.WebGLCoordinateSystem) this.back.multiply(DEPTH_TO_VIEW);
     this.lastView.copy(view);
     const step = (this.frame.value % JITTER_STEPS) + 1;
     this.jitter.set(halton(step, 2) - 0.5, halton(step, 3) - 0.5);
