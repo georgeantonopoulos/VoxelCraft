@@ -29,7 +29,7 @@ export const PART_TAIL = 8;
 export const PART_GLOW = 9;
 export const PART_SPROUT = 10;
 
-export type CreatureKind = 'bird' | 'deer' | 'fish' | 'rootling';
+export type CreatureKind = 'bird' | 'rootling';
 
 function tag(geo: THREE.BufferGeometry, part: number, pivot: [number, number, number], color: THREE.ColorRepresentation, colorFn?: (y: number, x: number, z: number, c: THREE.Color) => void) {
   const g = geo.index ? geo.toNonIndexed() : geo;
@@ -129,84 +129,6 @@ const loft = (rings: LoftRing[], seg = 12, sub = 4): THREE.BufferGeometry => {
   return g;
 };
 
-function buildDeer(): THREE.BufferGeometry {
-  const coat = new THREE.Color('#8b5530');
-  const back = new THREE.Color('#5f3a20');
-  const belly = new THREE.Color('#e3d3b6');
-  const legDark = new THREE.Color('#4a3322');
-  const hoof = new THREE.Color('#1c1612');
-  // Coat: darker along the back, pale underneath (by height within the torso).
-  const torsoShade = (y: number, _x: number, z: number, c: THREE.Color) => {
-    c.copy(coat);
-    c.lerp(back, THREE.MathUtils.smoothstep(y, 1.24, 1.38) * 0.4);
-    c.lerp(belly, (1 - THREE.MathUtils.smoothstep(y, 0.93, 1.05)) * 0.85);
-    c.lerp(belly, THREE.MathUtils.smoothstep(-z, 0.52, 0.66) * 0.8); // pale rump
-  };
-  const neckShade = (_y: number, _x: number, z: number, c: THREE.Color) => {
-    c.copy(coat);
-    c.lerp(new THREE.Color('#3a2618'), THREE.MathUtils.smoothstep(z, 0.98, 1.06)); // dark muzzle tip
-  };
-  const legShade = (y: number, _x: number, _z: number, c: THREE.Color) => {
-    c.copy(coat);
-    c.lerp(legDark, (1 - THREE.MathUtils.smoothstep(y, 0.35, 0.7)) * 0.8);
-    c.lerp(hoof, 1 - THREE.MathUtils.smoothstep(y, 0.03, 0.09));
-  };
-
-  const torso = loft([
-    { p: [0, 1.14, -0.66], rx: 0.07, ry: 0.07 },
-    { p: [0, 1.14, -0.55], rx: 0.2, ry: 0.22 },
-    { p: [0, 1.12, -0.3], rx: 0.23, ry: 0.25 },
-    { p: [0, 1.1, 0.0], rx: 0.2, ry: 0.22 },
-    { p: [0, 1.12, 0.28], rx: 0.21, ry: 0.27 },
-    { p: [0, 1.17, 0.46], rx: 0.14, ry: 0.19 },
-  ], 14, 4);
-
-  // Neck and head: one loft rising from inside the chest, so the head can
-  // pivot at the chest (grazing) without tearing away from the body.
-  const neckHead = loft([
-    { p: [0, 1.12, 0.3], rx: 0.13, ry: 0.16 },
-    { p: [0, 1.3, 0.5], rx: 0.1, ry: 0.13 },
-    { p: [0, 1.52, 0.62], rx: 0.075, ry: 0.09 },
-    { p: [0, 1.7, 0.72], rx: 0.085, ry: 0.095 },
-    { p: [0, 1.72, 0.84], rx: 0.08, ry: 0.085 },
-    { p: [0, 1.66, 0.97], rx: 0.05, ry: 0.055 },
-    { p: [0, 1.63, 1.04], rx: 0.035, ry: 0.035 },
-  ], 12, 4);
-
-  const legRings = (x: number, pts: Array<[number, number, number]>): LoftRing[] =>
-    pts.map(([y, z, r]) => ({ p: [x, y, z], rx: r, ry: r * 1.15 }));
-  // Front leg: straight column, slim cannon bone. Hind leg: thigh, then the
-  // backward hock that gives a deer its silhouette.
-  const frontLeg = (x: number) => loft(legRings(x, [
-    [1.15, 0.28, 0.085], [0.9, 0.32, 0.06], [0.55, 0.35, 0.03], [0.3, 0.35, 0.024], [0.1, 0.37, 0.022], [0.0, 0.39, 0.03],
-  ]), 7, 3);
-  const hindLeg = (x: number) => loft(legRings(x, [
-    [1.2, -0.36, 0.12], [0.92, -0.3, 0.085], [0.58, -0.44, 0.036], [0.26, -0.43, 0.024], [0.1, -0.42, 0.022], [0.0, -0.4, 0.03],
-  ]), 7, 3);
-
-  const HEAD_PIVOT: [number, number, number] = [0, 1.18, 0.4];
-  const ear = (side: number) => {
-    const g = ellipsoid(0.045, 0.1, 0.018, 0, 0, 0, 8);
-    g.rotateZ(side * -0.7).rotateY(side * 0.3).translate(side * 0.09, 1.82, 0.74);
-    return g;
-  };
-  const parts = [
-    tag(torso, PART_BODY, [0, 0, 0], coat, torsoShade),
-    tag(neckHead, PART_HEAD, HEAD_PIVOT, coat, neckShade),
-    tag(ear(1), PART_HEAD, HEAD_PIVOT, '#6e4527'),
-    tag(ear(-1), PART_HEAD, HEAD_PIVOT, '#6e4527'),
-    tag(ellipsoid(0.018, 0.02, 0.018, 0.065, 1.74, 0.87, 6), PART_HEAD, HEAD_PIVOT, '#0b0806'),
-    tag(ellipsoid(0.018, 0.02, 0.018, -0.065, 1.74, 0.87, 6), PART_HEAD, HEAD_PIVOT, '#0b0806'),
-    tag(ellipsoid(0.028, 0.022, 0.02, 0, 1.64, 1.055, 6), PART_HEAD, HEAD_PIVOT, '#0e0b09'),
-    tag(ellipsoid(0.055, 0.09, 0.03, 0, 1.2, -0.67, 8), PART_TAIL, [0, 1.24, -0.64], '#f1e8d8'),
-    tag(frontLeg(0.1), PART_LEG_FL, [0.1, 1.1, 0.3], coat, legShade),
-    tag(frontLeg(-0.1), PART_LEG_FR, [-0.1, 1.1, 0.3], coat, legShade),
-    tag(hindLeg(0.1), PART_LEG_BL, [0.1, 1.16, -0.38], coat, legShade),
-    tag(hindLeg(-0.1), PART_LEG_BR, [-0.1, 1.16, -0.38], coat, legShade),
-  ];
-  return BufferGeometryUtils.mergeGeometries(parts)!;
-}
-
 function buildBird(): THREE.BufferGeometry {
   const body = (y: number, _x: number, _z: number, c: THREE.Color) => c.lerp(new THREE.Color('#c9b79a'), THREE.MathUtils.smoothstep(0.0, -0.05, y) * 0.8);
   const wing = (span: number, mirror: boolean) => {
@@ -231,20 +153,6 @@ function buildBird(): THREE.BufferGeometry {
     tag(new THREE.BoxGeometry(0.1, 0.008, 0.1).translate(0, 0, -0.19), PART_TAIL, [0, 0, -0.14], '#3a2e24'),
     tag(left, PART_WING_L, [0.04, 0.02, 0], '#51402f'),
     tag(right, PART_WING_R, [-0.04, 0.02, 0], '#51402f'),
-  ];
-  return BufferGeometryUtils.mergeGeometries(parts)!;
-}
-
-function buildFish(): THREE.BufferGeometry {
-  const scales = (y: number, _x: number, _z: number, c: THREE.Color) => {
-    c.lerp(new THREE.Color('#dfe6e8'), 1 - THREE.MathUtils.smoothstep(y, -0.04, 0.02)); // pale belly only
-  };
-  const tail = new THREE.ConeGeometry(0.07, 0.12, 4).rotateX(-Math.PI / 2).scale(0.25, 1, 1).translate(0, 0, -0.24);
-  const parts = [
-    tag(ellipsoid(0.035, 0.06, 0.2, 0, 0, 0, 10), PART_BODY, [0, 0, 0], '#4d6a6e', scales),
-    tag(tail, PART_TAIL, [0, 0, -0.18], '#3f5a5e'),
-    tag(ellipsoid(0.012, 0.012, 0.012, 0.03, 0.02, 0.13, 5), PART_BODY, [0, 0, 0], '#111111'),
-    tag(ellipsoid(0.012, 0.012, 0.012, -0.03, 0.02, 0.13, 5), PART_BODY, [0, 0, 0], '#111111'),
   ];
   return BufferGeometryUtils.mergeGeometries(parts)!;
 }
@@ -315,22 +223,21 @@ const geometryCache = new Map<CreatureKind, THREE.BufferGeometry>();
 export function getCreatureGeometry(kind: CreatureKind): THREE.BufferGeometry {
   let g = geometryCache.get(kind);
   if (!g) {
-    g = kind === 'deer' ? buildDeer() : kind === 'bird' ? buildBird() : kind === 'fish' ? buildFish() : buildRootling();
+    g = kind === 'bird' ? buildBird() : buildRootling();
     g.computeBoundingSphere();
     geometryCache.set(kind, g);
   }
   return g;
 }
 
-const KIND_ID: Record<CreatureKind, number> = { bird: 0, deer: 1, fish: 2, rootling: 3 };
+const KIND_ID: Record<CreatureKind, number> = { bird: 0, rootling: 1 };
 
 /** One material per kind (the rig logic branches on a constant uniform). */
 export function createCreatureMaterial(kind: CreatureKind): THREE.Material {
   return litMaterial({
     baseMaterial: THREE.MeshStandardMaterial,
     vertexColors: true,
-    roughness: kind === 'fish' ? 0.35 : 0.85,
-    metalness: kind === 'fish' ? 0.25 : 0.0,
+    roughness: 0.85,
     side: kind === 'bird' ? THREE.DoubleSide : THREE.FrontSide,
     uniforms: { uKind: { value: KIND_ID[kind] }, uTime: sharedUniforms.uTime },
     vertexShader: /* glsl */ `
@@ -363,23 +270,6 @@ export function createCreatureMaterial(kind: CreatureKind): THREE.Material {
           if (aPart > 0.5 && aPart < 1.5) { float t = clamp(abs(p.x - aPivot.x) / 0.34, 0.0, 1.0); p = rotZ(p, aPivot, flap * (0.8 + 0.5 * t)); }
           if (aPart > 1.5 && aPart < 2.5) { float t = clamp(abs(p.x - aPivot.x) / 0.34, 0.0, 1.0); p = rotZ(p, aPivot, -flap * (0.8 + 0.5 * t)); }
           p.y += sin(phase + 1.6) * amp * 0.02;
-        } else if (uKind < 1.5) {
-          // Deer: diagonal-pair gait, head lowers to graze, tail flicks.
-          float swing = amp * 0.55;
-          if (aPart > 2.5 && aPart < 3.5) p = rotX(p, aPivot, sin(phase) * swing);
-          if (aPart > 3.5 && aPart < 4.5) p = rotX(p, aPivot, sin(phase + 3.14159) * swing);
-          if (aPart > 4.5 && aPart < 5.5) p = rotX(p, aPivot, sin(phase + 3.14159) * swing);
-          if (aPart > 5.5 && aPart < 6.5) p = rotX(p, aPivot, sin(phase) * swing);
-          if (aPart > 6.5 && aPart < 7.5) {
-            float graze = headDown * 1.15 + sin(uTime * 3.0 + phase) * 0.03 * headDown;
-            p = rotX(p, aPivot, graze - abs(sin(phase)) * amp * 0.08);
-          }
-          if (aPart > 7.5 && aPart < 8.5) p = rotX(p, aPivot, sin(uTime * 7.0 + phase) * 0.25);
-          p.y += abs(sin(phase)) * amp * 0.05; // body bob
-        } else if (uKind < 2.5) {
-          // Fish: travelling body wave, tail swings most.
-          float along = clamp((0.2 - p.z) / 0.45, 0.0, 1.0);
-          p.x += sin(phase - p.z * 9.0) * amp * 0.06 * along * along;
         } else {
           // Rootling: waddle and swing while walking; when running (head
           // channel = run 0..1) it leans in and bounds, arms trailing.

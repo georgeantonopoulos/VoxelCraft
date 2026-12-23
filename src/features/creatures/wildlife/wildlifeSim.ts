@@ -36,6 +36,8 @@ export interface Agent {
   head: number;
   group: number;
   seed: number;
+  /** Which body it wears (`body/species.ts`); its group decides how it behaves. */
+  species?: string;
   /** Per-agent timers. */
   t: number;
   groundY: number; groundX: number; groundZ: number;
@@ -241,8 +243,7 @@ export function updateDeer(g: Group, dt: number, player: PlayerInfo, world: Wild
       if (a.t <= 0) { a.t = 3 + rand() * 5; a.yaw += (rand() - 0.5) * 1.2; }
       if (a.t < 0.7) { desired = 0.5; dirX = Math.sin(a.yaw); dirZ = Math.cos(a.yaw); } // one pace, then graze
     } else if (g.state === 'alert') {
-      // Face the player, head up, frozen.
-      a.yaw = approachAngle(a.yaw, Math.atan2(player.x - a.x, player.z - a.z), Math.min(1, dt * 2));
+      // Frozen, head up: the body stays where its feet are and only the head follows (`body/species.ts`).
     }
     // Separation from herd mates.
     for (const b of m) {

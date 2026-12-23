@@ -10,6 +10,7 @@ import { sharedUniforms } from '@core/graphics/SharedUniforms';
 import { useGroveStore } from '@state/GroveStore';
 import { PooledPointLight, VirtualPointLight } from '@core/graphics/PointLightPool';
 import { frameProfiler } from '@core/utils/FrameProfiler';
+import { useCreatureBodies } from '../body/useCreatureBodies';
 import { createCreatureMaterial, getCreatureGeometry, CreatureKind } from './wildlifeMeshes';
 import {
   Group, RootlingState, WildlifeWorld, makeAgent,
@@ -29,7 +30,8 @@ import {
  * vertex shader (wildlifeMeshes.ts), driven by a per-instance aAnim attribute.
  */
 
-const CAPACITY: Record<CreatureKind, number> = { bird: 48, deer: 24, fish: 48, rootling: 1 };
+const CAPACITY: Record<CreatureKind, number> = { bird: 48, rootling: 1 };
+const GROUP_MOST: Record<Group['kind'], number> = { bird: 48, deer: 24, fish: 48 };
 const SPAWN_MIN = 35, SPAWN_MAX = 80, DESPAWN = 130;
 
 const HABITAT: Record<'bird' | 'deer' | 'fish', Partial<Record<BiomeType, number>>> = {
@@ -85,13 +87,13 @@ function useSpeciesMesh(kind: CreatureKind) {
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     mesh.count = 0;
     mesh.frustumCulled = false; // instances span a large area around the player
-    mesh.castShadow = kind !== 'fish';
+    mesh.castShadow = true;
     mesh.receiveShadow = true;
     return { mesh, anim };
   }, [kind]);
 }
 
-const SCALE: Record<CreatureKind, number> = { bird: 1, deer: 1, fish: 1.3, rootling: 1 };
+const SCALE: Record<CreatureKind, number> = { bird: 1, rootling: 1 };
 
 export const WildlifeManager: React.FC<{ enabled: boolean }> = ({ enabled }) => {
   const { world: physics, rapier } = useRapier();
@@ -125,14 +127,13 @@ export const WildlifeManager: React.FC<{ enabled: boolean }> = ({ enabled }) => 
   const glowLight = useRef<VirtualPointLight>(null);
 
   const birds = useSpeciesMesh('bird');
-  const deer = useSpeciesMesh('deer');
-  const fish = useSpeciesMesh('fish');
   const roots = useSpeciesMesh('rootling');
+  const bodies = useCreatureBodies();
 
   useEffect(() => () => {
-    for (const s of [birds, deer, fish, roots]) { s.mesh.geometry.dispose(); (s.mesh.material as THREE.Material).dispose(); }
+    for (const s of [birds, roots]) { s.mesh.geometry.dispose(); (s.mesh.material as THREE.Material).dispose(); }
     world.clear();
-  }, [birds, deer, fish, roots, world]);
+  }, [birds, roots, world]);
 
   // Debug: window.__wildlife.summary() / .groups for locating creatures.
   useEffect(() => {
@@ -141,12 +142,12 @@ export const WildlifeManager: React.FC<{ enabled: boolean }> = ({ enabled }) => 
       summary: () => groups.current.map((g) => ({ kind: g.kind, state: g.state, n: g.members.length, x: Math.round(g.members[0].x), y: Math.round(g.members[0].y), z: Math.round(g.members[0].z) })),
       rootling: () => rootling.current,
       /** Stand creatures still for pictures (`pose` over the agent's own fields); an empty list lets the world run on. */
-      hold: (list: Array<{ kind: Group['kind']; x: number; z: number; yaw: number; pose?: Partial<Group['members'][number]> }>) => {
+      hold: (list: Array<{ kind: Group['kind']; x: number; z: number; yaw: number; state?: Group['state']; pose?: Partial<Group['members'][number]> }>) => {
         held.current = list.length > 0;
         rootling.current.active = false;
-        groups.current = list.map(({ kind, x, z, yaw, pose }) => {
-          const a = Object.assign(makeAgent(x, world.surfaceAt?.(x, z, world.groundAt(x, z)) ?? world.groundAt(x, z), z, 0, rand), { yaw, seed: 0.5 }, pose);
-          return { kind, state: kind === 'bird' ? 'ground' : kind === 'deer' ? 'graze' : 'swim', timer: 1e9, tx: x, ty: a.y, tz: z, members: [a] };
+        groups.current = list.map(({ kind, x, z, yaw, state, pose }) => {
+          const a = Object.assign(makeAgent(x, world.surfaceAt?.(x, z, world.groundAt(x, z)) ?? world.groundAt(x, z), z, 0, rand), { yaw, seed: 0.5, species: kind === 'deer' ? 'doe' : kind }, pose);
+          return { kind, state: state ?? (kind === 'bird' ? 'ground' : kind === 'deer' ? 'graze' : 'swim'), timer: 1e9, tx: x, ty: a.y, tz: z, members: [a] };
         });
       },
     };
@@ -193,13 +194,15 @@ export const WildlifeManager: React.FC<{ enabled: boolean }> = ({ enabled }) => 
         const x = player.x + Math.cos(ang) * r, z = player.z + Math.sin(ang) * r;
         if (rand() > world.habitat(kind, x, z)) return;
         const n = size[0] + Math.floor(rand() * (size[1] - size[0] + 1));
-        if (members(kind) + n > CAPACITY[kind]) return;
+        if (members(kind) + n > GROUP_MOST[kind]) return;
         const gy = world.groundAt(x, z);
         const g: Group = { kind, state: kind === 'bird' ? 'fly' : kind === 'deer' ? 'graze' : 'swim', timer: 2 + rand() * 6, tx: x, ty: gy + 15, tz: z, members: [] };
         for (let i = 0; i < n; i++) {
           const ox = (rand() - 0.5) * (kind === 'deer' ? 8 : 4), oz = (rand() - 0.5) * (kind === 'deer' ? 8 : 4);
           const y = kind === 'bird' ? gy + 12 + rand() * 4 : kind === 'fish' ? WATER_LEVEL - 1 : world.groundAt(x + ox, z + oz);
-          g.members.push(makeAgent(x + ox, y, z + oz, groups.current.length, rand));
+          const a = makeAgent(x + ox, y, z + oz, groups.current.length, rand);
+          a.species = kind === 'deer' ? (i === 0 && rand() < 0.5 ? 'stag' : 'doe') : kind;
+          g.members.push(a);
         }
         groups.current.push(g);
       };
@@ -259,8 +262,7 @@ export const WildlifeManager: React.FC<{ enabled: boolean }> = ({ enabled }) => 
     };
     const byKind = (k: Group['kind']) => groups.current.filter((g) => g.kind === k).flatMap((g) => g.members);
     write(birds, 'bird', byKind('bird'));
-    write(deer, 'deer', byKind('deer'));
-    write(fish, 'fish', byKind('fish'));
+    bodies.draw(groups.current, dt, world);
     const r = rootling.current;
     write(roots, 'rootling', r.active ? [r.agent] : [], 0.6 + 0.4 * (1 - daylight));
     if (glowAnchor.current) glowAnchor.current.position.set(r.agent.x, r.agent.y + 0.8, r.agent.z);
@@ -271,8 +273,7 @@ export const WildlifeManager: React.FC<{ enabled: boolean }> = ({ enabled }) => 
   return (
     <>
       <primitive object={birds.mesh} />
-      <primitive object={deer.mesh} />
-      <primitive object={fish.mesh} />
+      <primitive object={bodies.root} />
       <primitive object={roots.mesh} />
       <group ref={glowAnchor}>
         {/* Constant light count (pooled): dimmed to 0 when no rootling is out. */}

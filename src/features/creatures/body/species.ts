@@ -1,0 +1,103 @@
+import type { Agent, Group } from '../wildlife/wildlifeSim';
+import type { CreatureLook } from './creatureBody';
+import type { Pose } from './pose';
+import doeFile from '@assets/creatures/doe.bin?url';
+import doeColours from '@assets/creatures/doe.webp?url';
+import stagFile from '@assets/creatures/stag.bin?url';
+import stagColours from '@assets/creatures/stag.webp?url';
+import hareFile from '@assets/creatures/hare.bin?url';
+import hareColours from '@assets/creatures/hare.webp?url';
+import fishFile from '@assets/creatures/fish.bin?url';
+import fishColours from '@assets/creatures/fish.webp?url';
+
+/** What an animal's body needs to know to move. */
+export interface Moment {
+  agent: Agent;
+  state: Group['state'];
+  dt: number;
+  time: number;
+  /** Ground speed (m/s). */
+  speed: number;
+  /** The player, from the animal: metres away, angle from its nose (radians, + is its left), height of the eye above its back. */
+  watch: { distance: number; angle: number; up: number };
+}
+
+export interface Species {
+  file: string;
+  colours: string;
+  capacity: number;
+  /** Smallest and largest size. */
+  size: [number, number];
+  look: CreatureLook;
+  move: (pose: Pose, m: Moment) => void;
+}
+
+const clamp = (x: number, a: number, b: number) => Math.min(b, Math.max(a, x));
+const ease = (now: number, want: number, dt: number, seconds: number) => now + (want - now) * (1 - Math.exp(-dt / seconds));
+
+/** 0 most of the time, a quick 0..1..0 now and then: ear flicks. */
+const flick = (time: number, seed: number, every: number, lasts: number): number => {
+  const t = (time + seed * 97) / every, turn = Math.floor(t), here = (t - turn) * every;
+  const when = (Math.abs(Math.sin(turn * 12.9898 + seed * 78.233) * 43758.5453) % 1) * (every - lasts);
+  const u = (here - when) / lasts;
+  return u > 0 && u < 1 ? Math.sin(u * Math.PI) : 0;
+};
+
+const necks = new WeakMap<Agent, { yaw: number; pitch: number }>();
+
+/** Turn the head to the player when they matter, and let the ears live. */
+const attend = (pose: Pose, m: Moment, joints: { neck: string; head: string; ears: [string, string] }, notices: number): void => {
+  const { agent, watch, dt, time } = m;
+  let n = necks.get(agent);
+  if (!n) necks.set(agent, n = { yaw: 0, pitch: 0 });
+  const looking = watch.distance < notices && Math.abs(watch.angle) < 2.4 && agent.head < 0.4 && m.speed < 3;
+  n.yaw = ease(n.yaw, looking ? clamp(watch.angle, -1.35, 1.35) : 0, dt, 0.28);
+  n.pitch = ease(n.pitch, looking ? clamp(Math.atan2(watch.up, Math.max(2, watch.distance)), -0.4, 0.22) : 0, dt, 0.35);
+  pose.turn(joints.neck, 0, 1, 0, n.yaw * 0.45);
+  pose.turn(joints.head, 0, 1, 0, n.yaw * 0.55);
+  // Nodding turns about the axis through the ears, wherever the head points now.
+  pose.turn(joints.head, Math.cos(n.yaw), 0, -Math.sin(n.yaw), -n.pitch);
+  joints.ears.forEach((ear, i) => {
+    const side = i ? -1 : 1;
+    pose.turn(ear, 0, 1, 0, side * (0.5 * flick(time, agent.seed + i * 0.37, 3.5, 0.28) - (looking ? 0.25 : 0)));
+    pose.turn(ear, 0, 0, 1, -side * 0.35 * flick(time, agent.seed + i * 0.61, 5, 0.22));
+  });
+};
+
+const DEER_JOINTS = { neck: 'Backbone.002', head: 'Head', ears: ['Head_L.001', 'Head_R.001'] as [string, string] };
+/** Metres one round of the running clip should cover, and how long it lasts. */
+const DEER_RUN = { stride: 5.0, seconds: 0.54 };
+
+const deer: Species['move'] = (pose, m) => {
+  const { agent, speed, dt, time, state } = m;
+  const metres = speed * dt;
+  if (speed > 5.2) pose.play('run', dt, { rate: (speed * DEER_RUN.seconds) / DEER_RUN.stride, fade: 0.25 });
+  else if (speed > 2.3) pose.play('trot', dt, { metres, fade: 0.25 });
+  else if (speed > 0.12) pose.play('walk', dt, { metres, fade: 0.35 });
+  else if (state === 'alert') pose.play('stand', dt, { fade: 0.35 });
+  else if (state === 'graze' && Math.sin(time * 0.11 + agent.seed * 40) > -0.55) pose.play('graze', dt, { fade: 0.7, rate: 0.75, start: 0.02 });
+  else pose.play(Math.sin(time * 0.07 + agent.seed * 90) > 0 ? 'look' : 'idle', dt, { fade: 0.8, start: agent.seed });
+  attend(pose, m, DEER_JOINTS, state === 'alert' ? 40 : 14);
+};
+
+export const SPECIES = {
+  doe: { file: doeFile, colours: doeColours, capacity: 24, size: [0.86, 1.0], look: {}, move: deer },
+  stag: { file: stagFile, colours: stagColours, capacity: 12, size: [0.94, 1.08], look: { hair: 0.0019 }, move: deer },
+  hare: {
+    file: hareFile, colours: hareColours, capacity: 12, size: [0.9, 1.1], look: { hair: 0.0011 },
+    move: (pose, m) => {
+      const { speed, dt, state, agent, time } = m;
+      if (speed > 3) pose.play('run', dt, { rate: speed / 6.5, fade: 0.12 });
+      else if (speed > 0.1) pose.play('hop', dt, { fade: 0.12, rate: 1.1 });
+      else if (state === 'alert') pose.play('look', dt, { fade: 0.4 });
+      else pose.play('idle', dt, { fade: 0.5, start: agent.seed, rate: 0.8 + 0.2 * Math.sin(time * 0.3) });
+      attend(pose, m, { neck: 'Neck', head: 'Head', ears: ['Ear_L', 'Ear_R'] }, 0);
+    },
+  },
+  fish: {
+    file: fishFile, colours: fishColours, capacity: 48, size: [0.75, 1.3], look: { cutout: true, roughness: 0.32, scales: true },
+    move: (pose, { speed, dt, agent }) => pose.play('swim', dt, { rate: 0.7 + speed * 1.1, start: agent.seed }),
+  },
+} satisfies Record<string, Species>;
+
+export type SpeciesName = keyof typeof SPECIES;

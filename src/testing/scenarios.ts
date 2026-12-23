@@ -169,6 +169,23 @@ const frameAt = (t: VcTestApi) => {
   return { fwd, right, at };
 };
 
+/** One animal in front of the camera: metres ahead and to the right, turned by `turn` radians from facing away. */
+interface Cast { who: string; ahead: number; right?: number; turn?: number; state?: string; up?: number; pose?: object }
+type Hold = (list: { kind: string; x: number; z: number; yaw: number; state?: string; pose: object }[]) => void;
+
+/** Stand animals still in front of the camera (steps: `__animals([{ who: 'stag', ahead: 3 }])`). */
+const placeAnimals = (t: VcTestApi, cast: Cast[]): void => {
+  const { at, fwd } = frameAt(t);
+  const life = (window as unknown as { __wildlife?: { hold: Hold; groups: { members: { y: number }[] }[] } }).__wildlife;
+  if (!life) throw new Error('no wildlife in this scene');
+  life.hold(cast.map(({ who, ahead, right = 0, turn = 1.9, state = 'alert', pose = {} }) => {
+    const p = at(ahead, right);
+    const kind = who === 'doe' || who === 'stag' ? 'deer' : who;
+    return { kind, x: p.x, z: p.z, yaw: Math.atan2(fwd.x, fwd.z) + turn, state, pose: { amp: 0, head: 0, species: who, ...pose } };
+  }));
+  cast.forEach((c, i) => { if (c.up !== undefined) life.groups[i].members[0].y = t.player().y + c.up; });
+};
+
 const q4 = (q: THREE.Quaternion): [number, number, number, number] => [q.x, q.y, q.z, q.w];
 
 export const SCENARIOS: Record<string, Scenario> = {
@@ -194,6 +211,23 @@ export const SCENARIOS: Record<string, Scenario> = {
       const p = t.player();
       const spot = densestTrees(p.x, p.z);
       if (spot && Math.hypot(spot.x - p.x, spot.z - p.z) > 3) await t.goto(spot.x, spot.z);
+    },
+  },
+  animals: {
+    description: 'Open level ground with a stag, two does and a hare standing in front (`__animals([...])` places others).',
+    spawn: () => searchOut(900, 8, (x, z) => {
+      const h = TerrainService.getHeightAt(x, z);
+      if (h < WATER_LEVEL + 2 || BiomeManager.getBiomeAt(x, z) === 'BEACH') return null;
+      const c = BiomeManager.getClimate(x, z);
+      if (BiomeManager.getTreeCover(c.temp, c.humid, c.erosion, BiomeManager.getBiomeAt(x, z)) > 0.25) return null;
+      for (const a of DIRS) for (const d of [3, 6, 9]) if (Math.abs(TerrainService.getHeightAt(x + Math.cos(a) * d, z + Math.sin(a) * d) - h) > 0.09 * d + 0.15) return null;
+      return { x, z, yaw: openViewYaw(x, z) };
+    }),
+    setup: async (t) => {
+      (window as unknown as { __animals: (cast: Cast[]) => void }).__animals = (cast) => placeAnimals(t, cast);
+      await t.wait(1200); // their files
+      placeAnimals(t, [{ who: 'stag', ahead: 5.5, right: -1.2, turn: 1.8 }, { who: 'doe', ahead: 6.5, right: 2, turn: -2.1, state: 'graze' }, { who: 'doe', ahead: 9, right: 0.6, turn: 1.2 }, { who: 'hare', ahead: 2.6, right: 0.9, turn: 2.2 }]);
+      await t.wait(800);
     },
   },
   shore: {
