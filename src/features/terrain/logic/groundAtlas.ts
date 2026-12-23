@@ -58,7 +58,7 @@ export class GroundAtlas {
         const o = GroundAtlas.index(cx * CHUNK + x, cz * CHUNK + z);
         const h = src.height[i];
         const biome = src.biome[i];
-        const grows = h > 5 && src.open[i] > 127 && !BARREN.has(biome);
+        const grows = h > 5 && !BARREN.has(biome);
         this.data[o] = h > -900 ? h : NO_GROUND;
         this.data[o + 1] = grows ? src.cover[i] / 255 : 0;
         this.data[o + 2] = biome;
