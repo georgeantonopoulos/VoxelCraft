@@ -20,11 +20,12 @@ layout(std140) uniform AirBlock {
   vec4 airCascade;    // world size of one shadow texel, per cascade
   vec4 airView;       // xy resolution, z cascade fade distance, w underground 0..1
   vec4 airShade;      // x leaf canopy over the camera 0..1, y how far its shade reaches (m), z light left in it, w unused
+  vec4 airEye;        // xyz the player's eye (also in shadow passes), w distance where trees turn into cards (m)
 };
 #endif
 `;
 
-const FLOATS = 36;
+const FLOATS = 40;
 
 export class AirBlock {
   readonly data = new Float32Array(FLOATS);
@@ -37,6 +38,7 @@ export class AirBlock {
   readonly cascade = new THREE.Vector4(0.02, 0.06, 0.2, 0.3);
   readonly view = new THREE.Vector4(1, 1, 150, 0);
   readonly shade = new THREE.Vector4(0, 45, 1, 0);
+  readonly eye = new THREE.Vector4(0, 0, 0, 38);
   private buffer: WebGLBuffer | null = null;
   private gl: WebGL2RenderingContext | null = null;
 
@@ -44,7 +46,7 @@ export class AirBlock {
   upload(renderer: THREE.WebGLRenderer): void {
     const gl = renderer.getContext() as WebGL2RenderingContext;
     const d = this.data;
-    [this.sun, this.haze, this.glow, this.shape, this.tint, this.sky, this.cascade, this.view, this.shade].forEach((v, i) => v.toArray(d, i * 4));
+    [this.sun, this.haze, this.glow, this.shape, this.tint, this.sky, this.cascade, this.view, this.shade, this.eye].forEach((v, i) => v.toArray(d, i * 4));
     if (!this.buffer || this.gl !== gl) {
       this.gl = gl;
       this.buffer = gl.createBuffer();

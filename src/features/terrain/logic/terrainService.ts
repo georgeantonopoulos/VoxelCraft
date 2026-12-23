@@ -25,6 +25,7 @@ export const MATERIAL_HARDNESS: Record<number, number> = {
     [MaterialType.AIR]: 1.0
 };
 import { getTreeForBiome, TreeType } from './VegetationConfig';
+import { MAX_TREES_PER_CHUNK, TREE_CELL, rollTreeCell, treeRank, treeScale, treeSink, treeSlopeLimit, treeVariety } from './treePlacement';
 import { ChunkModification } from '@/state/WorldDB';
 
 // Helper to find surface height at specific world coordinates
@@ -709,8 +710,7 @@ export class TerrainService {
         // --- 3.6 Tree Generation (Surface Pass) ---
         // Restores original surface tree placement (separate from lumina flora).
         // AAA FIX: Use Jittered Grid Sampling (4x4) to keep physics count sane.
-        const TREE_GRID_SIZE = 4;
-        const MAX_TREES_PER_CHUNK = 32; // Hard cap to prevent Rapier collider explosion
+        const TREE_GRID_SIZE = TREE_CELL;
         // All accepted trees first, then thinned evenly if over the cap (stopping
         // at the cap in row order left the far rows of dense chunks bare).
         const treeAccepted: { entry: number[]; rank: number }[] = [];
@@ -721,26 +721,12 @@ export class TerrainService {
                 const cellWx = (x - PAD) + worldOffsetX;
                 const cellWz = (z - PAD) + worldOffsetZ;
 
-                // 1. Biome & Distribution Logic
-                const biome = BiomeManager.getBiomeAt(cellWx, cellWz);
-
-                // Tree cover from the climate (continuous across borders), then
-                // forest patches and clearings on top. Perlin is mapped to uniform
-                // so the numbers are real probabilities (raw noise clusters near 0:
-                // savanna and mountains came out nearly treeless, jungle nearly full).
-                const cellClimate = BiomeManager.getClimate(cellWx, cellWz);
-                const cover = BiomeManager.getTreeCover(cellClimate.temp, cellClimate.humid, cellClimate.erosion, biome);
-                const forestPatch = noiseToUniform(noise3D(cellWx * 0.04, 0, cellWz * 0.04));
-                const clustering = 0.25 + 1.5 * smoothstep01(0.35, 0.75, forestPatch);
-                const chance = Math.min(0.9, cover * clustering);
-                const cellRoll = hash01(cellWx, 0, cellWz, 4409);
-                if (cellRoll >= chance) continue;
-                const cellHash = hash01(cellWx, 1, cellWz, 4411);
+                // 1. The roll for this cell (shared with the far forest)
+                const cell = rollTreeCell(cellWx, cellWz);
+                if (!cell) continue;
+                const { biome, hash: cellHash, offX, offZ } = cell;
 
                 // 2. Jittered Position within the grid cell
-                const offX = (cellHash * 13.3) % TREE_GRID_SIZE;
-                const offZ = (cellHash * 77.7) % TREE_GRID_SIZE;
-
                 const localX = x + offX;
                 const localZ = z + offZ;
                 const wx = (localX - PAD) + worldOffsetX;
@@ -798,38 +784,27 @@ export class TerrainService {
                     // Constraints
                     if (wy <= WATER_LEVEL + 0.5) continue; // Further from water
 
-                    // Slope constraint: pine trees can grow on steeper mountain slopes
-                    // Default: 0.75 (~40°), Mountains: 0.5 (~60°) - alpine conifers are hardy
-                    const slopeThreshold = biome === 'MOUNTAINS' ? 0.5 : 0.75;
-                    if (normalY < slopeThreshold) continue;
+                    if (normalY < treeSlopeLimit(biome)) continue;
 
                     if (groundMaterial === MaterialType.BEDROCK || groundMaterial === MaterialType.WATER) continue;
                     if (biome !== 'MOUNTAINS' && groundMaterial === MaterialType.STONE && cellHash < 0.8) continue;
 
                     // 4. Variety & Placement
                     // Uniform so "> 0.95" (e.g. beach palms) means 5%, not ~never.
-                    const hash = hash01(wx, wy, wz, 7703);
+                    const hash = treeVariety(wx, wy, wz);
                     const treeType = getTreeForBiome(biome, hash);
                     if (treeType === null) continue;
 
-                    // Biome-driven scaling
-                    let baseScale = 0.8 + (hash % 0.4);
-                    if (biome === 'JUNGLE') {
-                        baseScale = 1.0 + (hash % 1.5);
-                    } else if (biome === 'THE_GROVE') {
-                        baseScale = 0.7 + (hash % 0.6);
-                    } else if (biome === 'MOUNTAINS') {
-                        baseScale = 0.6 + (hash % 0.4);
-                    }
+                    const baseScale = treeScale(biome, hash);
 
                     // Anchoring sink: compensate for Surface Nets mesh shift on slopes
                     // Base sink (0.15) keeps tree trunk partially underground
                     // Slope component (0.75) matches slopeSinkFactor used by ground items
-                    const sink = 0.15 + (1.0 - normalY) * 0.75;
+                    const sink = treeSink(normalY);
 
                     treeAccepted.push({
                         entry: [(localX - PAD), wy - sink, (localZ - PAD), treeType, baseScale],
-                        rank: hash01(wx, 2, wz, 4417),
+                        rank: treeRank(wx, wz),
                     });
                 }
             }

@@ -9,6 +9,8 @@ import { useWorldStore, FloraHotspot, GroundHotspot } from '@state/WorldStore';
 import { CHUNK_SIZE_XZ, RENDER_DISTANCE, ISO_LEVEL } from '@/constants';
 import { MaterialType, ChunkState, ItemType } from '@/types';
 import { ChunkMesh } from '@features/terrain/components/ChunkMesh';
+import { FarLand } from './FarLand';
+import { ChunkTreeCards } from './ChunkTreeCards';
 import { GrassField } from './GrassField';
 import { emitGroveEvent } from '@features/grove/groveEvents';
 import { RootHollow } from '@features/flora/components/RootHollow';
@@ -25,7 +27,7 @@ import { frameProfiler } from '@core/utils/FrameProfiler';
 import { chunkDataManager } from '@core/terrain/ChunkDataManager';
 import { getGroundPickups, makeWorldKey, setWorldKey } from '@state/WorldDB';
 import { filterRemovedTrees, removedTreeEntries, addFelledStumps } from '@state/pickupKeys';
-import { BiomeManager, getFogSettings, BiomeFogSettings } from '@features/terrain/logic/BiomeManager';
+import { BiomeManager, WorldType, getFogSettings, BiomeFogSettings } from '@features/terrain/logic/BiomeManager';
 
 // Extracted modules
 import { buildFloraHotspots, buildChunkLocalHotspots } from '@features/terrain/logic/raycastUtils';
@@ -1660,6 +1662,7 @@ export const VoxelTerrain: React.FC<VoxelTerrainProps> = React.memo(({
   return (
     <group>
       <GrassField />
+      {worldType !== WorldType.SKY_ISLANDS && <FarLand seed={seed} worldType={worldType as WorldType} />}
       {Object.keys(chunkVersions).map(key => {
         // Use chunkDataRef instead of chunkDataManager to get NEW object references
         // This ensures React.memo can properly detect changes via reference comparison
@@ -1668,6 +1671,7 @@ export const VoxelTerrain: React.FC<VoxelTerrainProps> = React.memo(({
 
         return (
           <React.Fragment key={chunk.key}>
+            <ChunkTreeCards cx={chunk.cx} cz={chunk.cz} trees={chunk.treePositions} />
             <ChunkMesh
               key={chunk.key}
               chunk={chunk}

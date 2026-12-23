@@ -5,7 +5,7 @@ import { TriplanarMaterial } from '@core/graphics/TriplanarMaterial';
 import { WaterMaterial } from '@features/terrain/materials/WaterMaterial';
 import {
   VOXEL_SCALE, CHUNK_SIZE_XZ,
-  LOD_DISTANCE_VEGETATION_ANY, LOD_DISTANCE_PHYSICS, LOD_DISTANCE_TREES_ANY
+  LOD_DISTANCE_VEGETATION_ANY, LOD_DISTANCE_PHYSICS, LOD_DISTANCE_TREES_ANY, LOD_DISTANCE_TREES_REAL
 } from '@/constants';
 import { ChunkState } from '@/types';
 import { groundAtlas } from '../logic/groundAtlas';
@@ -311,13 +311,13 @@ export const ChunkMesh: React.FC<ChunkMeshProps> = React.memo(({
       {showLayers && (
         <>
 
-          {lodLevel <= LOD_DISTANCE_TREES_ANY && chunk.treePositions && chunk.treePositions.length > 0 && (
+          {lodLevel <= LOD_DISTANCE_TREES_REAL && chunk.treePositions && chunk.treePositions.length > 0 && (
             <TreeLayer
               data={chunk.treePositions}
               treeInstanceBatches={chunk.treeInstanceBatches}
               collidersEnabled={colliderEnabled}
               chunkKey={chunk.key}
-              simplified={lodLevel > 1}
+              simplified={lodLevel > 0}
               lodLevel={lodLevel}
             />
           )}

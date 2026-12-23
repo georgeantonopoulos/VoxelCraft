@@ -1,3 +1,4 @@
+import { AIR_BLOCK_GLSL } from '@core/render/airBlock';
 import * as THREE from 'three';
 import CustomShaderMaterial from 'three-custom-shader-material/vanilla';
 import { getNoiseTexture } from '@core/memory/sharedResources';
@@ -51,6 +52,16 @@ const TREE_MOTION_GLSL = /* glsl */ `
   }
 `;
 
+/**
+ * Real trees dissolve into their cards (farTrees.ts) over a few metres: both read
+ * the same noise, so every pixel shows exactly one of them. Needs the air block.
+ */
+export const TREE_SWAP_BAND = 8;
+export const TREE_SWAP_GLSL = /* glsl */ `
+  float swapNoise() { return fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))); }
+  float treeSwap(float d) { return smoothstep(airEye.w, airEye.w + ${TREE_SWAP_BAND}.0, d); }
+`;
+
 /** Bark colour (sRGB) per tree type: what planks, chips and logs cut from it are tinted with. */
 export const treeBarkColor = (type: number): string => {
   // Warm grey-browns (red-browns read mauve under the cool sky fill).
@@ -89,6 +100,8 @@ export function getBarkTexture(name: string, kind: 'color' | 'surface'): THREE.T
 }
 
 const WOOD_VERTEX = /* glsl */ `
+  ${AIR_BLOCK_GLSL}
+  varying float vTreeDist;
   attribute float aBranchDepth;
   attribute vec3 aBranchAxis;
   attribute vec3 aBranchOrigin;
@@ -114,11 +127,20 @@ const WOOD_VERTEX = /* glsl */ `
     vWoodNormal = normalize(toWorld * normal);
     vTurn = toWorld[0].xz / max(length(toWorld[0].xz), 1e-4);
     csm_Position = treeSway(position, aBranchDepth * aBranchDepth, 0.0);
+    #ifdef USE_INSTANCING
+      vTreeDist = distance(airEye.xz, (modelMatrix * instanceMatrix)[3].xz);
+      if (vTreeDist > airEye.w + ${TREE_SWAP_BAND}.0) csm_Position = vec3(0.0, -9999.0, 0.0);
+    #else
+      vTreeDist = 0.0;
+    #endif
   }
 `;
 
 const WOOD_FRAGMENT = /* glsl */ `
   precision highp sampler3D;
+  ${AIR_BLOCK_GLSL}
+  ${TREE_SWAP_GLSL}
+  varying float vTreeDist;
   varying vec3 vPos;
   varying vec2 vBarkUv;
   varying vec3 vBranchAxis;
@@ -138,6 +160,7 @@ const WOOD_FRAGMENT = /* glsl */ `
   vec3 treeToWorld(vec3 v) { return vec3(vTurn.x * v.x - vTurn.y * v.z, v.y, vTurn.y * v.x + vTurn.x * v.z); }
 
   void main() {
+    if (swapNoise() < treeSwap(vTreeDist)) discard;
     vec3 geo = normalize(vWoodNormal);
     vec3 N = geo;
     float broad = texture(uNoiseTexture, vPos * 0.32 + vec3(7.0) + vTreeSeed * 5.0).r;
@@ -244,6 +267,7 @@ function createWood(type: number, { moss = 1, around = 0, fade = 0, single }: Wo
 }
 
 const LEAF_VERTEX = /* glsl */ `
+  ${AIR_BLOCK_GLSL}
   attribute float aLeafRand;
   attribute float aLeafAo;
   varying vec2 vLeafUv;
@@ -263,9 +287,14 @@ const LEAF_VERTEX = /* glsl */ `
     #else
       mat4 toWorld = modelMatrix;
     #endif
-    vTreeDist = distance(cameraPosition, toWorld[3].xyz);
+    #ifdef USE_INSTANCING
+      vTreeDist = distance(airEye.xz, toWorld[3].xz);
+    #else
+      vTreeDist = 0.0;
+    #endif
     vCrownNormal = normalize(mat3(toWorld) * normal);
     csm_Position = treeSway(position, 1.0, 1.0);
+    if (vTreeDist > airEye.w + ${TREE_SWAP_BAND}.0) csm_Position = vec3(0.0, -9999.0, 0.0);
   }
 `;
 
@@ -273,7 +302,8 @@ const LEAF_FRAGMENT = /* glsl */ `
   #define SUN_CHEAP
   uniform sampler2D uLeafMap;
   uniform float uRain;
-  uniform vec2 uLeafFade;
+  ${AIR_BLOCK_GLSL}
+  ${TREE_SWAP_GLSL}
   varying vec2 vLeafUv;
   varying float vLeafRand;
   varying float vLeafAo;
@@ -283,8 +313,7 @@ const LEAF_FRAGMENT = /* glsl */ `
   // Sunlight through the leaf (core/render/shaderPatches.ts).
   #define LEAF_TRANSMIT (diffuseColor.rgb * vec3(1.5, 1.55, 0.45) * mix(0.45, 1.15, vLeafAo))
   void main() {
-    float keep = 1.0 - smoothstep(uLeafFade.x, uLeafFade.y, vTreeDist);
-    if (fract(vLeafRand * 91.7 + vTreeSeed * 3.1) > keep) discard;
+    if (swapNoise() < treeSwap(vTreeDist)) discard;
     // Alpha sharpened by its screen derivative: crisp up close, and coverage
     // survives mipmapping far away.
     vec4 leaf = texture(uLeafMap, vLeafUv);
@@ -316,9 +345,6 @@ const LEAF_DEPTH_FRAGMENT = /* glsl */ `
   }
 `;
 
-/** Far crowns dissolve between these distances (m), by each tree's own distance. */
-export const leafFade = { value: new THREE.Vector2(84, 100) };
-
 const createLeaves = (type: number, single?: SingleTree): THREE.Material => new Csm({
   baseMaterial: THREE.MeshStandardMaterial,
   vertexShader: LEAF_VERTEX,
@@ -326,7 +352,6 @@ const createLeaves = (type: number, single?: SingleTree): THREE.Material => new 
   uniforms: {
     uLeafMap: { value: getLeafTexture(type as TreeType) },
     uRain: sharedUniforms.uRain,
-    uLeafFade: single ? { value: new THREE.Vector2(1e5, 2e5) } : leafFade,
     ...motionUniforms(single),
   },
   side: THREE.DoubleSide,

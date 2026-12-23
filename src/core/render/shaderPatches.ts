@@ -169,6 +169,9 @@ const SUN_LIGHT = /* glsl */ `
   getDirectionalLightInfo( directionalLight, directLight );
   #if defined( USE_SHADOWMAP )
     vec3 sunAt = cameraPosition + geometryPosition * mat3( viewMatrix );
+    #ifdef SUN_PUSH
+    sunAt += airSun.xyz * ( SUN_PUSH );
+    #endif
     vec3 sunOff = nonPerturbedNormal * mat3( viewMatrix );
     vDirectionalShadowCoord[ 0 ] = directionalShadowMatrix[ 0 ] * vec4( sunAt + sunOff * directionalLightShadows[ 0 ].shadowNormalBias, 1.0 );
     vDirectionalShadowCoord[ 1 ] = directionalShadowMatrix[ 1 ] * vec4( sunAt + sunOff * directionalLightShadows[ 1 ].shadowNormalBias, 1.0 );
