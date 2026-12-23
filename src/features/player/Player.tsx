@@ -7,6 +7,7 @@ import { MaterialType } from '@/types';
 import { useLogStore, CARRY_CAPACITY } from '@/state/LogStore';
 import { useGroveStore } from '@state/GroveStore';
 import { strideMultiplier } from '@features/grove/questLine';
+import { climbOut } from './climbOut';
 import { terrainRuntime } from '@features/terrain/logic/TerrainRuntime';
 import { addWaterRipple } from '@core/graphics/waterRipples';
 import { emitImpact } from '@features/interaction/components/ImpactFX';
@@ -66,6 +67,8 @@ const GROUND_TOLERANCE = 0.35;
 const WALKABLE_NORMAL_Y = 0.64;
 /** How far below the spawn point to look for a terrain collider before releasing the player. */
 const SPAWN_GROUND_SEARCH = 64;
+/** Seconds the body's centre may sit in solid terrain before it is taken out. */
+const BURIED_GRACE = 0.2;
 /** Downward reach of the unloaded-ground guard (deeper than any column: surface to bedrock). */
 const UNLOADED_GROUND_SEARCH = 256;
 const CAMERA_PUSH_DIRECTIONS = [
@@ -187,6 +190,8 @@ export const Player = ({ position = [16, 32, 16] }: { position?: [number, number
   // straight through the (not yet present) surface into caves below. Hold the
   // body weightless at its spawn point until a downward ray finds ground.
   const [spawnSettled, setSpawnSettled] = useState(false);
+  const lastClear = useRef(new THREE.Vector3(...position));
+  const buriedFor = useRef(0);
 
   useEffect(() => {
     if (!body.current) return;
@@ -230,6 +235,22 @@ export const Player = ({ position = [16, 32, 16] }: { position?: [number, number
 
     const pos = body.current.translation();
     scratchPos.set(pos.x, pos.y, pos.z);
+
+    // Never lost inside the ground: a long stall while a chunk swaps its collider, or
+    // earth built onto the player, can leave the body in solid terrain.
+    if (spawnSettled && !isFlying && !isLuminaDashing) {
+      if (!terrainRuntime.isSolidAtWorld(pos.x, pos.y, pos.z)) {
+        lastClear.current.copy(scratchPos);
+        buriedFor.current = 0;
+      } else if ((buriedFor.current += delta) > BURIED_GRACE) {
+        const out = climbOut(lastClear.current, (x, y, z) => terrainRuntime.isSolidAtWorld(x, y, z) === true);
+        console.warn(`[Player] inside the ground at ${pos.x.toFixed(1)}, ${pos.y.toFixed(1)}, ${pos.z.toFixed(1)}; back to y ${out.y.toFixed(1)}`);
+        body.current.setTranslation(out, true);
+        body.current.setLinvel({ x: 0, y: 0, z: 0 }, true);
+        scratchPos.copy(out);
+        buriedFor.current = 0;
+      }
+    }
 
     if (isLuminaDashing && luminaTarget.current) {
       const dist = scratchPos.distanceTo(luminaTarget.current);
