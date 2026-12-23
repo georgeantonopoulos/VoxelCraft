@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { TreeType } from '@features/terrain/logic/VegetationConfig';
+import { footRadius, footRings, footTop, type TrunkFootSpec } from './trunkFoot';
 
 /**
  * Procedural tree growth: skeleton -> tapered bark tubes + leaf cards.
@@ -121,7 +122,7 @@ function mulberry32(seed: number) {
 }
 
 interface Node { p: THREE.Vector3; r: number; }
-interface Branch { nodes: Node[]; depth: number; length: number; root?: boolean; }
+interface Branch { nodes: Node[]; depth: number; length: number; }
 
 /** Growable arrays for mesh building. */
 class Buf {
@@ -131,10 +132,10 @@ class Buf {
   get vertexCount() { return this.pos.length / 3; }
 }
 
-/** Trunk radius and root flare of a species (for the stump a felled tree leaves). */
-export const speciesTrunk = (type: TreeType): { radius: number; buttress: number } => {
+/** The foot of a species' trunk (also the stump a felled tree leaves). */
+export const speciesFoot = (type: TreeType): TrunkFootSpec => {
   const sp = SPECIES[type] ?? SPECIES[TreeType.OAK];
-  return { radius: sp.trunkRadius, buttress: sp.buttress };
+  return { radius: sp.trunkRadius, buttress: sp.buttress, roots: type === TreeType.JUNGLE ? 6 : 5 };
 };
 
 export function growTree(type: TreeType, variant = 0, lod: Lod = 'high'): TreeMeshData {
@@ -225,103 +226,17 @@ export function growTree(type: TreeType, variant = 0, lod: Lod = 'high'): TreeMe
   };
   spawnChildren(trunk);
 
-  // Buttress / root flare: short, thick roots that swell out of the trunk base
-  // and dive straight into the ground, ending well below it. (Long straight
-  // roots leaving the trunk high up read as stilts, and their pointed tips as
-  // black claws up close.)
-  if (sp.buttress > 0) {
-    const roots = type === TreeType.JUNGLE ? 5 : 4;
-    const R = sp.trunkRadius;
-    for (let i = 0; i < roots; i++) {
-      const a = (i / roots) * Math.PI * 2 + rand() * 0.5;
-      const ca = Math.cos(a), sa = Math.sin(a);
-      const len = 0.45 + sp.buttress * 1.0;
-      const top = 0.2 + sp.buttress * 0.45;
-      const r0 = R * (0.5 + 0.25 * sp.buttress);
-      const steps = 5;
-      const nodes: Node[] = [];
-      for (let s = 0; s <= steps; s++) {
-        const t = s / steps;
-        const d = R * 0.35 + len * t;
-        const h = top * Math.pow(1 - t, 1.6) - 0.45 * t;
-        nodes.push({ p: new THREE.Vector3(ca * d, h, sa * d), r: r0 * (1 - 0.5 * t) });
-      }
-      branches.push({ nodes, depth: 0, length: len, root: true });
-    }
-  }
-
   // --- Wood mesh -------------------------------------------------------------------
   const wood = new Buf(7); // depth(1) axis(3) origin(3)
   const collision: TreeMeshData['collision'] = [];
   const maxDepth = Math.max(1, sp.depth);
   const BARK_TILE = 0.9; // metres per bark repeat; whole repeats around, so thin branches get finer bark
 
-  for (const br of branches) {
-    // Far trees: twigs are sub-pixel, so skip their tubes (their leaves stay).
-    if (low && sp.depth >= 2 && br.depth >= sp.depth) continue;
-    const sides = br.depth === 0 ? (low ? 6 : 10) : br.depth === 1 ? (low ? 4 : 6) : br.depth === 2 ? (low ? 3 : 4) : 3;
-    const nodes = br.nodes;
-    const base = wood.vertexCount;
-    // Parallel-transport frame.
-    let dir = nodes[1].p.clone().sub(nodes[0].p).normalize();
-    const ref = Math.abs(dir.y) < 0.95 ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(1, 0, 0);
-    let nrmA = ref.clone().cross(dir).normalize();
-    let along = 0;
-    const depthN = Math.min(1, br.depth / maxDepth);
-    const circ = Math.max(1, Math.round((Math.PI * 2 * nodes[0].r) / BARK_TILE));
-    let barkV = br.depth * 0.37;
-    for (let i = 0; i < nodes.length; i++) {
-      const n = nodes[i];
-      if (i > 0) {
-        const nd = (i < nodes.length - 1 ? nodes[i + 1].p.clone().sub(nodes[i - 1].p) : n.p.clone().sub(nodes[i - 1].p)).normalize();
-        const q = new THREE.Quaternion().setFromUnitVectors(dir, nd);
-        nrmA.applyQuaternion(q);
-        dir = nd;
-        const ds = n.p.distanceTo(nodes[i - 1].p);
-        along += ds;
-        // Same scale along as around, whatever the branch has thinned to.
-        barkV += (ds * circ) / (Math.PI * (n.r + nodes[i - 1].r));
-      }
-      const nrmB = dir.clone().cross(nrmA).normalize();
-      // Flare the trunk base; bark ridges give the silhouette some irregularity.
-      let radius = n.r;
-      if (br.depth === 0 && i <= 1 && br === trunk) radius *= 1 + sp.buttress * 0.35 + 0.25;
-      const segStart = nodes[Math.max(0, i - 1)].p;
-      for (let s = 0; s <= sides; s++) {
-        const a = (s / sides) * Math.PI * 2;
-        const ca = Math.cos(a), sa = Math.sin(a);
-        const ridge = br.depth === 0 && !low ? 1 + 0.06 * Math.sin(a * 7 + along * 1.3) : 1;
-        const nx = nrmA.x * ca + nrmB.x * sa, ny = nrmA.y * ca + nrmB.y * sa, nz = nrmA.z * ca + nrmB.z * sa;
-        wood.pos.push(n.p.x + nx * radius * ridge, n.p.y + ny * radius * ridge, n.p.z + nz * radius * ridge);
-        wood.nrm.push(nx, ny, nz);
-        wood.uv.push((s / sides) * circ, barkV);
-        wood.extra[0].push(depthN);
-        wood.extra[1].push(dir.x); wood.extra[2].push(dir.y); wood.extra[3].push(dir.z);
-        wood.extra[4].push(segStart.x); wood.extra[5].push(segStart.y); wood.extra[6].push(segStart.z);
-      }
-    }
-    const ring = sides + 1;
-    for (let i = 0; i < nodes.length - 1; i++) {
-      for (let s = 0; s < sides; s++) {
-        const a = base + i * ring + s, b = a + 1, c = a + ring, d = c + 1;
-        wood.idx.push(a, c, b, b, c, d);
-      }
-    }
-    // Tip cap (small cone point).
-    const tip = nodes[nodes.length - 1];
-    const tipIdx = wood.vertexCount;
-    wood.pos.push(tip.p.x + dir.x * tip.r, tip.p.y + dir.y * tip.r, tip.p.z + dir.z * tip.r);
-    wood.nrm.push(dir.x, dir.y, dir.z);
-    wood.uv.push(0, barkV);
-    wood.extra[0].push(depthN);
-    wood.extra[1].push(dir.x); wood.extra[2].push(dir.y); wood.extra[3].push(dir.z);
-    wood.extra[4].push(tip.p.x); wood.extra[5].push(tip.p.y); wood.extra[6].push(tip.p.z);
-    const lastRing = base + (nodes.length - 1) * ring;
-    for (let s = 0; s < sides; s++) wood.idx.push(lastRing + s, tipIdx, lastRing + s + 1);
-
+  const addCollision = (br: Branch) => {
     // Collision: trunk and first-order limbs, as a few straight pieces.
     // Trunk (3 pieces) and only the thickest limbs: every collider costs physics time.
-    if (!br.root && (br.depth === 0 || (br.depth === 1 && br.nodes[0].r > 0.14 && collision.length < 7))) {
+    const nodes = br.nodes;
+    if (br.depth === 0 || (br.depth === 1 && nodes[0].r > 0.14 && collision.length < 7)) {
       const pieces = br.depth === 0 ? 3 : 1;
       const per = Math.max(1, Math.floor((nodes.length - 1) / pieces));
       for (let i = 0; i < nodes.length - 1; i += per) {
@@ -336,6 +251,147 @@ export function growTree(type: TreeType, variant = 0, lod: Lod = 'high'): TreeMe
         });
       }
     }
+  };
+
+  // --- Trunk: one surface from the roots up ---
+  const foot = speciesFoot(type);
+  {
+    const nodes = trunk.nodes;
+    const top = footTop(foot);
+    // Centre line and radius at a height near the ground, read off the skeleton.
+    const at = (y: number): Node => {
+      let i = 1;
+      while (i < nodes.length - 1 && nodes[i].p.y < y) i++;
+      const a = nodes[i - 1], b = nodes[i];
+      const t = THREE.MathUtils.clamp((y - a.p.y) / Math.max(1e-4, b.p.y - a.p.y), 0, 1);
+      return { p: a.p.clone().lerp(b.p, t).setY(y), r: a.r + (b.r - a.r) * t };
+    };
+    const lowRings = footRings(foot, low ? 3 : 8).map((h) => ({ ...at(h), foot: true }));
+    const highRings = nodes.filter((n) => n.p.y > top + 0.2).map((n) => ({ ...n, foot: false }));
+    const rings = [...lowRings, ...highRings];
+    const sides = low ? 12 : type === TreeType.JUNGLE ? 36 : 28;
+    const circ = Math.max(1, Math.round((Math.PI * 2 * foot.radius) / BARK_TILE));
+    const base = wood.vertexCount, ring = sides + 1;
+    const pts: THREE.Vector3[][] = [];
+    let dir = up.clone();
+    // Frame starts on +X / +Z, so a direction on the foot is a direction in the world.
+    const ax = new THREE.Vector3(1, 0, 0), az = new THREE.Vector3(0, 0, 1);
+    const dirs: THREE.Vector3[] = [];
+    rings.forEach((n, i) => {
+      if (!n.foot) {
+        const nd = (rings[i + 1] ?? n).p.clone().sub(rings[i - 1].p).normalize();
+        const q = new THREE.Quaternion().setFromUnitVectors(dir, nd);
+        ax.applyQuaternion(q); az.applyQuaternion(q);
+        dir = nd;
+      }
+      dirs.push(dir.clone());
+      const h = n.p.y;
+      pts.push(Array.from({ length: ring }, (_, s) => {
+        const a = ((s % sides) / sides) * Math.PI * 2;
+        const round = n.foot ? footRadius(foot, a, h) * (n.r / foot.radius) : n.r;
+        const r = round * (type === TreeType.CACTUS ? 1 : 1 + 0.045 * Math.sin(a * 7 + h * 0.9) + 0.025 * Math.sin(a * 4 - h * 0.6));
+        return n.p.clone().addScaledVector(ax, Math.cos(a) * r).addScaledVector(az, Math.sin(a) * r);
+      }));
+    });
+    // Bark runs along the surface: out along the roots, up the trunk.
+    const v: number[][] = pts.map(() => new Array<number>(ring).fill(0));
+    const start = lowRings.length - 1;
+    for (let i = start - 1; i >= 0; i--) for (let s = 0; s < ring; s++) v[i][s] = v[i + 1][s] - (pts[i][s].distanceTo(pts[i + 1][s]) * circ) / (Math.PI * 2 * foot.radius);
+    for (let i = start + 1; i < rings.length; i++) {
+      const dv = (rings[i].p.distanceTo(rings[i - 1].p) * circ) / (Math.PI * (rings[i].r + rings[i - 1].r));
+      v[i].fill(v[i - 1][0] + dv);
+    }
+    const du = new THREE.Vector3(), dw = new THREE.Vector3(), nrm = new THREE.Vector3();
+    for (let i = 0; i < rings.length; i++) {
+      const origin = rings[Math.max(0, i - 1)].p;
+      for (let s = 0; s < ring; s++) {
+        const p = pts[i][s];
+        du.copy(pts[i][(s + 1) % sides]).sub(pts[i][(s - 1 + sides) % sides]);
+        dw.copy(pts[Math.min(rings.length - 1, i + 1)][s]).sub(pts[Math.max(0, i - 1)][s]);
+        nrm.crossVectors(dw, du).normalize();
+        wood.pos.push(p.x, p.y, p.z);
+        wood.nrm.push(nrm.x, nrm.y, nrm.z);
+        wood.uv.push((s / sides) * circ, v[i][s]);
+        wood.extra[0].push(0);
+        wood.extra[1].push(dirs[i].x); wood.extra[2].push(dirs[i].y); wood.extra[3].push(dirs[i].z);
+        wood.extra[4].push(origin.x); wood.extra[5].push(origin.y); wood.extra[6].push(origin.z);
+      }
+    }
+    for (let i = 0; i < rings.length - 1; i++) for (let s = 0; s < sides; s++) {
+      const a = base + i * ring + s, b = a + 1, c = a + ring, d = c + 1;
+      wood.idx.push(a, c, b, b, c, d);
+    }
+    // Close the top with a small cone.
+    const tip = rings[rings.length - 1], tipIdx = wood.vertexCount;
+    wood.pos.push(tip.p.x + dir.x * tip.r, tip.p.y + dir.y * tip.r, tip.p.z + dir.z * tip.r);
+    wood.nrm.push(dir.x, dir.y, dir.z);
+    wood.uv.push(0, v[rings.length - 1][0]);
+    wood.extra[0].push(0);
+    wood.extra[1].push(dir.x); wood.extra[2].push(dir.y); wood.extra[3].push(dir.z);
+    wood.extra[4].push(tip.p.x); wood.extra[5].push(tip.p.y); wood.extra[6].push(tip.p.z);
+    const last = base + (rings.length - 1) * ring;
+    for (let s = 0; s < sides; s++) wood.idx.push(last + s, tipIdx, last + s + 1);
+  }
+
+  for (const br of branches) {
+    addCollision(br);
+    if (br === trunk) continue;
+    // Far trees: twigs are sub-pixel, so skip their tubes (their leaves stay).
+    if (low && sp.depth >= 2 && br.depth >= sp.depth) continue;
+    const sides = br.depth === 1 ? (low ? 4 : 6) : br.depth === 2 ? (low ? 3 : 4) : 3;
+    const nodes = br.nodes;
+    const base = wood.vertexCount;
+    // Parallel-transport frame.
+    let dir = nodes[1].p.clone().sub(nodes[0].p).normalize();
+    const ref = Math.abs(dir.y) < 0.95 ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(1, 0, 0);
+    let nrmA = ref.clone().cross(dir).normalize();
+    const depthN = Math.min(1, br.depth / maxDepth);
+    const circ = Math.max(1, Math.round((Math.PI * 2 * nodes[0].r) / BARK_TILE));
+    let barkV = br.depth * 0.37;
+    for (let i = 0; i < nodes.length; i++) {
+      const n = nodes[i];
+      if (i > 0) {
+        const nd = (i < nodes.length - 1 ? nodes[i + 1].p.clone().sub(nodes[i - 1].p) : n.p.clone().sub(nodes[i - 1].p)).normalize();
+        const q = new THREE.Quaternion().setFromUnitVectors(dir, nd);
+        nrmA.applyQuaternion(q);
+        dir = nd;
+        const ds = n.p.distanceTo(nodes[i - 1].p);
+        // Same scale along as around, whatever the branch has thinned to.
+        barkV += (ds * circ) / (Math.PI * (n.r + nodes[i - 1].r));
+      }
+      const nrmB = dir.clone().cross(nrmA).normalize();
+      const radius = n.r;
+      const segStart = nodes[Math.max(0, i - 1)].p;
+      for (let s = 0; s <= sides; s++) {
+        const a = (s / sides) * Math.PI * 2;
+        const ca = Math.cos(a), sa = Math.sin(a);
+        const nx = nrmA.x * ca + nrmB.x * sa, ny = nrmA.y * ca + nrmB.y * sa, nz = nrmA.z * ca + nrmB.z * sa;
+        wood.pos.push(n.p.x + nx * radius, n.p.y + ny * radius, n.p.z + nz * radius);
+        wood.nrm.push(nx, ny, nz);
+        wood.uv.push((s / sides) * circ, barkV);
+        wood.extra[0].push(depthN);
+        wood.extra[1].push(dir.x); wood.extra[2].push(dir.y); wood.extra[3].push(dir.z);
+        wood.extra[4].push(segStart.x); wood.extra[5].push(segStart.y); wood.extra[6].push(segStart.z);
+      }
+    }
+    const ring = sides + 1;
+    for (let i = 0; i < nodes.length - 1; i++) {
+      for (let s = 0; s < sides; s++) {
+        const a = base + i * ring + s, b = a + 1, c = a + ring, d = c + 1;
+        wood.idx.push(a, b, c, b, d, c);
+      }
+    }
+    // Tip cap (small cone point).
+    const tip = nodes[nodes.length - 1];
+    const tipIdx = wood.vertexCount;
+    wood.pos.push(tip.p.x + dir.x * tip.r, tip.p.y + dir.y * tip.r, tip.p.z + dir.z * tip.r);
+    wood.nrm.push(dir.x, dir.y, dir.z);
+    wood.uv.push(0, barkV);
+    wood.extra[0].push(depthN);
+    wood.extra[1].push(dir.x); wood.extra[2].push(dir.y); wood.extra[3].push(dir.z);
+    wood.extra[4].push(tip.p.x); wood.extra[5].push(tip.p.y); wood.extra[6].push(tip.p.z);
+    const lastRing = base + (nodes.length - 1) * ring;
+    for (let s = 0; s < sides; s++) wood.idx.push(lastRing + s, lastRing + s + 1, tipIdx);
   }
 
   // --- Leaves ----------------------------------------------------------------------
@@ -347,7 +403,7 @@ export function growTree(type: TreeType, variant = 0, lod: Lod = 'high'): TreeMe
   // How far the crown reaches, to tell how deep inside it a spray hangs.
   let reach = 0.5;
   for (const br of branches) {
-    if (br.root || br.depth < Math.max(1, sp.depth - 1)) continue;
+    if (br.depth < Math.max(1, sp.depth - 1)) continue;
     for (const n of br.nodes) reach = Math.max(reach, Math.hypot(n.p.x, (n.p.y - crownCenter.y) * sp.crownFlatten, n.p.z));
   }
 

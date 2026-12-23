@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { RigidBody, CylinderCollider } from '@react-three/rapier';
 import { TreeType } from '@features/terrain/logic/VegetationConfig';
 import { getFelledStumpGeometry, felledStumpCollider } from '@features/flora/trees/felledStump';
-import { getTreeBarkMaterial } from '@features/flora/trees/treeMaterials';
+import { getTreeWoodMaterial } from '@features/flora/trees/treeMaterials';
 import { getRingTexture } from '@features/building/components/Log';
 
 /**
@@ -19,7 +19,7 @@ const StumpsOfType: React.FC<{ type: TreeType; items: number[][]; collidersEnabl
   const barkRef = useRef<THREE.InstancedMesh>(null);
   const cutRef = useRef<THREE.InstancedMesh>(null);
   const geo = useMemo(() => getFelledStumpGeometry(type), [type]);
-  const bark = useMemo(() => getTreeBarkMaterial(type), [type]);
+  const bark = useMemo(() => getTreeWoodMaterial(type), [type]);
   const collider = useMemo(() => felledStumpCollider(type), [type]);
 
   useLayoutEffect(() => {
