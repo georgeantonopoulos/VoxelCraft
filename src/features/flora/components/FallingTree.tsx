@@ -1,6 +1,6 @@
-import React, { useRef, useMemo, useEffect } from 'react';
+import React, { useRef, useMemo, useEffect, useLayoutEffect } from 'react';
 import * as THREE from 'three';
-import { createFelledMaterials, treeBarkColor } from '@features/flora/trees/treeMaterials';
+import { getTreeLeafMaterial, getTreeWoodMaterial, treeBarkColor } from '@features/flora/trees/treeMaterials';
 import { RigidBody, CylinderCollider, type RapierRigidBody } from '@react-three/rapier';
 import { TreeGeometryFactory } from '@features/flora/logic/TreeGeometryFactory';
 import { TreeType } from '@features/terrain/logic/VegetationConfig';
@@ -23,20 +23,25 @@ export const FallingTree: React.FC<FallingTreeProps> = ({ id, position, type, se
     const bodyRef = useRef<RapierRigidBody>(null);
     const { wood, leaves } = useMemo(() => TreeGeometryFactory.getTreeGeometry(type, variant), [type, variant]);
 
-    // Same rotation formula as the worker's instance matrices (treeInstance.ts).
-    const rotation = useMemo(() => (seed % 1) * Math.PI * 2, [seed]);
-
-    // The standing tree's own materials; its place in the chunk seeds the same greens.
-    const materials = useMemo(() => {
-        const inChunk = (v: number) => ((v % 32) + 32) % 32;
-        return createFelledMaterials(type, { origin: new THREE.Vector3(inChunk(position.x), position.y, inChunk(position.z)) });
-    }, [type, position.x, position.y, position.z]);
+    // Drawn exactly as it stood: the standing trees' own materials, as one
+    // instance at its old place in the chunk (which seeds its greens). New
+    // materials here meant new shaders, and a two-second freeze per tree.
+    const wooden = useRef<THREE.InstancedMesh>(null);
+    const leafy = useRef<THREE.InstancedMesh>(null);
+    const inChunk = (v: number) => ((v % 32) + 32) % 32;
+    const at = useMemo(() => new THREE.Vector3(inChunk(position.x), position.y, inChunk(position.z)), [position.x, position.y, position.z]);
+    useLayoutEffect(() => {
+        // Same rotation formula as the worker's instance matrices (treeInstance.ts).
+        const turn = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), (seed % 1) * Math.PI * 2);
+        const place = new THREE.Matrix4().compose(at, turn, new THREE.Vector3(scale, scale, scale));
+        for (const m of [wooden.current, leafy.current]) {
+            if (!m) continue;
+            m.setMatrixAt(0, place);
+            m.instanceMatrix.needsUpdate = true;
+            m.computeBoundingSphere();
+        }
+    }, [at, seed, scale]);
     const bark = treeBarkColor(type);
-
-    // Materials are created per felled tree; R3F does not dispose objects passed as props.
-    useEffect(() => () => {
-        Object.values(materials).forEach((m) => m.dispose());
-    }, [materials]);
 
     useEffect(() => {
         if (bodyRef.current) fallenTreeBodies.set(id, { body: bodyRef.current, type, scale, bark });
@@ -59,9 +64,9 @@ export const FallingTree: React.FC<FallingTreeProps> = ({ id, position, type, se
             {/* Approximate collider for the trunk - positioned so it pivots from the base slightly */}
             <CylinderCollider args={[2.0 * scale, 0.35 * scale]} position={[0, 2.0 * scale, 0]} friction={3.0} restitution={0} />
 
-            <group rotation={[0, rotation, 0]} scale={[scale, scale, scale]}>
-                <mesh geometry={wood} material={materials.wood} castShadow receiveShadow />
-                <mesh geometry={leaves} material={materials.leaves} castShadow receiveShadow />
+            <group position={[-at.x, -at.y, -at.z]}>
+                <instancedMesh ref={wooden} args={[wood, getTreeWoodMaterial(type), 1]} castShadow receiveShadow />
+                {leaves.getAttribute('position') && <instancedMesh ref={leafy} args={[leaves, getTreeLeafMaterial(type), 1]} castShadow receiveShadow />}
             </group>
         </RigidBody>
     );

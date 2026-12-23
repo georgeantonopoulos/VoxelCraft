@@ -26,6 +26,15 @@ const NO_SURFACE = -900;
 
 const sharedDebugMode = { value: 0 };
 
+/** Stands where a chunk has no map of its own: with nothing there three.js builds a different program, mid-walk. */
+const noMap = (): THREE.Texture => (blank ??= (() => {
+  const tex = new THREE.DataTexture(new Uint8Array([128, 128, 0, 255]), 1, 1);
+  tex.minFilter = tex.magFilter = THREE.LinearFilter;
+  tex.needsUpdate = true;
+  return tex;
+})());
+let blank: THREE.Texture | null = null;
+
 const createWaterMaterial = (uniforms: Record<string, THREE.IUniform>, far: boolean): UniformMaterial => {
   const material = shaderMaterial({
     vertexShader: WATER_VERTEX,
@@ -54,9 +63,9 @@ const createWaterMaterial = (uniforms: Record<string, THREE.IUniform>, far: bool
 const createChunkWaterMaterial = (seabed: THREE.Texture | null, flow: THREE.Texture | null): UniformMaterial => createWaterMaterial({
   uChunkSize: { value: CHUNK_SIZE_XZ },
   uRipples: waterRippleUniform,
-  uFlow: { value: flow },
+  uFlow: { value: flow ?? noMap() },
   uHasFlow: { value: flow ? 1 : 0 },
-  uSeabed: { value: seabed },
+  uSeabed: { value: seabed ?? noMap() },
   uHasSeabed: { value: seabed ? 1 : 0 },
 }, false);
 

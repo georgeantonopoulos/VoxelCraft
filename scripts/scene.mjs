@@ -23,6 +23,7 @@
  *   server; by default a fresh Vite is started on port 3100, since Vite's watcher
  *   misses edits on /Volumes)  --out <dir>  --timeout <s>  --keep-open (headed only)
  */
+import { slowest } from './slowest.mjs';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -48,6 +49,7 @@ for (let i = 0; i < argv.length; i++) {
   if (QUERY_KEYS.includes(k)) opts.query[k] = next();
   else if (k === 'keep') opts.query.keep = '';
   else if (k === 'webgl') opts.query.gpu = 'webgl';
+  else if (k === 'slow') opts.slow = true;
   else if (k === 'do') opts.steps.push({ do: next() });
   else if (k === 'shot') opts.steps.push({ shot: next() });
   else if (k === 'wait') opts.steps.push({ wait: Number(next()) });
@@ -182,6 +184,7 @@ async function runScene(scenario, outDir, steps) {
             await page.waitForTimeout(60);
             await page.mouse.up({ button });
           } else if (step.do) {
+            if (opts.slow) { await cdp.send('Profiler.enable'); await cdp.send('Profiler.setSamplingInterval', { interval: 500 }); await cdp.send('Profiler.start'); }
             rec.value = await page.evaluate(async (src) => {
               const t = window.__vcTest;
               const body = /^\s*(await\s|return\s|const\s|let\s|for\s|if\s)/.test(src) || src.includes(';') ? src : `return (${src});`;
@@ -189,6 +192,7 @@ async function runScene(scenario, outDir, steps) {
               const out = await new Function('t', `return (async () => { ${body} })();`)(t);
               try { return JSON.parse(JSON.stringify(out ?? null)); } catch { return String(out); }
             }, step.do);
+            if (opts.slow) rec.slowest = slowest((await cdp.send('Profiler.stop')).profile);
           }
         } catch (e) {
           rec.error = e.message.split('\n')[0];

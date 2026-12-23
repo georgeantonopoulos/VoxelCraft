@@ -20,12 +20,13 @@ const TREE_MOTION_GLSL = /* glsl */ `
   uniform float uTime;
   uniform vec3 uTreeHitPos;
   uniform float uTreeHitTime;
-  uniform float uSway; // 1 standing in the wind, 0 lying on the ground
   #ifdef USE_INSTANCING
     vec3 treeOrigin() { return instanceMatrix[3].xyz; }
+    // The wind has a standing tree; one that lies on the ground is still.
+    float treeStands() { return smoothstep(0.6, 0.98, (modelMatrix * vec4(0.0, 1.0, 0.0, 0.0)).y); }
   #else
-    uniform vec3 uTreeOrigin;
-    vec3 treeOrigin() { return uTreeOrigin; }
+    vec3 treeOrigin() { return vec3(0.0); }
+    float treeStands() { return 0.0; }
   #endif
   float treeSeed() { return fract(dot(treeOrigin().xz, vec2(0.7131, 0.5317))); }
   float treeHitShake(float heightFactor) {
@@ -48,7 +49,7 @@ const TREE_MOTION_GLSL = /* glsl */ `
     d += vec3(0.7, 0.35, 0.5) * bough * gust * 0.055 * limb;
     d += vec3(sin(uTime * 5.1 + p.x * 9.0 + s), cos(uTime * 4.3 + p.z * 9.0), sin(uTime * 4.7 + p.y * 8.0)) * leaf * gust * 0.014;
     float shudder = treeHitShake(clamp(p.y / 6.0, 0.0, 1.5));
-    return p + d * uSway + vec3(0.07, 0.0, 0.045) * shudder * (1.0 + leaf);
+    return p + d * treeStands() + vec3(0.07, 0.0, 0.045) * shudder * (1.0 + leaf);
   }
 `;
 
@@ -225,23 +226,15 @@ const WOOD_FRAGMENT = /* glsl */ `
 
 type Uniforms = Record<string, THREE.IUniform>;
 
-/** A tree drawn by itself (felled) instead of as an instance. */
-export interface SingleTree {
-  /** Where it stood inside its chunk: seeds the same colours it had. */
-  origin: THREE.Vector3;
-}
-
-const motionUniforms = (single?: SingleTree): Uniforms => ({
+const motionUniforms = (): Uniforms => ({
   uTime: sharedUniforms.uTime,
   uTreeHitPos: sharedUniforms.uTreeHitPos,
   uTreeHitTime: sharedUniforms.uTreeHitTime,
-  uSway: { value: single ? 0 : 1 },
-  uTreeOrigin: { value: single?.origin ?? new THREE.Vector3() },
 });
 
-interface WoodOptions { moss?: number; around?: number; fade?: number; single?: SingleTree }
+interface WoodOptions { moss?: number; around?: number; fade?: number }
 
-function createWood(type: number, { moss = 1, around = 0, fade = 0, single }: WoodOptions): THREE.Material {
+function createWood(type: number, { moss = 1, around = 0, fade = 0 }: WoodOptions): THREE.Material {
   const bark = BARK_FILES[type] ?? 'oak';
   const dry = type === TreeType.ACACIA || type === TreeType.PALM;
   return litMaterial({
@@ -257,7 +250,7 @@ function createWood(type: number, { moss = 1, around = 0, fade = 0, single }: Wo
       uAround: { value: around },
       uFade: { value: fade },
       uRain: sharedUniforms.uRain,
-      ...motionUniforms(single),
+      ...motionUniforms(),
     },
     roughness: 0.9,
     metalness: 0,
@@ -343,7 +336,7 @@ const LEAF_DEPTH_FRAGMENT = /* glsl */ `
   }
 `;
 
-const createLeaves = (type: number, single?: SingleTree): THREE.Material => litMaterial({
+const createLeaves = (type: number): THREE.Material => litMaterial({
   baseMaterial: THREE.MeshStandardMaterial,
   vertexShader: LEAF_VERTEX,
   fragmentShader: LEAF_FRAGMENT,
@@ -351,7 +344,7 @@ const createLeaves = (type: number, single?: SingleTree): THREE.Material => litM
   uniforms: {
     uLeafMap: { value: getLeafTexture(type as TreeType) },
     uRain: sharedUniforms.uRain,
-    ...motionUniforms(single),
+    ...motionUniforms(),
   },
   side: THREE.DoubleSide,
   metalness: 0,
@@ -372,9 +365,3 @@ export const getTreeWoodMaterial = (type: number) => pooled(`wood${type}`, () =>
 export const getTreeLeafMaterial = (type: number) => pooled(`leaf${type}`, () => createLeaves(type));
 /** The Root Hollow stump: long-dead, weathered grey oak with a trace of moss. */
 export const getHollowBarkMaterial = () => pooled('hollow', () => createWood(TreeType.OAK, { around: 4, moss: 0.35, fade: 0.55 }));
-
-/** Materials of one felled tree; dispose them with it. */
-export const createFelledMaterials = (type: number, tree: SingleTree) => ({
-  wood: createWood(type, { single: tree }),
-  leaves: createLeaves(type, tree),
-});

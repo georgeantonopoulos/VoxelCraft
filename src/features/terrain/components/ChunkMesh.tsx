@@ -2,7 +2,8 @@ import { DRAW_ORDER } from '@core/render/drawOrder';
 import React, { useRef, useMemo, useEffect } from 'react';
 import * as THREE from 'three';
 import { packAttributes } from '@core/render/packAttributes';
-import { RigidBody, HeightfieldCollider, TrimeshCollider } from '@react-three/rapier';
+import { useRapier } from '@react-three/rapier';
+import { tiles, useStaticBodies } from '@core/physics/staticBodies';
 import { TriplanarMaterial } from '@core/graphics/TriplanarMaterial';
 import { WaterMaterial } from '@features/terrain/materials/WaterMaterial';
 import {
@@ -19,64 +20,11 @@ import { GroundItemsLayer } from './GroundItemsLayer';
 /** Extra bounding radius for water wave displacement (world units). */
 const WATER_BOUNDS_MARGIN = 3;
 
-// Profiling flag - enable via ?profile URL param or console: window.__vcChunkProfile = true
-const shouldProfile = () => typeof window !== 'undefined' && (
-  (window as any).__vcChunkProfile ||
-  new URLSearchParams(window.location.search).has('profile')
-);
-
 // Debug flag to completely disable terrain colliders - use ?nocolliders URL param
 const collidersDisabled = typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('nocolliders');
 
-// Wrapper component to profile Rapier collider creation
-const ProfiledRigidBody: React.FC<{
-  colliderKey: string;
-  chunkKey: string;
-  useHeightfield: boolean;
-  colliderHeightfield?: Float32Array;
-  colliderPositions?: Float32Array;
-  colliderIndices?: Uint32Array;
-}> = React.memo(({ colliderKey, chunkKey, useHeightfield, colliderHeightfield, colliderPositions, colliderIndices }) => {
-
-  // Log creation timing (only in profile mode)
-  const mountStart = useRef(performance.now());
-  useEffect(() => {
-    if (!shouldProfile()) return;
-    const duration = performance.now() - mountStart.current;
-    if (duration > 15) {
-      console.warn(`[ChunkMesh] Collider mount took ${duration.toFixed(1)}ms for ${chunkKey} (${useHeightfield ? 'heightfield' : 'trimesh'})`);
-    }
-  }, [chunkKey, useHeightfield]);
-
-  return (
-    <RigidBody
-      key={colliderKey}
-      type="fixed"
-      colliders={false}
-      userData={{ type: 'terrain', key: chunkKey }}
-    >
-      {useHeightfield ? (
-        colliderHeightfield ? (
-          <HeightfieldCollider
-            // Rapier takes SUBDIVISION counts: nrows/ncols cells with (n+1)^2 heights.
-            // Passing 33 with 33*33 heights panicked the WASM ("unreachable").
-            args={[
-              CHUNK_SIZE_XZ,
-              CHUNK_SIZE_XZ,
-              colliderHeightfield as any,
-              { x: CHUNK_SIZE_XZ, y: 1, z: CHUNK_SIZE_XZ }
-            ]}
-            position={[CHUNK_SIZE_XZ * 0.5, 0, CHUNK_SIZE_XZ * 0.5]}
-          />
-        ) : null
-      ) : (
-        colliderPositions && colliderIndices && (
-          <TrimeshCollider args={[colliderPositions, colliderIndices]} />
-        )
-      )}
-    </RigidBody>
-  );
-});
+/** The ground is cut into tiles this wide (metres): about a millisecond each to build. */
+const GROUND_TILE = 8;
 
 /**
  * ChunkMesh props - simplified after sharedUniforms refactor.
@@ -212,33 +160,25 @@ export const ChunkMesh: React.FC<ChunkMeshProps> = React.memo(({
   }, [chunk.cx, chunk.cz]);
 
 
-  const [deferredColliderEnabled, setDeferredColliderEnabled] = React.useState(false);
+  // Solid ground. Where the player is, or starts, it cannot wait its turn.
+  const { rapier } = useRapier();
   const colliderEnabled = !collidersDisabled && lodLevel <= LOD_DISTANCE_PHYSICS && chunkColliderEnabled;
-
-  useEffect(() => {
-    if (colliderEnabled) {
-      // Initial load chunks (spawnedAt === 0) need immediate colliders so player doesn't fall through
-      const isInitialLoadChunk = chunk.spawnedAt === 0;
-      if (isInitialLoadChunk) {
-        setDeferredColliderEnabled(true);
-        return;
-      }
-      // LOD 0 chunks (player is standing in them) need colliders ASAP to prevent falling through
-      // LOD 1 chunks can have a small delay since player isn't there yet
-      if (lodLevel === 0) {
-        // Player chunk - enable immediately
-        setDeferredColliderEnabled(true);
-        return;
-      }
-      // Adjacent chunks: short delay to stagger BVH construction but not so long player falls through
-      const baseDelay = 100 + lodLevel * 100;
-      const jitter = Math.random() * 100;
-      const handle = setTimeout(() => setDeferredColliderEnabled(true), baseDelay + jitter);
-      return () => clearTimeout(handle);
-    } else {
-      setDeferredColliderEnabled(false);
-    }
-  }, [colliderEnabled, lodLevel, chunk.spawnedAt]);
+  const { colliderPositions, colliderIndices, colliderHeightfield } = chunk;
+  const heights = chunk.isHeightfield && colliderHeightfield?.length ? colliderHeightfield : null;
+  const solid = colliderEnabled && (heights || (colliderPositions && colliderIndices));
+  useStaticBodies(solid ? () => [{
+    userData: { type: 'terrain', key: chunk.key },
+    at: [chunk.cx * CHUNK_SIZE_XZ, 0, chunk.cz * CHUNK_SIZE_XZ],
+    shapes: heights
+      // Rapier takes SUBDIVISION counts: nrows/ncols cells with (n+1)^2 heights.
+      // Passing 33 with 33*33 heights panicked the WASM ("unreachable").
+      ? [() => rapier.ColliderDesc.heightfield(CHUNK_SIZE_XZ, CHUNK_SIZE_XZ, heights, { x: CHUNK_SIZE_XZ, y: 1, z: CHUNK_SIZE_XZ })
+          .setTranslation(CHUNK_SIZE_XZ * 0.5, 0, CHUNK_SIZE_XZ * 0.5)]
+      : (function* () {
+          for (const t of tiles(colliderPositions!, colliderIndices!, GROUND_TILE)) yield () => rapier.ColliderDesc.trimesh(t.positions, t.indices);
+        })(),
+  // Keyed on colliderVersion: material-only remeshes (moss, wetness) keep the collider.
+  }] : null, [chunk.key, chunk.colliderVersion ?? 0], { urgent: lodLevel === 0 || chunk.spawnedAt === 0, hold: true });
 
   // Tell the ground atlas what this column looks like (grass and plants read it).
   useEffect(() => {
@@ -257,23 +197,9 @@ export const ChunkMesh: React.FC<ChunkMeshProps> = React.memo(({
   }, [terrainGeometry, waterGeometry]);
 
   if (!terrainGeometry && !waterGeometry) return null;
-  // Keyed on colliderVersion: material-only remeshes (moss, wetness) keep the collider.
-  const colliderKey = `${chunk.key}-${chunk.colliderVersion ?? 0}`;
-  const useHeightfield = chunk.isHeightfield && chunk.colliderHeightfield && chunk.colliderHeightfield.length > 0;
 
   return (
     <group position={[chunk.cx * CHUNK_SIZE_XZ, 0, chunk.cz * CHUNK_SIZE_XZ]} frustumCulled={false}>
-      {deferredColliderEnabled && (
-        <ProfiledRigidBody
-          colliderKey={colliderKey}
-          chunkKey={chunk.key}
-          useHeightfield={useHeightfield}
-          colliderHeightfield={chunk.colliderHeightfield}
-          colliderPositions={chunk.colliderPositions}
-          colliderIndices={chunk.colliderIndices}
-        />
-      )}
-
       {terrainGeometry && (
         <mesh
           ref={meshRef}

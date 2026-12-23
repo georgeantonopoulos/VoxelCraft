@@ -64,6 +64,12 @@ export interface VcTestApi {
    * (meshes grouped by userData.cost), at a fixed resolution. Uncapped.
    */
   cost: (frames?: number, tries?: CostTries) => Promise<Record<string, unknown>>;
+  /**
+   * Runs something and says what the player would have felt: the longest gaps
+   * between frames (ms), and which shaders were built on the spot (each one
+   * holds the frame up; built ahead they cost nothing).
+   */
+  hitches: (run: () => unknown, ms?: number) => Promise<Record<string, unknown>>;
   scenarios: () => { name: string; description: string }[];
 }
 
@@ -169,6 +175,44 @@ async function measureCost(frames = 40, tries?: CostTries): Promise<Record<strin
   root.setDpr(1);
   useSettingsStore.setState({ dynamicResolution: wasDynamic });
   return out;
+}
+
+type PipelineMaker = (d: { label?: string }) => unknown;
+/** Shaders built while a frame waits, as "when: name ms"; the ones built ahead are only counted. */
+async function measureHitches(run: () => unknown, ms = 2500): Promise<Record<string, unknown>> {
+  const proto = (window as unknown as { GPUDevice?: { prototype: Record<string, PipelineMaker> } }).GPUDevice?.prototype;
+  const built: string[] = [], ahead: string[] = [];
+  const t0 = performance.now(), at = () => Math.round(performance.now() - t0);
+  const own = proto && { now: proto.createRenderPipeline, later: proto.createRenderPipelineAsync };
+  if (proto && own) {
+    proto.createRenderPipeline = function (d) {
+      const a = performance.now(), out = own.now.call(this, d);
+      built.push(`${at()}: ${d.label ?? '?'} ${(performance.now() - a).toFixed(1)} ms`);
+      return out;
+    };
+    proto.createRenderPipelineAsync = function (d) { ahead.push(`${at()}: ${d.label ?? '?'}`); return own.later.call(this, d); };
+  }
+  const names = new Map<string, string>();
+  const nameAll = () => rootState?.().scene.traverse((o) => {
+    const list = [(o as THREE.Mesh).material].flat().filter(Boolean) as THREE.Material[];
+    const path: string[] = [];
+    for (let p: THREE.Object3D | null = o; p && path.length < 4; p = p.parent) path.push(p.name || String(p.userData.cost ?? p.userData.type ?? p.type));
+    list.forEach((m) => { if (!names.has(String(m.id))) names.set(String(m.id), `${path.join(' < ')} [${(o as THREE.Mesh).geometry?.type}]`); });
+  });
+  const gaps: { at: number; ms: number }[] = [];
+  let last = performance.now(), on = true;
+  const tick = () => { const n = performance.now(); gaps.push({ at: Math.round(last - t0), ms: Math.round(n - last) }); last = n; if (on) requestAnimationFrame(tick); };
+  requestAnimationFrame(tick);
+  await run();
+  await new Promise((r) => setTimeout(r, ms));
+  on = false;
+  nameAll();
+  if (proto && own) { proto.createRenderPipeline = own.now; proto.createRenderPipelineAsync = own.later; }
+  return {
+    longest: [...gaps].sort((a, b) => b.ms - a.ms).slice(0, 6).map((g) => `${g.ms} ms at ${g.at}`),
+    over50: gaps.filter((g) => g.ms > 50).length,
+    built: built.map((b) => b.replace(/renderPipeline_\w+?_(\d+) /, (all, id: string) => `${all}= ${names.get(id) ?? '?'} `)), ahead: ahead.length,
+  };
 }
 
 /** Mount inside the Canvas in test mode: counts rendered frames. */
@@ -388,6 +432,7 @@ export const TestHarness: React.FC<HarnessProps> = ({ test, spawn, gameStarted, 
         return +(((frameCount - f0) * 1000) / (performance.now() - t0)).toFixed(1);
       },
       cost: measureCost,
+      hitches: measureHitches,
       scenarios: () => Object.entries(SCENARIOS).map(([name, s]) => ({ name, description: s.description })),
     };
 

@@ -49,6 +49,7 @@ import { useEnvironmentStore } from '@state/EnvironmentStore';
 
 // UI
 import { HUD as UI } from '@ui/HUD';
+import { StaticBuilder } from '@core/physics/staticBodies';
 import { SceneWarmup } from '@features/environment/components/SceneWarmup';
 import { KeeperLight } from '@features/environment/components/KeeperLight';
 import { StartupScreen } from '@ui/StartupScreen';
@@ -140,6 +141,8 @@ const SUN_ORBIT_SPEED = 0.0087;
 const App: React.FC = () => {
   const [gameStarted, setGameStarted] = useState(false);
   const [terrainLoaded, setTerrainLoaded] = useState(false);
+  /** Every shader the game can need is built (SceneWarmup): nothing freezes after this. */
+  const [warm, setWarm] = useState(false);
   const [collidersReady, setCollidersReady] = useState(false);
   const [spawnPos, setSpawnPos] = useState<[number, number, number] | null>(null);
   // The autostart route is a repeatable fast path for profiling and browser smoke tests.
@@ -551,7 +554,7 @@ const App: React.FC = () => {
       ) : (
         !gameStarted && (
           <StartupScreen
-            loaded={terrainLoaded}
+            loaded={terrainLoaded && warm}
             onEnter={() => setGameStarted(true)}
           />
         )
@@ -570,7 +573,6 @@ const App: React.FC = () => {
         >
           <FrameLimiter />
           {TEST && <TestFrameProbe />}
-          <SceneWarmup ready={gameStarted && terrainLoaded} />
           <AdaptiveResolution baseDpr={resolutionScale} enabled={dynamicResolution && gameStarted} />
           {gameStarted && <EnvironmentProbe />}
           {gameStarted && terrainLoaded && <AmbienceDirector />}
@@ -593,6 +595,7 @@ const App: React.FC = () => {
 
           <Suspense fallback={null}>
             <Physics gravity={[0, -20, 0]}>
+              <StaticBuilder />
               {gameStarted && spawnPos && collidersReady && <Player position={spawnPos} />}
               {!gameStarted && <CinematicCamera spawnPos={spawnPos} />}
               <AmbientLife enabled={gameStarted} />
@@ -602,6 +605,7 @@ const App: React.FC = () => {
                   <BeeManager enabled />
                 </Suspense>
               )}
+              {worldType && <SceneWarmup playing={gameStarted && terrainLoaded} onWarm={() => setWarm(true)} />}
               {worldType && (
                 <VoxelTerrain
                   sunDirection={sunDirection}

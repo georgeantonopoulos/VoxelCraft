@@ -1,7 +1,9 @@
 import { DRAW_ORDER } from '@core/render/drawOrder';
 import React, { useMemo, useRef, useLayoutEffect, useEffect } from 'react';
 import * as THREE from 'three';
-import { InstancedRigidBodies, InstancedRigidBodyProps } from '@react-three/rapier';
+import { useRapier } from '@react-three/rapier';
+import { useStaticBodies, type StaticThing } from '@core/physics/staticBodies';
+import { CHUNK_SIZE_XZ } from '@/constants';
 import { TreeType } from '@features/terrain/logic/VegetationConfig';
 import { TreeGeometryFactory } from '@features/flora/logic/TreeGeometryFactory';
 import { getTreeLeafMaterial, getTreeWoodMaterial } from '@features/flora/trees/treeMaterials';
@@ -23,6 +25,9 @@ interface TreeLayerProps {
     simplified?: boolean;
     lodLevel?: number;
 }
+
+/** Limb shapes are scaled from these (half sizes; `collisionData.scale.y` is the length). */
+const LIMB = { radius: 0.225, cactus: { x: 0.25, z: 0.0625 } };
 
 /** Groups trees in __vcTest.cost(). */
 const TREE_COST = { cost: 'trees' };
@@ -150,23 +155,6 @@ const InstancedTreeBatch: React.FC<{
 }> = ({ type, variant, matrices, originalIndices, count, collidersEnabled, chunkKey, simplified, lodLevel }) => {
     const woodMesh = useRef<THREE.InstancedMesh>(null);
     const leafMesh = useRef<THREE.InstancedMesh>(null);
-    const [deferredCollidersEnabled, setDeferredCollidersEnabled] = React.useState(false);
-
-    useEffect(() => {
-        if (collidersEnabled) {
-            // If we are very close (lodLevel 0), enable immediately.
-            // Otherwise, defer to a later frame to avoid the LOD transition hitch.
-            if (lodLevel === 0) {
-                setDeferredCollidersEnabled(true);
-            } else {
-                const handle = requestIdleCallback(() => setDeferredCollidersEnabled(true), { timeout: 200 });
-                return () => cancelIdleCallback(handle);
-            }
-        } else {
-            setDeferredCollidersEnabled(false);
-        }
-    }, [collidersEnabled, lodLevel]);
-
     const { wood, leaves, collisionData } = useMemo(() => TreeGeometryFactory.getTreeGeometry(type, variant, simplified), [type, variant, simplified]);
 
     useLayoutEffect(() => {
@@ -180,51 +168,34 @@ const InstancedTreeBatch: React.FC<{
         }
     }, [matrices, wood, leaves]);
 
-    // Prepare Physics Instances
-    const rigidBodyGroups = useMemo(() => {
-        if (!collisionData || collisionData.length === 0 || !matrices || matrices.length === 0) return [];
-
-        return collisionData.map((branchDef, branchIndex) => {
-            const instances: InstancedRigidBodyProps[] = [];
-            const branchMatrix = new THREE.Matrix4().compose(branchDef.position, branchDef.quaternion, branchDef.scale);
-            const treeMatrix = new THREE.Matrix4();
-            const tempMatrix = new THREE.Matrix4();
-
-            for (let i = 0; i < count; i++) {
-                const offset = i * 16;
-                treeMatrix.fromArray(matrices, offset);
-                tempMatrix.copy(treeMatrix).multiply(branchMatrix);
-
-                const pos = new THREE.Vector3();
-                const quat = new THREE.Quaternion();
-                const scl = new THREE.Vector3();
-                tempMatrix.decompose(pos, quat, scl);
-                const euler = new THREE.Euler().setFromQuaternion(quat);
-
-                const originalIndex = originalIndices[i];
-                instances.push({
-                    key: `tree-${type}-${i}-branch-${branchIndex}`,
-                    position: [pos.x, pos.y, pos.z],
-                    rotation: [euler.x, euler.y, euler.z],
-                    scale: [scl.x, scl.y, scl.z],
-                    userData: { type: 'flora_tree', chunkKey, treeIndex: originalIndex }
-                });
-            }
-            return instances;
-        });
-    }, [collisionData, matrices, count, type, chunkKey, originalIndices]);
-
+    // Solid trunks and thick limbs: one body per tree, its limbs as shapes.
+    const { rapier } = useRapier();
+    const solid = collidersEnabled && collisionData && collisionData.length > 0 && matrices && matrices.length > 0;
+    useStaticBodies(solid ? function* (): Generator<StaticThing> {
+        const [cx, cz] = chunkKey.split(',').map(Number);
+        const pos = new THREE.Vector3(), quat = new THREE.Quaternion(), scl = new THREE.Vector3();
+        const place = new THREE.Matrix4(), limb = new THREE.Matrix4();
+        for (let i = 0; i < count; i++) {
+            const tree = new THREE.Matrix4().fromArray(matrices, i * 16);
+            yield {
+                userData: { type: 'flora_tree', chunkKey, treeIndex: originalIndices[i] },
+                at: [cx * CHUNK_SIZE_XZ, 0, cz * CHUNK_SIZE_XZ],
+                shapes: collisionData.map((part) => () => {
+                    limb.compose(part.position, part.quaternion, part.scale);
+                    place.multiplyMatrices(tree, limb).decompose(pos, quat, scl);
+                    const half = scl.y / 2;
+                    pos.add(new THREE.Vector3(0, half, 0).applyQuaternion(quat));
+                    const shape = type === TreeType.CACTUS
+                        ? rapier.ColliderDesc.cuboid(LIMB.cactus.x * scl.x, half, LIMB.cactus.z * scl.z)
+                        : rapier.ColliderDesc.cylinder(half, LIMB.radius * Math.max(scl.x, scl.z));
+                    return shape.setTranslation(pos.x, pos.y, pos.z).setRotation(quat);
+                }),
+            };
+        }
+    } : null, [collisionData, matrices, count, type, chunkKey, originalIndices]);
 
     const woodMaterial = useMemo(() => getTreeWoodMaterial(type), [type]);
     const leafMaterial = useMemo(() => getTreeLeafMaterial(type), [type]);
-
-    const colliderGeometries = useMemo(() => {
-        const cylinder = new THREE.CylinderGeometry(0.225, 0.225, 1.0, 6);
-        cylinder.translate(0, 0.5, 0);
-        const box = new THREE.BoxGeometry(0.5, 1.0, 0.125);
-        box.translate(0, 0.5, 0);
-        return { cylinder, box };
-    }, []);
 
     return (
         <group userData={TREE_COST}>
@@ -247,25 +218,6 @@ const InstancedTreeBatch: React.FC<{
                 />
             )}
 
-            {deferredCollidersEnabled && rigidBodyGroups.map((instances, i) => (
-                <InstancedRigidBodies
-                    key={i}
-                    instances={instances}
-                    type="fixed"
-                    colliders={type === TreeType.CACTUS ? "cuboid" : "hull"}
-                >
-                    <instancedMesh
-                        args={[
-                            type === TreeType.CACTUS ? colliderGeometries.box : colliderGeometries.cylinder,
-                            undefined,
-                            instances.length
-                        ]}
-                        visible={true}
-                    >
-                        <meshBasicMaterial visible={false} />
-                    </instancedMesh>
-                </InstancedRigidBodies>
-            ))}
         </group>
     );
 };

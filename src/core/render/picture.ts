@@ -121,6 +121,18 @@ export class Picture {
     renderer.render(this.stage, this.lens);
   }
 
+  /** Builds the shaders of everything in the scene, off to the side, for exactly the maps `render` draws into. */
+  compile(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera): Promise<unknown> {
+    const maps = renderer as unknown as { setMRT(maps: unknown): void };
+    const target = renderer.getRenderTarget();
+    maps.setMRT(gpuEngine().sceneMaps);
+    renderer.setRenderTarget(this.scene);
+    const built = renderer.compileAsync(scene, camera); // takes note of both before it first waits
+    maps.setMRT(null);
+    renderer.setRenderTarget(target);
+    return built;
+  }
+
   render(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera, dt: number): void {
     // The last pass writes finished screen values. The canvas (R3F) turns its own tone curve
     // back on whenever it is configured, which would grade the picture twice.
