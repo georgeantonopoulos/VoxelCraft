@@ -1,5 +1,6 @@
 import { hash01, noise as noise3D, noiseToUniform } from '@core/math/noise';
 import { BiomeManager, type BiomeType } from './BiomeManager';
+import { TreeType, getTreeForBiome } from './VegetationConfig';
 
 /**
  * Where trees may stand. One roll per 4 m cell, a pure function of world
@@ -17,6 +18,9 @@ const smoothstep01 = (e0: number, e1: number, x: number) => {
 
 export interface TreeCell {
   biome: BiomeType;
+  kind: TreeType;
+  /** Trees shrink toward the tree line. */
+  size: number;
   /** 0..1, also decides which trees may root in bare stone. */
   hash: number;
   /** Offset of the trunk inside the cell (m). */
@@ -31,13 +35,18 @@ export function rollTreeCell(wx: number, wz: number): TreeCell | null {
   // patches and clearings on top. Perlin is mapped to uniform so the numbers are
   // real probabilities (raw noise clusters near 0: savanna and mountains came out
   // nearly treeless, jungle nearly full).
-  const climate = BiomeManager.getClimate(wx, wz);
+  const { climate } = BiomeManager.getGround(wx, wz);
   const cover = BiomeManager.getTreeCover(climate.temp, climate.humid, climate.erosion, biome);
   const forestPatch = noiseToUniform(noise3D(wx * 0.04, 0, wz * 0.04));
   const chance = Math.min(0.9, cover * (0.25 + 1.5 * smoothstep01(0.35, 0.75, forestPatch)));
   if (hash01(wx, 0, wz, 4409) >= chance) return null;
   const hash = hash01(wx, 1, wz, 4411);
-  return { biome, hash, offX: (hash * 13.3) % TREE_CELL, offZ: (hash * 77.7) % TREE_CELL };
+  // Broadleaf woods give way to pines as the air cools, tree by tree.
+  let kind = getTreeForBiome(biome, hash);
+  if (kind === null) return null;
+  if (kind === TreeType.OAK && hash01(wx, 3, wz, 4421) < smoothstep01(0.02, 0.3, -climate.temp)) kind = TreeType.PINE;
+  const size = 1 - 0.5 * smoothstep01(0.2, 0.7, climate.erosion);
+  return { biome, kind, size, hash, offX: (hash * 13.3) % TREE_CELL, offZ: (hash * 77.7) % TREE_CELL };
 }
 
 /** Which trees stay when a chunk has too many: lowest rank first. */

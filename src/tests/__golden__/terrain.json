@@ -1,44 +1,44 @@
 {
   "0,0": {
-    "sign": "477e74a5",
-    "material": "52366312",
-    "trees": "10:e87cf12f",
+    "sign": "5bbd1a09",
+    "material": "57a7a50c",
+    "trees": "15:ecae913e",
     "flora": "44:200b22a9",
-    "sticks": "24:58951aa",
-    "rocks": "48:c89734a2",
-    "largeRocks": "6:3f93b25e",
-    "hollows": "0:811c9dc5",
-    "fireflies": "0:811c9dc5",
-    "meshPositions": "28581:f6bb54ea",
-    "meshNormals": "28581:be0c0f89",
-    "meshIndices": "46464:2e383324"
-  },
-  "5,-3": {
-    "sign": "9a0e3f93",
-    "material": "21ccabb7",
-    "trees": "25:33390e4e",
-    "flora": "4:bdc4dc66",
-    "sticks": "48:68596e88",
-    "rocks": "48:861ee62f",
+    "sticks": "8:ad633126",
+    "rocks": "80:1f551bf9",
     "largeRocks": "0:811c9dc5",
     "hollows": "0:811c9dc5",
-    "fireflies": "136:a5551706",
-    "meshPositions": "23712:d194f499",
-    "meshNormals": "23712:8528f7b2",
-    "meshIndices": "38784:2b0cd510"
+    "fireflies": "0:811c9dc5",
+    "meshPositions": "27915:a186091d",
+    "meshNormals": "27915:5038b39a",
+    "meshIndices": "45024:29399b28"
   },
-  "-12,40": {
-    "sign": "741a7162",
-    "material": "ca61fed3",
-    "trees": "0:811c9dc5",
-    "flora": "0:811c9dc5",
-    "sticks": "0:811c9dc5",
-    "rocks": "112:a63a04a8",
-    "largeRocks": "12:9d051122",
+  "5,-3": {
+    "sign": "5f666d5",
+    "material": "b3937050",
+    "trees": "15:73e1edd7",
+    "flora": "4:bdc4dc66",
+    "sticks": "24:d046af08",
+    "rocks": "48:bde319b8",
+    "largeRocks": "0:811c9dc5",
     "hollows": "0:811c9dc5",
     "fireflies": "0:811c9dc5",
-    "meshPositions": "36645:f7795db4",
-    "meshNormals": "36645:155672ba",
-    "meshIndices": "63318:c7054ec9"
+    "meshPositions": "16179:641e3b4b",
+    "meshNormals": "16179:6b645961",
+    "meshIndices": "26634:2f541bb0"
+  },
+  "-12,40": {
+    "sign": "c00aea8c",
+    "material": "922166fa",
+    "trees": "10:6b7f57e5",
+    "flora": "48:a74887a3",
+    "sticks": "0:811c9dc5",
+    "rocks": "104:2f7723cd",
+    "largeRocks": "6:f3e79544",
+    "hollows": "0:811c9dc5",
+    "fireflies": "0:811c9dc5",
+    "meshPositions": "26523:6cf1fd8d",
+    "meshNormals": "26523:82b40b77",
+    "meshIndices": "44220:5ad5686b"
   }
 }

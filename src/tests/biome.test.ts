@@ -90,7 +90,7 @@ describe('BiomeManager', () => {
       for (let x = 0; x < 5000; x += sampleSize) {
         for (let z = 0; z < 5000; z += sampleSize) {
           const biome = BiomeManager.getBiomeAt(x, z);
-          const climate = BiomeManager.getClimate(x, z);
+          const { climate } = BiomeManager.getGround(x, z); // the ground's own climate, not the region's
 
           if (biome === 'THE_GROVE') {
             groveCount++;
@@ -134,7 +134,7 @@ describe('BiomeManager', () => {
       for (let x = 0; x < 5000; x += sampleSize) {
         for (let z = 0; z < 5000; z += sampleSize) {
           const biome = BiomeManager.getBiomeAt(x, z);
-          const climate = BiomeManager.getClimate(x, z);
+          const { climate } = BiomeManager.getGround(x, z); // the ground's own climate, not the region's
 
           if (biome === 'MOUNTAINS') {
             mountainCount++;
@@ -287,7 +287,7 @@ describe('BiomeManager', () => {
           // Count grove-compatible locations (temperate, mid-humid, land)
           const isTemperate = climate.temp > -0.4 && climate.temp < 0.4;
           const isMidHumid = climate.humid > -0.4 && climate.humid < 0.4;
-          const isLand = climate.continent >= 0.15;
+          const isLand = climate.continent >= 0.15 && climate.erosion <= 0.12; // and not up in the ranges
 
           if (isTemperate && isMidHumid && isLand) {
             groveCompatibleCount++;
@@ -326,7 +326,6 @@ describe('BiomeManager', () => {
             const mod = BiomeManager.getSacredGroveTerrainMod(x, z);
 
             expect(mod.ampMultiplier).toBe(1.0);
-            expect(mod.warpMultiplier).toBe(1.0);
             expect(mod.overhangMultiplier).toBe(1.0);
             expect(mod.useBarrenMaterial).toBe(false);
 
@@ -353,8 +352,6 @@ describe('BiomeManager', () => {
             expect(mod.ampMultiplier).toBeLessThan(1.0);
             expect(mod.ampMultiplier).toBeGreaterThan(0);
 
-            expect(mod.warpMultiplier).toBeLessThan(1.0);
-            expect(mod.warpMultiplier).toBeGreaterThan(0);
 
             expect(mod.overhangMultiplier).toBeLessThan(1.0);
             expect(mod.overhangMultiplier).toBeGreaterThan(0);
@@ -411,7 +408,6 @@ describe('BiomeManager', () => {
       const mod2 = BiomeManager.getSacredGroveTerrainMod(x, z);
 
       expect(mod1.ampMultiplier).toBe(mod2.ampMultiplier);
-      expect(mod1.warpMultiplier).toBe(mod2.warpMultiplier);
       expect(mod1.overhangMultiplier).toBe(mod2.overhangMultiplier);
       expect(mod1.useBarrenMaterial).toBe(mod2.useBarrenMaterial);
     });
@@ -635,112 +631,4 @@ describe('BiomeManager', () => {
     });
   });
 
-  // =================================================================
-  // 6. TERRAIN PARAMETER TESTS
-  // =================================================================
-
-  describe('Terrain Parameters', () => {
-    it('should return consistent terrain parameters for same coordinates', () => {
-      const x = 1500;
-      const z = 1500;
-
-      const params1 = BiomeManager.getTerrainParameters(x, z);
-      const params2 = BiomeManager.getTerrainParameters(x, z);
-
-      expect(params1.baseHeight).toBe(params2.baseHeight);
-      expect(params1.amp).toBe(params2.amp);
-      expect(params1.freq).toBe(params2.freq);
-      expect(params1.warp).toBe(params2.warp);
-    });
-
-    it('should modify terrain parameters in Sacred Groves', () => {
-      const sampleSize = 30;
-
-      // Find a Sacred Grove location
-      for (let x = 0; x < 3000; x += sampleSize) {
-        for (let z = 0; z < 3000; z += sampleSize) {
-          const groveInfo = BiomeManager.getSacredGroveInfo(x, z);
-
-          if (groveInfo.inGrove) {
-            const params = BiomeManager.getTerrainParameters(x, z);
-
-            // Parameters should be reasonable (not negative, not extreme)
-            expect(params.baseHeight).toBeGreaterThan(-50);
-            expect(params.baseHeight).toBeLessThan(150);
-
-            expect(params.amp).toBeGreaterThanOrEqual(0);
-            expect(params.amp).toBeLessThan(100);
-
-            expect(params.freq).toBeGreaterThan(0);
-            expect(params.warp).toBeGreaterThanOrEqual(0);
-
-            return; // Found and tested one grove location
-          }
-        }
-      }
-    });
-
-    it('should produce ocean depths for low continentalness', () => {
-      // Find a location with very low continentalness (ocean)
-      let foundOcean = false;
-
-      for (let x = 0; x < 5000; x += 100) {
-        for (let z = 0; z < 5000; z += 100) {
-          const climate = BiomeManager.getClimate(x, z);
-
-          if (climate.continent < -0.5) {
-            const params = BiomeManager.getTerrainParameters(x, z);
-
-            // Ocean should have lower base height
-            expect(params.baseHeight).toBeLessThan(0);
-
-            foundOcean = true;
-            break;
-          }
-        }
-        if (foundOcean) break;
-      }
-
-      expect(foundOcean).toBe(true);
-    });
-
-    it('should increase amplitude for mountainous erosion', () => {
-      // Find locations with high vs low erosion
-      let lowErosionAmp = 0;
-      let highErosionAmp = 0;
-      let foundLow = false;
-      let foundHigh = false;
-
-      for (let x = 0; x < 5000; x += 100) {
-        for (let z = 0; z < 5000; z += 100) {
-          const climate = BiomeManager.getClimate(x, z);
-          const erosion01 = (climate.erosion + 1) / 2;
-
-          // Skip ocean
-          if (climate.continent < 0.1) continue;
-
-          if (!foundLow && erosion01 < 0.3) {
-            const params = BiomeManager.getTerrainParameters(x, z);
-            lowErosionAmp = params.amp;
-            foundLow = true;
-          }
-
-          if (!foundHigh && erosion01 > 0.75) {
-            const params = BiomeManager.getTerrainParameters(x, z);
-            highErosionAmp = params.amp;
-            foundHigh = true;
-          }
-
-          if (foundLow && foundHigh) break;
-        }
-        if (foundLow && foundHigh) break;
-      }
-
-      if (foundLow && foundHigh) {
-        // High erosion should generally have higher amplitude (mountains)
-        // This may not always be true due to climate blending, but check the trend
-        expect(highErosionAmp).toBeGreaterThan(0);
-      }
-    });
-  });
 });

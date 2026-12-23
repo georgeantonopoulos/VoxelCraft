@@ -5,7 +5,7 @@ import { BiomeManager, type BiomeType } from './BiomeManager';
 import { TerrainService } from './terrainService';
 import { columnInfo } from './terrainShape';
 import { MAX_TREES_PER_CHUNK, TREE_CELL, rollTreeCell, treeRank, treeScale, treeSink, treeSlopeLimit, treeVariety } from './treePlacement';
-import { TreeType, getTreeForBiome } from './VegetationConfig';
+import { TreeType } from './VegetationConfig';
 
 /**
  * The land beyond the loaded chunks: a coarse height field and the trees on it,
@@ -16,7 +16,7 @@ export const FAR_TILE = 256;
 
 /** Average linear albedo of each ground (measured from public/textures/ground). */
 const TINT: Partial<Record<MaterialType, readonly [number, number, number]>> = {
-  [MaterialType.STONE]: [0.233, 0.221, 0.198],
+  [MaterialType.STONE]: [0.13, 0.121, 0.106],
   [MaterialType.DIRT]: [0.115, 0.078, 0.05],
   [MaterialType.GRASS]: [0.09, 0.11, 0.035],
   [MaterialType.SAND]: [0.399, 0.325, 0.223],
@@ -25,6 +25,7 @@ const TINT: Partial<Record<MaterialType, readonly [number, number, number]>> = {
   [MaterialType.ICE]: [0.52, 0.66, 0.74],
   [MaterialType.JUNGLE_GRASS]: [0.081, 0.081, 0.027],
 };
+/** Bedded rock (beddedRock in TriplanarShader darkens the scan). */
 const ROCK = TINT[MaterialType.STONE]!;
 
 /** Same numbers as the ground atlas (chunkPipeline's biome texture). */
@@ -74,11 +75,10 @@ export function farTreesOfChunk(cx: number, cz: number, out: number[]): void {
       const normalY = 2 / Math.hypot(sx, sz, 2);
       if (normalY < treeSlopeLimit(cell.biome)) continue;
       const variety = treeVariety(wx, y, wz);
-      const type = getTreeForBiome(cell.biome, variety);
-      if (type === null) continue;
+      const type = cell.kind;
       found.push({
         rank: treeRank(wx, wz),
-        tree: [wx, y - treeSink(normalY), wz, treeScale(cell.biome, variety), farTreeRow(type, treeVariant(type, lx, lz)), treeRotationY(lx, lz)],
+        tree: [wx, y - treeSink(normalY), wz, treeScale(cell.biome, variety) * cell.size, farTreeRow(type, treeVariant(type, lx, lz)), treeRotationY(lx, lz)],
       });
     }
   }
@@ -129,9 +129,8 @@ export function buildFarTile(tx: number, tz: number, step: number, withTrees: bo
       if (h > maxY) maxY = h;
 
       const c = climates[w];
-      // Colder with height, as in the generator: peaks turn to snow.
-      const land = BiomeManager.getBiomeFromMetrics(c.temp - Math.max(0, (h - 30) * 0.02), c.humid, c.continent, c.erosion, h);
-      const material = barren[w] ? MaterialType.DIRT : BiomeManager.getSurfaceMaterial(land);
+      const land = BiomeManager.getBiomeFromMetrics(c.temp, c.humid, c.continent, c.erosion, h);
+      const material = barren[w] ? MaterialType.DIRT : BiomeManager.getGroundCover(land, c.temp, Math.hypot(dx, dz) * (1 + step * 0.02), 0);
       const base = TINT[material] ?? ROCK;
       // Coarse steps flatten cliffs, so rock starts earlier than up close.
       const rock = Math.min(1, Math.max(0, (Math.hypot(dx, dz) - 0.7) / 0.45));

@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { BiomeManager, WorldType } from '@features/terrain/logic/BiomeManager';
 import { TerrainService } from '@features/terrain/logic/terrainService';
-import { columnInfo, riverSignedAt, RIVER_WIDTH } from '@features/terrain/logic/terrainShape';
+import { columnInfo } from '@features/terrain/logic/terrainShape';
+import { rollTreeCell, TREE_CELL } from '@features/terrain/logic/treePlacement';
 import { findNearestGroveCenter } from '@features/grove/hollowSense';
 import { chunkDataManager } from '@core/terrain/ChunkDataManager';
 import { terrainRuntime } from '@features/terrain/logic/TerrainRuntime';
@@ -86,11 +87,25 @@ const shoreSpot = (riverOnly: boolean): SpawnSpot | null =>
       const wx = x + dx * 12, wz = z + dz * 12;
       if (TerrainService.getHeightAt(wx, wz) > WATER_LEVEL - 1.2) continue;
       if (TerrainService.getHeightAt(x + dx * 24, z + dz * 24) > WATER_LEVEL - 0.5) continue;
-      if (riverOnly && Math.abs(riverSignedAt(wx, wz, columnInfo(wx, wz).warp)) > RIVER_WIDTH * 0.4) continue;
+      const there = columnInfo(wx, wz);
+      if (riverOnly && Math.abs(there.river) > there.riverHalf) continue;
       return { x, z, yaw: yawToward(x, z, wx, wz), pitch: -0.18 };
     }
     return null;
   });
+
+/** Open ground at (x, z) from which (tx, tz) can be seen: no tree within a few metres, no rise in between. */
+const sees = (x: number, z: number, tx: number, tz: number, eye = 2): boolean => {
+  const y0 = columnInfo(x, z).height + eye, y1 = columnInfo(tx, tz).height + 1;
+  for (let i = 1; i < 12; i++) {
+    const t = i / 12;
+    if (columnInfo(x + (tx - x) * t, z + (tz - z) * t).height > y0 + (y1 - y0) * t) return false;
+  }
+  for (let i = -3; i <= 3; i++) for (let j = -3; j <= 3; j++) {
+    if (rollTreeCell(Math.floor(x / TREE_CELL + i) * TREE_CELL - 2, Math.floor(z / TREE_CELL + j) * TREE_CELL - 2)) return false;
+  }
+  return true;
+};
 
 /** Loaded-chunk hollow nearest to (x, z): world position (Y is the stump base). */
 const nearestLoadedHollow = (x: number, z: number): THREE.Vector3 | null => {
@@ -240,6 +255,56 @@ export const SCENARIOS: Record<string, Scenario> = {
   river: {
     description: 'On a river bank looking across the water (current, ripples).',
     spawn: () => shoreSpot(true),
+  },
+  valley: {
+    description: 'High on a valley side, looking down to the river and along it.',
+    spawn: () => searchOut(2400, 14, (x, z) => {
+      const c = columnInfo(x, z);
+      if (c.height < 26 || c.height > 48 || Math.abs(c.river) > 170 || c.climate.continent < 0.08) return null;
+      for (const a of DIRS) {
+        const tx = x + Math.cos(a) * 130, tz = z + Math.sin(a) * 130;
+        const there = columnInfo(tx, tz);
+        if (Math.abs(there.river) < there.riverHalf && there.climate.continent > 0.02 && sees(x, z, tx, tz)) return { x, z, yaw: yawToward(x, z, tx, tz), pitch: -0.12 };
+      }
+      return null;
+    }),
+  },
+  mountain: {
+    description: 'On an open shoulder, looking across at a summit.',
+    spawn: () => searchOut(3000, 24, (x, z) => {
+      const c = columnInfo(x, z);
+      if (c.height > 50 || c.height < 20 || c.climate.continent < 0) return null;
+      if (Math.hypot(columnInfo(x + 2, z).height - c.height, columnInfo(x, z + 2).height - c.height) > 0.8) return null; // somewhere to stand
+      for (const a of DIRS) for (const d of [90, 120, 150]) {
+        const tx = x + Math.cos(a) * d, tz = z + Math.sin(a) * d;
+        if (columnInfo(tx, tz).height < Math.max(58, c.height + 18) || !sees(x, z, tx, tz, 4)) continue;
+        // The way across is open: no trees over the first stretch.
+        const open = [10, 18, 26, 34, 42, 52].every((e) => !rollTreeCell(
+          Math.floor((x + Math.cos(a) * e) / TREE_CELL) * TREE_CELL - 2,
+          Math.floor((z + Math.sin(a) * e) / TREE_CELL) * TREE_CELL - 2));
+        if (open) return { x, z, yaw: yawToward(x, z, tx, tz), pitch: 0.06 };
+      }
+      return null;
+    }),
+  },
+  headland: {
+    description: 'On the coast, looking across the water at a cliff.',
+    spawn: () => searchOut(3000, 12, (x, z) => {
+      const h = columnInfo(x, z).height;
+      if (h < WATER_LEVEL + 0.8 || h > WATER_LEVEL + 14) return null;
+      for (const a of DIRS) {
+        const dx = Math.cos(a), dz = Math.sin(a);
+        if (columnInfo(x + dx * 60, z + dz * 60).height > WATER_LEVEL - 1) continue;
+        for (let d = 80; d < 150; d += 6) {
+          if (columnInfo(x + dx * d, z + dz * d).height > WATER_LEVEL) {
+            const tx = x + dx * (d + 14), tz = z + dz * (d + 14);
+            if (columnInfo(tx, tz).height > WATER_LEVEL + 17 && sees(x, z, x + dx * d, z + dz * d)) return { x, z, yaw: yawToward(x, z, tx, tz), pitch: -0.02 };
+            break;
+          }
+        }
+      }
+      return null;
+    }),
   },
   hollow: {
     description: 'A dormant Root Hollow a few metres ahead.',

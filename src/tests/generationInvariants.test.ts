@@ -170,7 +170,7 @@ describe('Early-game resources', () => {
 
 describe('Tree cover', () => {
   it('follows the climate: jungle dense, savanna and taiga sparse but present, open plains near bare', () => {
-    const cover = (t: number, h: number, biome: Parameters<typeof BiomeManager.getTreeCover>[3]) => BiomeManager.getTreeCover(t, h, 0, biome);
+    const cover = (t: number, h: number, biome: Parameters<typeof BiomeManager.getTreeCover>[3]) => BiomeManager.getTreeCover(t, h, -0.2, biome); // -0.2: level ground
     expect(cover(0.9, 0.9, 'JUNGLE')).toBeGreaterThan(0.5);
     expect(cover(0.9, 0, 'SAVANNA')).toBeGreaterThan(0.02);
     expect(cover(-0.9, 0, 'SNOW')).toBeGreaterThan(0.05);
@@ -185,7 +185,13 @@ describe('Tree cover', () => {
     BiomeManager.setWorldType(WorldType.LUSH);
     let near = 0, far = 0;
     try {
-      for (let cx = 0; cx < 3; cx++) for (let cz = 0; cz < 2; cz++) {
+      // The first few chunks standing wholly in damp woods (some of the land is sea or meadow).
+      const woods: [number, number][] = [];
+      for (let cx = -30; cx < 30 && woods.length < 6; cx += 3) for (let cz = -30; cz < 30 && woods.length < 6; cz += 3) {
+        const inside = [[0, 0], [32, 0], [0, 32], [32, 32], [16, 16]].every(([x, z]) => BiomeManager.getBiomeAt(cx * CHUNK_SIZE_XZ + x, cz * CHUNK_SIZE_XZ + z) === 'JUNGLE');
+        if (inside) woods.push([cx, cz]);
+      }
+      for (const [cx, cz] of woods) {
         const t = TerrainService.generateChunk(cx, cz).treePositions;
         for (let i = 0; i < t.length; i += 5) (t[i + 2] < CHUNK_SIZE_XZ / 2 ? near++ : far++);
       }

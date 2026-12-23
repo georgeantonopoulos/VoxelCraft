@@ -179,9 +179,6 @@ export function getFogSettings(biomeId: string): BiomeFogSettings {
 // Helper function for linear interpolation
 const lerp = (start: number, end: number, t: number) => start * (1 - t) + end * t;
 
-// Helper to smooth the noise input (removes harsh linearity)
-const smooth = (t: number) => t * t * (3 - 2 * t);
-
 /**
  * Seeded PRNG stream (mulberry32) for one noise field. makeNoise2D pulls many
  * values to shuffle its permutation; the old `() => hash(seed + n)` returned
@@ -215,6 +212,11 @@ export interface ClimatePreset {
   humidFloor: number;
   /** Climate patch size: 1 = regions ~1 km across; 10 = a patchwork (Chaos). */
   climateFreq: number;
+}
+
+export interface Ground {
+  height: number;
+  climate: { temp: number; humid: number; continent: number; erosion: number };
 }
 
 export const CLIMATE_PRESETS: Record<WorldType, ClimatePreset> = {
@@ -266,7 +268,7 @@ export class BiomeManager {
     this.warpNoiseX = makeNoise2D(seededRandom(this.seed, 6));
     this.warpNoiseZ = makeNoise2D(seededRandom(this.seed, 7));
     this.climateDetailNoise = makeNoise2D(seededRandom(this.seed, 8));
-    this.surfaceCache.clear();
+    this.groundCache.clear();
 
     // console.log(`[BiomeManager] Reinitialized with seed: ${this.seed}`);
   }
@@ -274,7 +276,7 @@ export class BiomeManager {
   static setWorldType(type: WorldType) {
     if (this.currentWorldType === type) return; // Avoid duplicate calls from StrictMode
     this.currentWorldType = type;
-    this.surfaceCache.clear();
+    this.groundCache.clear();
     // console.log('[BiomeManager] World Type set to:', type);
   }
 
@@ -390,7 +392,7 @@ export class BiomeManager {
     }
 
     // Get base climate humidity (already exists, -1 to 1 range)
-    const climate = this.getClimate(worldX, worldZ);
+    const { climate } = this.getGround(worldX, worldZ);
     const baseHumid = (climate.humid + 1) * 0.5; // Normalize to 0-1
 
     // NOTE: Actual water proximity is now computed in the mesher using BFS from water voxels.
@@ -410,35 +412,36 @@ export class BiomeManager {
   }
 
   /**
-   * Surface height of a column (terrainShape registers it; it imports this
-   * module, so it cannot be imported here). Lets getBiomeAt place beaches by
-   * the real water line, the same way chunk generation does.
+   * The ground at a column (terrainShape registers it; it imports this module,
+   * so it cannot be imported here): its height, and the climate it makes for
+   * itself. Biomes and trees read this, the regional `getClimate` only shapes it.
    */
-  private static surfaceHeightAt: ((x: number, z: number) => number) | null = null;
-  // Heights per whole-metre column (placement loops ask about the same columns
-  // many times; a metre is far finer than the beach band). Cleared with the world.
-  private static surfaceCache = new Map<number, number>();
-  static setSurfaceHeightProvider(fn: (x: number, z: number) => number): void {
-    this.surfaceHeightAt = fn;
-    this.surfaceCache.clear();
+  private static groundAt: ((x: number, z: number) => Ground) | null = null;
+  // Per whole-metre column (placement loops ask about the same columns many
+  // times; a metre is far finer than any border). Cleared with the world.
+  private static groundCache = new Map<number, Ground>();
+  static setGroundProvider(fn: (x: number, z: number) => Ground): void {
+    this.groundAt = fn;
+    this.groundCache.clear();
   }
-  private static cachedSurface(x: number, z: number): number | undefined {
-    if (!this.surfaceHeightAt) return undefined;
+  static getGround(x: number, z: number): Ground {
     const ix = Math.round(x), iz = Math.round(z);
-    const key = ix * 131071 + iz;
-    let h = this.surfaceCache.get(key);
-    if (h === undefined) {
-      if (this.surfaceCache.size > 50000) this.surfaceCache.clear();
-      h = this.surfaceHeightAt(ix, iz);
-      this.surfaceCache.set(key, h);
+    if (!this.groundAt) return { height: 0, climate: this.getClimate(ix, iz) };
+    const key = ix * 4194304 + iz;
+    let g = this.groundCache.get(key);
+    if (g === undefined) {
+      if (this.groundCache.size > 50000) this.groundCache.clear();
+      const { height, climate } = this.groundAt(ix, iz);
+      g = { height, climate };
+      this.groundCache.set(key, g);
     }
-    return h;
+    return g;
   }
 
   static getBiomeAt(x: number, z: number): BiomeType {
-    const { temp, humid, continent, erosion } = this.getClimate(x, z);
-    const surfaceY = this.currentWorldType === WorldType.SKY_ISLANDS ? undefined : this.cachedSurface(x, z);
-    return this.getBiomeFromMetrics(temp, humid, continent, erosion, surfaceY);
+    if (this.currentWorldType === WorldType.SKY_ISLANDS) return 'SKY_ISLANDS';
+    const { height, climate } = this.getGround(x, z);
+    return this.getBiomeFromMetrics(climate.temp, climate.humid, climate.continent, climate.erosion, height);
   }
 
   /**
@@ -475,7 +478,9 @@ export class BiomeManager {
       // With the ground height known, sand lines the actual water: sea shores,
       // river banks and lake edges, a couple of metres above the water line.
       // (The continent band alone laid straight strips of sand far inland.)
-      isCoastal = surfaceY > WATER_LEVEL - 4 && surfaceY < WATER_LEVEL + 2.2;
+      // The sea throws it up two metres; a river leaves only a strip at the water.
+      const sea = 1 - smoothstep(0.0, 0.1, continent);
+      isCoastal = surfaceY > WATER_LEVEL - 4 && surfaceY < WATER_LEVEL + 0.55 + 1.65 * sea;
       if (isCoastal && isNotFrozen) return 'BEACH';
     } else {
       isCoastal = continent > -0.25 && continent < 0.20;
@@ -538,6 +543,22 @@ export class BiomeManager {
     }
   }
 
+  /**
+   * What lies on the ground of a column: the biome's cover, but snow slides off
+   * what is steep, and high ground is turf on its easy slopes, snow where it is
+   * cold enough to stay, and rock where neither holds.
+   * `slope` is rise over run; `n` (-1..1) roughens the edges.
+   */
+  static getGroundCover(biome: BiomeType, temp: number, slope: number, n: number): MaterialType {
+    if (biome === 'MOUNTAINS') {
+      if (temp + n * 0.12 < -0.36 && slope < 0.72 + n * 0.25) return MaterialType.SNOW;
+      if (temp + n * 0.2 > -0.42 && slope < 0.55 + n * 0.3) return MaterialType.GRASS;
+      return MaterialType.STONE;
+    }
+    if (biome === 'SNOW' && slope > 0.8 + n * 0.25) return MaterialType.STONE;
+    return this.getSurfaceMaterial(biome);
+  }
+
   // --- 2.5 Underground Material Lookup ---
 
   static getUndergroundMaterials(biome: BiomeType): { primary: MaterialType, secondary: MaterialType } {
@@ -564,139 +585,6 @@ export class BiomeManager {
     }
   }
 
-  // --- 3. Height/Terrain Parameter Blending ---
-
-  /**
-   * Returns terrain shaping parameters interpolated based on climate.
-   * TerrainService can use these to calculate density/height.
-   */
-  static getTerrainParameters(x: number, z: number): {
-    baseHeight: number,
-    amp: number,
-    freq: number,
-    warp: number
-  } {
-    const { temp, humid, continent, erosion } = this.getClimate(x, z);
-    return this.getTerrainParametersFromMetrics(temp, humid, continent, erosion);
-  }
-
-  static getTerrainParametersFromMetrics(temp: number, humid: number, continent: number, erosion: number): {
-    baseHeight: number,
-    amp: number,
-    freq: number,
-    warp: number
-  } {
-    // 1. Get Base Biome Params (Temperature/Humidity based)
-    const params = this.getTerrainParametersFromClimate(temp, humid);
-
-    // 2. Apply "Physical Reality" Logic (Continentalness & Erosion)
-
-    // CONTINENTALNESS:
-    // Controls the "Base Height" of the world.
-    // -1.0 to -0.3: Deep Ocean
-    // -0.3 to  0.1: Coast / Transition
-    //  0.1 to  1.0: Land
-
-    let heightMod = 0;
-
-    if (continent < -0.3) {
-      // Ocean
-      // Drop height significantly to create water bodies
-      // Smooth transition at the edge
-      const depth = -continent; // 0.3 to 1.0
-      // Continuous with the coast branch (-20 at continent = -0.3); the old
-      // -30 * (depth + 0.5) started at -24, a 4 m step along every coastline.
-      heightMod = -20 - 30 * (depth - 0.3); // -20 to -41
-      params.amp *= 0.3; // Flatter ocean floor
-    } else if (continent < 0.1) {
-      // Coast Transition
-      // continent is -0.3 to 0.1 (range 0.4)
-      // t go form 0 (ocean side) to 1 (land side)
-      const t = (continent - (-0.3)) / 0.4;
-      // Lerp from Ocean floor (-20) to Land (0)
-      heightMod = lerp(-20, 0, t);
-      params.amp *= lerp(0.3, 1.0, t);
-    } else {
-      // Land
-      // continent 0.1 to 1.0
-      // Slight rise inland
-      heightMod = (continent - 0.1) * 10;
-    }
-    params.baseHeight += heightMod;
-
-    // EROSION:
-    // Controls the "Ruggedness" (Amplitude) and "Feature Type".
-    // -1 (Sediment/Flat) -> 1 (Eroded Peaks)
-
-    const e = (erosion + 1) / 2; // 0..1
-
-    if (e < 0.3) {
-      // Flatlands / Plains
-      params.amp *= 0.5;
-      params.warp *= 0.5;
-    } else if (e > 0.7) {
-      // Mountains
-      // Boost amplitude significantly
-      // e goes 0.7 -> 1.0
-      const mountainFactor = (e - 0.7) / 0.3; // 0..1
-      // Keep peaks within the single-vertical-chunk world budget; extreme values can
-      // push the surface above `CHUNK_SIZE_Y` and cause entire columns to be solid.
-      params.amp *= (1.0 + mountainFactor * 0.6); // Up to 1.6x amp
-      params.baseHeight += mountainFactor * 6; // Gentle lift
-      params.warp *= 1.2;
-    }
-
-    return params;
-  }
-
-  static getTerrainParametersFromClimate(temp: number, humid: number): {
-    baseHeight: number,
-    amp: number,
-    freq: number,
-    warp: number
-  } {
-    // 2. Normalize to 0..1 range for easier math
-    const t = smooth((temp + 1) / 2); // 0 = Cold, 1 = Hot
-    const h = smooth((humid + 1) / 2); // 0 = Dry, 1 = Wet
-
-    // 3. Define the 4 Corners of our Climate Space
-
-    // COLD & DRY (Tundra/Ice Plains)
-    const pColdDry = { baseHeight: 18, amp: 6, freq: 1.0, warp: 10 };
-
-    // COLD & WET (Ice Spikes/Snowy Mountains)
-    const pColdWet = { baseHeight: 35, amp: 40, freq: 2.0, warp: 15 };
-
-    // HOT & DRY (Desert/Dunes)
-    const pHotDry = { baseHeight: 10, amp: 10, freq: 0.8, warp: 5 };
-
-    // HOT & WET (Jungle/Mountains)
-    const pHotWet = { baseHeight: 25, amp: 30, freq: 1.5, warp: 25 };
-
-    // 4. Bilinear Interpolation
-    // First blend along Humidity (Dry -> Wet) for both Temp poles
-    const pCold = {
-      baseHeight: lerp(pColdDry.baseHeight, pColdWet.baseHeight, h),
-      amp: lerp(pColdDry.amp, pColdWet.amp, h),
-      freq: lerp(pColdDry.freq, pColdWet.freq, h),
-      warp: lerp(pColdDry.warp, pColdWet.warp, h),
-    };
-
-    const pHot = {
-      baseHeight: lerp(pHotDry.baseHeight, pHotWet.baseHeight, h),
-      amp: lerp(pHotDry.amp, pHotWet.amp, h),
-      freq: lerp(pHotDry.freq, pHotWet.freq, h),
-      warp: lerp(pHotDry.warp, pHotWet.warp, h),
-    };
-
-    // Now blend along Temperature (Cold -> Hot)
-    return {
-      baseHeight: lerp(pCold.baseHeight, pHot.baseHeight, t),
-      amp: lerp(pCold.amp, pHot.amp, t),
-      freq: lerp(pCold.freq, pHot.freq, t),
-      warp: lerp(pCold.warp, pHot.warp, t),
-    };
-  }
   // --- 4. Vegetation Density Blending ---
 
   static getVegetationDensity(x: number, z: number): number {
@@ -760,9 +648,10 @@ export class BiomeManager {
     const mild = 0.03 * wDry + 0.11 * wMid + 0.45 * wWet;  // plains, groves, damp woods
     const hot = 0.012 * wDry + 0.035 * wMid + 0.62 * wWet; // cacti, lone acacias, jungle
     let cover = cold * wCold + mild * wTemp + hot * wHot;
-    // Rugged high ground: sparser, scattered.
     const e01 = (erosion + 1) / 2;
-    cover *= 1 - 0.55 * smoothstep(0.65, 0.9, e01);
+    // The foot of a range is wooded; above the tree line hardly anything stands.
+    cover += 0.2 * smoothstep(0.41, 0.52, e01) * wTemp;
+    cover *= 1 - 0.94 * smoothstep(0.62, 0.86, e01);
     return cover;
   }
 
@@ -790,10 +679,10 @@ export class BiomeManager {
     isCenter: boolean;
   } {
     // Only create Sacred Groves in temperate, mid-humidity regions (THE_GROVE climate)
-    const { temp, humid, continent } = this.getClimate(x, z);
+    const { temp, humid, continent, erosion } = this.getClimate(x, z);
 
-    // Must be on land (not coastal/ocean)
-    if (continent < 0.15) {
+    // On land (not coastal/ocean), and not up in the ranges: a hollow oak wants deep soil.
+    if (continent < 0.15 || erosion > 0.12) {
       return { inGrove: false, intensity: 0, isCenter: false };
     }
 
@@ -846,7 +735,6 @@ export class BiomeManager {
    */
   static getSacredGroveTerrainMod(x: number, z: number): {
     ampMultiplier: number;      // Reduce amplitude for flat clearing
-    warpMultiplier: number;     // Reduce domain warping
     overhangMultiplier: number; // Reduce cliff/overhang noise
     useBarrenMaterial: boolean; // Apply RED_DESERT instead of GRASS
   } {
@@ -855,7 +743,6 @@ export class BiomeManager {
     if (!groveInfo.inGrove) {
       return {
         ampMultiplier: 1.0,
-        warpMultiplier: 1.0,
         overhangMultiplier: 1.0,
         useBarrenMaterial: false
       };
@@ -866,9 +753,8 @@ export class BiomeManager {
 
     return {
       ampMultiplier: lerp(1.0, 0.15, flattenStrength),      // Very flat at center
-      warpMultiplier: lerp(1.0, 0.2, flattenStrength),      // Minimal warping
       overhangMultiplier: lerp(1.0, 0.1, flattenStrength),  // No overhangs
-      useBarrenMaterial: true  // Always barren within grove bounds
+      useBarrenMaterial: flattenStrength > 0.1  // the turf thins out around it first
     };
   }
 }

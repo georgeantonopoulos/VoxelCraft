@@ -160,6 +160,49 @@ export const triplanarFragmentShader = `
     nWorld = nl > 1e-5 ? nWorld / nl : N;
   }
 
+  float isRock(int c) { return c == 1 || c == 2 ? 1.0 : (c == 9 ? 0.6 : 0.0); }
+
+  // How far a bed of rock stands out at this height (0..1): hard beds and soft
+  // ones in turn, some thick, some thin, dipping and rolling across the land.
+  float bedAt(vec3 p, float y) {
+    vec2 far = p.xz * 0.0045;
+    return texture(uNoiseTexture, vec3(y * 0.05, far)).r * 0.65 + texture(uNoiseTexture, vec3(y * 0.17 + 0.4, far.yx + 0.3)).g * 0.35;
+  }
+
+  // Living rock: the scan is a flat grey face; a cliff is beds laid on beds,
+  // split by upright joints, stained where water runs and pale with lichen on top.
+  void beddedRock(vec3 p, float dist, inout vec3 col, inout vec3 n, inout float ao) {
+    float roll = (texture(uNoiseTexture, p * vec3(0.011, 0.004, 0.011)).b - 0.5) * 7.0;
+    float y = p.y + roll + p.x * 0.07 - p.z * 0.045;
+    float bed = bedAt(p, y);
+    float hard = smoothstep(0.40, 0.60, bed);
+    float upright = 1.0 - smoothstep(0.55, 0.9, abs(n.y));
+    // Colour of the bed: slate, grey, buff.
+    float kind = texture(uNoiseTexture, vec3(y * 0.023, 0.71, p.x * 0.003)).g;
+    vec3 tone = mix(vec3(0.44, 0.46, 0.50), vec3(0.72, 0.66, 0.56), smoothstep(0.38, 0.62, kind));
+    tone *= mix(0.72, 1.12, hard);
+    float near = 1.0 - smoothstep(60.0, 140.0, dist);
+    // Joints: straight upright cracks in two directions, each stopping at its bed.
+    float layerNo = floor(y * 0.31 + bed * 1.5);
+    float shift = fract(sin(layerNo * 12.9898) * 43.758);
+    float wander = texture(uNoiseTexture, p * 0.13).g;
+    float along = abs(n.x) > abs(n.z) ? p.z * 0.29 + p.x * 0.08 : p.x * 0.29 - p.z * 0.08;
+    float joint = abs(fract(along + shift + wander * 0.12) - 0.5);
+    float crack = (1.0 - smoothstep(0.004, 0.022 + dist * 0.0006, joint)) * smoothstep(0.42, 0.58, texture(uNoiseTexture, p * 0.055 + 0.37).r);
+    crack *= upright * (1.0 - smoothstep(35.0, 90.0, dist));
+    // Water stains run down from the ledges.
+    float stain = smoothstep(0.52, 0.70, texture(uNoiseTexture, vec3(p.x * 0.21, p.y * 0.018, p.z * 0.21)).b) * upright;
+    // Lichen on what the rain and light reach.
+    float lichen = smoothstep(0.56, 0.68, texture(uNoiseTexture, p * 0.9).g) * smoothstep(0.1, 0.7, n.y) * near;
+    col *= tone * mix(1.0, 0.55, stain * 0.7);
+    col = mix(col, vec3(0.30, 0.31, 0.22), lichen * 0.35);
+    col *= 1.0 - crack * 0.6;
+    ao *= 1.0 - crack * 0.5 - (1.0 - hard) * upright * 0.3;
+    // Each hard bed overhangs the soft one below: its lip catches the light.
+    float lip = (bedAt(p, y + 0.35) - bedAt(p, y - 0.35)) * upright * near;
+    n = normalize(n - vec3(0.0, lip * 3.2, 0.0));
+  }
+
   float isTurf(int c) { return c == 4 || c == 14 ? 1.0 : 0.0; }
 
   vec2 safeNormalize2(vec2 v) {
@@ -263,6 +306,7 @@ export const triplanarFragmentShader = `
     vec4 albedoH = A0; vec3 Nm = N0; float rough = r0; float ao = ao0;
     float wSum = w0 + w1;
     float turf = isTurf(c0); // share of the surface that is turf
+    float rock = isRock(c0);
     float kLayer1 = 0.0; // share of the second layer in the final blend (for anti-tiling)
     if (w1 > 0.02 && !(distSq > 6400.0 && w1 < 0.25 * wSum)) {
       vec4 A1; vec3 N1; float r1; float ao1;
@@ -295,6 +339,7 @@ export const triplanarFragmentShader = `
       k0 *= kInv; k1 *= kInv;
       kLayer1 = k1;
       turf = isTurf(c0) * k0 + isTurf(c1) * k1;
+      rock = isRock(c0) * k0 + isRock(c1) * k1;
       albedoH = A0 * k0 + A1 * k1;
       Nm = normalize(N0 * k0 + N1 * k1);
       rough = r0 * k0 + r1 * k1;
@@ -318,6 +363,14 @@ export const triplanarFragmentShader = `
       }
       float mixK = smoothstep(0.35, 0.75, nMacro.g) * 0.45;
       albedoH.rgb = mix(albedoH.rgb, far, mixK);
+    }
+
+    if (rock > 0.01) {
+      vec3 rc = albedoH.rgb; vec3 rn = Nm; float ra = ao;
+      beddedRock(P, sqrt(distSq), rc, rn, ra);
+      albedoH.rgb = mix(albedoH.rgb, rc, rock);
+      Nm = normalize(mix(Nm, rn, rock));
+      ao = mix(ao, ra, rock);
     }
 
     // Turf takes the colour of the grass growing on it: thatch and shade between

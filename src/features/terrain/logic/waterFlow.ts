@@ -1,12 +1,12 @@
 import { CHUNK_SIZE_XZ } from '@/constants';
-import { columnInfo, riverSignedAt, RIVER_WIDTH } from './terrainShape';
+import { columnInfo } from './terrainShape';
 
 /**
  * River current for one chunk's water: a coarse grid (every 4 m, 9 x 9 over
  * the chunk) of flow direction and strength, sampled by the water shader.
  *
- * Rivers are the n = 0 lines of the signed river noise, so the flow runs along
- * the perpendicular of its gradient: continuous along a river and identical on
+ * Every column knows its signed distance from the middle of its river, so the
+ * flow runs along the perpendicular of that field's gradient: continuous along a river and identical on
  * both sides of a chunk border (pure function of world position). Strength is
  * 1 in the channel and fades toward the valley rim; open sea has none.
  */
@@ -26,7 +26,8 @@ export function computeRiverFlow(cx: number, cz: number): Float32Array {
   for (let j = 0; j < N; j++) {
     for (let i = 0; i < N; i++) {
       const wx = x0 + (i - 1) * FLOW_STEP, wz = z0 + (j - 1) * FLOW_STEP;
-      n[i + j * N] = riverSignedAt(wx, wz, columnInfo(wx, wz).warp);
+      const c = columnInfo(wx, wz);
+      n[i + j * N] = c.river / c.riverHalf;
     }
   }
   const out = new Float32Array(FLOW_GRID * FLOW_GRID * 3);
@@ -40,7 +41,7 @@ export function computeRiverFlow(cx: number, cz: number): Float32Array {
       if (len < 1e-9) continue;
       out[o] = -gz / len;
       out[o + 1] = gx / len;
-      out[o + 2] = 1 - smoothstep(0.5, 1.0, Math.abs(n[c]) / RIVER_WIDTH);
+      out[o + 2] = 1 - smoothstep(0.5, 1.0, Math.abs(n[c]) / 1.8);
     }
   }
   return out;
