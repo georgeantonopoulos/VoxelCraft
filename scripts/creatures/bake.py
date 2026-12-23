@@ -42,7 +42,7 @@ SPECS = {
         clips=dict(idle=('Idle.000', 0, 160, 4), look=('LookAround.000', 0, 140, 3), graze=('Eat.001', 0, 118, 2), run=('Run', 0, 14, 1)),
         stand='Stand', gait={**DEER_GAIT, 'feet': dict(BL='IK-Backleg_L', FL='IK-Fronleg_L', BR='IK-Backleg_R', FR='IK-Frontleg_R')}),
     'hare': dict(
-        length=0.46, axis_meshes=['Rabbit'], level=1, tiles=1, skip=['Fur'],
+        length=0.5, warm=0.2, dark=0.74, crumbs=10, axis_meshes=['Rabbit'], level=1, tiles=1, skip=['Fur'],
         images={'Fur.001': ('rabbot-skinn', 0, 0)},
         clips=dict(idle=('Sitting.000', 0, 550, 8), look=('Guarding', 0, 400, 6), run=('Running', 0, 16, 1), hop=('Jump', 0, 24, 1)),
         stand=None, gait=None),
@@ -57,6 +57,30 @@ bpy.ops.wm.open_mainfile(filepath=os.path.abspath(source), use_scripts=False)
 scene = bpy.context.scene
 rig = next(o for o in bpy.data.objects if o.type == 'ARMATURE')
 meshes = [o for o in bpy.data.objects if o.type == 'MESH' and o.parent == rig and o.name not in spec.get('skip', [])]
+if spec.get('crumbs'):  # whiskers: loose bits of a few faces, black sticks at our scale
+    import bmesh
+    for o in meshes:
+        bm = bmesh.new()
+        bm.from_mesh(o.data)
+        seen, drop = set(), []
+        for face in bm.faces:
+            if face in seen:
+                continue
+            seen.add(face)
+            todo, piece = [face], []
+            while todo:
+                f = todo.pop()
+                piece.append(f)
+                for e in f.edges:
+                    for g in e.link_faces:
+                        if g not in seen:
+                            seen.add(g)
+                            todo.append(g)
+            if len(piece) < spec['crumbs']:
+                drop += piece
+        bmesh.ops.delete(bm, geom=drop, context='FACES')
+        bm.to_mesh(o.data)
+        bm.free()
 for o in bpy.data.objects:
     o.hide_viewport = False
     o.hide_set(False)
@@ -381,8 +405,9 @@ for mat, (image, col, row) in spec['images'].items():
             grey = rgb[..., :3].mean(-1, keepdims=True)
             rgb[..., :3] = (rgb[..., :3] * 0.35 + grey * np.array([0.72, 0.62, 0.5], np.float32) * 0.65) * 0.8
         warm = 0.0 if mat == 'Antlers' else spec.get('warm', 0.0)
+        rgb[..., :3] *= spec.get('dark', 1.0)
         g_ += np.maximum(0, r - g_) * warm
-        b[:] = np.minimum(b, g_ * (0.90 if warm else 1.0))
+        b[:] = np.minimum(b, g_ * ((0.80 if kind == 'hare' else 0.90) if warm else 1.0))
     atlas[row * SIDE:(row + 1) * SIDE, col * SIDE:(col + 1) * SIDE] = rgb
 os.makedirs(out_dir, exist_ok=True)
 picture = bpy.data.images.new('atlas', SIDE * tiles, SIDE * tiles, alpha=True)

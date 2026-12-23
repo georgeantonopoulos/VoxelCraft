@@ -1,0 +1,89 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { readCreature } from '@features/creatures/body/creatureFile';
+import { Pose, writeBones } from '@features/creatures/body/pose';
+import { makeAgent, updateHares, type Group, type WildlifeWorld } from '@features/creatures/wildlife/wildlifeSim';
+
+const load = (name: string) => {
+  const b = readFileSync(new URL(`../assets/creatures/${name}.bin`, import.meta.url));
+  return readCreature(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer);
+};
+const CLIPS: Record<string, string[]> = {
+  doe: ['idle', 'look', 'graze', 'run', 'stand', 'walk', 'trot'], stag: ['idle', 'look', 'graze', 'run', 'stand', 'walk', 'trot'],
+  hare: ['idle', 'look', 'run', 'hop'], fish: ['swim'],
+};
+
+describe('creature bodies', () => {
+  for (const [name, clips] of Object.entries(CLIPS)) {
+    it(`${name} has every movement it is asked for, and stays whole through all of them`, () => {
+      const file = load(name);
+      for (const clip of clips) expect(file.clips[clip], clip).toBeDefined();
+      const pose = new Pose(file), out = new Float32Array(file.bones.length * 12);
+      for (const clip of clips) for (let i = 0; i < 40; i++) {
+        pose.play(clip, 1 / 30, { metres: 0.05, fade: 0.2 });
+        writeBones(file, pose.now, { x: 5, y: 2, z: -3, yaw: 1, size: 1, rise: 0.2 }, out, 0);
+        for (let b = 0; b < file.bones.length; b++) {
+          const o = b * 12;
+          for (let k = 0; k < 12; k++) expect(Number.isFinite(out[o + k])).toBe(true);
+          // Bones turn, they never stretch by more than the slope's shear.
+          expect(Math.hypot(out[o], out[o + 4], out[o + 8])).toBeLessThan(1.35);
+          expect(Math.hypot(pose.now[b * 7], pose.now[b * 7 + 1], pose.now[b * 7 + 2])).toBeLessThan(4);
+        }
+      }
+    });
+  }
+
+  it('at rest every bone leaves the skin where it was drawn', () => {
+    const file = load('doe'), pose = new Pose(file), out = new Float32Array(file.bones.length * 12);
+    writeBones(file, pose.now, { x: 0, y: 0, z: 0, yaw: 0, size: 1 }, out, 0);
+    const still = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0];
+    for (let i = 0; i < out.length; i++) expect(out[i]).toBeCloseTo(still[i % 12], 4);
+  });
+
+  it('turning the neck carries the head and leaves the feet', () => {
+    const file = load('doe'), pose = new Pose(file);
+    const head = pose.place('Head')!, before = Float32Array.from(pose.now);
+    pose.turn('Backbone.002', 0, 1, 0, 0.8);
+    const after = pose.place('Head')!;
+    expect(Math.hypot(after[0] - head[0], after[2] - head[2])).toBeGreaterThan(0.1);
+    const foot = file.bones.findIndex((b) => b.name.startsWith('Backleg'));
+    expect(pose.now[foot * 7]).toBe(before[foot * 7]);
+  });
+});
+
+describe('hares', () => {
+  const field: WildlifeWorld = { groundAt: () => 10, waterAt: (x) => (x < -30 ? 4.5 : null), habitat: () => 1 };
+  const rand = (() => { let s = 7; return () => (s = (s * 16807) % 2147483647) / 2147483647; })();
+  const group = (n: number): Group => ({
+    kind: 'hare', state: 'graze', timer: 1, tx: 0, ty: 10, tz: 0,
+    members: Array.from({ length: n }, (_, i) => makeAgent(i * 2, 10, 0, 0, rand)),
+  });
+  const run = (g: Group, seconds: number, player: { x: number; y: number; z: number; speed?: number }) => {
+    for (let t = 0; t < seconds; t += 1 / 60) updateHares(g, 1 / 60, player, field, rand);
+  };
+
+  it('left alone they nibble and hop, and stay together', () => {
+    const g = group(3), from = g.members.map((a) => a.x);
+    run(g, 90, { x: 200, y: 10, z: 200 });
+    expect(g.state).toBe('graze');
+    expect(g.members.some((a, i) => Math.abs(a.x - from[i]) + Math.abs(a.z) > 0.5)).toBe(true);
+    for (const a of g.members) expect(Math.hypot(a.x - g.members[0].x, a.z - g.members[0].z)).toBeLessThan(20);
+  });
+
+  it('someone close sends them running until they are far, then they calm down', () => {
+    const g = group(2), player = { x: 1, y: 10, z: 3 };
+    run(g, 0.5, player);
+    expect(g.state).toBe('flee');
+    run(g, 8, player);
+    for (const a of g.members) expect(Math.hypot(a.x - player.x, a.z - player.z)).toBeGreaterThan(30);
+    run(g, 10, player);
+    expect(g.state).toBe('graze');
+  });
+
+  it('they never run into the water', () => {
+    const g = group(3);
+    for (const a of g.members) a.x -= 26;
+    run(g, 12, { x: 0, y: 10, z: 0, speed: 6 });
+    for (const a of g.members) expect(a.x).toBeGreaterThan(-31);
+  });
+});

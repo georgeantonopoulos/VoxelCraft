@@ -70,10 +70,10 @@ export const useCreatureBodies = () => {
         species.move(pose, { agent: a, state: g.state, dt, time, speed, watch: { distance, angle: Math.atan2(Math.sin(off), Math.cos(off)), up: playerState.y - a.y - 0.6 } });
 
         const size = species.size[0] + (species.size[1] - species.size[0]) * a.seed;
-        if (g.kind === 'fish') body.add(pose, { x: a.x, y: a.y, z: a.z, yaw: a.yaw, size, pitch: a.pitch }, distance, a.seed);
+        if (g.kind === 'fish') body.add(pose, { x: a.x, y: a.y, z: a.z, yaw: a.yaw, size, pitch: a.pitch }, distance);
         else {
           const s = footing(a, size, speed, distance, dt, world);
-          body.add(pose, { x: a.x, y: s.y, z: a.z, yaw: a.yaw, size, rise: s.rise, lean: s.lean }, distance, a.seed);
+          body.add(pose, { x: a.x, y: s.y, z: a.z, yaw: a.yaw, size, rise: s.rise, lean: s.lean }, distance);
         }
       }
       for (const { body } of ready.values()) body.end();

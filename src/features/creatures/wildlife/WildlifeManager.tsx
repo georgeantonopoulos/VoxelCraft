@@ -13,8 +13,8 @@ import { frameProfiler } from '@core/utils/FrameProfiler';
 import { useCreatureBodies } from '../body/useCreatureBodies';
 import { createCreatureMaterial, getCreatureGeometry, CreatureKind } from './wildlifeMeshes';
 import {
-  Group, RootlingState, WildlifeWorld, makeAgent,
-  updateBirds, updateDeer, updateFish, updateRootling,
+  Group, GroupKind, PlayerInfo, RootlingState, WildlifeWorld, makeAgent,
+  updateBirds, updateDeer, updateFish, updateHares, updateRootling,
 } from './wildlifeSim';
 
 /**
@@ -31,14 +31,53 @@ import {
  */
 
 const CAPACITY: Record<CreatureKind, number> = { bird: 48, rootling: 1 };
-const GROUP_MOST: Record<Group['kind'], number> = { bird: 48, deer: 24, fish: 48 };
 const SPAWN_MIN = 35, SPAWN_MAX = 80, DESPAWN = 130;
 
-const HABITAT: Record<'bird' | 'deer' | 'fish', Partial<Record<BiomeType, number>>> = {
-  bird: { THE_GROVE: 1, JUNGLE: 1, PLAINS: 0.8, SAVANNA: 0.7, BEACH: 0.5, MOUNTAINS: 0.4, SKY_ISLANDS: 0.6 },
-  deer: { THE_GROVE: 1, PLAINS: 1, SAVANNA: 0.6, MOUNTAINS: 0.3, JUNGLE: 0.3 },
-  fish: {},
+interface Kind {
+  /** Most animals of this kind at once, and how many keep together. */
+  most: number;
+  together: [number, number];
+  /** Groups around the player when the land is this alive (0..1). */
+  groups: (life: number, daylight: number) => number;
+  /** How well a place suits it (0..1). */
+  suits: (biome: BiomeType, depth: number) => number;
+  /** Which body the nth of a group wears (`body/species.ts`). */
+  body: (n: number, rand: () => number) => string;
+  spread: number;
+  begins: Group['state'];
+  height: (ground: number, rand: () => number) => number;
+  live: (g: Group, dt: number, player: PlayerInfo, world: WildlifeWorld, rand: () => number) => void;
+}
+
+const lands = (share: Partial<Record<BiomeType, number>>) => (biome: BiomeType, depth: number): number => (depth > -0.3 ? 0 : share[biome] ?? 0);
+const onGround = (ground: number) => ground;
+
+/**
+ * Every kind of wildlife, in one place. Sightings stay rare and small so each
+ * one is noticed; a healing land holds a little more.
+ */
+const KINDS: Record<GroupKind, Kind> = {
+  bird: {
+    most: 48, together: [3, 6], groups: (life, day) => (day > 0.2 ? Math.max(1, Math.round(2 * life)) : 0),
+    suits: lands({ THE_GROVE: 1, JUNGLE: 1, PLAINS: 0.8, SAVANNA: 0.7, BEACH: 0.5, MOUNTAINS: 0.4, SKY_ISLANDS: 0.6 }),
+    body: () => 'bird', spread: 4, begins: 'fly', height: (y, rand) => y + 12 + rand() * 4, live: updateBirds,
+  },
+  deer: {
+    most: 24, together: [1, 3], groups: (life) => Math.max(1, Math.round(2 * life)),
+    suits: lands({ THE_GROVE: 1, PLAINS: 1, SAVANNA: 0.6, MOUNTAINS: 0.3, JUNGLE: 0.3 }),
+    body: (n, rand) => (n === 0 && rand() < 0.5 ? 'stag' : 'doe'), spread: 8, begins: 'graze', height: onGround, live: updateDeer,
+  },
+  hare: {
+    most: 12, together: [1, 3], groups: (life) => Math.max(1, Math.round(3 * life)),
+    suits: lands({ PLAINS: 1, THE_GROVE: 0.8, SAVANNA: 0.7, MOUNTAINS: 0.4, BEACH: 0.2 }),
+    body: () => 'hare', spread: 6, begins: 'graze', height: onGround, live: updateHares,
+  },
+  fish: {
+    most: 48, together: [3, 6], groups: () => 3, suits: (_biome, depth) => (depth > 1.5 ? 1 : 0),
+    body: () => 'fish', spread: 4, begins: 'swim', height: () => WATER_LEVEL - 1, live: updateFish,
+  },
 };
+const KIND_LIST = Object.entries(KINDS) as [GroupKind, Kind][];
 
 /** Terrain adapter with a 1 m height cache: creatures query the ground a lot. */
 function createWorld(): WildlifeWorld & { clear: () => void } {
@@ -58,11 +97,7 @@ function createWorld(): WildlifeWorld & { clear: () => void } {
   return {
     groundAt,
     waterAt: (x, z) => (groundAt(x, z) < WATER_LEVEL - 0.3 ? WATER_LEVEL : null),
-    habitat: (kind, x, z) => {
-      if (kind === 'fish') return groundAt(x, z) < WATER_LEVEL - 1.5 ? 1 : 0;
-      if (groundAt(x, z) < WATER_LEVEL + 0.3) return 0;
-      return HABITAT[kind][BiomeManager.getBiomeAt(x, z)] ?? 0;
-    },
+    habitat: (kind, x, z) => KINDS[kind].suits(BiomeManager.getBiomeAt(x, z), WATER_LEVEL - groundAt(x, z)),
     clear: () => cache.clear(),
   };
 }
@@ -146,8 +181,8 @@ export const WildlifeManager: React.FC<{ enabled: boolean }> = ({ enabled }) => 
         held.current = list.length > 0;
         rootling.current.active = false;
         groups.current = list.map(({ kind, x, z, yaw, state, pose }) => {
-          const a = Object.assign(makeAgent(x, world.surfaceAt?.(x, z, world.groundAt(x, z)) ?? world.groundAt(x, z), z, 0, rand), { yaw, seed: 0.5, species: kind === 'deer' ? 'doe' : kind }, pose);
-          return { kind, state: state ?? (kind === 'bird' ? 'ground' : kind === 'deer' ? 'graze' : 'swim'), timer: 1e9, tx: x, ty: a.y, tz: z, members: [a] };
+          const a = Object.assign(makeAgent(x, world.surfaceAt?.(x, z, world.groundAt(x, z)) ?? world.groundAt(x, z), z, 0, rand), { yaw, seed: 0.5, species: KINDS[kind].body(1, rand) }, pose);
+          return { kind, state: state ?? (kind === 'bird' ? 'ground' : KINDS[kind].begins), timer: 1e9, tx: x, ty: a.y, tz: z, members: [a] };
         });
       },
     };
@@ -189,28 +224,22 @@ export const WildlifeManager: React.FC<{ enabled: boolean }> = ({ enabled }) => 
       });
       const count = (k: Group['kind']) => groups.current.filter((g) => g.kind === k).length;
       const members = (k: Group['kind']) => groups.current.filter((g) => g.kind === k).reduce((n, g) => n + g.members.length, 0);
-      const trySpawn = (kind: Group['kind'], size: [number, number]) => {
+      for (const [kind, k] of KIND_LIST) {
+        if (count(kind) >= k.groups(life, daylight)) continue;
         const ang = rand() * Math.PI * 2, r = SPAWN_MIN + rand() * (SPAWN_MAX - SPAWN_MIN);
         const x = player.x + Math.cos(ang) * r, z = player.z + Math.sin(ang) * r;
-        if (rand() > world.habitat(kind, x, z)) return;
-        const n = size[0] + Math.floor(rand() * (size[1] - size[0] + 1));
-        if (members(kind) + n > GROUP_MOST[kind]) return;
-        const gy = world.groundAt(x, z);
-        const g: Group = { kind, state: kind === 'bird' ? 'fly' : kind === 'deer' ? 'graze' : 'swim', timer: 2 + rand() * 6, tx: x, ty: gy + 15, tz: z, members: [] };
+        if (rand() > world.habitat(kind, x, z)) continue;
+        const n = k.together[0] + Math.floor(rand() * (k.together[1] - k.together[0] + 1));
+        if (members(kind) + n > k.most) continue;
+        const g: Group = { kind, state: k.begins, timer: 2 + rand() * 6, tx: x, ty: world.groundAt(x, z) + 15, tz: z, members: [] };
         for (let i = 0; i < n; i++) {
-          const ox = (rand() - 0.5) * (kind === 'deer' ? 8 : 4), oz = (rand() - 0.5) * (kind === 'deer' ? 8 : 4);
-          const y = kind === 'bird' ? gy + 12 + rand() * 4 : kind === 'fish' ? WATER_LEVEL - 1 : world.groundAt(x + ox, z + oz);
-          const a = makeAgent(x + ox, y, z + oz, groups.current.length, rand);
-          a.species = kind === 'deer' ? (i === 0 && rand() < 0.5 ? 'stag' : 'doe') : kind;
+          const mx = x + (rand() - 0.5) * k.spread, mz = z + (rand() - 0.5) * k.spread;
+          const a = makeAgent(mx, k.height(world.groundAt(mx, mz), rand), mz, groups.current.length, rand);
+          a.species = k.body(i, rand);
           g.members.push(a);
         }
         groups.current.push(g);
-      };
-      // Sightings stay rare and small so each one is noticed: a faded world
-      // holds one small flock and a lone deer or pair; healing adds a little more.
-      if (daylight > 0.2 && count('bird') < Math.max(1, Math.round(2 * life))) trySpawn('bird', [3, 6]);
-      if (count('deer') < Math.max(1, Math.round(2 * life))) trySpawn('deer', [1, 3]);
-      if (count('fish') < 3) trySpawn('fish', [3, 6]);
+      }
 
       // Rootling guide: appears when the Lumina compass has somewhere to go.
       const r = rootling.current;
@@ -233,11 +262,9 @@ export const WildlifeManager: React.FC<{ enabled: boolean }> = ({ enabled }) => 
     // --- Behaviour ---
     if (held.current) {
       // Posed animals only keep the speed they were given.
-      for (const g of groups.current) for (const a of g.members) { a.x += a.vx * dt; a.z += a.vz * dt; a.y = g.kind === 'deer' ? world.groundAt(a.x, a.z) : a.y; }
+      for (const g of groups.current) for (const a of g.members) { a.x += a.vx * dt; a.z += a.vz * dt; if (g.state !== 'fly' && g.state !== 'swim') a.y = world.groundAt(a.x, a.z); }
     } else for (const g of groups.current) {
-      if (g.kind === 'bird') updateBirds(g, dt, player, world, rand);
-      else if (g.kind === 'deer') updateDeer(g, dt, player, world, rand);
-      else updateFish(g, dt, player, world, rand);
+      KINDS[g.kind].live(g, dt, player, world, rand);
     }
     if (updateRootling(rootling.current, dt, player, world)) {
       const grove = useGroveStore.getState();

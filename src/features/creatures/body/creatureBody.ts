@@ -31,11 +31,11 @@ const VERTEX = /* glsl */ `
   attribute vec3 aCoat;
   attribute vec4 aJoint;
   attribute vec4 aWeight;
-  attribute vec4 aOne; // row of its bones, layer 0..1, its own number, 1 / layers
+  attribute vec4 aOne; // row of its bones, layer 0..1, has it layers, height of the ground it stands on
   uniform highp sampler2D uBones;
   varying vec2 vSkin;
   varying vec3 vCoat;
-  varying vec4 vLayer; // layer, own number, sky seen, layer step
+  varying vec4 vLayer; // layer, has it layers, sky seen, height above the ground
   varying vec3 vLie;
 
   uniform float uRows;
@@ -71,7 +71,7 @@ const VERTEX = /* glsl */ `
     #endif
     vSkin = aSkin;
     vCoat = aCoat;
-    vLayer = vec4(layer, aOne.z, aFlow.w, aOne.w);
+    vLayer = vec4(layer, aOne.z, aFlow.w, at.y - aOne.w);
     vLie = lie;
     csm_Position = at;
     csm_Normal = n;
@@ -116,12 +116,15 @@ const FRAGMENT = /* glsl */ `
       float furry = clamp(vCoat.x * 400.0, 0.0, 1.0);
       // Locks: hair hangs together in tufts, each a little lighter or darker.
       float lock = cell3(floor(where * 0.14)).x;
-      float deep = mix(1.0, mix(0.42, 1.12, layer), furry * step(0.0005, vLayer.w));
+      float deep = mix(1.0, mix(0.42, 1.12, layer), furry * vLayer.y);
       colour.rgb *= deep * mix(1.0, 0.78 + 0.34 * one.x + 0.14 * lock, furry);
       // Each hair catches light its own way.
       vec3 lie = (viewMatrix * vec4(vLie, 0.0)).xyz;
       n = normalize(n + ((one.xyz - 0.5) * 0.7 + lie * (0.25 + 0.35 * layer)) * furry);
-      csm_AO = clamp(1.0 - vLayer.z * mix(1.0, 0.55 + 0.45 * layer, furry), 0.0, 1.0);
+      // Down among the blades little light arrives, and what does is green.
+      float sward = 1.0 - smoothstep(0.0, 0.17, vLayer.w);
+      colour.rgb *= mix(vec3(1.0), vec3(0.42, 0.47, 0.34), sward);
+      csm_AO = clamp(1.0 - vLayer.z * mix(1.0, 0.55 + 0.45 * layer, furry) * (1.0 - 0.75 * sward), 0.0, 1.0);
       csm_Roughness = mix(0.62, 0.7, furry) - 0.25 * uRain * furry;
       if (vCoat.z > 0.5 && vCoat.z < 1.5) { csm_Roughness = 0.04; colour.rgb = vec3(0.012, 0.007, 0.004); csm_AO = 0.0; }
       if (vCoat.z > 1.5) csm_Roughness = 0.55;
@@ -134,7 +137,7 @@ const FRAGMENT = /* glsl */ `
   }
 `;
 
-interface Row { stand: Stand; pose: Pose; distance: number; own: number }
+interface Row { stand: Stand; pose: Pose; distance: number }
 
 export class CreatureBody {
   readonly mesh: THREE.Mesh;
@@ -188,16 +191,16 @@ export class CreatureBody {
 
   begin(): void { this.rows.length = 0; }
 
-  add(pose: Pose, stand: Stand, distance: number, own: number): void {
-    if (this.rows.length < this.capacity) this.rows.push({ pose, stand, distance, own });
+  add(pose: Pose, stand: Stand, distance: number): void {
+    if (this.rows.length < this.capacity) this.rows.push({ pose, stand, distance });
   }
 
   end(): void {
     const { rows, ones, bonesData, file } = this, a = ones.array as Float32Array, most = a.length / 4;
     let i = 0;
-    const put = (row: number, layer: number, own: number, step: number) => {
+    const put = (row: number, layer: number, layered: number, ground: number) => {
       if (i >= most) return;
-      a[i * 4] = row; a[i * 4 + 1] = layer; a[i * 4 + 2] = own; a[i * 4 + 3] = step; i++;
+      a[i * 4] = row; a[i * 4 + 1] = layer; a[i * 4 + 2] = layered; a[i * 4 + 3] = ground; i++;
     };
     rows.sort((p, q) => p.distance - q.distance); // the nearest get their layers first
     const coat = most > this.capacity;
@@ -209,9 +212,9 @@ export class CreatureBody {
       const last = this.last.get(r.pose);
       bonesData.set(last ?? now, (n + this.capacity) * size);
       if (last) last.set(now); else this.last.set(r.pose, now.slice());
-      put(n, 0, r.own, layers[n] ? 1 / layers[n] : 0);
+      put(n, 0, layers[n] ? 1 : 0, r.stand.y);
     });
-    rows.forEach((r, n) => { for (let l = layers[n]; l > 0; l--) put(n, l / layers[n], r.own, 1 / layers[n]); });
+    rows.forEach((r, n) => { for (let l = layers[n]; l > 0; l--) put(n, l / layers[n], 1, r.stand.y); });
     this.geometry.instanceCount = i;
     this.mesh.visible = i > 0;
     if (i > 0) { this.bones.needsUpdate = true; ones.needsUpdate = true; }

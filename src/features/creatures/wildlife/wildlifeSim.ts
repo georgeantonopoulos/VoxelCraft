@@ -6,6 +6,8 @@
  *    hop on the ground, and burst into the air when the player approaches.
  *  - Deer: herds that graze (head down), amble to new spots, turn alert to watch
  *    an approaching player and bolt away together when it gets too close.
+ *  - Hares: sit and nibble, move in a few hops, freeze when someone comes near,
+ *    then bolt in a zigzag.
  *  - Fish: schools that cruise under the surface of rivers and the sea, dart away
  *    from the player and occasionally leap.
  *  - Rootling: a forest spirit that leads the player to the nearest dormant Root
@@ -21,7 +23,7 @@ export interface WildlifeWorld {
   /** Water surface height, or null when the column is dry. */
   waterAt(x: number, z: number): number | null;
   /** 0..1: how suitable the biome at (x, z) is for a species. */
-  habitat(kind: 'bird' | 'deer' | 'fish', x: number, z: number): number;
+  habitat(kind: GroupKind, x: number, z: number): number;
   /** Exact walkable surface under (x, yHint, z), e.g. a physics ray (dug terrain included). Optional. */
   surfaceAt?(x: number, z: number, yHint: number): number | null;
 }
@@ -46,8 +48,10 @@ export interface Agent {
 export type FlockState = 'fly' | 'landing' | 'ground' | 'takeoff';
 export type HerdState = 'graze' | 'walk' | 'alert' | 'flee';
 
+export type GroupKind = 'bird' | 'deer' | 'fish' | 'hare';
+
 export interface Group {
-  kind: 'bird' | 'deer' | 'fish';
+  kind: GroupKind;
   state: FlockState | HerdState | 'swim';
   timer: number;
   /** Wander target / flock centre goal. */
@@ -72,6 +76,7 @@ type Rand = () => number;
 export const TUNING = {
   bird: { speed: 7, groundHop: 0.8, scatter: 10, altitude: [9, 20] as [number, number] },
   deer: { walk: 1.3, run: 9.5, alertDist: 24, fleeDist: 14, calmDist: 45 },
+  hare: { hop: 1.5, run: 11, alertDist: 13, fleeDist: 6.5, calmDist: 32 },
   fish: { speed: 1.6, dart: 5.5, fleeDist: 4.5 },
   rootling: { speed: 3.4, runSpeed: 9, leadGap: 7, waitDist: 18, startDist: 10, arriveDist: 5 },
 };
@@ -272,6 +277,56 @@ export function updateDeer(g: Group, dt: number, player: PlayerInfo, world: Wild
     a.amp += (Math.min(1, ns / 2.5) - a.amp) * Math.min(1, dt * 5);
     const wantHead = g.state === 'graze' && ns < 0.2 ? 1 : 0;
     a.head += (wantHead - a.head) * Math.min(1, dt * (wantHead ? 1.2 : 5));
+    a.pitch = 0;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Hares
+// ---------------------------------------------------------------------------
+
+/** Each hare is its own animal: `t` is the time left in what it is doing, `amp` its heading. */
+export function updateHares(g: Group, dt: number, player: PlayerInfo, world: WildlifeWorld, rand: Rand): void {
+  const T = TUNING.hare;
+  g.timer -= dt;
+  const [first] = g.members;
+  const pd = Math.min(...g.members.map((a) => Math.hypot(player.x - a.x, player.z - a.z)));
+  // A walker gets close; someone running is noticed from further off.
+  const hurry = Math.min(1, (player.speed ?? 0) / 7);
+  if (g.state !== 'flee' && pd < T.fleeDist * (0.7 + 0.9 * hurry)) { g.state = 'flee'; g.timer = 3 + rand() * 2; for (const a of g.members) a.t = 0; }
+  else if (g.state === 'flee' && g.timer <= 0 && pd > T.calmDist) { g.state = 'alert'; g.timer = 3 + rand() * 3; }
+  else if (g.state === 'graze' && pd < T.alertDist * (0.8 + 0.6 * hurry)) { g.state = 'alert'; g.timer = 2.5 + rand() * 3; }
+  else if (g.state === 'alert' && g.timer <= 0 && pd > T.alertDist * 0.8) { g.state = 'graze'; g.timer = 0; }
+
+  for (const a of g.members) {
+    a.t -= dt;
+    let want = 0;
+    if (g.state === 'flee') {
+      if (a.t <= 0) {
+        // A sharp turn every second or so, never back toward the danger.
+        a.t = 0.5 + rand() * 0.7;
+        a.amp = Math.atan2(a.x - player.x, a.z - player.z) + (rand() - 0.5) * 1.9;
+      }
+      want = T.run * (0.9 + a.seed * 0.2);
+    } else if (g.state === 'graze') {
+      if (a.t <= 0) {
+        // Nibble for a while, then a few hops to the next bite, not too far from the others.
+        const hops = Math.hypot(a.vx, a.vz) < 0.1 && rand() < 0.6;
+        a.t = hops ? 0.6 + rand() * 1.4 : 3 + rand() * 7;
+        a.head = hops ? 0 : 1;
+        const home = Math.hypot(first.x - a.x, first.z - a.z) > 7;
+        if (hops) a.amp = home ? Math.atan2(first.x - a.x, first.z - a.z) : a.yaw + (rand() - 0.5) * 2.4;
+      }
+      want = a.head > 0.5 ? 0 : T.hop;
+    }
+    const speed = Math.hypot(a.vx, a.vz);
+    const ns = speed + Math.sign(want - speed) * Math.min(Math.abs(want - speed), (g.state === 'flee' ? 22 : 9) * dt);
+    if (ns > 0.05) a.yaw = approachAngle(a.yaw, a.amp, Math.min(1, dt * (g.state === 'flee' ? 9 : 5)));
+    a.vx = Math.sin(a.yaw) * ns; a.vz = Math.cos(a.yaw) * ns;
+    const nx = a.x + a.vx * dt, nz = a.z + a.vz * dt;
+    if (world.waterAt(nx + a.vx * 0.25, nz + a.vz * 0.25) === null) { a.x = nx; a.z = nz; }
+    else { a.amp = a.yaw + Math.PI * 0.6; a.t = 0.6; a.yaw += dt * 6; a.vx = a.vz = 0; }
+    a.y += (ground(a, world) - a.y) * Math.min(1, dt * 14);
     a.pitch = 0;
   }
 }
