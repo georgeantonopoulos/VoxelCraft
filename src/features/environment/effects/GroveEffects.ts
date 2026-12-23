@@ -70,7 +70,7 @@ void mainImage(in vec4 inputColor, in vec2 uv, out vec4 outputColor) {
   // Eye adaptation: dark places stay darker than bright ones, but readable.
   float seen = exp2(texture2D(uMeter, vec2(0.5)).r);
   float adapted = 0.29 / (0.35 * pow(max(seen, 1e-5) / 0.35, 0.78));
-  vec3 c = inputColor.rgb * uExposure * clamp(adapted, 0.12, 14.0);
+  vec3 c = inputColor.rgb * uExposure * clamp(adapted, 0.12, 36.0);
 
   // Restoration pulse: a Lumina-coloured ring sweeping outward from the centre.
   vec2 centered = (uv - 0.5) * vec2(uAspect, 1.0);

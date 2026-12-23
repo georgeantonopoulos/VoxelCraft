@@ -16,10 +16,13 @@ import { useWeatherStore } from '@/state/WeatherStore';
  * game whether the player is sheltered (window.__vcSheltered for audio).
  */
 
-const COUNT = 1600;
+const COUNT = 5000;
 const RADIUS = 13;
 const HEIGHT = 16;
 const FALL = 7.5; // m/s: a soft rain, not a storm
+
+const WHITE = new THREE.Color();
+const luminance = (c: THREE.Color): number => c.r * 0.2126 + c.g * 0.7152 + c.b * 0.0722;
 
 const VERT = /* glsl */ `
   attribute vec4 aDrop; // x, z offset, phase, length
@@ -27,6 +30,7 @@ const VERT = /* glsl */ `
   uniform vec3 uCam;
   uniform float uClear;
   uniform float uRain;
+  uniform float uPixel; // size of a pixel one metre away
   varying float vA;
   varying float vV;
   void main() {
@@ -36,14 +40,18 @@ const VERT = /* glsl */ `
     vec3 base = vec3(uCam.x + aDrop.x + y * 0.06, uCam.y + y, uCam.z + aDrop.y + y * 0.03);
     // Face the camera (billboard around the vertical axis).
     vec3 side = normalize(vec3(-(uCam.z - base.z), 0.0, uCam.x - base.x) + 1e-4);
-    vec3 p = base + side * (position.x * 0.02) + vec3(0.0, position.y * aDrop.w, 0.0);
+    // A drop is two millimetres wide. Further than about a metre that is less than a
+    // pixel: drawn one pixel wide and fainter instead.
+    float away = length(uCam - base);
+    float wide = max(0.002, away * uPixel);
+    vec3 p = base + side * (position.x * wide) + vec3(0.0, position.y * aDrop.w, 0.0);
     float r = length(aDrop.xy);
     // Thin out with distance and clear the circle under a roof.
     float near = 1.0 - smoothstep(${(RADIUS * 0.6).toFixed(1)}, ${RADIUS.toFixed(1)}, r);
     float cleared = uClear * (1.0 - smoothstep(2.6, 3.6, r));
     // Each streak only shows while the rain is at least as heavy as its rank.
     float shown = step(fract(aDrop.z * 7.31), uRain);
-    vA = near * (1.0 - cleared) * shown * 0.38;
+    vA = near * (1.0 - cleared) * shown * smoothstep(0.7, 1.8, away) * mix(0.42, 0.8, min(0.002 / wide, 1.0));
     vV = position.y + 0.5;
     vec4 mv = viewMatrix * vec4(p, 1.0);
     gl_Position = projectionMatrix * mv;
@@ -76,7 +84,7 @@ export const RainFX: React.FC = () => {
     for (let i = 0; i < COUNT; i++) {
       const a = Math.random() * Math.PI * 2;
       const r = Math.sqrt(Math.random()) * RADIUS;
-      drops.set([Math.cos(a) * r, Math.sin(a) * r, Math.random(), 0.35 + Math.random() * 0.35], i * 4);
+      drops.set([Math.cos(a) * r, Math.sin(a) * r, Math.random(), 0.22 + Math.random() * 0.2], i * 4);
     }
     geo.setAttribute('aDrop', new THREE.InstancedBufferAttribute(drops, 4));
     geo.instanceCount = COUNT;
@@ -85,7 +93,7 @@ export const RainFX: React.FC = () => {
       fragmentShader: FRAG,
       uniforms: {
         uTime: { value: 0 }, uCam: { value: new THREE.Vector3() }, uClear: { value: 0 },
-        uRain: { value: 0 }, uTint: { value: new THREE.Color('#b8c2c8') },
+        uRain: { value: 0 }, uPixel: { value: 0.002 }, uTint: { value: new THREE.Color() },
       },
       transparent: true,
       depthWrite: false,
@@ -106,6 +114,10 @@ export const RainFX: React.FC = () => {
     u.uTime.value = state.clock.elapsedTime;
     const cam = state.camera.position;
     u.uCam.value.copy(cam);
+    const lens = state.camera as THREE.PerspectiveCamera;
+    u.uPixel.value = (2 * Math.tan(THREE.MathUtils.degToRad(lens.fov / 2))) / (state.size.height * state.viewport.dpr);
+    // Drops are little lenses full of sky: as bright as the light around them, dark at night.
+    u.uTint.value.copy(sharedUniforms.uSkyTop.value).lerp(WHITE.setScalar(luminance(sharedUniforms.uSkyTop.value)), 0.6).multiplyScalar(1.6);
     // A roof overhead (a few checks a second): clear the rain around you.
     nextCheck.current -= delta;
     if (nextCheck.current <= 0) {

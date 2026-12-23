@@ -169,7 +169,7 @@ export const DoorMesh: React.FC<{ height: number; halfWidth: number; seed?: numb
   const strap = useDisposable(() => new THREE.BoxGeometry(w * 0.58, 0.045, 0.01), [w]);
   const knuckle = useDisposable(() => new THREE.CylinderGeometry(0.02, 0.02, 0.11, 10), []);
   const pull = useDisposable(() => new THREE.BoxGeometry(0.035, 0.2, 0.04), []);
-  const copper = useDisposable(() => new THREE.MeshStandardMaterial({ color: COPPER_COLOR, roughness: 0.45, metalness: 0 }), []);
+  const copper = useDisposable(() => new THREE.MeshStandardMaterial({ color: new THREE.Color(COPPER_COLOR).multiplyScalar(0.3), roughness: 0.5, metalness: 0 }), []);
   const ledgeY = height * 0.3;
   const braceAngle = Math.atan2(w * 0.78, height * 0.56);
   return (

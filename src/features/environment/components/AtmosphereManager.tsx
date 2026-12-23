@@ -26,7 +26,7 @@ import { SKY_LOOKUP_GLSL, SkyRenderer, type SkyState } from '@core/render/skyRen
  */
 
 /** Moonlight relative to the sun: far brighter than real, so nights can be played. */
-const MOON_ILLUMINANCE = 0.05;
+const MOON_ILLUMINANCE = 0.08;
 /** Image based light left when the camera is deep underground. */
 const SKY_LIGHT_CAVE = 0.03;
 /** Distance of the shadow cameras from what they look at; they see twice as far. */

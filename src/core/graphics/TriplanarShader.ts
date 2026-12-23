@@ -349,7 +349,10 @@ export const triplanarFragmentShader = `
       float threshold = 1.0 - effectiveMoss;
       // Moss settles in low texels first.
       float mossMix = smoothstep(threshold - 0.4, threshold + 0.4, organicNoise + (0.5 - albedoH.a) * 0.6);
-      col = mix(col, uColorMoss * (0.65 + 0.5 * albedoH.a), mossMix);
+      // Moss lives on light: thin and dark in a cave, full near its mouth.
+      float mossLight = smoothstep(0.04, 0.45, dot(vLightColor, vec3(0.3333)));
+      mossMix *= mix(0.45, 1.0, mossLight);
+      col = mix(col, uColorMoss * (0.65 + 0.5 * albedoH.a) * mix(0.4, 1.0, mossLight), mossMix);
       accRoughness = mix(accRoughness, 0.92, mossMix);
     }
 
@@ -392,7 +395,9 @@ export const triplanarFragmentShader = `
     vec3 giLight = getGILight();
     float giSky = clamp(dot(giLight, vec3(0.3333)), 0.0, 1.0); // baked sky light: scales indirect light, the sun has real shadows
     // Coloured light baked from lamps and Lumina, beyond what the sky explains.
-    vec3 giLamp = max(giLight - vec3(min(giLight.r, min(giLight.g, giLight.b))), vec3(0.0)) * col * 0.5 * (1.0 - giSky);
+    vec3 lampTint = max(giLight - vec3(min(giLight.r, min(giLight.g, giLight.b))), vec3(0.0));
+    // The tint alone is a pure colour; a real lamp is mostly white with a cast.
+    vec3 giLamp = mix(lampTint, vec3(max(lampTint.r, max(lampTint.g, lampTint.b))), 0.55) * col * 0.22 * (1.0 - giSky);
 
     col = clamp(col, 0.0, 5.0); col += glow;
     if (!lowDetail && vSoil.x > 0.05 && vWorldPosition.y < uWaterLevel && uSunDirection.y > 0.0) {
