@@ -23,7 +23,7 @@ better logic, more to create, a better story and progression. The parts are belo
 | 7 | Water | Wave spectrum, refraction, traced banks, sky reflection | done; wet sand to do |
 | 8 | WebGPU | WebGPURenderer for everyone, WebGL 2 as its fallback | done; next: blades and trees chosen on the graphics chip |
 | 9 | Image | Temporal anti-aliasing, contact shadows, film response | done (`core/render/picture.ts`) |
-| 10 | Things | Wood, stone, tools, cabin, creatures, cave, rain, night | night, rain, cave light done |
+| 10 | Things | Wood, stone, tools, cabin, fire, creatures, cave, rain, night | done but for the cave |
 | 11 | Speed | Frame budget per preset, compressed textures, load time | presets differ now; load time to do |
 
 ## The whole game
@@ -41,6 +41,8 @@ story game; the lore is short, fun and optional (`THE_KEEPERS_PATH.md` holds it)
 | F | Land heals | Grass, flowers and animals return around each woken hollow, for good | to do |
 | G | Logic | One table of what each thing is and can do, instead of checks spread over files | to do |
 | H | Lore | Hollows ask for more each time; a page for the book from each; the Heart at the end | asking and book done, the Heart to do |
+| I | Living world | Every creature and plant has needs, affects others, and is something the player can notice or use: food web, seeds, pollination, grazing, cover, water; weather and felling have consequences | to do |
+| J | Physics | One step at a time, each tuned before the next: weight of carried and thrown things, rolling, floating, plants and branches that give way | trees fall, pickups have weight |
 
 ## WebGPU (8)
 
