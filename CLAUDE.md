@@ -234,14 +234,16 @@ Direction: calm, immersive, slightly eerie; nothing on screen that isn't needed 
 - Dormant Root Hollow stump is procedural (`src/features/flora/trees/hollowStump.ts`, instanced by StumpLayer): broken hollow oak shell, five buttress fins that dive underground (no visible root tips), trees' bark shader via `getHollowBarkMaterial` (less moss, coarser vertical furrows: `uMoss`, `uBarkScale`). (The old stock stump model was deleted.)
 - Dormant Root Hollows sit in drained DIRT over stone (no blade grass: `generateMaterialMaskTexture` skips grove columns). Wildlife is rare by design (one small flock, a lone deer or pair).
 
-### Post-Processing Pipeline
+### Renderer and Picture
 
-`CinematicComposer.tsx`: SunShafts → N8AO → Bloom + GroveGrade (merged) → [underwater CA] → SMAA, `multisampling={0}`.
-- `effects/GroveEffects.ts`: `GroveGradeEffect` (exposure, AgX, vitality grade, restore pulse, underwater, vignette, grain) and `SunShaftsEffect` (depth + convolution). Uniforms are written in `useFrame`, **never via props** (prop changes recreate effects and recompile shaders).
-- SunShafts must stay before N8AO (otherwise GL feedback loop).
-- Rendering is capped at 60 fps (`FrameLimiter`, Canvas `frameloop="never"` driven from rAF): 120 Hz ProMotion MacBooks rendered 120 fps and ran hot. While paused (mouse free in mouse mode, or Settings open) it idles at 20 fps, so FPS benchmarks in an automated browser without pointer lock read 20. `advance()` takes seconds on the scene clock (milliseconds ran the world 1000x fast). Defaults are the Medium preset; settings v1 migrated saved High/Ultra/Custom to Medium once.
-- `AdaptiveResolution.tsx`: dynamic DPR (50/58 FPS hysteresis, min 0.55× of user resolution). Debug: `window.__vcDynamicResolution`.
-- Presets low/medium/high/ultra in `SettingsStore` (`godRays`, `antialias`, `dynamicResolution`, `aoQuality`).
+- **WebGPU for everyone** (`src/core/gpu/engine.ts`, loaded by `gpu.ts` before anything draws); three's WebGL 2 path takes over by itself where WebGPU is missing. Try it with `?gpu=webgl` or `npm run scene -- <scenario> --webgl`. Any extra canvas needs `gl={async (props) => gpuEngine().createRenderer(...)}` (see `ItemStage.tsx`): the default WebGLRenderer cannot draw our materials.
+- **One set of shaders**: the game's GLSL text, turned into TSL at load by `core/gpu/glsl.ts`. Lit materials come from `litMaterial` (`core/render/materials.ts`, `core/gpu/litMaterial.ts`) and keep the `csm_*` names (`csm_Position`, `csm_Normal`, `csm_DiffuseColor`, `csm_Roughness`, `csm_AO`...). No backticks inside shader text, comments included.
+- **The picture** (`GrovePicture.tsx`, `core/render/picture.ts`, `pictureShaders.ts`): scene with motion map -> openness (half size) -> light x openness + sun shafts -> built up over time (also the anti-aliasing) -> glow -> exposure, tone, grade (`effects/grade.ts`), sharpening. Grade uniforms are written in `useFrame`, never via props. Anything that moves by itself must write `csm_PositionLast`, or it leaves ghosts.
+- Limits: 8 vertex buffers per mesh (`packAttributes.ts`), 16 fragment inputs, no sized points (use `sprites.ts`).
+- On the WebGL 2 path `localVars.ts` moves three's global working variables into `main()`: on Macs they sat in slow memory and doubled the frame time.
+- Rendering is capped at 60 fps (`FrameLimiter`, Canvas `frameloop="never"` driven from rAF): 120 Hz ProMotion MacBooks rendered 120 fps and ran hot. While paused (mouse free in mouse mode, or Settings open) it idles at 20 fps, so FPS benchmarks in an automated browser without pointer lock read 20. `advance()` takes seconds on the scene clock (milliseconds ran the world 1000x fast). Defaults are the Medium preset.
+- `AdaptiveResolution.tsx`: dynamic DPR (50/58 FPS, min 0.55x of the chosen resolution). Climbs back within seconds of a stall; a size that was too slow twice is retried only after ~15 s. Debug: `window.__vcDynamicResolution`.
+- Presets are one table (`PRESETS` in `SettingsStore.ts`: shadows, ao, bloom, godRays, grassDensity, viewDistance); a new meaning needs a settings version bump. Debug: `window.__settings`.
 
 ### Engineering Guard Rails (added 2026-09)
 
@@ -265,7 +267,7 @@ Direction: calm, immersive, slightly eerie; nothing on screen that isn't needed 
 - **Shader warm-up covers late arrivals**: `SceneWarmup` compiles only what is visible at load. Things that first appear mid-play (campfire, torch, logs/planks, flying items, the hand) are mounted far below the world during the warm-up and removed after. Never hide the held torch with `visible=false` (it is parked below the view instead): hidden objects are skipped, and the first light-up stalled ~250 ms. It polls programs itself instead of `gl.compileAsync`: three's version throws (and never resolves) when a material is disposed mid-wait, which terrain layers do during load.
 - **Never call methods on a possibly-removed Rapier body**: a RigidBody whose `key` changes (planting a stick, anchoring a stone, placing a log) is a new body; the old one is gone. `translation()` on it panics inside Rapier and poisons the world (every later step throws "recursive use of an object ... aliasing in rust": the game froze after placing a second stick). Registries store getters (`physicsItemBodies`) or re-register on remount, and readers check `body.isValid()`. A try/catch does not help: the panic has already poisoned the world.
 - **Constant light count**: never mount/unmount or toggle `visible` on lights during play; dim them to intensity 0 instead (TorchTool, FirstPersonTools). Any change in the number of visible lights recompiles every lit shader. `SceneWarmup` precompiles the scene once after load.
-- **CustomShaderMaterial (React) uniforms**: pass a memoized/module-level object, never an inline `uniforms={{...}}`. The wrapper disposes and rebuilds the material whenever the uniforms object identity changes, so a literal recompiles it on every re-render.
+- **Material uniforms**: pass a memoized/module-level object, never an inline `uniforms={{...}}`: a new object is a new material, and a new material compiles.
 - **Shared materials**: never write per-object uniform values in `onBeforeRender` on a material shared by several meshes. three.js skips material uniform uploads between consecutive draws of the same material. Pool materials per value instead (e.g. TreeLayer leaf LOD alpha).
 - **Impact effects** (`src/features/interaction/components/ImpactFX.tsx`): `emitImpact({ position, direction, kind: stone|earth|sand|wood|leaf|snow, color, strength })` throws chips that land and rest, plus dust for earth/sand. Event-driven, GPU-animated; stamp times with the render clock (a page-time stamp put every burst in the future: debris never showed). useTerrainInteraction's `emitParticle` routes here (set `fx`), never through React state. Knapping: `knapShards` in useTerrainInteraction. Strike rays must skip untagged bodies (the player's capsule) and use `STRIKE_REACH`.
 - **Pickups** fly the real item (`ItemPickupFlight`: lift, arc to the hotbar, shrink) from `useItemPickup` effects (`item` or `tool`). Torches and flora-bound tools fly as their light-free (`isThumbnail`) versions: their full versions mount raw point lights. Leaf hits drop drifting leaves (ImpactFX `leaf`, low gravity) to the tree's foot.
@@ -310,6 +312,10 @@ LIGHT_FALLOFF = 0.82, SKY_LIGHT_ATTENUATION = 0.15 (retained per SOLID cell; air
 
 Changing these breaks mesher output dimensions and worker communication. Light grid dimensions must divide evenly into chunk size.
 
+## The web preview
+
+Cloudflare Pages project, open only with its link: `functions/_middleware.js` wants the secret `PREVIEW_KEY` (as `?key=`, then a cookie) in front of every file, and stays shut without it.
+
 ## Debug Flags
 
 - `?debug` - Enable Leva debug panels (sun, shadows, fog controls, GI toggle)
@@ -333,7 +339,7 @@ See `AGENTS.md` for the complete list. Most critical:
 
 1. **Chunk data ownership**: ChunkDataManager is the single source of truth. Always use `chunkDataManager.getChunk(key)` to access chunk data. Never mutate chunk data directly - use `markDirty()` or `modifyTerrain()`.
 2. **Collider throttling**: Trimesh creation causes 10-30ms stalls. Always use `colliderEnableQueue`.
-3. **CustomShaderMaterial**: Use `three-custom-shader-material/vanilla` for class usage. Never redeclare `normal`, `vNormal`, `vViewDir`, or `vViewPosition` in custom shaders — these are reserved by Three.js's base material chunks.
+3. **Lit shaders**: go through `litMaterial`. Never redeclare `normal`, `vNormal`, `vViewDir`, or `vViewPosition` in them.
 4. **Material channels**: Mesher outputs matWeightsA-D bound in ChunkMesh.tsx. Shader expects this structure.
 5. **Held item poses**: Never edit HeldItemPoses.ts directly - use in-game pose tooling. The tool is the dev-server endpoint `POST /__vc/held-item-poses` ({ kind: 'stick'|'stone'|'both'|'flora'|'shard', <kind>: { xOffset, y, z, scale, rotOffset } }); it rewrites one entry (single-line or multi-line) and keeps a `.bak`.
 6. **Point light caps**: MAX_LIGHTS_PER_CHUNK = 8 to avoid React overhead.
