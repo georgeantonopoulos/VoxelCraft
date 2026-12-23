@@ -20,6 +20,12 @@ const BARK_TILE = 0.9;
 /** Cut height above ground (tree units): just over the roots. */
 const cutHeight = (foot: TrunkFootSpec): number => 0.5 + foot.buttress * 0.35;
 
+/** The line the axe takes: a slightly slanted, uneven cut around the trunk (`angle` about its axis). */
+export const felledCut = (type: TreeType) => {
+  const foot = speciesFoot(type), height = cutHeight(foot);
+  return { height, radius: footRadius(foot, 0, height), topAt: (a: number) => height + SLANT * Math.cos(a) + 0.015 * Math.sin(a * 9) };
+};
+
 export interface FelledStumpGeometry { bark: THREE.BufferGeometry; cut: THREE.BufferGeometry }
 
 const cache = new Map<number, FelledStumpGeometry>();
@@ -30,7 +36,7 @@ export const getFelledStumpGeometry = (type: TreeType): FelledStumpGeometry => {
   const foot = speciesFoot(type);
   const cutAt = cutHeight(foot);
   const radiusAt = (a: number, h: number) => footRadius(foot, a, h) * (1 + 0.045 * Math.sin(a * 7 + h * 0.9));
-  const topAt = (a: number) => cutAt + SLANT * Math.cos(a) + 0.015 * Math.sin(a * 9);
+  const { topAt } = felledCut(type);
 
   const bark = new THREE.BufferGeometry();
   {

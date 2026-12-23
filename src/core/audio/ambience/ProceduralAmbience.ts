@@ -61,7 +61,7 @@ export interface LeafSource {
 
 export type FootstepSurface = 'grass' | 'dirt' | 'sand' | 'stone' | 'snow' | 'water';
 /** Woodworking sounds: a saw stroke, a trunk sawn through, an axe biting a log, a log splitting open. */
-export type WoodworkSound = 'saw' | 'sawDone' | 'split' | 'splitDone';
+export type WoodworkSound = 'saw' | 'sawDone' | 'split' | 'splitDone' | 'fell' | 'crash';
 
 interface StepVoice {
   filter: BiquadFilterType;
@@ -713,6 +713,20 @@ export class ProceduralAmbience {
       // The axe bites: a dry crack over the blow.
       noise(t, 0.035, 'highpass', 1800 * j(), 1500, 0.7, 0.08 * L);
       creak(t + 0.02, 240 * j(), 190, 0.09, 0.02 * L);
+    } else if (kind === 'fell') {
+      // The last fibres go: a groan that drops as the trunk leans, with cracks closing up.
+      creak(t, 88 * j(), 60, 0.8, 0.05 * L);
+      creak(t + 0.6, 104 * j(), 44, 1.3, 0.07 * L);
+      for (const at of [0, 0.42, 0.86, 1.1, 1.32, 1.46, 1.6]) noise(t + at * j(), 0.045, 'highpass', 1500 * j(), 1100, 0.7, (0.04 + at * 0.035) * L);
+      // Air through the crown, rising as it gathers speed.
+      noise(t + 0.9, 1.5, 'bandpass', 700, 2400, 0.6, 0.09 * L);
+    } else if (kind === 'crash') {
+      // The trunk lands, limbs snap under it, the leaves wash down after.
+      thump(t, 92, 30, 0.7, 0.5 * L);
+      thump(t + 0.16, 120, 48, 0.3, 0.2 * L);
+      noise(t, 0.3, 'lowpass', 900, 260, 0.7, 0.3 * L);
+      for (const at of [0.01, 0.07, 0.13, 0.24, 0.39]) noise(t + at * j(), 0.05, 'highpass', 1300 * j(), 900, 0.7, (0.16 - at * 0.28) * L);
+      noise(t + 0.05, 1.5, 'bandpass', 2600, 1100, 0.5, 0.12 * L);
     } else {
       // The log splits open: a sharp crack, a fibrous tear, two boards falling apart.
       noise(t, 0.04, 'highpass', 1600, 1300, 0.7, 0.09 * L);

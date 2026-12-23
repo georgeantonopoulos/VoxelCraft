@@ -514,7 +514,7 @@ export const VoxelTerrain: React.FC<VoxelTerrainProps> = React.memo(({
       if (left >= 0.9 || lengths.length === 0) lengths.push(Math.max(0.9, left));
       const radius = THREE.MathUtils.clamp(0.2 * scale, 0.13, 0.3);
       const logs: LogData[] = [];
-      let along = 0.3;
+      let along = 0.05; // the body starts at the cut
       lengths.forEach((len, i) => {
         const p = origin.clone().addScaledVector(axis, along + len / 2);
         along += len + 0.06;
@@ -1714,7 +1714,7 @@ export const VoxelTerrain: React.FC<VoxelTerrainProps> = React.memo(({
         );
       })}
       {fallingTrees.map(tree => (
-        <FallingTree key={tree.id} id={tree.id} position={tree.position} type={tree.type} seed={tree.seed} scale={tree.scale} variant={tree.variant} />
+        <FallingTree key={tree.id} id={tree.id} position={tree.position} type={tree.type} seed={tree.seed} scale={tree.scale} variant={tree.variant} push={tree.push} />
       ))}
       <LogsLayer />
       {floraPickups.map((fx) => (

@@ -3,17 +3,13 @@ import * as THREE from 'three';
 import { RigidBody, CylinderCollider } from '@react-three/rapier';
 import { TreeType } from '@features/terrain/logic/VegetationConfig';
 import { getFelledStumpGeometry, felledStumpCollider } from '@features/flora/trees/felledStump';
-import { getTreeWoodMaterial } from '@features/flora/trees/treeMaterials';
-import { getRingTexture } from '@features/building/components/Log';
+import { getCutWoodMaterial, getTreeWoodMaterial } from '@features/flora/trees/treeMaterials';
 
 /**
  * Stumps of felled trees in a chunk (chunk-local, stride 5 like treePositions).
  * Same placement as the tree it replaces (TreeLayer's yaw from the position
  * seed, the tree's scale), so the stump sits exactly where the trunk stood.
  */
-
-let cutMaterial: THREE.MeshStandardMaterial | null = null;
-const getCutMaterial = () => (cutMaterial ??= new THREE.MeshStandardMaterial({ map: getRingTexture(), color: '#a89880', roughness: 0.95, metalness: 0 }));
 
 const StumpsOfType: React.FC<{ type: TreeType; items: number[][]; collidersEnabled: boolean }> = ({ type, items, collidersEnabled }) => {
   const barkRef = useRef<THREE.InstancedMesh>(null);
@@ -44,7 +40,7 @@ const StumpsOfType: React.FC<{ type: TreeType; items: number[][]; collidersEnabl
   return (
     <>
       <instancedMesh ref={barkRef} args={[geo.bark, bark, items.length]} castShadow receiveShadow />
-      <instancedMesh ref={cutRef} args={[geo.cut, getCutMaterial(), items.length]} receiveShadow />
+      <instancedMesh ref={cutRef} args={[geo.cut, getCutWoodMaterial(), items.length]} receiveShadow />
       {collidersEnabled && items.map(([x, y, z, , scale], i) => (
         <RigidBody key={i} type="fixed" colliders={false} position={[x, y + (collider.height * scale) / 2, z]} userData={{ type: 'stump' }}>
           <CylinderCollider args={[(collider.height * scale) / 2, collider.radius * scale]} />

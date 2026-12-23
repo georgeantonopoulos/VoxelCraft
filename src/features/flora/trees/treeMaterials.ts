@@ -5,6 +5,7 @@ import { getNoiseTexture } from '@core/memory/sharedResources';
 import { sharedUniforms } from '@core/graphics/SharedUniforms';
 import { TreeType } from '@features/terrain/logic/VegetationConfig';
 import { getLeafTexture } from './leafAtlas';
+import { getRingTexture } from '@features/building/components/PieceMeshes';
 
 /**
  * Bark and leaves of every tree: standing (instanced), felled (single mesh) and
@@ -62,6 +63,10 @@ export const TREE_SWAP_GLSL = /* glsl */ `
   float swapNoise() { return fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))); }
   float treeSwap(float d) { return smoothstep(airEye.w, airEye.w + ${TREE_SWAP_BAND}.0, d); }
 `;
+
+let cutWood: THREE.MeshStandardMaterial | null = null;
+/** The rings a cut trunk shows, on the stump and on the tree that fell from it. */
+export const getCutWoodMaterial = () => (cutWood ??= new THREE.MeshStandardMaterial({ map: getRingTexture(), color: '#a89880', roughness: 0.95, metalness: 0 }));
 
 /** Bark colour (sRGB) per tree type: what planks, chips and logs cut from it are tinted with. */
 export const treeBarkColor = (type: number): string => {

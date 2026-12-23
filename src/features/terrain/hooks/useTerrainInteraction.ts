@@ -132,6 +132,13 @@ export const impactKindForMaterial = (mat: MaterialType): ImpactKind => {
   }
 };
 
+/** Away from the axe; straight ahead when standing right against the trunk. */
+const fellingWay = (from: { x: number; z: number }, x: number, z: number, facing: THREE.Vector3): THREE.Vector3 => {
+  const way = new THREE.Vector3(x - from.x, 0, z - from.z);
+  if (way.lengthSq() < 0.01) way.set(facing.x, 0, facing.z);
+  return way.lengthSq() < 1e-6 ? new THREE.Vector3(1, 0, 0) : way.normalize();
+};
+
 export interface FallingTreeData {
   id: string;
   position: THREE.Vector3;
@@ -141,6 +148,8 @@ export interface FallingTreeData {
   scale: number;
   /** Geometry variant of the static instance (see treeInstance.ts). */
   variant: number;
+  /** Level direction it goes over: away from whoever felled it. */
+  push: THREE.Vector3;
 }
 
 export interface InteractionCallbacks {
@@ -401,7 +410,8 @@ export function useTerrainInteraction(
                   type,
                   seed,
                   scale: positions[posIdx + 4],
-                  variant: treeVariant(type, positions[posIdx], positions[posIdx + 2])
+                  variant: treeVariant(type, positions[posIdx], positions[posIdx + 2]),
+                  push: fellingWay(origin, x, z, direction),
                 });
               }
             }
@@ -791,7 +801,8 @@ export function useTerrainInteraction(
                     type,
                     seed,
                     scale: positions[i + 4],
-                    variant: treeVariant(type, positions[i], positions[i + 2])
+                    variant: treeVariant(type, positions[i], positions[i + 2]),
+                    push: fellingWay(origin, x, z, direction),
                   });
                   continue;
                 }
