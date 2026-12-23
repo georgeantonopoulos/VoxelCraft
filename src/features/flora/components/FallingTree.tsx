@@ -61,7 +61,7 @@ export const FallingTree: React.FC<FallingTreeProps> = ({ id, position, type, se
 
             <group rotation={[0, rotation, 0]} scale={[scale, scale, scale]}>
                 <mesh geometry={wood} material={materials.wood} castShadow receiveShadow />
-                <mesh geometry={leaves} material={materials.leaves} customDepthMaterial={materials.depth} castShadow receiveShadow />
+                <mesh geometry={leaves} material={materials.leaves} castShadow receiveShadow />
             </group>
         </RigidBody>
     );

@@ -159,7 +159,7 @@ const FRAGMENT = /* glsl */ `
   varying float vGi;
   varying float vStalk;
   varying float vDepthIn;
-  // Sunlight through the blade (used by the light loop, core/render/shaderPatches.ts).
+  // Sunlight through the blade (used by the light loop, core/render/airAndSun.ts).
   #define LEAF_TRANSMIT (vBladeColor * vec3(1.25, 1.35, 0.55) * smoothstep(0.1, 0.8, vT) * 0.9)
   void main() {
     csm_FragNormal = normalize((viewMatrix * vec4(vBladeN, 0.0)).xyz);

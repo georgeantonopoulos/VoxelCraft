@@ -5,7 +5,6 @@ import { UniversalTool } from '@features/interaction/components/UniversalTool';
 import { LogMesh, PlankMesh, PostMesh, RoofBoardMesh, DoorMesh } from '@features/building/components/PieceMeshes';
 import { ItemType } from '@/types';
 import { useThree } from '@react-three/fiber';
-import { gpuEngine } from '@core/gpu/gpu';
 
 /**
  * SceneWarmup: precompiles every material in the scene once the world has
@@ -47,32 +46,7 @@ export const SceneWarmup: React.FC<{ ready: boolean }> = ({ ready }) => {
                     window.dispatchEvent(new Event('vc-warmup-done'));
                 }, 1000);
             };
-            if (gpuEngine()) {
-                void gl.compileAsync(scene, camera).then(done, done);
-                return;
-            }
-            // Without the parallel-compile extension compileAsync only warns and
-            // compiles synchronously anyway; do that directly (once, at load).
-            if (gl.extensions.has('KHR_parallel_shader_compile')) {
-                // Same as gl.compileAsync, but tolerant of a material being
-                // disposed while it waits (terrain layers swap materials during
-                // load; three's version then throws on the missing program and
-                // never resolves).
-                const materials = gl.compile(scene, camera);
-                const poll = () => {
-                    if (cancelled) return;
-                    materials.forEach((m) => {
-                        const program = (gl.properties.get(m) as { currentProgram?: { isReady: () => boolean } }).currentProgram;
-                        if (!program || program.isReady()) materials.delete(m);
-                    });
-                    if (materials.size === 0) done();
-                    else window.setTimeout(poll, 10);
-                };
-                poll();
-            } else {
-                gl.compile(scene, camera);
-                done();
-            }
+            void gl.compileAsync(scene, camera).then(done, done);
         }, WARMUP_DELAY_MS);
         return () => { cancelled = true; window.clearTimeout(id); };
     }, [ready, gl, scene, camera]);

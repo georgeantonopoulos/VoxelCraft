@@ -94,7 +94,7 @@ class WorldLighting extends THREE.PhysicalLightingModel {
   }
 }
 
-/** The one lit material of the new renderer: three.js's physical shading, our sun, sky shade and air. */
+/** The one lit material: three.js's physical shading, our sun, sky shade and air. */
 export class WorldMaterial extends THREE.MeshStandardNodeMaterial {
   readonly uniforms: Uniforms;
   private _text: Text | null = null;
@@ -120,6 +120,13 @@ export class WorldMaterial extends THREE.MeshStandardNodeMaterial {
     const form = shadowForm(text);
     this.castShadowPositionNode = form.position;
     this.maskShadowNode = form.mask;
+  }
+
+  /** Movement is only written where the picture asks for it, not on the hand-work stage or in reflections. */
+  setup(builder: Nd): void {
+    if (!builder.renderer.getMRT()) this.mrtNode = null;
+    super.setup(builder);
+    this.mrtNode = motionOutput;
   }
 
   customProgramCacheKey(): string {
@@ -172,6 +179,6 @@ export class WorldMaterial extends THREE.MeshStandardNodeMaterial {
 
 export const createLit = (options: LitOptions): WorldMaterial => new WorldMaterial(options);
 
-/** Give a material the shadow of another text (what `customDepthMaterial` does on the old renderer). */
+/** Give a material the shadow of another text. */
 export const setShadowText = (material: unknown, text: { vertexShader?: string; fragmentShader?: string; uniforms?: Uniforms; defines?: Record<string, unknown> }): void =>
   (material as WorldMaterial).castShadowFrom({ ...text, uniforms: text.uniforms ?? {} });

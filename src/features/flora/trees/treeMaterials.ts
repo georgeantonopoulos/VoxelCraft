@@ -308,7 +308,7 @@ const LEAF_FRAGMENT = /* glsl */ `
   varying float vTreeSeed;
   varying float vTreeDist;
   varying vec3 vCrownNormal;
-  // Sunlight through the leaf (core/render/shaderPatches.ts).
+  // Sunlight through the leaf (core/render/airAndSun.ts).
   #define LEAF_TRANSMIT (diffuseColor.rgb * vec3(1.5, 1.55, 0.45) * mix(0.45, 1.15, vLeafAo))
   void main() {
     if (swapNoise() < treeSwap(vTreeDist)) discard;
@@ -357,16 +357,6 @@ const createLeaves = (type: number, single?: SingleTree): THREE.Material => litM
   metalness: 0,
 });
 
-/** Shadow depth for leaf cards: same sway, same cut-out, so leaves cast leaf-shaped shadows. */
-const createLeafDepth = (type: number, single?: SingleTree): THREE.Material => litMaterial({
-  baseMaterial: THREE.MeshDepthMaterial,
-  depthPacking: THREE.RGBADepthPacking,
-  vertexShader: LEAF_DEPTH_VERTEX,
-  fragmentShader: LEAF_DEPTH_FRAGMENT,
-  uniforms: { uLeafMap: { value: getLeafTexture(type as TreeType) }, ...motionUniforms(single) },
-  side: THREE.DoubleSide,
-});
-
 const pool = new Map<string, THREE.Material>();
 const pooled = (key: string, make: () => THREE.Material): THREE.Material => {
   let material = pool.get(key);
@@ -380,7 +370,6 @@ const pooled = (key: string, make: () => THREE.Material): THREE.Material => {
 // Shared by all instanced trees of a type: never write per-object uniforms on them.
 export const getTreeWoodMaterial = (type: number) => pooled(`wood${type}`, () => createWood(type, {}));
 export const getTreeLeafMaterial = (type: number) => pooled(`leaf${type}`, () => createLeaves(type));
-export const getTreeLeafDepthMaterial = (type: number) => pooled(`depth${type}`, () => createLeafDepth(type));
 /** The Root Hollow stump: long-dead, weathered grey oak with a trace of moss. */
 export const getHollowBarkMaterial = () => pooled('hollow', () => createWood(TreeType.OAK, { around: 4, moss: 0.35, fade: 0.55 }));
 
@@ -388,5 +377,4 @@ export const getHollowBarkMaterial = () => pooled('hollow', () => createWood(Tre
 export const createFelledMaterials = (type: number, tree: SingleTree) => ({
   wood: createWood(type, { single: tree }),
   leaves: createLeaves(type, tree),
-  depth: createLeafDepth(type, tree),
 });

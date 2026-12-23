@@ -5,7 +5,7 @@ import { sceneBehind } from './sceneBehind';
 import { gpuEngine } from '@core/gpu/gpu';
 
 /**
- * How the new renderer makes the picture:
+ * How the picture is made:
  *   scene (a little smaller than the screen, each frame a fraction of a pixel aside)
  *   -> openness (half size) -> scene x openness + sun shafts
  *   -> built up over time to full size (also the anti-aliasing), following what moves (`gpu/motion.ts`)
@@ -33,7 +33,7 @@ export interface Meter { readonly texture: THREE.Texture; update(renderer: THREE
 export class Picture {
   /** Share of the screen's pixels (per side) the scene is drawn with. */
   scale = 1;
-  /** Shared with whoever sets the look (`CinematicComposer`). */
+  /** Shared with whoever sets the look (`GrovePicture`). */
   readonly sun = { sunUv: new THREE.Vector2(0.5, 0.5), shaftColor: new THREE.Color(1, 0.86, 0.62), strength: 0, aspect: 1 };
   fringe = 0;
 
@@ -138,7 +138,7 @@ export class Picture {
     this.back.copy(view).invert().premultiply(this.lastView);
     // Depth maps hold 0..1; the WebGL 2 fallback's view space runs -1..1.
     if (camera.coordinateSystem === THREE.WebGLCoordinateSystem) this.back.multiply(DEPTH_TO_VIEW);
-    gpuEngine()?.beginMotion(this.lastView);
+    gpuEngine().beginMotion(this.lastView);
     this.lastView.copy(view);
     const step = (this.frame.value % JITTER_STEPS) + 1;
     this.jitter.set(halton(step, 2) - 0.5, halton(step, 3) - 0.5);
@@ -149,7 +149,7 @@ export class Picture {
     this.view.value.set(camera.near, camera.far, 1 / e[0], 1 / e[5]);
     sceneBehind.nextFrame();
     const maps = renderer as unknown as { setMRT(maps: unknown): void };
-    maps.setMRT(gpuEngine()?.sceneMaps ?? null);
+    maps.setMRT(gpuEngine().sceneMaps);
     renderer.setRenderTarget(this.scene);
     renderer.render(scene, camera);
     maps.setMRT(null);

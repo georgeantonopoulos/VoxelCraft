@@ -1,6 +1,5 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
-import '@core/render/shaderPatches'; // before any material compiles
 import { loadGpuEngine } from '@core/gpu/gpu';
 import './index.css';
 

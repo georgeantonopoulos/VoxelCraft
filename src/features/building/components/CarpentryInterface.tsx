@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useState, useCallback } from 'react';
 import * as THREE from 'three';
-import { Canvas } from '@react-three/fiber';
-import { OrbitControls, Environment, ContactShadows } from '@react-three/drei';
+import { ItemStage } from '@ui/grove/ItemStage';
 import { useCarpentryStore } from '@/state/CarpentryStore';
 import { useLogStore, type LogData, type NotchFormation } from '@/state/LogStore';
 import { useMaterialsStore } from '@/state/MaterialsStore';
@@ -202,15 +201,9 @@ export const CarpentryInterface: React.FC = () => {
       </div>
 
       <div className="absolute inset-0 pointer-events-auto">
-        <Canvas camera={{ position: [0, 0.9, 4.6], fov: 40 }}>
-          <OrbitControls enablePan={false} minDistance={1.6} maxDistance={7} makeDefault autoRotate autoRotateSpeed={0.25} />
-          <Environment preset="forest" environmentIntensity={0.55} />
-          <ambientLight intensity={0.2} />
-          <pointLight position={[3, 6, 4]} intensity={0.9} />
-          <pointLight position={[-4, 3, -3]} intensity={0.5} color="#f2cf7c" />
+        <ItemStage camera={{ position: [0, 0.9, 4.6], fov: 40 }} near={1.6} far={7} spin={0.25} shadow={{ y: -1.1, size: 4 }}>
           <PreviewPieces pieces={result?.pieces.length ? result.pieces : [piece]} />
-          <ContactShadows position={[0, -1.1, 0]} opacity={0.5} scale={6} blur={2.4} far={2.5} />
-        </Canvas>
+        </ItemStage>
       </div>
 
       {/* Cuts */}

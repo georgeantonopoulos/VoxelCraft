@@ -1,22 +1,18 @@
 /**
- * Which renderer draws the game. `?gpu` asks for the new one (three.js
- * WebGPURenderer, shaders in TSL), `?gpu=webgl` for the same shaders on its
- * WebGL 2 fallback. Without it the old WebGLRenderer draws.
- *
- * The new renderer's code is loaded only when asked for. Material factories
- * read `gpuEngine()`: null means the old renderer.
+ * The game is drawn by three.js' WebGPURenderer: WebGPU where the browser has
+ * it, the same shaders on WebGL 2 where it does not (`?gpu=webgl` forces that).
+ * The renderer's code arrives in one lazily loaded module.
  */
 export type GpuEngine = typeof import('./engine');
 
-const asked = typeof window === 'undefined' ? null : new URLSearchParams(window.location.search).get('gpu');
-export const GPU_ASKED = asked !== null;
-export const GPU_FORCE_WEBGL = asked === 'webgl';
+export const GPU_FORCE_WEBGL = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('gpu') === 'webgl';
 
 let engine: GpuEngine | null = null;
 
-/** Load the new renderer. Call once, before anything mounts. */
-export const loadGpuEngine = async (): Promise<void> => {
-  if (GPU_ASKED) engine = await import('./engine');
-};
+/** Load the renderer. Call once, before anything mounts. */
+export const loadGpuEngine = async (): Promise<void> => { engine = await import('./engine'); };
 
-export const gpuEngine = (): GpuEngine | null => engine;
+export const gpuEngine = (): GpuEngine => {
+  if (!engine) throw new Error('loadGpuEngine() has not finished');
+  return engine;
+};

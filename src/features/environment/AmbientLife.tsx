@@ -5,7 +5,6 @@ import { shaderMaterial } from '@core/render/materials';
 import { BiomeManager, BiomeType } from '@features/terrain/logic/BiomeManager';
 import { useEnvironmentStore } from '@state/EnvironmentStore';
 import { playerState } from '@core/player/PlayerState';
-// import { FogDeer } from '@features/creatures/FogDeer'; // Disabled for performance investigation
 import { forEachChunkFireflies, getFireflyRegistryVersion } from '@features/environment/fireflyRegistry';
 import { frameProfiler } from '@core/utils/FrameProfiler';
 
@@ -260,8 +259,6 @@ export const AmbientLife: React.FC<{ enabled?: boolean }> = ({ enabled = true })
   return (
     <>
       <FirefliesField enabled={enabled} playerRef={playerRef} />
-      {/* FogDeer disabled for performance investigation */}
-      {/* <FogDeer enabled={enabled} playerRef={playerRef} /> */}
     </>
   );
 };

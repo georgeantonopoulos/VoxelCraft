@@ -1,11 +1,9 @@
-import React, { useEffect, useMemo, useRef } from 'react';
+import React, { useEffect, useMemo } from 'react';
 import * as THREE from 'three';
-import { useFrame, useThree } from '@react-three/fiber';
-import { EffectComposer, Bloom, N8AO, ChromaticAberration, SMAA } from '@react-three/postprocessing';
-import type { EffectComposer as EffectComposerImpl } from 'postprocessing';
+import { useFrame } from '@react-three/fiber';
 import { useEnvironmentStore } from '@state/EnvironmentStore';
 import { useGroveStore } from '@state/GroveStore';
-import { GRADE_FRAGMENT, GroveGradeEffect, gradeUniforms, SunShaftsEffect, ScrubEffect, type GradeUniform } from '@features/environment/effects/GroveEffects';
+import { GRADE_FRAGMENT, gradeUniforms, type GradeUniform } from '@features/environment/effects/grade';
 import { ExposureMeter } from '@features/environment/effects/ExposureMeter';
 import { Picture } from '@core/render/picture';
 
@@ -14,9 +12,8 @@ const PULSE_DURATION = 3.5;
 
 const scratchSun = new THREE.Vector3();
 const scratchForward = new THREE.Vector3();
-const UNDERWATER_CA_OFFSET = new THREE.Vector2(0.0035, 0.0035);
 
-export interface CinematicComposerProps {
+export interface GrovePictureProps {
   aoEnabled: boolean;
   aoIntensity: number;
   /** 'performance' renders AO at half resolution; 'high' runs full-res medium quality. */
@@ -38,12 +35,11 @@ export interface CinematicComposerProps {
   skipPost?: boolean;
 }
 
-/** What the look writes to: the effects of the old renderer, or the new one's `Picture`. */
 interface GradeSink { setUniform(name: GradeUniform, value: number): void }
 interface ShaftSink { sunUv: THREE.Vector2; shaftColor: THREE.Color; strength: number; aspect: number }
 
 /** Every frame: exposure, vitality, night, restoration pulse and sun shafts, from the state of the world. */
-function useLook(props: CinematicComposerProps, grade: GradeSink, shafts: ShaftSink | null): void {
+function useLook(props: GrovePictureProps, grade: GradeSink, shafts: ShaftSink | null): void {
   const { exposureSurface, exposureCaveMax, exposureUnderwater, vignetteDarkness, sunDirection, godRaysIntensity = 0.55, filmGrain = 0.025 } = props;
   const smoothed = useMemo(() => ({ vitality: useGroveStore.getState().vitality, exposure: exposureSurface }), [grade]);
 
@@ -100,8 +96,8 @@ function useLook(props: CinematicComposerProps, grade: GradeSink, shafts: ShaftS
   });
 }
 
-/** The new renderer's picture (`core/render/picture.ts`), driven by the same look. */
-export const GpuPicture: React.FC<CinematicComposerProps> = (props) => {
+/** Draws every frame (`core/render/picture.ts`), with a look that follows the state of the world. */
+export const GrovePicture: React.FC<GrovePictureProps> = (props) => {
   const { aoEnabled, aoIntensity, bloomEnabled, godRays = false } = props;
   const grade = useMemo(() => {
     const uniforms = gradeUniforms();
@@ -121,80 +117,4 @@ export const GpuPicture: React.FC<CinematicComposerProps> = (props) => {
     picture.render(renderer, scene, camera as THREE.PerspectiveCamera, dt);
   }, 1);
   return null;
-};
-
-/**
- * CinematicComposer — the Grove's post stack.
- *
- * Pass layout (postprocessing merges adjacent non-convolution effects):
- *   SunShafts or Scrub (convolution, NaN/Inf removal) → N8AO → Bloom + Grove Grade (merged) → [CA] → SMAA
- *
- * SunShafts must precede N8AO: sampling the depth buffer after N8AO's pass
- * forms a framebuffer feedback loop (GL_INVALID_OPERATION).
- *
- * Every per-frame value (exposure, vitality, sun position, restoration pulse)
- * is written straight into effect uniforms, so environment transitions never
- * trigger React re-renders or shader recompiles.
- */
-export const CinematicComposer: React.FC<CinematicComposerProps> = (props) => {
-  const {
-    aoEnabled, aoIntensity, aoQuality = 'performance',
-    bloomEnabled, bloomThreshold, bloomIntensity, caOffset,
-    godRays = false, antialias = true, skipPost,
-  } = props;
-
-  // The composer resizes itself with the window but not with the pixel ratio, so
-  // dynamic resolution shrank the canvas while every pass still drew full size.
-  const composer = useRef<EffectComposerImpl>(null);
-  const dpr = useThree((s) => s.viewport.dpr);
-  const size = useThree((s) => s.size);
-  useEffect(() => { composer.current?.setSize(size.width, size.height); }, [dpr, size]);
-
-  // Only a boolean crosses into React; the blend itself goes to uniforms.
-  const underwater = useEnvironmentStore((s) => s.underwaterBlend > 0.05);
-
-  const grade = useMemo(() => new GroveGradeEffect(), []);
-  const shafts = useMemo(() => (godRays ? new SunShaftsEffect(24) : null), [godRays]);
-  // SunShafts scrubs NaN/Inf itself; otherwise a dedicated pass protects bloom.
-  const scrub = useMemo(() => (godRays ? null : new ScrubEffect()), [godRays]);
-  useEffect(() => () => scrub?.dispose(), [scrub]);
-
-  useEffect(() => () => grade.dispose(), [grade]);
-  useEffect(() => () => shafts?.dispose(), [shafts]);
-
-  useLook(props, grade, shafts);
-
-  if (skipPost) return null;
-
-  return (
-    <EffectComposer ref={composer} multisampling={0}>
-      <>
-        {shafts && <primitive object={shafts} />}
-        {scrub && bloomEnabled && <primitive object={scrub} />}
-        {aoEnabled && (
-          <N8AO
-            halfRes={aoQuality === 'performance'}
-            quality={aoQuality === 'performance' ? 'performance' : 'medium'}
-            intensity={aoIntensity}
-            color="black"
-            aoRadius={2.0}
-            distanceFalloff={200}
-            screenSpaceRadius={false}
-          />
-        )}
-        {bloomEnabled && (
-          <Bloom luminanceThreshold={bloomThreshold} mipmapBlur intensity={bloomIntensity} radius={0.75} />
-        )}
-        <primitive object={grade} />
-        {(underwater || Math.abs(caOffset) > 0.0001) && (
-          <ChromaticAberration
-            offset={underwater ? UNDERWATER_CA_OFFSET : new THREE.Vector2(caOffset * 0.1, caOffset * 0.1)}
-            radialModulation
-            modulationOffset={0}
-          />
-        )}
-        {antialias && <SMAA />}
-      </>
-    </EffectComposer>
-  );
 };

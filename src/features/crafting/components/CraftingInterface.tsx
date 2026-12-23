@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useMemo, useCallback } from 'react';
-import { Canvas, useThree } from '@react-three/fiber';
-import { OrbitControls, Environment, ContactShadows } from '@react-three/drei';
+import { useThree } from '@react-three/fiber';
+import { ItemStage } from '@ui/grove/ItemStage';
 import { Vector2, AdditiveBlending, CanvasTexture } from 'three';
 
 import { useCraftingStore } from '@/state/CraftingStore';
@@ -274,22 +274,8 @@ export const CraftingInterface: React.FC = () => {
       {/* 3D Scene */}
       <div className="w-full h-full pointer-events-auto">
         {/* Framed so the whole stick sits between the title and the buttons. */}
-        <Canvas shadows camera={{ position: [0, 0, 2.5], fov: 45 }}>
+        <ItemStage camera={{ position: [0, 0, 2.5], fov: 45 }} near={1.2} far={3.2} spin={draggedItem ? false : 0.5} shadow={{ y: -0.5, size: 1.6 }}>
           <DropManager onDrop={handleSlotDrop} />
-          <OrbitControls
-            enablePan={false}
-            minDistance={1.2}
-            maxDistance={3.2}
-            makeDefault
-            autoRotate={!draggedItem}
-            autoRotateSpeed={0.5}
-          />
-
-          <Environment preset="forest" />
-          <ambientLight intensity={0.5} />
-          <pointLight position={[5, 10, 5]} intensity={1.5} castShadow />
-          <pointLight position={[-5, 5, -5]} intensity={0.5} color="#a4f2e4" />
-
           <group position={[0, 0.05, 0]}>
             {/* Base Item */}
             <StickMesh />
@@ -343,9 +329,7 @@ export const CraftingInterface: React.FC = () => {
               </group>
             ))}
           </group>
-
-          <ContactShadows position={[0, -0.5, 0]} opacity={0.6} scale={5} blur={2.4} far={2} />
-        </Canvas>
+        </ItemStage>
       </div>
 
       {/* Action Buttons (above the hotbar, which stays usable for dragging) */}

@@ -215,9 +215,7 @@ const CARD_SAMPLE = /* glsl */ `
   varying float vTreeDist;
   vec2 cardUv(float view) {
     vec2 in01 = clamp(vCard * 0.5 + 0.5, 0.012, 0.988);
-    #ifdef GPU_ENGINE
-      in01.y = 1.0 - in01.y; // drawn maps have their first row on top there
-    #endif
+    in01.y = 1.0 - in01.y; // drawn maps have their first row on top there
     return (vec2(view, vRow) + in01) / vec2(${VIEWS}.0, ${FAR_TREE_ROWS.length}.0);
   }
 `;
@@ -264,23 +262,15 @@ const CARD_DEPTH_FRAGMENT = /* glsl */ `
   }
 `;
 
-export interface FarTreeMaterials { card: THREE.Material; depth: THREE.Material }
-
 /** `survey`: trees known only from the far survey (they give way to loaded chunks). */
-export function createFarTreeMaterials(from: FarTreeSheet, survey: boolean): FarTreeMaterials {
-  const uniforms = () => ({
+export const createFarTreeMaterial = (from: FarTreeSheet, survey: boolean): THREE.Material => litMaterial({
+  baseMaterial: THREE.MeshStandardMaterial, vertexShader: CARD_VERTEX, fragmentShader: CARD_FRAGMENT, side: THREE.DoubleSide, metalness: 0,
+  shadow: { vertexShader: `#define CARD_SHADOW\n${CARD_VERTEX}`, fragmentShader: CARD_DEPTH_FRAGMENT },
+  uniforms: {
     uSheetColor: { value: from.color }, uSheetShape: { value: from.shape }, uFrames: { value: from.frames },
     uSurvey: { value: survey ? 1 : 0 }, uGround: { value: groundAtlas.texture }, uRain: sharedUniforms.uRain,
-  });
-  return {
-    card: litMaterial({
-      baseMaterial: THREE.MeshStandardMaterial, vertexShader: CARD_VERTEX, fragmentShader: CARD_FRAGMENT, uniforms: uniforms(), shadow: { vertexShader: `#define CARD_SHADOW\n${CARD_VERTEX}`, fragmentShader: CARD_DEPTH_FRAGMENT }, side: THREE.DoubleSide, metalness: 0,
-    }),
-    depth: litMaterial({
-      baseMaterial: THREE.MeshDepthMaterial, depthPacking: THREE.RGBADepthPacking, vertexShader: `#define CARD_SHADOW\n${CARD_VERTEX}`, fragmentShader: CARD_DEPTH_FRAGMENT, uniforms: uniforms(), side: THREE.DoubleSide,
-    }),
-  };
-}
+  },
+});
 
 const quad = new THREE.PlaneGeometry(2, 2);
 

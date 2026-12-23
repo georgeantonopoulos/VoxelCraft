@@ -33,11 +33,7 @@ const ADAPT = /* glsl */ `
     float sum = 0.0, w = 0.0;
     for (int y = 0; y < 18; y++) for (int x = 0; x < 32; x++) {
       vec2 uv = (vec2(float(x), float(y)) + 0.5) / vec2(32.0, 18.0);
-      #ifdef GPU_ENGINE
-        vec2 d = (uv - vec2(0.5, 0.58)) * vec2(1.1, 1.3); // first row on top
-      #else
-        vec2 d = (uv - vec2(0.5, 0.42)) * vec2(1.1, 1.3);
-      #endif
+      vec2 d = (uv - vec2(0.5, 0.58)) * vec2(1.1, 1.3); // first row on top
       float k = exp(-dot(d, d) * 3.2);
       sum += texture2D(uMap, uv).r * k; w += k;
     }

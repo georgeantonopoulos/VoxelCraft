@@ -1,6 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { GPU_FORCE_WEBGL } from './gpu';
 import { getNoiseTexture } from '@core/memory/sharedResources';
+import { localVars } from './localVars';
 import { uploadVolume } from './volumeMips';
 import { WorldMaterial } from './litMaterial';
 import { TextMaterial, type TextOptions } from './textMaterial';
@@ -19,6 +20,7 @@ interface Fallback {
   parallel?: { COMPLETION_STATUS_KHR: number } | null;
   get(o: object): { programGPU?: WebGLProgram };
   _completeCompile(renderObject: unknown, pipeline: object): void;
+  createProgram(program: { code: string }): void;
 }
 
 /**
@@ -37,13 +39,26 @@ const keepWaitsShort = (backend: Fallback): void => {
   };
 };
 
-/** Everything the game needs from the new renderer, in one lazily loaded module. */
-export const createRenderer = async (canvas: HTMLCanvasElement): Promise<THREE.WebGPURenderer> => {
+/** See `localVars`: a meadow frame went from 51 ms to a fraction of it. */
+const keepVarsLocal = (backend: Fallback): void => {
+  if (!backend.gl) return;
+  const create = backend.createProgram.bind(backend);
+  backend.createProgram = (program) => {
+    const { code } = program; // three.js files programs by their text: it must read the same afterwards
+    program.code = localVars(code);
+    create(program);
+    program.code = code;
+  };
+};
+
+/** Everything the game needs from the renderer, in one lazily loaded module. */
+export const createRenderer = async (canvas: HTMLCanvasElement, antialias = false): Promise<THREE.WebGPURenderer> => {
   const renderer = new THREE.WebGPURenderer({
-    canvas, antialias: false, powerPreference: 'high-performance', forceWebGL: GPU_FORCE_WEBGL,
+    canvas, antialias, powerPreference: 'high-performance', forceWebGL: GPU_FORCE_WEBGL,
   });
   await renderer.init();
   keepWaitsShort(renderer.backend as unknown as Fallback);
+  keepVarsLocal(renderer.backend as unknown as Fallback);
   uploadVolume(renderer, getNoiseTexture() as unknown as THREE.Data3DTexture);
   // Plain three.js materials get the same sun, sky shade and air as our own.
   const library = renderer.library as unknown as { materialNodes: Map<string, unknown> };

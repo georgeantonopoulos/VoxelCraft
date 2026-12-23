@@ -1,6 +1,8 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { chunkMeshPropsEqual, type ChunkMeshProps } from '@features/terrain/components/ChunkMesh';
 import type { ChunkState } from '@/types';
+
+vi.mock('@features/terrain/materials/WaterMaterial', () => ({ WaterMaterial: () => null })); // it draws its waves at once, with the renderer
 
 /**
  * Regression: chunks that stream in outside the collider radius get

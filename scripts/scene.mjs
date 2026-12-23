@@ -47,8 +47,7 @@ for (let i = 0; i < argv.length; i++) {
   const k = a.slice(2);
   if (QUERY_KEYS.includes(k)) opts.query[k] = next();
   else if (k === 'keep') opts.query.keep = '';
-  else if (k === 'gpu') opts.query.gpu = 'webgpu';
-  else if (k === 'gpu-webgl') opts.query.gpu = 'webgl';
+  else if (k === 'webgl') opts.query.gpu = 'webgl';
   else if (k === 'do') opts.steps.push({ do: next() });
   else if (k === 'shot') opts.steps.push({ shot: next() });
   else if (k === 'wait') opts.steps.push({ wait: Number(next()) });

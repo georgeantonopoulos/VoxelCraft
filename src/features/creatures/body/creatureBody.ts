@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { gpuEngine } from '@core/gpu/gpu';
 import { litMaterial } from '@core/render/materials';
 import { readCreature, type CreatureFile } from './creatureFile';
 import { writeBones, type Pose, type Stand } from './pose';
@@ -60,12 +59,10 @@ const VERTEX = /* glsl */ `
     // Hair leaves the skin, then bends over to lie along it.
     vec3 hair = (n * (0.62 * layer - 0.12 * layer * layer) + lie * (0.35 * layer + 0.75 * layer * layer)) * aCoat.x;
     at += hair;
-    #ifdef GPU_ENGINE
-      vec4 l0 = boneLast(aJoint.x, 0.0) * aWeight.x + boneLast(aJoint.y, 0.0) * aWeight.y + boneLast(aJoint.z, 0.0) * aWeight.z + boneLast(aJoint.w, 0.0) * aWeight.w;
-      vec4 l1 = boneLast(aJoint.x, 1.0) * aWeight.x + boneLast(aJoint.y, 1.0) * aWeight.y + boneLast(aJoint.z, 1.0) * aWeight.z + boneLast(aJoint.w, 1.0) * aWeight.w;
-      vec4 l2 = boneLast(aJoint.x, 2.0) * aWeight.x + boneLast(aJoint.y, 2.0) * aWeight.y + boneLast(aJoint.z, 2.0) * aWeight.z + boneLast(aJoint.w, 2.0) * aWeight.w;
-      csm_PositionLast = vec3(dot(l0, p), dot(l1, p), dot(l2, p)) + hair;
-    #endif
+    vec4 l0 = boneLast(aJoint.x, 0.0) * aWeight.x + boneLast(aJoint.y, 0.0) * aWeight.y + boneLast(aJoint.z, 0.0) * aWeight.z + boneLast(aJoint.w, 0.0) * aWeight.w;
+    vec4 l1 = boneLast(aJoint.x, 1.0) * aWeight.x + boneLast(aJoint.y, 1.0) * aWeight.y + boneLast(aJoint.z, 1.0) * aWeight.z + boneLast(aJoint.w, 1.0) * aWeight.w;
+    vec4 l2 = boneLast(aJoint.x, 2.0) * aWeight.x + boneLast(aJoint.y, 2.0) * aWeight.y + boneLast(aJoint.z, 2.0) * aWeight.z + boneLast(aJoint.w, 2.0) * aWeight.w;
+    csm_PositionLast = vec3(dot(l0, p), dot(l1, p), dot(l2, p)) + hair;
     #ifdef SHADOW_PASS
       if (layer > 0.0) at = vec3(0.0, -9999.0, 0.0);
     #endif
@@ -175,9 +172,8 @@ export class CreatureBody {
       vertexShader: VERTEX, fragmentShader: FRAGMENT,
       uniforms: { uBones: { value: this.bones }, uRows: { value: capacity }, uColours: { value: colours }, uHair: { value: look.hair ?? 0.0016 }, uRain: uniforms.uRain },
     };
-    const twice = coat && !!gpuEngine();
-    this.mesh = new THREE.Mesh(g, litMaterial({ ...form, defines: twice ? { ...defines, FOUND: '1' } : defines, ...(twice ? { depthFunc: THREE.EqualDepth, depthWrite: false } : {}) }));
-    if (twice) {
+    this.mesh = new THREE.Mesh(g, litMaterial({ ...form, defines: coat ? { ...defines, FOUND: '1' } : defines, ...(coat ? { depthFunc: THREE.EqualDepth, depthWrite: false } : {}) }));
+    if (coat) {
       const finder = new THREE.Mesh(g, litMaterial({ ...form, defines, colorWrite: false, lights: false }));
       finder.renderOrder = -1;
       finder.frustumCulled = false;

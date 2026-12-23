@@ -34,7 +34,7 @@ import { useCraftingStore } from '@state/CraftingStore';
 
 // Environment Features (Refactored)
 import { AtmosphereManager } from '@features/environment/components/AtmosphereManager';
-import { CinematicComposer, GpuPicture } from '@features/environment/components/CinematicComposer';
+import { GrovePicture } from '@features/environment/components/GrovePicture';
 import { PerformanceMonitor } from '@features/environment/components/PerformanceMonitor';
 import { CinematicCamera } from '@features/environment/components/CinematicCamera';
 import { AdaptiveResolution } from '@features/environment/components/AdaptiveResolution';
@@ -136,7 +136,6 @@ const SpatialAudioListener: React.FC = () => {
 const SUN_ORBIT_SPEED = 0.0087;
 
 /** The passes after the scene: one set per renderer. */
-const Finish = gpuEngine() ? GpuPicture : CinematicComposer;
 
 const App: React.FC = () => {
   const [gameStarted, setGameStarted] = useState(false);
@@ -564,15 +563,7 @@ const App: React.FC = () => {
         <Canvas
           shadows={debugShadowsEnabled ? 'basic' : false}
           dpr={resolutionScale}
-          gl={gpuEngine() ? async (props) => await gpuEngine()!.createRenderer(props.canvas as HTMLCanvasElement) as unknown as THREE.WebGLRenderer : {
-            antialias: false,
-            outputColorSpace: THREE.SRGBColorSpace,
-            toneMapping: THREE.NoToneMapping,
-            // Standard depth: fog hides everything past ~100m and near=0.05 still
-            // resolves ~0.012 units there. Log depth made every material write
-            // gl_FragDepth, disabling early-Z (hidden terrain was fully shaded).
-            logarithmicDepthBuffer: false
-          }}
+          gl={async (props) => await gpuEngine().createRenderer(props.canvas as HTMLCanvasElement) as unknown as THREE.WebGLRenderer}
           // near 0.05: the near plane's corners reach ~0.09 m at fov 75, inside
           // Player's 0.15 m camera wall margin (0.1 reached ~0.18 m and clipped walls).
           camera={{ fov: 75, near: 0.05, far: 3600 }}
@@ -657,7 +648,7 @@ const App: React.FC = () => {
             <FirstPersonTools />
           </Suspense>
 
-          <Finish
+          <GrovePicture
             aoEnabled={aoEnabled}
             aoIntensity={aoIntensity}
             bloomEnabled={bloomEnabled}

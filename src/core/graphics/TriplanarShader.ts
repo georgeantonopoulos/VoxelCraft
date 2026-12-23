@@ -39,7 +39,7 @@ export const triplanarVertexShader = `
 export const triplanarFragmentShader = `
   precision highp float;
   precision highp sampler3D;
-  // The air inside a cave seen from outside is dark (core/render/shaderPatches.ts).
+  // The air inside a cave seen from outside is dark (core/render/airAndSun.ts).
   #define AIR_LIGHT mix(0.03, 1.0, smoothstep(0.03, 0.45, dot(vLightColor, vec3(0.3333))))
 
   uniform sampler3D uNoiseTexture;

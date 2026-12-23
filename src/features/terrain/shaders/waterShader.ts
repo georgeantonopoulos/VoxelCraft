@@ -1,4 +1,4 @@
-import { AIR_GLSL } from '@core/render/shaderPatches';
+import { AIR_GLSL } from '@core/render/airAndSun';
 import { SKY_LOOKUP_GLSL } from '@core/render/skyRenderer';
 import { RIPPLE_TILE, RIPPLE_VARIANCE, SWELL_TILE, SWELL_VARIANCE } from '@core/render/waterWaves';
 import { MAX_WATER_RIPPLES } from '@core/graphics/waterRipples';
@@ -116,11 +116,7 @@ export const WATER_FRAGMENT = /* glsl */ `
 
   // Where a point of the view (-1..1, y up) lies on the copied picture.
   vec2 onPicture(vec2 ndc) {
-    #ifdef GPU_ENGINE
-      return vec2(ndc.x, -ndc.y) * 0.5 + 0.5;
-    #else
-      return ndc * 0.5 + 0.5;
-    #endif
+    return vec2(ndc.x, -ndc.y) * 0.5 + 0.5;
   }
 
   float viewZ(float d) { return uNearFar.x * uNearFar.y / (uNearFar.y - d * (uNearFar.y - uNearFar.x)); }
@@ -247,9 +243,7 @@ export const WATER_FRAGMENT = /* glsl */ `
       float zBed = viewZ(textureLod(uBehindDepth, screen, 0.0).r);
       float thick = max(zBed - zHere, 0.0);
       vec2 bend = (viewMatrix * vec4(N.x, 0.0, N.z, 0.0)).xy * min(thick, 2.5) * 0.42 / max(zHere, 1.0);
-      #ifdef GPU_ENGINE
-        bend.y = -bend.y;
-      #endif
+      bend.y = -bend.y;
       vec2 uv = clamp(screen + bend, 0.002, 0.998);
       float zBent = viewZ(textureLod(uBehindDepth, uv, 0.0).r);
       if (zBent < zHere) { uv = screen; zBent = zBed; } // something in front of the water: not seen through it

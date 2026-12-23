@@ -4,11 +4,11 @@ import * as THREE from 'three';
 import { useThree } from '@react-three/fiber';
 import { CHUNK_SIZE_XZ } from '@/constants';
 import { treeRotationY, treeVariant } from '@features/flora/logic/treeInstance';
-import { createFarTreeGeometry, createFarTreeMaterials, getFarTreeSheet, type FarTreeMaterials } from '@features/flora/trees/farTrees';
+import { createFarTreeGeometry, createFarTreeMaterial, getFarTreeSheet } from '@features/flora/trees/farTrees';
 import { FAR_TREE_STRIDE, farTreeRow } from '../logic/farLand';
 
 /** Shared by every loaded chunk. */
-let shared: Promise<FarTreeMaterials> | null = null;
+let shared: Promise<THREE.Material> | null = null;
 
 /**
  * The loaded chunk's own trees as cards, for when the player is too far away to
@@ -16,29 +16,28 @@ let shared: Promise<FarTreeMaterials> | null = null;
  */
 export const ChunkTreeCards: React.FC<{ cx: number; cz: number; trees?: Float32Array }> = React.memo(({ cx, cz, trees }) => {
   const gl = useThree((s) => s.gl);
-  const [materials, setMaterials] = useState<FarTreeMaterials | null>(null);
+  const [material, setMaterial] = useState<THREE.Material | null>(null);
   useEffect(() => {
     let gone = false;
-    shared ??= getFarTreeSheet(gl).then((sheet) => createFarTreeMaterials(sheet, false));
-    void shared.then((m) => { if (!gone) setMaterials(m); });
+    shared ??= getFarTreeSheet(gl).then((sheet) => createFarTreeMaterial(sheet, false));
+    void shared.then((m) => { if (!gone) setMaterial(m); });
     return () => { gone = true; };
   }, [gl]);
 
   const mesh = useMemo(() => {
-    if (!materials || !trees || trees.length === 0) return null;
+    if (!material || !trees || trees.length === 0) return null;
     const count = trees.length / 5;
     const list = new Float32Array(count * FAR_TREE_STRIDE);
     for (let i = 0; i < count; i++) {
       const [x, y, z, type, scale] = trees.subarray(i * 5, i * 5 + 5);
       list.set([cx * CHUNK_SIZE_XZ + x, y, cz * CHUNK_SIZE_XZ + z, scale, farTreeRow(type, treeVariant(type, x, z)), treeRotationY(x, z)], i * FAR_TREE_STRIDE);
     }
-    const m = new THREE.Mesh(createFarTreeGeometry(list), materials.card);
-    m.customDepthMaterial = materials.depth;
+    const m = new THREE.Mesh(createFarTreeGeometry(list), material);
     m.castShadow = m.receiveShadow = true;
     m.userData.cost = 'far trees';
     m.renderOrder = DRAW_ORDER.farTrees;
     return m;
-  }, [cx, cz, trees, materials]);
+  }, [cx, cz, trees, material]);
   useEffect(() => () => mesh?.geometry.dispose(), [mesh]);
 
   return mesh ? <primitive object={mesh} /> : null;

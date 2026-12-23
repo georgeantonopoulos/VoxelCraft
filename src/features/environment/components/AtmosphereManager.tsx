@@ -22,7 +22,7 @@ import { SKY_LOOKUP_GLSL, SkyRenderer, type SkyState } from '@core/render/skyRen
  *
  * The brightest body in the sky (sun by day, moon by night) is the key light.
  * It owns four shadow maps: three cascades and one looking straight down that
- * measures open sky (see core/render/shaderPatches.ts).
+ * measures open sky (see core/render/airAndSun.ts).
  */
 
 /** Moonlight relative to the sun: far brighter than real, so nights can be played. */
@@ -138,7 +138,6 @@ export const AtmosphereManager: React.FC<AtmosphereProps> = ({ sunDirection, sun
   const lights = useRef<THREE.Group>(null);
   const targets = useMemo(() => CASCADES.map(() => new THREE.Object3D()), []);
   const sky = useMemo(() => new SkyRenderer(gl), [gl]);
-  const old = !gpuEngine();
 
   const state = useMemo<SkyState>(() => ({
     sun: new THREE.Vector3(0, 1, 0), moon: new THREE.Vector3(0, -1, 0), moonIlluminance: 0, mie: 1,
@@ -169,7 +168,7 @@ export const AtmosphereManager: React.FC<AtmosphereProps> = ({ sunDirection, sun
 
   useLayoutEffect(() => {
     const engine = gpuEngine();
-    if (!engine || !lights.current) return undefined;
+    if (!lights.current) return undefined;
     const world = scene as unknown as { fogNode?: unknown };
     world.fogNode = engine.createAir();
     const drop = engine.createSun(lights.current.children as never);
@@ -341,7 +340,6 @@ export const AtmosphereManager: React.FC<AtmosphereProps> = ({ sunDirection, sun
       airBlock.cascade.fromArray(CASCADES.map((c) => (2 * c.half) / c.size));
     }
     airBlock.eye.set(camera.position.x, camera.position.y, camera.position.z, airBlock.eye.w);
-    if (old) airBlock.upload(gl);
     waterWaves.update(gl, t);
     w.frame++;
     frameProfiler.end('atmosphere');
@@ -349,7 +347,7 @@ export const AtmosphereManager: React.FC<AtmosphereProps> = ({ sunDirection, sun
 
   return (
     <>
-      {/* Only switches fog on: shaderPatches.ts replaces what it does. */}
+      {/* Only switches fog on: airAndSun.ts replaces what it does. */}
       <fog attach="fog" args={['#87CEEB', 1, 5000]} />
       <group ref={lights}>
         {CASCADES.map((c, i) => (

@@ -34,7 +34,7 @@ export const stageOf = (builder: Nd): Stage => {
 };
 
 export const definesOf = (builder: Nd, own: Record<string, unknown> = {}): Record<string, unknown> => ({
-  GPU_ENGINE: '1', ...(builder.object.isInstancedMesh ? { USE_INSTANCING: '1' } : {}), ...own,
+  ...(builder.object.isInstancedMesh ? { USE_INSTANCING: '1' } : {}), ...own,
 });
 
 /** Dots (`spriteCloud`) are squares here: the text says how big, this moves the four corners apart. */

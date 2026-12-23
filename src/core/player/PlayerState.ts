@@ -2,7 +2,7 @@
  * Shared mutable player state for high-frequency reads.
  *
  * Updated every frame by Player.tsx.
- * Read directly (no subscription) by AmbientLife, FogDeer, etc.
+ * Read directly (no subscription) by AmbientLife and others.
  *
  * This pattern avoids Zustand subscription overhead for 60fps data.
  * Similar to SharedUniforms.ts for material data.

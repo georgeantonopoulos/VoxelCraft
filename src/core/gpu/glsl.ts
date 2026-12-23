@@ -7,9 +7,8 @@ import * as AST from 'three/addons/transpiler/AST.js';
 import Linker from 'three/addons/transpiler/Linker.js';
 
 /**
- * The bridge that lets one shader text serve both renderers: takes the GLSL the
- * old renderer compiles and builds it as TSL nodes, which three.js turns into
- * WGSL (WebGPU) or GLSL (its WebGL 2 fallback).
+ * The bridge from our shader text to three.js: takes GLSL and builds it as TSL
+ * nodes, which three.js turns into WGSL (WebGPU) or GLSL (its WebGL 2 fallback).
  *
  * Rules for GLSL that has to pass through here:
  *  - A function that reads varyings or takes samplers is written out in place:

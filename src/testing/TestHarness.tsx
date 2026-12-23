@@ -92,18 +92,13 @@ async function measureCost(frames = 40, tries?: CostTries): Promise<Record<strin
   if (!rootState) return {};
   const root = rootState();
   const engine = gpuEngine();
-  const gl = engine ? null : (root.gl.getContext() as WebGL2RenderingContext);
   const settings = useSettingsStore.getState();
   const wasDynamic = settings.dynamicResolution;
   useSettingsStore.setState({ dynamicResolution: false });
   await new Promise((r) => setTimeout(r, 300));
   root.setDpr(1);
   await new Promise((r) => setTimeout(r, 300));
-  const px = new Uint8Array(4);
-  const drawnAll = async () => {
-    if (gl) gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
-    else await engine!.finished(root.gl as unknown as Parameters<typeof engine.finished>[0]);
-  };
+  const drawnAll = () => engine.finished(root.gl as unknown as Parameters<typeof engine.finished>[0]);
   const run = async () => {
     // Frames go out back to back and are waited for once at the end: waiting after
     // each one lets the GPU clock down and doubles every number.

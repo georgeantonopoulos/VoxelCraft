@@ -255,7 +255,7 @@ export class SkyRenderer {
   private readonly lut = halfFloatTarget(256, 192, THREE.RepeatWrapping);
   private readonly clouds = [halfFloatTarget(CLOUD_SIZE, CLOUD_SIZE), halfFloatTarget(CLOUD_SIZE, CLOUD_SIZE), halfFloatTarget(CLOUD_SIZE, CLOUD_SIZE)];
   private readonly equirect = halfFloatTarget(512, 256, THREE.RepeatWrapping);
-  private readonly noise = new (gpuEngine() ? THREE.RenderTarget3D : THREE.WebGL3DRenderTarget)(NOISE_SIZE, NOISE_SIZE, NOISE_SIZE, { depthBuffer: false });
+  private readonly noise = new THREE.RenderTarget3D(NOISE_SIZE, NOISE_SIZE, NOISE_SIZE, { depthBuffer: false });
   private readonly pmrem: Pick<THREE.PMREMGenerator, 'fromEquirectangular' | 'dispose'>;
   private envTarget: THREE.WebGLCubeRenderTarget | null = null;
   private readonly scene = new THREE.Scene();
@@ -283,7 +283,7 @@ export class SkyRenderer {
     this.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.lutMat);
     this.quad.frustumCulled = false;
     this.scene.add(this.quad);
-    this.pmrem = (gpuEngine()?.createSkyLight(renderer) as unknown as THREE.PMREMGenerator) ?? new THREE.PMREMGenerator(renderer);
+    this.pmrem = gpuEngine().createSkyLight(renderer) as unknown as THREE.PMREMGenerator;
     this.uniforms.uSkyLut.value = this.lut.texture;
     this.uniforms.uCloudA.value = this.clouds[0].texture;
     this.uniforms.uCloudB.value = this.clouds[1].texture;

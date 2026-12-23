@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { InstancedRigidBodies, InstancedRigidBodyProps } from '@react-three/rapier';
 import { TreeType } from '@features/terrain/logic/VegetationConfig';
 import { TreeGeometryFactory } from '@features/flora/logic/TreeGeometryFactory';
-import { getTreeLeafDepthMaterial, getTreeLeafMaterial, getTreeWoodMaterial } from '@features/flora/trees/treeMaterials';
+import { getTreeLeafMaterial, getTreeWoodMaterial } from '@features/flora/trees/treeMaterials';
 
 // Type for pre-computed tree instance data from worker
 interface TreeInstanceBatch {
@@ -217,7 +217,6 @@ const InstancedTreeBatch: React.FC<{
 
     const woodMaterial = useMemo(() => getTreeWoodMaterial(type), [type]);
     const leafMaterial = useMemo(() => getTreeLeafMaterial(type), [type]);
-    const leafDepthMaterial = useMemo(() => getTreeLeafDepthMaterial(type), [type]);
 
     const colliderGeometries = useMemo(() => {
         const cylinder = new THREE.CylinderGeometry(0.225, 0.225, 1.0, 6);
@@ -245,7 +244,6 @@ const InstancedTreeBatch: React.FC<{
                     castShadow
                     receiveShadow
                     material={leafMaterial}
-                    customDepthMaterial={leafDepthMaterial}
                 />
             )}
 

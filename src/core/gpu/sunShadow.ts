@@ -1,14 +1,14 @@
 import * as THREE from 'three/webgpu';
 import * as TSL from 'three/tsl';
-import { AIR_GLSL, SUN_SHADOW_GLSL } from '@core/render/shaderPatches';
+import { AIR_GLSL, SUN_SHADOW_GLSL } from '@core/render/airAndSun';
 import { buildGlsl, createStage, type Nd } from './glsl';
 import { definesOf, stageOf, AIR } from './textMaterial';
 
 /**
- * The sun of the new renderer. One light in the scene carries four shadow maps:
+ * The sun. One light in the scene carries four shadow maps:
  * three cascades and one looking straight down (how much sky a point sees).
  * `AtmosphereManager` places their cameras and says when each is due; the
- * reading is the same GLSL the old renderer uses (`shaderPatches.ts`).
+ * reading is GLSL text (`airAndSun.ts`).
  */
 
 /** Draws every object into the shadow maps: one material for all maps, so each shape needs one program. */

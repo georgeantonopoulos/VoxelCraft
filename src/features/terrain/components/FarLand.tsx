@@ -6,7 +6,7 @@ import { litMaterial } from '@core/render/materials';
 import { WATER_LEVEL } from '@/constants';
 import { AIR_BLOCK_GLSL } from '@core/render/airBlock';
 import { sharedUniforms } from '@core/graphics/SharedUniforms';
-import { createFarTreeGeometry, createFarTreeMaterials, getFarTreeSheet, type FarTreeMaterials } from '@features/flora/trees/farTrees';
+import { createFarTreeGeometry, createFarTreeMaterial, getFarTreeSheet } from '@features/flora/trees/farTrees';
 import { createFarWaterMaterial } from '../materials/WaterMaterial';
 import type { WorldType } from '../logic/BiomeManager';
 import { FAR_TILE, type FarTile } from '../logic/farLand';
@@ -87,7 +87,7 @@ const tileKey = (x: number, z: number): string => `${x},${z}`;
 export const FarLand: React.FC<{ seed?: number; worldType: WorldType }> = ({ seed, worldType }) => {
   const gl = useThree((s) => s.gl);
   const group = useRef<THREE.Group>(null);
-  const [treeMaterials, setTreeMaterials] = useState<FarTreeMaterials | null>(null);
+  const [treeMaterial, setTreeMaterial] = useState<THREE.Material | null>(null);
 
   const material = useMemo(() => litMaterial({
     baseMaterial: THREE.MeshStandardMaterial, vertexShader: VERTEX, fragmentShader: FRAGMENT, metalness: 0,
@@ -99,15 +99,15 @@ export const FarLand: React.FC<{ seed?: number; worldType: WorldType }> = ({ see
 
   useEffect(() => {
     let gone = false;
-    void getFarTreeSheet(gl).then((sheet) => { if (!gone) setTreeMaterials(createFarTreeMaterials(sheet, true)); });
+    void getFarTreeSheet(gl).then((sheet) => { if (!gone) setTreeMaterial(createFarTreeMaterial(sheet, true)); });
     return () => { gone = true; };
   }, [gl]);
-  useEffect(() => () => { treeMaterials?.card.dispose(); treeMaterials?.depth.dispose(); }, [treeMaterials]);
+  useEffect(() => () => { treeMaterial?.dispose(); }, [treeMaterial]);
 
   const work = useMemo(() => ({ slots: new Map<string, Slot>(), asked: new Map<string, number>(), inFlight: 0, tile: '', worker: null as Worker | null, queue: [] as { x: number; z: number; d: number }[] }), []);
 
   useEffect(() => {
-    if (!treeMaterials) return;
+    if (!treeMaterial) return;
     const worker = new Worker(new URL('../workers/farLand.worker.ts', import.meta.url), { type: 'module' });
     work.worker = worker;
     worker.postMessage({ type: 'CONFIGURE', payload: { seed, worldType } });
@@ -136,8 +136,7 @@ export const FarLand: React.FC<{ seed?: number; worldType: WorldType }> = ({ see
       group.current?.add(ground);
       const meshes: THREE.Mesh[] = [ground];
       if (tile.trees.length > 0) {
-        const trees = new THREE.Mesh(createFarTreeGeometry(tile.trees), treeMaterials.card);
-        trees.customDepthMaterial = treeMaterials.depth;
+        const trees = new THREE.Mesh(createFarTreeGeometry(tile.trees), treeMaterial);
         trees.castShadow = trees.receiveShadow = true;
         trees.userData.cost = 'far trees';
         trees.renderOrder = DRAW_ORDER.farTrees;
@@ -163,7 +162,7 @@ export const FarLand: React.FC<{ seed?: number; worldType: WorldType }> = ({ see
       work.inFlight = 0;
       work.tile = '';
     };
-  }, [seed, worldType, material, water, treeMaterials, work]);
+  }, [seed, worldType, material, water, treeMaterial, work]);
 
   useFrame(({ camera }) => {
     if (!work.worker) return;
