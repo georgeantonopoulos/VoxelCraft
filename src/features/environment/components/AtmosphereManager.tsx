@@ -1,3 +1,4 @@
+import { gpuEngine } from '@core/gpu/gpu';
 import { waterWaves } from '@core/render/waterWaves';
 import React, { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
@@ -136,6 +137,7 @@ export const AtmosphereManager: React.FC<AtmosphereProps> = ({ sunDirection, sun
   const lights = useRef<THREE.Group>(null);
   const targets = useMemo(() => CASCADES.map(() => new THREE.Object3D()), []);
   const sky = useMemo(() => new SkyRenderer(gl), [gl]);
+  const old = !gpuEngine();
 
   const state = useMemo<SkyState>(() => ({
     sun: new THREE.Vector3(0, 1, 0), moon: new THREE.Vector3(0, -1, 0), moonIlluminance: 0, mie: 1,
@@ -235,13 +237,13 @@ export const AtmosphereManager: React.FC<AtmosphereProps> = ({ sunDirection, sun
       sharedUniforms.uSkyTop.value.copy(state.ambientTop);
       sharedUniforms.uSkyBottom.value.copy(side);
       if (scene.fog) scene.fog.color.copy(side).multiplyScalar(1 - undergroundBlend * 0.97);
-      sky.updateAir(state);
+      if (old) sky.updateAir(state);
     }
 
     // --- Clouds and the light of the whole sky ---
     state.cover = THREE.MathUtils.lerp(0.26, 0.97, overcast);
     state.rain = Math.max(rain, overcast * 0.6);
-    if (!w.started || jumped || Math.abs(state.cover - w.lastCover) > 0.2) {
+    if (!old) { /* clouds and sky light: not ported yet */ } else if (!w.started || jumped || Math.abs(state.cover - w.lastCover) > 0.2) {
       sky.rebuildClouds(state);
       w.lastCover = state.cover;
       w.lastEnv = -Infinity;
@@ -249,7 +251,7 @@ export const AtmosphereManager: React.FC<AtmosphereProps> = ({ sunDirection, sun
       sky.stepClouds(state, Math.min(delta, 0.1));
       w.lastCover += (state.cover - w.lastCover) * 0.02;
     }
-    if (t - w.lastEnv > 2.5 || t < w.lastEnv) {
+    if (old && (t - w.lastEnv > 2.5 || t < w.lastEnv)) {
       w.lastEnv = t;
       scene.environment = sky.updateEnvironment(state);
     }
@@ -325,8 +327,10 @@ export const AtmosphereManager: React.FC<AtmosphereProps> = ({ sunDirection, sun
       airBlock.cascade.fromArray(CASCADES.map((c) => (2 * c.half) / c.size));
     }
     airBlock.eye.set(camera.position.x, camera.position.y, camera.position.z, airBlock.eye.w);
-    airBlock.upload(gl);
-    waterWaves.update(gl, t);
+    if (old) {
+      airBlock.upload(gl);
+      waterWaves.update(gl, t);
+    }
     w.frame++;
     frameProfiler.end('atmosphere');
   });

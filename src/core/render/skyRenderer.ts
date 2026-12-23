@@ -1,3 +1,4 @@
+import { gpuEngine } from '@core/gpu/gpu';
 import * as THREE from 'three';
 import { ATMOSPHERE_GLSL, SUN_ILLUMINANCE } from './atmosphereModel';
 
@@ -259,7 +260,7 @@ export class SkyRenderer {
   private readonly clouds = [halfFloatTarget(CLOUD_SIZE, CLOUD_SIZE), halfFloatTarget(CLOUD_SIZE, CLOUD_SIZE), halfFloatTarget(CLOUD_SIZE, CLOUD_SIZE)];
   private readonly equirect = halfFloatTarget(512, 256, THREE.RepeatWrapping);
   private readonly noise = new THREE.WebGL3DRenderTarget(NOISE_SIZE, NOISE_SIZE, NOISE_SIZE, { depthBuffer: false });
-  private readonly pmrem: THREE.PMREMGenerator;
+  private readonly pmrem: THREE.PMREMGenerator | null;
   private envTarget: THREE.WebGLCubeRenderTarget | null = null;
   private readonly scene = new THREE.Scene();
   private readonly camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
@@ -286,7 +287,7 @@ export class SkyRenderer {
     this.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.lutMat);
     this.quad.frustumCulled = false;
     this.scene.add(this.quad);
-    this.pmrem = new THREE.PMREMGenerator(renderer);
+    this.pmrem = gpuEngine() ? null : new THREE.PMREMGenerator(renderer);
     this.uniforms.uSkyLut.value = this.lut.texture;
     this.uniforms.uCloudA.value = this.clouds[0].texture;
     this.uniforms.uCloudB.value = this.clouds[1].texture;
@@ -379,7 +380,7 @@ export class SkyRenderer {
     this.envMat.uniforms.uGround.value.copy(s.ground);
     this.pass(this.envMat, this.equirect);
     this.equirect.texture.mapping = THREE.EquirectangularReflectionMapping;
-    this.envTarget = this.pmrem.fromEquirectangular(this.equirect.texture, this.envTarget);
+    this.envTarget = this.pmrem!.fromEquirectangular(this.equirect.texture, this.envTarget);
     return this.envTarget.texture;
   }
 
@@ -387,7 +388,7 @@ export class SkyRenderer {
     [this.lut, ...this.clouds, this.equirect, this.noise].forEach((t) => t.dispose());
     [this.lutMat, this.cloudMat, this.envMat].forEach((m) => m.dispose());
     this.envTarget?.dispose();
-    this.pmrem.dispose();
+    this.pmrem?.dispose();
     this.quad.geometry.dispose();
   }
 }

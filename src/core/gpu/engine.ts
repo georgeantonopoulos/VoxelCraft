@@ -1,0 +1,23 @@
+import * as THREE from 'three/webgpu';
+import { GPU_FORCE_WEBGL } from './gpu';
+
+/** Everything the game needs from the new renderer, in one lazily loaded module. */
+export const createRenderer = async (canvas: HTMLCanvasElement): Promise<THREE.WebGPURenderer> => {
+  const renderer = new THREE.WebGPURenderer({
+    canvas, antialias: false, powerPreference: 'high-performance', forceWebGL: GPU_FORCE_WEBGL,
+  });
+  await renderer.init();
+  return renderer;
+};
+
+interface Backend {
+  device?: { queue: { onSubmittedWorkDone(): Promise<void> } };
+  gl?: WebGL2RenderingContext;
+}
+
+/** Wait until the graphics chip has finished everything sent so far (timing only). */
+export const finished = async (renderer: THREE.WebGPURenderer): Promise<void> => {
+  const { device, gl } = renderer.backend as unknown as Backend;
+  if (device) await device.queue.onSubmittedWorkDone();
+  else gl?.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+};

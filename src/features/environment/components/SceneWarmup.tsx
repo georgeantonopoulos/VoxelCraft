@@ -5,6 +5,7 @@ import { UniversalTool } from '@features/interaction/components/UniversalTool';
 import { LogMesh, PlankMesh, PostMesh, RoofBoardMesh, DoorMesh } from '@features/building/components/PieceMeshes';
 import { ItemType } from '@/types';
 import { useThree } from '@react-three/fiber';
+import { gpuEngine } from '@core/gpu/gpu';
 
 /**
  * SceneWarmup: precompiles every material in the scene once the world has
@@ -46,6 +47,10 @@ export const SceneWarmup: React.FC<{ ready: boolean }> = ({ ready }) => {
                     window.dispatchEvent(new Event('vc-warmup-done'));
                 }, 1000);
             };
+            if (gpuEngine()) {
+                void gl.compileAsync(scene, camera).then(done, done);
+                return;
+            }
             // Without the parallel-compile extension compileAsync only warns and
             // compiles synchronously anyway; do that directly (once, at load).
             if (gl.extensions.has('KHR_parallel_shader_compile')) {

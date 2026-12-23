@@ -54,6 +54,7 @@ import { StartupScreen } from '@ui/StartupScreen';
 import { WorldSelectionScreen } from '@ui/WorldSelectionScreen';
 import { recordWorldEntered } from '@state/savedWorlds';
 import { FrameLimiter } from '@core/graphics/FrameLimiter';
+import { gpuEngine } from '@core/gpu/gpu';
 import { bindInventoryToWorld } from '@state/inventoryPersistence';
 import { bindWorldObjects, flushWorldObjects } from '@state/worldObjectsPersistence';
 import { usePhysicsItemStore } from '@state/PhysicsItemStore';
@@ -559,7 +560,7 @@ const App: React.FC = () => {
         <Canvas
           shadows={debugShadowsEnabled ? 'basic' : false}
           dpr={resolutionScale}
-          gl={{
+          gl={gpuEngine() ? async (props) => await gpuEngine()!.createRenderer(props.canvas as HTMLCanvasElement) as unknown as THREE.WebGLRenderer : {
             antialias: false,
             outputColorSpace: THREE.SRGBColorSpace,
             toneMapping: THREE.NoToneMapping,
@@ -667,7 +668,7 @@ const App: React.FC = () => {
             godRays={godRaysEnabled}
             antialias={antialiasEnabled}
             aoQuality={aoQuality}
-            skipPost={skipPost || !postProcessingEnabled}
+            skipPost={skipPost || !postProcessingEnabled || !!gpuEngine()}
           />
 
           {gameStarted && inputMode === 'mouse' && !isCraftingOpen && !isCarpentryOpen && !isSketchbookOpen && <PointerLockControls onUnlock={handleUnlock} />}

@@ -47,6 +47,8 @@ for (let i = 0; i < argv.length; i++) {
   const k = a.slice(2);
   if (QUERY_KEYS.includes(k)) opts.query[k] = next();
   else if (k === 'keep') opts.query.keep = '';
+  else if (k === 'gpu') opts.query.gpu = 'webgpu';
+  else if (k === 'gpu-webgl') opts.query.gpu = 'webgl';
   else if (k === 'do') opts.steps.push({ do: next() });
   else if (k === 'shot') opts.steps.push({ shot: next() });
   else if (k === 'wait') opts.steps.push({ wait: Number(next()) });
@@ -99,7 +101,7 @@ const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
 const browser = await chromium.launch({
   channel: 'chrome',
   headless: !opts.headed,
-  args: ['--enable-gpu', '--ignore-gpu-blocklist', '--use-angle=metal', '--autoplay-policy=no-user-gesture-required'],
+  args: ['--enable-gpu', '--ignore-gpu-blocklist', '--use-angle=metal', '--enable-unsafe-webgpu', '--autoplay-policy=no-user-gesture-required'],
 });
 
 /** Load one scenario in a fresh page, run the steps, save shots/report/console to outDir. */
@@ -128,7 +130,9 @@ async function runScene(scenario, outDir, steps) {
       new Promise((r) => setTimeout(() => r({ ok: false, failed: `not ready after ${ms / 1000}s`, state: window.__vcTest.state() }), ms)),
     ]), opts.timeout * 1000);
     result.renderer = await page.evaluate(() => {
-      const gl = window.__three?.gl?.getContext();
+      const three = window.__three?.gl;
+      if (three?.isWebGPURenderer) return three.backend.isWebGPUBackend ? 'WebGPU' : 'WebGPURenderer on WebGL 2';
+      const gl = three?.getContext();
       const ext = gl?.getExtension('WEBGL_debug_renderer_info');
       return ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : null;
     });

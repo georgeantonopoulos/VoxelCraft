@@ -1,6 +1,7 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import '@core/render/shaderPatches'; // before any material compiles
+import { loadGpuEngine } from '@core/gpu/gpu';
 import App from './App';
 import './index.css';
 
@@ -25,7 +26,7 @@ const urlParams = new URLSearchParams(window.location.search);
 const enableStrictMode = urlParams.has('strictmode');
 
 const root = ReactDOM.createRoot(rootElement);
-root.render(
+void loadGpuEngine().then(() => root.render(
   enableStrictMode ? (
     <React.StrictMode>
       <App />
@@ -33,4 +34,4 @@ root.render(
   ) : (
     <App />
   )
-);
+));
