@@ -89,7 +89,8 @@ const takeDeclarations = (source: string): Declared => {
       }
       return '';
     });
-  return { uniforms, varyings, attributes, code };
+  // Local lists: three's parser drops their length.
+  return { uniforms, varyings, attributes, code: code.replace(/\b(float|int|vec[234]) (\w+)\[(\d+)\];/g, '$1 $2 = list_$1($3);') };
 };
 
 // ---- GLSL -> TSL source ----
@@ -146,6 +147,7 @@ class Encoder extends (TSLEncoder as unknown as { new(): Nd }) {
       let value: string;
       if (global && n.value) value = `$const( '${n.type}', ${this.emitExpression(n.value)} )`;
       else if (global) value = `$prop( '${n.type}', '${n.name}' )`;
+      else if (String(n.value?.name).startsWith('list_')) value = this.emitExpression(n.value);
       else if (n.value) value = `$var( '${n.type}', ${this.emitExpression(n.value)} )`;
       else value = n.getProgram().structTypes.has(n.type) ? `${n.type}()` : `$var( '${n.type}' )`;
       parts.push(`${n.name} = ${value}`);
@@ -227,6 +229,7 @@ const HELPERS: Scope = {
   $lod: (t: Nd, p: Nd, level: Nd) => at(t, p).level(level),
   $grad: (t: Nd, p: Nd, x: Nd, y: Nd) => at(t, p).grad(x, y),
   $fetch: (t: Nd, p: Nd, level: Nd) => (isArray(t) ? t.load(p.xy).depth(p.z) : t.load(p)).level(level),
+  ...Object.fromEntries(['float', 'int', 'vec2', 'vec3', 'vec4'].map((type) => [`list_${type}`, (n: Nd) => (TSL as Nd).array(type, n.value ?? n).toVar()])),
   $const: (type: string, value: Nd) => (maker(type) ? maker(type)(value) : value),
   $prop: (type: string, name: string) => TSL.property(type as never, name),
   $var: (type: string, value?: Nd) => {

@@ -13,92 +13,24 @@ export const triplanarVertexShader = `
   attribute float aBaseHumidity;  // Per-vertex base humidity from biome + water proximity
   attribute float aTreeHumidityBoost;  // Per-vertex humidity boost from Sacred Grove trees
 
-  uniform vec2 uWindDirXZ;
-  uniform float uNormalStrength;
-  uniform float uTime;
-
   varying vec4 vWa;
   varying vec4 vWb;
   varying vec4 vWc;
   varying vec4 vWd;
-  varying float vWetness;
-  varying float vMossiness;
-  varying float vCavity;
+  varying vec4 vSoil; // wetness, moss, cavity, humidity (biome and water, plus Sacred Grove trees)
   varying vec3 vWorldPosition;
   varying vec3 vWorldNormal;
-  varying float vDominantChannel;
-  varying float vDominantWeight;
   varying vec3 vLightColor;  // Pass GI light to fragment shader
-  varying float vBaseHumidity;  // Pass base humidity to fragment shader
-  varying float vTreeHumidityBoost;  // Pass tree boost to fragment shader
-
-  vec2 safeNormalize2(vec2 v) {
-    float len = length(v);
-    if (len < 0.0001) return vec2(1.0, 0.0);
-    return v / len;
-  }
-
-  // === PHASE 2: Optimized procedural noise for vertex normals ===
-  // Single hash - extremely cheap
-  float hash31(vec3 p) {
-    p = fract(p * 0.1031);
-    p += dot(p, p.yzx + 33.33);
-    return fract((p.x + p.y) * p.z);
-  }
-
-  // Cheap pseudo-random based on position (no loops, no texture lookups)
-  float cheapNoise(vec3 p) {
-    vec3 i = floor(p);
-    vec3 f = fract(p);
-    f = f * f * (3.0 - 2.0 * f); // Smoothstep
-    // Just 4 hash samples instead of 8 - interpolate XZ, use Y directly
-    float a = hash31(i);
-    float b = hash31(i + vec3(1.0, 0.0, 0.0));
-    float c = hash31(i + vec3(0.0, 0.0, 1.0));
-    float d = hash31(i + vec3(1.0, 0.0, 1.0));
-    float xz = mix(mix(a, b, f.x), mix(c, d, f.x), f.z);
-    // Blend with Y-offset sample for 3D variation
-    float yOff = hash31(i + vec3(0.0, 1.0, 0.0));
-    return mix(xz, yOff, f.y * 0.5);
-  }
-
-  // normalize() of a zero vector is undefined (NaN on most GPUs).
-  vec3 safeNormalize3(vec3 v, vec3 fallback) {
-    float len = length(v);
-    return len > 1e-5 ? v / len : fallback;
-  }
 
   void main() {
     vWa = aMatWeightsA;
     vWb = aMatWeightsB;
     vWc = aMatWeightsC;
     vWd = aMatWeightsD;
-    vWetness = aVoxelWetness;
-    vMossiness = aVoxelMossiness;
-    vCavity = aVoxelCavity;
+    vSoil = vec4(aVoxelWetness, aVoxelMossiness, aVoxelCavity, aBaseHumidity + aTreeHumidityBoost);
     vLightColor = aLightColor;  // Pass GI light to fragment
-    vBaseHumidity = aBaseHumidity;  // Pass base humidity to fragment
-    vTreeHumidityBoost = aTreeHumidityBoost;  // Pass tree boost to fragment
     vWorldPosition = (modelMatrix * vec4(position, 1.0)).xyz;
     vWorldNormal = normalize(mat3(modelMatrix) * normal);
-    float wMax = vWa.x; float ch = 0.0;
-    if (vWa.y > wMax) { wMax = vWa.y; ch = 1.0; }
-    if (vWa.z > wMax) { wMax = vWa.z; ch = 2.0; }
-    if (vWa.w > wMax) { wMax = vWa.w; ch = 3.0; }
-    if (vWb.x > wMax) { wMax = vWb.x; ch = 4.0; }
-    if (vWb.y > wMax) { wMax = vWb.y; ch = 5.0; }
-    if (vWb.z > wMax) { wMax = vWb.z; ch = 6.0; }
-    if (vWb.w > wMax) { wMax = vWb.w; ch = 7.0; }
-    if (vWc.x > wMax) { wMax = vWc.x; ch = 8.0; }
-    if (vWc.y > wMax) { wMax = vWc.y; ch = 9.0; }
-    if (vWc.z > wMax) { wMax = vWc.z; ch = 10.0; }
-    if (vWc.w > wMax) { wMax = vWc.w; ch = 11.0; }
-    if (vWd.x > wMax) { wMax = vWd.x; ch = 12.0; }
-    if (vWd.y > wMax) { wMax = vWd.y; ch = 13.0; }
-    if (vWd.z > wMax) { wMax = vWd.z; ch = 14.0; }
-    if (vWd.w > wMax) { wMax = vWd.w; ch = 15.0; }
-    vDominantChannel = ch;
-    vDominantWeight = wMax;
     csm_Position = position;
     csm_Normal = normal; // surface detail comes from the scanned normal maps
   }
@@ -170,16 +102,10 @@ export const triplanarFragmentShader = `
   varying vec4 vWb;
   varying vec4 vWc;
   varying vec4 vWd;
-  varying float vWetness;
-  varying float vMossiness;
-  varying float vCavity;
+  varying vec4 vSoil; // wetness, moss, cavity, humidity
   varying vec3 vWorldPosition;
   varying vec3 vWorldNormal;
-  varying float vDominantChannel;
-  varying float vDominantWeight;
   varying vec3 vLightColor;  // GI light interpolated from vertices
-  varying float vBaseHumidity;  // Base humidity from biome + water proximity
-  varying float vTreeHumidityBoost;  // Humidity boost from Sacred Grove trees
 
   vec3 safeNormalize(vec3 v) {
       float len = length(v);
@@ -297,7 +223,7 @@ export const triplanarFragmentShader = `
 
     // === HUMIDITY FIELD SYSTEM ===
     // Two-layer humidity: base (biome+water) + tree boost (Sacred Grove), baked per vertex.
-    float totalHumidity = clamp(vBaseHumidity + vTreeHumidityBoost, 0.0, 1.0);
+    float totalHumidity = clamp(vSoil.w, 0.0, 1.0);
     // Only lush up soil that already exists here (adding grass weight unconditionally
     // tinted pure sand, snow and cave rock near water green).
     // Smooth gate: a hard step() here drew a saw-tooth grass edge along the
@@ -417,7 +343,7 @@ export const triplanarFragmentShader = `
     N = Nm;
 
     // === MOSS (simulation mossiness + mossy stone) ===
-    float mossMatWeight = vWc.y; float effectiveMoss = max(vMossiness, mossMatWeight);
+    float mossMatWeight = vWc.y; float effectiveMoss = max(vSoil.y, mossMatWeight);
     if (uMossEnabled > 0.5 && effectiveMoss > 0.001 && c0 != 9) {
       float organicNoise = texture(uNoiseTexture, P * 0.35).r;
       float threshold = 1.0 - effectiveMoss;
@@ -436,14 +362,14 @@ export const triplanarFragmentShader = `
     // Rain wets open ground (sky-lit per the baked GI), not cave floors.
     float skyOpenWet = smoothstep(0.35, 0.8, dot(vLightColor, vec3(0.3333)));
     float rainWetness = uRain * 0.7 * wettabilityFactor * skyOpenWet;
-    float combinedWetness = max(max(vWetness, humidityWetness), rainWetness);
+    float combinedWetness = max(max(vSoil.x, humidityWetness), rainWetness);
     // Water pools in low texels: wet darkening follows the height map.
     float wetMask = combinedWetness * mix(1.0, 1.4 - albedoH.a, 0.6);
     if (uWetnessEnabled > 0.5) col = mix(col, col * 0.5, clamp(wetMask, 0.0, 1.0) * 0.9);
     col *= (1.0 + macro * 0.06); accRoughness += macro * 0.05;
 
 
-    float cav = clamp(vCavity, 0.0, 1.0) * clamp(uCavityStrength, 0.0, 2.0);
+    float cav = clamp(vSoil.z, 0.0, 1.0) * clamp(uCavityStrength, 0.0, 2.0);
     col *= mix(1.0, 0.65, cav); accRoughness = mix(accRoughness, 1.0, cav * 0.25);
 
     // Apply terrain saturation boost (in-shader, not post-processing)
@@ -469,13 +395,13 @@ export const triplanarFragmentShader = `
     vec3 giLamp = max(giLight - vec3(min(giLight.r, min(giLight.g, giLight.b))), vec3(0.0)) * col * 0.5 * (1.0 - giSky);
 
     col = clamp(col, 0.0, 5.0); col += glow;
-    if (!lowDetail && vWetness > 0.05 && vWorldPosition.y < uWaterLevel && uSunDirection.y > 0.0) {
+    if (!lowDetail && vSoil.x > 0.05 && vWorldPosition.y < uWaterLevel && uSunDirection.y > 0.0) {
         float waterDepth = uWaterLevel - vWorldPosition.y;
         // Fade in with real depth: ground a few cm under sea level is usually dry
         // (no water sheet there), and full caustics drew a white shimmer on it.
         float depthMask = (1.0 - smoothstep(0.0, 16.0, waterDepth)) * smoothstep(0.35, 0.9, waterDepth);
         float normalMask = clamp(dot(N, uSunDirection), 0.0, 1.0);
-        float openMask = 1.0 - smoothstep(0.0, 0.3, vCavity);
+        float openMask = 1.0 - smoothstep(0.0, 0.3, vSoil.z);
         float floorMask = smoothstep(0.25, 0.65, N.y);
         if (depthMask > 0.01 && normalMask > 0.01 && openMask > 0.01 && floorMask > 0.01) {
              vec3 caus = getRealisticCaustics(vWorldPosition, uSunDirection, uTime);
@@ -489,7 +415,7 @@ export const triplanarFragmentShader = `
     csm_Emissive = glow + keeperGlow + giLamp;
     // Apply combined wetness (simulation + humidity) to roughness - wet surfaces are shinier
     if (uWetnessEnabled > 0.5) {
-      float roughnessWetness = max(max(vWetness, totalHumidity * wettabilityFactor * 0.7), uRain * 0.7 * wettabilityFactor * smoothstep(0.35, 0.8, dot(vLightColor, vec3(0.3333))));
+      float roughnessWetness = max(max(vSoil.x, totalHumidity * wettabilityFactor * 0.7), uRain * 0.7 * wettabilityFactor * smoothstep(0.35, 0.8, dot(vLightColor, vec3(0.3333))));
       // Damp soil, not a mirror: at 0.2 wet ground below sea level caught the
       // sun as a white glare patch.
       accRoughness = mix(accRoughness, 0.45, roughnessWetness * 0.8);
