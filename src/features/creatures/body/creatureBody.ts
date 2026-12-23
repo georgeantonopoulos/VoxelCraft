@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { gpuEngine } from '@core/gpu/gpu';
 import { litMaterial } from '@core/render/materials';
 import { readCreature, type CreatureFile } from './creatureFile';
 import { writeBones, type Pose, type Stand } from './pose';
@@ -7,7 +8,8 @@ import { writeBones, type Pose, type Stand } from './pose';
  * Draws every animal of one kind in one call. Bones come from a texture (one
  * row per animal, world space), and a coat is grown by drawing the skin again a
  * little further out each time (shells), keeping only where a hair stands. The
- * nearer the animal, the more layers; far ones have the skin alone.
+ * nearer the animal, the more layers; far ones have the skin alone. A first,
+ * unlit pass finds which hairs are seen, so only those are ever lit.
  */
 
 export interface CreatureLook {
@@ -107,7 +109,9 @@ const FRAGMENT = /* glsl */ `
       if (layer > 0.0) {
         // A hair: round, thinner toward its tip.
         float thick = 0.62 * (1.0 - 0.75 * layer / tall);
-        if (vCoat.x < 0.0008 || layer > tall || dot(off, off) > thick * thick) discard;
+        #ifndef FOUND
+          if (vCoat.x < 0.0008 || layer > tall || dot(off, off) > thick * thick) discard;
+        #endif
       }
       float furry = clamp(vCoat.x * 400.0, 0.0, 1.0);
       // Locks: hair hangs together in tufts, each a little lighter or darker.
@@ -161,14 +165,22 @@ export class CreatureBody {
 
     const defines: Record<string, string> = {};
     if (coat) defines.COAT = '1'; else defines.CUTOUT = '1';
-    const material = litMaterial({
+    const form = {
       baseMaterial: THREE.MeshStandardMaterial,
       roughness: look.roughness ?? 0.8, metalness: look.scales ? 0.35 : 0,
       side: look.cutout ? THREE.DoubleSide : THREE.FrontSide,
-      vertexShader: VERTEX, fragmentShader: FRAGMENT, defines,
+      vertexShader: VERTEX, fragmentShader: FRAGMENT,
       uniforms: { uBones: { value: this.bones }, uRows: { value: capacity }, uColours: { value: colours }, uHair: { value: look.hair ?? 0.0016 }, uRain: uniforms.uRain },
-    });
-    this.mesh = new THREE.Mesh(g, material);
+    };
+    const twice = coat && !!gpuEngine();
+    this.mesh = new THREE.Mesh(g, litMaterial({ ...form, defines: twice ? { ...defines, FOUND: '1' } : defines, ...(twice ? { depthFunc: THREE.EqualDepth, depthWrite: false } : {}) }));
+    if (twice) {
+      const finder = new THREE.Mesh(g, litMaterial({ ...form, defines, colorWrite: false, lights: false }));
+      finder.renderOrder = -1;
+      finder.frustumCulled = false;
+      finder.name = 'coat-finder';
+      this.mesh.add(finder);
+    }
     this.mesh.frustumCulled = false; // its animals stand all around
     this.mesh.castShadow = true;
     this.mesh.receiveShadow = true;
@@ -205,7 +217,11 @@ export class CreatureBody {
     if (i > 0) { this.bones.needsUpdate = true; ones.needsUpdate = true; }
   }
 
-  dispose(): void { this.geometry.dispose(); (this.mesh.material as THREE.Material).dispose(); this.bones.dispose(); }
+  dispose(): void {
+    this.geometry.dispose();
+    for (const m of [this.mesh, ...this.mesh.children as THREE.Mesh[]]) (m.material as THREE.Material).dispose();
+    this.bones.dispose();
+  }
 }
 
 const files = new Map<string, Promise<CreatureFile>>();
