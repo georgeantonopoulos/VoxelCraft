@@ -36,7 +36,7 @@ class SceneBehind {
       const depthTexture = new THREE.DepthTexture(width, height, depth.type);
       depthTexture.format = depth.format;
       this.copy = new THREE.WebGLRenderTarget(width, height, {
-        type: source.texture.type, format: source.texture.format, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter,
+        type: source.texture.type, format: source.texture.format as THREE.PixelFormat, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter,
         depthTexture, stencilBuffer: source.stencilBuffer,
       });
       renderer.initRenderTarget(this.copy);

@@ -134,7 +134,7 @@ export const FarLand: React.FC<{ seed?: number; worldType: WorldType }> = ({ see
       ground.userData.cost = 'far land';
       ground.renderOrder = DRAW_ORDER.farLand;
       group.current?.add(ground);
-      const meshes = [ground];
+      const meshes: THREE.Mesh[] = [ground];
       if (tile.trees.length > 0) {
         const trees = new THREE.Mesh(createFarTreeGeometry(tile.trees), treeMaterials.card);
         trees.customDepthMaterial = treeMaterials.depth;
