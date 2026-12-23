@@ -557,7 +557,7 @@ const App: React.FC = () => {
 
       <KeyboardControls map={keyboardMap}>
         <Canvas
-          shadows={debugShadowsEnabled}
+          shadows={debugShadowsEnabled ? 'basic' : false}
           dpr={resolutionScale}
           gl={{
             antialias: false,

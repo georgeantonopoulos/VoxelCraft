@@ -95,25 +95,27 @@ const SUN_SHADOW_PARS = /* glsl */ `
   bool shadowInside(vec3 c, float m) {
     return all(greaterThan(c, vec3(m, m, 0.0))) && all(lessThan(c, vec3(1.0 - m, 1.0 - m, 1.0)));
   }
+  // The maps are plain depth (App asks for basic shadow maps): the softening is all ours.
+  float sunLit(sampler2D map, vec2 uv, float z) { return step(z, texture2D(map, uv).r); }
   // World-space softness: a sharp contact that widens with distance to the caster.
   float sunCascade(sampler2D map, vec3 c, float texel, float bias, float depthRange, float phi) {
     float inv = 1.0 / (texel * directionalLightShadows[ 0 ].shadowMapSize.x);
     #ifdef SUN_CHEAP
     float few = 0.0;
-    for (int j = 0; j < 3; j++) few += texture2DCompare(map, c.xy + shadowDisk(j, 3, phi) * max(texel * 1.5, 0.03) * inv, c.z + bias);
+    for (int j = 0; j < 3; j++) few += sunLit(map, c.xy + shadowDisk(j, 3, phi) * max(texel * 1.5, 0.03) * inv, c.z + bias);
     return few / 3.0;
     #else
     float blockers = 0.0, sum = 0.0;
     float search = max(0.35, texel * 2.0) * inv;
     for (int j = 0; j < 5; j++) {
-      float d = unpackRGBAToDepth(texture2D(map, c.xy + shadowDisk(j, 5, phi) * search));
+      float d = texture2D(map, c.xy + shadowDisk(j, 5, phi) * search).r;
       if (d < c.z + bias) { blockers += 1.0; sum += d; }
     }
     if (blockers < 0.5) return 1.0;
     float gap = (c.z - sum / blockers) * depthRange; // metres between caster and receiver
     float soft = clamp(gap * 0.022, texel * 1.1, 0.45) * inv;
     float lit = 0.0;
-    for (int j = 0; j < 9; j++) lit += texture2DCompare(map, c.xy + shadowDisk(j, 9, phi) * soft, c.z + bias);
+    for (int j = 0; j < 9; j++) lit += sunLit(map, c.xy + shadowDisk(j, 9, phi) * soft, c.z + bias);
     return lit / 9.0;
     #endif
   }
@@ -128,7 +130,7 @@ const SUN_SHADOW_PARS = /* glsl */ `
     if (shadowInside(c2, 0.01)) {
       float s = 0.0;
       float r = 1.6 / directionalLightShadows[ 2 ].shadowMapSize.x;
-      for (int j = 0; j < 4; j++) s += texture2DCompare(directionalShadowMap[ 2 ], c2.xy + shadowDisk(j, 4, phi) * r, c2.z + directionalLightShadows[ 2 ].shadowBias);
+      for (int j = 0; j < 4; j++) s += sunLit(directionalShadowMap[ 2 ], c2.xy + shadowDisk(j, 4, phi) * r, c2.z + directionalLightShadows[ 2 ].shadowBias);
       vec2 e = abs(c2.xy - 0.5) * 2.0;
       return mix(s * 0.25, 1.0, smoothstep(0.82, 0.98, max(e.x, e.y)));
     }
@@ -150,7 +152,7 @@ const SUN_SHADOW_PARS = /* glsl */ `
       vec2 o = shadowDisk(j, LOOKS, phi);
       // Farther samples only count casters that rise above a slanted cone.
       float rise = length(o) * 1.2 / 300.0;
-      open += texture2DCompare(directionalShadowMap[ 3 ], c.xy + o * 3.4 * inv, c.z - rise - 0.0009);
+      open += sunLit(directionalShadowMap[ 3 ], c.xy + o * 3.4 * inv, c.z - rise - 0.0009);
     }
     vec2 e = abs(c.xy - 0.5) * 2.0;
     float v = mix(open / float(LOOKS), 1.0, smoothstep(0.8, 0.98, max(e.x, e.y)));

@@ -260,7 +260,7 @@ export class SkyRenderer {
   private readonly equirect = halfFloatTarget(512, 256, THREE.RepeatWrapping);
   private readonly noise = new THREE.WebGL3DRenderTarget(NOISE_SIZE, NOISE_SIZE, NOISE_SIZE, { depthBuffer: false });
   private readonly pmrem: THREE.PMREMGenerator;
-  private envTarget: THREE.WebGLRenderTarget | null = null;
+  private envTarget: THREE.WebGLCubeRenderTarget | null = null;
   private readonly scene = new THREE.Scene();
   private readonly camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   private readonly quad: THREE.Mesh;
