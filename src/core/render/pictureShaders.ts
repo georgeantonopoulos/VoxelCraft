@@ -32,7 +32,7 @@ export const AO_FRAGMENT = /* glsl */ `
   ${VIEW_GLSL}
   ${NOISE_GLSL}
   void main() {
-    ivec2 p = ivec2(gl_FragCoord.xy) * 2;
+    ivec2 p = clamp(ivec2(gl_FragCoord.xy) * 2, ivec2(1), ivec2(uSize) - 2); // a rim pixel has no neighbour to read its slope from
     vec3 P = eyeOf(p);
     float open = 1.0;
     if (-P.z < 260.0) {
@@ -54,7 +54,7 @@ export const AO_FRAGMENT = /* glsl */ `
         vec3 flatN = N - side * dot(N, side);
         float ln = max(length(flatN), 1e-4);
         float n = acos(clamp(dot(flatN, V) / ln, -1.0, 1.0)) * (dot(along, flatN) < 0.0 ? -1.0 : 1.0);
-        float low1 = cos(n + 1.5707963), low2 = cos(n - 1.5707963);
+        float low1 = cos(n - 1.5707963), low2 = cos(n + 1.5707963); // 2 is the side along points to
         float h1 = low1, h2 = low2;
         for (int k = 0; k < 4; k++) {
           float f = (float(k) + 0.3 + start * 0.7) / 4.0;

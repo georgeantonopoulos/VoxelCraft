@@ -16,8 +16,6 @@ const scratchForward = new THREE.Vector3();
 export interface GrovePictureProps {
   aoEnabled: boolean;
   aoIntensity: number;
-  /** 'performance' renders AO at half resolution; 'high' runs full-res medium quality. */
-  aoQuality?: 'performance' | 'high';
   bloomEnabled: boolean;
   bloomThreshold: number;
   bloomIntensity: number;
@@ -30,7 +28,6 @@ export interface GrovePictureProps {
   sunDirection?: THREE.Vector3;
   godRays?: boolean;
   godRaysIntensity?: number;
-  antialias?: boolean;
   filmGrain?: number;
   skipPost?: boolean;
 }

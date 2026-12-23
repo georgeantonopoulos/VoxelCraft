@@ -140,13 +140,13 @@ async function measureCost(frames = 40, tries?: CostTries): Promise<Record<strin
     useSettingsStore.setState({ dynamicResolution: wasDynamic });
     return out;
   }
-  const { ao, bloom, godRays, antialias } = settings;
-  const lighter = { 'without ao': { ao: false }, 'with only the grade': { ao: false, bloom: false, godRays: false, antialias: false } };
+  const { ao, bloom, godRays } = settings;
+  const lighter = { 'without ao': { ao: false }, 'with only the grade': { ao: false, bloom: false, godRays: false } };
   for (const [name, off] of Object.entries(lighter)) {
     useSettingsStore.setState(off);
     await new Promise((r) => setTimeout(r, 500));
     out[name] = await run();
-    useSettingsStore.setState({ ao, bloom, godRays, antialias });
+    useSettingsStore.setState({ ao, bloom, godRays });
   }
   await new Promise((r) => setTimeout(r, 500));
   casters.forEach((m) => { m.castShadow = false; });

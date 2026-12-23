@@ -288,9 +288,7 @@ const App: React.FC = () => {
   const setBloomEnabled = useSettingsStore(s => s.setBloom);
   const viewDistance = useSettingsStore(s => s.viewDistance);
   const godRaysEnabled = useSettingsStore(s => s.godRays);
-  const antialiasEnabled = useSettingsStore(s => s.antialias);
   const dynamicResolution = useSettingsStore(s => s.dynamicResolution);
-  const aoQuality = useSettingsStore(s => s.aoQuality);
 
   // Crafting State
   const isCraftingOpen = useCraftingStore(s => s.isOpen);
@@ -300,7 +298,7 @@ const App: React.FC = () => {
   // Debug Local State (Leva managed)
   const [triplanarDetail, setTriplanarDetail] = useState(1.0);
   const [postProcessingEnabled, setPostProcessingEnabled] = useState(true);
-  const [aoIntensity, setAoIntensity] = useState(2.0);
+  const [aoIntensity, setAoIntensity] = useState(1.15);
   const [terrainShaderFogEnabled, setTerrainShaderFogEnabled] = useState(true);
   const [terrainShaderFogStrength, setTerrainShaderFogStrength] = useState(0.8);
   const [terrainThreeFogEnabled, setTerrainThreeFogEnabled] = useState(true);
@@ -661,8 +659,6 @@ const App: React.FC = () => {
             vignetteDarkness={vignetteDarkness}
             sunDirection={sunDirection}
             godRays={godRaysEnabled}
-            antialias={antialiasEnabled}
-            aoQuality={aoQuality}
             skipPost={skipPost || !postProcessingEnabled}
           />
 

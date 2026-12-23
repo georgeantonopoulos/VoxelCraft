@@ -77,8 +77,6 @@ export const SettingsMenu: React.FC<SettingsMenuProps> = ({ onRestartWorld }) =>
   const setAo = useSettingsStore(s => s.setAo);
   const godRays = useSettingsStore(s => s.godRays);
   const setGodRays = useSettingsStore(s => s.setGodRays);
-  const antialias = useSettingsStore(s => s.antialias);
-  const setAntialias = useSettingsStore(s => s.setAntialias);
   const dynamicResolution = useSettingsStore(s => s.dynamicResolution);
   const setDynamicResolution = useSettingsStore(s => s.setDynamicResolution);
 
@@ -175,7 +173,6 @@ export const SettingsMenu: React.FC<SettingsMenuProps> = ({ onRestartWorld }) =>
               ['Bloom', bloom, setBloom],
               ['Sun shafts', godRays, setGodRays],
               ['Ambient occlusion', ao, setAo],
-              ['Anti-aliasing', antialias, setAntialias],
               ['Dynamic resolution', dynamicResolution, setDynamicResolution],
             ] as Array<[string, boolean, (v: boolean) => void]>).map(([label, value, setter]) => (
               <button
