@@ -211,7 +211,7 @@ const toTsl = (code: string, inline: Set<string>): { js: string; functions: stri
     if (inline.has(f.name)) f.layout = false;
     f.plain = hasStruct(f);
   }
-  const js = (new Encoder().emit(ast) as string).replace(/^import .*$/gm, '').replace(/^\/\/ Three.*$/gm, '').replace(/\bexport const\b/g, 'const')
+  const js = (new Encoder().emit(ast) as string).replace(/\.remainder\(/g, '.mod(').replace(/^import .*$/gm, '').replace(/^\/\/ Three.*$/gm, '').replace(/\bexport const\b/g, 'const')
     .replace(/(?<=[\w)\]])( ?)\.?\[ ?\(? ?(\d+) ?\)? ?\]/g, '.element( $2 )') // columns of a matrix
     .replace(/(?<![\w.)])((?:(?<=[(,] ?)- ?)?\d+\.?\d*(?:e-?\d+)?)\.(?=[a-z]+\()/g, 'float( $1 ).');
   const names = (kind: string) => ast.body.filter((s: AstNode) => s[kind]).map((s: AstNode) => s.name as string);
@@ -224,7 +224,14 @@ const isArray = (t: Nd): boolean => t.value?.isDataArrayTexture === true || t.va
 const at = (t: Nd, p: Nd): Nd => (isArray(t) ? t.sample(p.xy).depth(TSL.int(p.z.add(0.5))) : t.sample(p));
 const maker = (type: string): Nd => (TSL as Scope)[type];
 
+/** GLSL lists a matrix by columns; three reads plain numbers by rows. */
+const matrix = (size: number) => (...parts: Nd[]): Nd => {
+  const byColumns = parts.length === size * size && parts.every((v) => typeof v === 'number');
+  return maker(`mat${size}`)(...(byColumns ? parts.map((_, i) => parts[(i % size) * size + Math.floor(i / size)]) : parts));
+};
+
 const HELPERS: Scope = {
+  mat2: matrix(2), mat3: matrix(3), mat4: matrix(4),
   $tex: (t: Nd, p: Nd, bias?: Nd) => (bias === undefined ? at(t, p) : at(t, p).bias(bias)),
   $lod: (t: Nd, p: Nd, level: Nd) => at(t, p).level(level),
   $grad: (t: Nd, p: Nd, x: Nd, y: Nd) => at(t, p).grad(x, y),

@@ -1,0 +1,270 @@
+/**
+ * The passes that turn the drawn scene into the picture on screen (`picture.ts`).
+ * Every map has its first row on top; `vUv` runs the same way.
+ */
+
+/** Position in front of the eye from depth. `uLens`: near, far, tan of half the view (x, y). */
+const VIEW_GLSL = /* glsl */ `
+  uniform sampler2D uDepth;
+  uniform vec4 uLens;
+  uniform vec2 uSize; // of the drawn scene, in pixels
+  float viewZ(float d) { return uLens.x * uLens.y / (uLens.y - d * (uLens.y - uLens.x)); }
+  vec3 eyeAt(vec2 px, float z) {
+    vec2 ndc = px / uSize * 2.0 - 1.0;
+    return vec3(ndc.x * uLens.z * z, -ndc.y * uLens.w * z, -z);
+  }
+  vec3 eyeOf(ivec2 p) {
+    ivec2 q = clamp(p, ivec2(0), ivec2(uSize) - 1);
+    return eyeAt(vec2(q) + 0.5, viewZ(texelFetch(uDepth, q, 0).r));
+  }
+`;
+
+const NOISE_GLSL = /* glsl */ `
+  uniform float uFrame;
+  // Even noise across neighbours and across frames: the build-up over time averages it out.
+  float grainAt(vec2 p) { return fract(52.9829189 * fract(dot(p + 5.588238 * uFrame, vec2(0.06711056, 0.00583715)))); }
+`;
+
+/** Half size: how much of the sky each point is cut off from by what stands near it (ground-truth ambient occlusion). */
+export const AO_FRAGMENT = /* glsl */ `
+  varying vec2 vUv;
+  uniform float uRadius;
+  ${VIEW_GLSL}
+  ${NOISE_GLSL}
+  void main() {
+    ivec2 p = ivec2(gl_FragCoord.xy) * 2;
+    vec3 P = eyeOf(p);
+    float open = 1.0;
+    if (-P.z < 260.0) {
+      vec3 l = eyeOf(p - ivec2(1, 0)), r = eyeOf(p + ivec2(1, 0)), u = eyeOf(p - ivec2(0, 1)), d = eyeOf(p + ivec2(0, 1));
+      vec3 dx = abs(l.z - P.z) < abs(r.z - P.z) ? P - l : r - P;
+      vec3 dy = abs(d.z - P.z) < abs(u.z - P.z) ? P - d : u - P;
+      vec3 N = normalize(cross(dx, dy));
+      vec3 V = normalize(-P);
+      float reach = uRadius * (1.0 + -P.z * 0.02);
+      float px = clamp(reach / (-P.z * uLens.w) * uSize.y * 0.5, 3.0, 140.0);
+      float turn = grainAt(gl_FragCoord.xy), start = grainAt(gl_FragCoord.yx + 17.0);
+      float sum = 0.0;
+      for (int s = 0; s < 2; s++) {
+        float phi = (float(s) + turn) * 1.5707963;
+        vec2 dir = vec2(cos(phi), sin(phi));
+        vec3 T = vec3(dir.x, dir.y, 0.0);
+        vec3 along = normalize(T - V * dot(T, V));
+        vec3 side = normalize(cross(along, V));
+        vec3 flatN = N - side * dot(N, side);
+        float ln = max(length(flatN), 1e-4);
+        float n = acos(clamp(dot(flatN, V) / ln, -1.0, 1.0)) * (dot(along, flatN) < 0.0 ? -1.0 : 1.0);
+        float low1 = cos(n + 1.5707963), low2 = cos(n - 1.5707963);
+        float h1 = low1, h2 = low2;
+        for (int k = 0; k < 4; k++) {
+          float f = (float(k) + 0.3 + start * 0.7) / 4.0;
+          vec2 o = vec2(dir.x, -dir.y) * (px * f * f + 1.0);
+          vec3 a = eyeOf(p + ivec2(o)) - P, b = eyeOf(p - ivec2(o)) - P;
+          float la = length(a), lb = length(b);
+          h2 = max(h2, mix(low2, dot(a, V) / max(la, 1e-4), clamp(1.0 - la * la / (reach * reach), 0.0, 1.0)));
+          h1 = max(h1, mix(low1, dot(b, V) / max(lb, 1e-4), clamp(1.0 - lb * lb / (reach * reach), 0.0, 1.0)));
+        }
+        float a1 = -acos(clamp(h1, -1.0, 1.0)), a2 = acos(clamp(h2, -1.0, 1.0));
+        sum += ln * 0.25 * ((cos(n) + 2.0 * a1 * sin(n) - cos(2.0 * a1 - n)) + (cos(n) + 2.0 * a2 * sin(n) - cos(2.0 * a2 - n)));
+      }
+      open = clamp(sum * 0.5, 0.0, 1.0);
+    }
+    gl_FragColor = vec4(open, -P.z, 0.0, 1.0);
+  }
+`;
+
+/** Scene x openness, plus sun shafts; bad pixels removed. */
+export const LIGHT_FRAGMENT = /* glsl */ `
+  varying vec2 vUv;
+  uniform sampler2D uScene;
+  uniform sampler2D uAo;
+  uniform float uAoPower;
+  uniform vec2 uSunUv;
+  uniform float uShafts;
+  uniform vec3 uShaftColor;
+  ${VIEW_GLSL}
+  ${NOISE_GLSL}
+  vec3 clean(vec3 c) {
+    // Fails for NaN too.
+    return c.r >= 0.0 && c.g >= 0.0 && c.b >= 0.0 ? min(c, vec3(20000.0)) : vec3(0.0);
+  }
+  void main() {
+    ivec2 p = ivec2(gl_FragCoord.xy);
+    vec3 c = clean(texelFetch(uScene, p, 0).rgb);
+    float z = viewZ(texelFetch(uDepth, p, 0).r);
+    #ifdef AO
+      vec2 at = (gl_FragCoord.xy - 1.0) * 0.5;
+      ivec2 base = ivec2(floor(at));
+      ivec2 most = ivec2(uSize) / 2 - 1;
+      float sum = 0.0, w = 0.0;
+      for (int i = 0; i < 9; i++) {
+        vec2 q = texelFetch(uAo, clamp(base + ivec2(i % 3 - 1, i / 3 - 1), ivec2(0), most), 0).rg;
+        float k = 1.0 / (0.02 + abs(q.y - z) / z);
+        sum += q.x * k; w += k;
+      }
+      c *= pow(sum / w, uAoPower);
+    #endif
+    #ifdef SHAFTS
+      if (uShafts > 0.001) {
+        float aspect = uSize.x / uSize.y;
+        vec2 delta = uSunUv - vUv, stepv = delta * (0.85 / 16.0);
+        vec2 q = vUv + stepv * grainAt(gl_FragCoord.xy);
+        float acc = 0.0, weight = 1.0;
+        for (int i = 0; i < 16; i++) {
+          ivec2 t = ivec2(clamp(q, vec2(0.0), vec2(0.9999)) * uSize);
+          float sky = step(0.99999, texelFetch(uDepth, t, 0).r);
+          acc += sky * 0.45 * exp(-length((q - uSunUv) * vec2(aspect, 1.0)) * 7.0) * weight;
+          weight *= 0.935;
+          q += stepv;
+        }
+        c += uShaftColor * (acc / 16.0 * exp(-length(delta * vec2(aspect, 1.0)) * 1.1) * uShafts);
+      }
+    #endif
+    gl_FragColor = vec4(c, 1.0);
+  }
+`;
+
+/**
+ * Builds the full-size picture over time. Each frame the scene is drawn a
+ * fraction of a pixel aside; this lays the new samples over what was there,
+ * found again through depth and the camera's move.
+ */
+export const BUILD_FRAGMENT = /* glsl */ `
+  varying vec2 vUv;
+  uniform sampler2D uNow;
+  uniform sampler2D uLast;
+  uniform sampler2D uDepth;
+  uniform vec2 uSize;     // drawn scene
+  uniform vec2 uOut;      // picture
+  uniform vec2 uJitter;   // how far aside this frame was drawn, in scene pixels
+  uniform mat4 uBack;     // from this frame's screen to the last one's
+  uniform float uStart;   // 1: nothing to build on
+
+  // Bright pixels count less, or one glint would flicker over its neighbours.
+  vec3 squeeze(vec3 c) { return c / (1.0 + max(c.r, max(c.g, c.b))); }
+  vec3 release(vec3 c) { return c / max(1.0 - max(c.r, max(c.g, c.b)), 1e-4); }
+  vec3 toYCoCg(vec3 c) { return vec3(dot(c, vec3(0.25, 0.5, 0.25)), (c.r - c.b) * 0.5, dot(c, vec3(-0.25, 0.5, -0.25))); }
+  vec3 fromYCoCg(vec3 c) { return vec3(c.x + c.y - c.z, c.x + c.z, c.x - c.y - c.z); }
+
+  void main() {
+    vec2 at = vUv * uSize;            // this pixel on the drawn scene
+    ivec2 mid = ivec2(floor(at + uJitter));
+    ivec2 most = ivec2(uSize) - 1;
+    vec3 sum = vec3(0.0), mean = vec3(0.0), square = vec3(0.0);
+    float w = 0.0, best = 0.0, near = 1.0;
+    ivec2 front = mid;
+    for (int i = 0; i < 9; i++) {
+      ivec2 q = clamp(mid + ivec2(i % 3 - 1, i / 3 - 1), ivec2(0), most);
+      vec3 c = toYCoCg(squeeze(texelFetch(uNow, q, 0).rgb));
+      vec2 d = vec2(q) + 0.5 - uJitter - at;
+      float k = exp(-dot(d, d) * 2.3);
+      sum += c * k; w += k; best = max(best, k);
+      mean += c; square += c * c;
+      float z = texelFetch(uDepth, q, 0).r;
+      if (z < near) { near = z; front = q; }
+    }
+    vec3 now = sum / w;
+    mean /= 9.0;
+    vec3 spread = sqrt(max(square / 9.0 - mean * mean, vec3(0.0)));
+
+    vec4 back = uBack * vec4(vUv.x * 2.0 - 1.0, 1.0 - vUv.y * 2.0, near, 1.0);
+    vec2 uv = back.xy / back.w * vec2(0.5, -0.5) + 0.5;
+    float moved = length((uv - vUv) * uOut);
+    vec3 result = now;
+    float trust = 0.0;
+    if (uStart < 0.5 && back.w > 0.0 && uv.x > 0.0 && uv.x < 1.0 && uv.y > 0.0 && uv.y < 1.0) {
+      // Sharp read (Catmull-Rom in five taps): a soft one would melt a little more each frame.
+      vec2 pos = uv * uOut, c1 = floor(pos - 0.5) + 0.5, f = pos - c1;
+      vec2 w0 = f * (-0.5 + f * (1.0 - 0.5 * f)), w1 = 1.0 + f * f * (-2.5 + 1.5 * f);
+      vec2 w2 = f * (0.5 + f * (2.0 - 1.5 * f)), w3 = f * f * (-0.5 + 0.5 * f), w12 = w1 + w2;
+      vec2 t0 = (c1 - 1.0) / uOut, t3 = (c1 + 2.0) / uOut, t12 = (c1 + w2 / w12) / uOut;
+      vec4 h = textureLod(uLast, vec2(t12.x, t0.y), 0.0) * (w12.x * w0.y) + textureLod(uLast, vec2(t0.x, t12.y), 0.0) * (w0.x * w12.y)
+             + textureLod(uLast, t12, 0.0) * (w12.x * w12.y) + textureLod(uLast, vec2(t3.x, t12.y), 0.0) * (w3.x * w12.y)
+             + textureLod(uLast, vec2(t12.x, t3.y), 0.0) * (w12.x * w3.y);
+      float hw = w12.x * w0.y + w0.x * w12.y + w12.x * w12.y + w3.x * w12.y + w12.x * w3.y;
+      trust = clamp(textureLod(uLast, uv, 0.0).a, 0.0, 1.0);
+      vec3 last = toYCoCg(squeeze(max(h.rgb / hw, vec3(0.0))));
+      // What was there must look like something around here now; otherwise it has gone.
+      vec3 box = spread * mix(1.6, 1.0, clamp(moved * 0.1, 0.0, 1.0)) + 0.004;
+      vec3 off = (last - mean) / box;
+      float far = max(abs(off.x), max(abs(off.y), abs(off.z)));
+      if (far > 1.0) last = mean + (last - mean) / far;
+      // New samples weigh by how near this pixel they fell.
+      float share = mix(1.0, mix(0.045, 0.11, clamp(moved * 0.08, 0.0, 1.0)), trust) * mix(0.35, 1.0, best);
+      result = mix(last, now, clamp(share, 0.0, 1.0));
+      trust = min(trust + 0.14, 1.0);
+      if (far > 4.0) trust *= 0.7;
+    }
+    gl_FragColor = vec4(max(release(fromYCoCg(result)), vec3(0.0)), trust);
+  }
+`;
+
+/** Glow, one size down: thirteen soft taps. The first step tames single bright pixels. */
+export const SHRINK_FRAGMENT = /* glsl */ `
+  varying vec2 vUv;
+  uniform sampler2D uFrom;
+  uniform vec2 uTexel; // of the map read
+  vec3 tap(vec2 o) {
+    vec3 c = textureLod(uFrom, vUv + o * uTexel, 0.0).rgb;
+    #ifdef FIRST
+      c /= 1.0 + dot(c, vec3(0.2126, 0.7152, 0.0722)) * 0.06;
+    #endif
+    return c;
+  }
+  void main() {
+    vec3 c = tap(vec2(0.0)) * 0.125;
+    c += (tap(vec2(-1.0, -1.0)) + tap(vec2(1.0, -1.0)) + tap(vec2(-1.0, 1.0)) + tap(vec2(1.0, 1.0))) * 0.125;
+    c += (tap(vec2(-2.0, 0.0)) + tap(vec2(2.0, 0.0)) + tap(vec2(0.0, -2.0)) + tap(vec2(0.0, 2.0))) * 0.0625;
+    c += (tap(vec2(-2.0, -2.0)) + tap(vec2(2.0, -2.0)) + tap(vec2(-2.0, 2.0)) + tap(vec2(2.0, 2.0))) * 0.03125;
+    gl_FragColor = vec4(c, 1.0);
+  }
+`;
+
+/** Glow, one size up: the wider glow under the narrower. */
+export const GROW_FRAGMENT = /* glsl */ `
+  varying vec2 vUv;
+  uniform sampler2D uFrom;  // the smaller map
+  uniform sampler2D uSame;  // this size, on the way down
+  uniform vec2 uTexel;
+  uniform float uWide;
+  void main() {
+    vec3 c = textureLod(uFrom, vUv, 0.0).rgb * 4.0;
+    c += (textureLod(uFrom, vUv + vec2(-uTexel.x, 0.0), 0.0).rgb + textureLod(uFrom, vUv + vec2(uTexel.x, 0.0), 0.0).rgb
+        + textureLod(uFrom, vUv + vec2(0.0, -uTexel.y), 0.0).rgb + textureLod(uFrom, vUv + vec2(0.0, uTexel.y), 0.0).rgb) * 2.0;
+    c += textureLod(uFrom, vUv - uTexel, 0.0).rgb + textureLod(uFrom, vUv + uTexel, 0.0).rgb
+       + textureLod(uFrom, vUv + vec2(uTexel.x, -uTexel.y), 0.0).rgb + textureLod(uFrom, vUv + vec2(-uTexel.x, uTexel.y), 0.0).rgb;
+    gl_FragColor = vec4(mix(textureLod(uSame, vUv, 0.0).rgb, c / 16.0, uWide), 1.0);
+  }
+`;
+
+/** Glow, sharpening, then the grade (`GroveEffects.ts`); writes screen values. */
+export const finishFragment = (grade: string): string => /* glsl */ `
+  varying vec2 vUv;
+  uniform sampler2D uPicture;
+  uniform sampler2D uGlow;
+  uniform float uGlowShare;
+  uniform float uSharpen;
+  uniform float uFringe;
+  uniform vec2 uOut;
+  ${grade}
+  void main() {
+    ivec2 p = ivec2(gl_FragCoord.xy), most = ivec2(uOut) - 1;
+    vec3 c = texelFetch(uPicture, p, 0).rgb;
+    if (uFringe > 0.0) {
+      vec2 o = (vUv - 0.5) * uFringe;
+      c.r = textureLod(uPicture, vUv + o, 0.0).r;
+      c.b = textureLod(uPicture, vUv - o, 0.0).b;
+    }
+    // Sharpen by contrast already there: edges never ring.
+    vec3 a = texelFetch(uPicture, clamp(p + ivec2(0, 1), ivec2(0), most), 0).rgb, b = texelFetch(uPicture, clamp(p - ivec2(0, 1), ivec2(0), most), 0).rgb;
+    vec3 d = texelFetch(uPicture, clamp(p + ivec2(1, 0), ivec2(0), most), 0).rgb, e = texelFetch(uPicture, clamp(p - ivec2(1, 0), ivec2(0), most), 0).rgb;
+    float lo = min(c.g, min(min(a.g, b.g), min(d.g, e.g))), hi = max(c.g, max(max(a.g, b.g), max(d.g, e.g)));
+    float k = -sqrt(clamp(lo / max(hi, 1e-4), 0.0, 1.0)) * 0.19 * uSharpen;
+    c = max((c + (a + b + d + e) * k) / (1.0 + 4.0 * k), vec3(0.0));
+    c = mix(c, textureLod(uGlow, vUv, 0.0).rgb, uGlowShare);
+    vec4 graded;
+    mainImage(vec4(c, 1.0), vUv, graded);
+    vec3 s = graded.rgb;
+    gl_FragColor = vec4(mix(s * 12.92, 1.055 * pow(max(s, vec3(0.0)), vec3(0.41666)) - 0.055, step(vec3(0.0031308), s)), 1.0);
+  }
+`;

@@ -2,7 +2,6 @@ import React from 'react';
 import ReactDOM from 'react-dom/client';
 import '@core/render/shaderPatches'; // before any material compiles
 import { loadGpuEngine } from '@core/gpu/gpu';
-import App from './App';
 import './index.css';
 
 // Suppress specific library warnings that are known to be benign
@@ -26,7 +25,8 @@ const urlParams = new URLSearchParams(window.location.search);
 const enableStrictMode = urlParams.has('strictmode');
 
 const root = ReactDOM.createRoot(rootElement);
-void loadGpuEngine().then(() => root.render(
+// The game's modules load after the renderer is known: some build materials as they load.
+void loadGpuEngine().then(() => import('./App')).then(({ default: App }) => root.render(
   enableStrictMode ? (
     <React.StrictMode>
       <App />

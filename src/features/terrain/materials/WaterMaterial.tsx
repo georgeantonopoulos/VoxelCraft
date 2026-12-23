@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import { shaderMaterial, type UniformMaterial } from '@core/render/materials';
-import { gpuEngine } from '@core/gpu/gpu';
 import React, { useEffect, useMemo } from 'react';
 import { getNoiseTexture } from '@core/memory/sharedResources';
 import { CHUNK_SIZE_XZ, WATER_LEVEL } from '@/constants';
@@ -48,7 +47,7 @@ const createWaterMaterial = (uniforms: Record<string, THREE.IUniform>, far: bool
       ...uniforms,
     },
   });
-  if (!gpuEngine()) material.onBeforeRender = (renderer, _scene, camera) => sceneBehind.capture(renderer, camera);
+  material.onBeforeRender = (renderer, _scene, camera) => sceneBehind.capture(renderer, camera);
   return material;
 };
 

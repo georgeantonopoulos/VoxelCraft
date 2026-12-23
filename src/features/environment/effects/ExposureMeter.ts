@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { FULLSCREEN_VERTEX, shaderMaterial, type UniformMaterial } from '@core/render/materials';
 
 /**
  * Eye adaptation on the GPU: the frame is averaged (log luminance, weighted to
@@ -6,11 +7,6 @@ import * as THREE from 'three';
  * toward the new reading. The grade reads that pixel, so nothing is ever read
  * back to the CPU.
  */
-
-const VERTEX = /* glsl */ `
-  varying vec2 vUv;
-  void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }
-`;
 
 const REDUCE = /* glsl */ `
   varying vec2 vUv;
@@ -37,7 +33,11 @@ const ADAPT = /* glsl */ `
     float sum = 0.0, w = 0.0;
     for (int y = 0; y < 18; y++) for (int x = 0; x < 32; x++) {
       vec2 uv = (vec2(float(x), float(y)) + 0.5) / vec2(32.0, 18.0);
-      vec2 d = (uv - vec2(0.5, 0.42)) * vec2(1.1, 1.3);
+      #ifdef GPU_ENGINE
+        vec2 d = (uv - vec2(0.5, 0.58)) * vec2(1.1, 1.3); // first row on top
+      #else
+        vec2 d = (uv - vec2(0.5, 0.42)) * vec2(1.1, 1.3);
+      #endif
       float k = exp(-dot(d, d) * 3.2);
       sum += texture2D(uMap, uv).r * k; w += k;
     }
@@ -59,9 +59,9 @@ export class ExposureMeter {
   private readonly scene = new THREE.Scene();
   private readonly camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   private readonly quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2));
-  private readonly reduce = new THREE.ShaderMaterial({ vertexShader: VERTEX, fragmentShader: REDUCE, uniforms: { uScene: { value: null } }, depthTest: false, depthWrite: false });
-  private readonly adapt = new THREE.ShaderMaterial({
-    vertexShader: VERTEX, fragmentShader: ADAPT, depthTest: false, depthWrite: false,
+  private readonly reduce = shaderMaterial({ vertexShader: FULLSCREEN_VERTEX, fragmentShader: REDUCE, uniforms: { uScene: { value: null } }, depthTest: false, depthWrite: false });
+  private readonly adapt = shaderMaterial({
+    vertexShader: FULLSCREEN_VERTEX, fragmentShader: ADAPT, depthTest: false, depthWrite: false,
     uniforms: { uMap: { value: this.map.texture }, uLast: { value: null }, uBlendUp: { value: 1 }, uBlendDown: { value: 1 } },
   });
   /** Frames left that take the reading at once (start, teleports, tests). */
@@ -79,7 +79,7 @@ export class ExposureMeter {
 
   update(renderer: THREE.WebGLRenderer, scene: THREE.Texture, dt: number): void {
     const prev = renderer.getRenderTarget();
-    const step = (m: THREE.ShaderMaterial, rt: THREE.WebGLRenderTarget) => {
+    const step = (m: UniformMaterial, rt: THREE.WebGLRenderTarget) => {
       this.quad.material = m;
       renderer.setRenderTarget(rt);
       renderer.render(this.scene, this.camera);

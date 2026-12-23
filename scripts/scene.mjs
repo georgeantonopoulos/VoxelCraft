@@ -104,13 +104,17 @@ const browser = await chromium.launch({
   args: ['--enable-gpu', '--ignore-gpu-blocklist', '--use-angle=metal', '--enable-unsafe-webgpu', '--autoplay-policy=no-user-gesture-required'],
 });
 
+const FREEZE_S = 40;
+
 /** Load one scenario in a fresh page, run the steps, save shots/report/console to outDir. */
 async function runScene(scenario, outDir, steps) {
   await fs.mkdir(outDir, { recursive: true });
   const params = new URLSearchParams({ test: scenario, ...opts.query });
   const url = `${base}/?${params.toString().replace(/=(?=&|$)/g, '')}`;
   const page = await browser.newPage({ viewport: { width: opts.size[0], height: opts.size[1] }, deviceScaleFactor: 1 });
-  const consoleLines = [];
+  // Written as it comes: a run that never finishes still leaves its log.
+  const live = path.join(outDir, 'console.log');
+  const consoleLines = { list: [], push(line) { this.list.push(line); fs.appendFile(live, `${line}\n`).catch(() => {}); } };
   page.on('console', (m) => consoleLines.push(`[${m.type()}] ${m.text()}`));
   page.on('pageerror', (e) => consoleLines.push(`[pageerror] ${e.message}`));
 
@@ -122,13 +126,36 @@ async function runScene(scenario, outDir, steps) {
     result.shots.push(path.relative(ROOT, file));
   };
 
+  // Watchdog: a page whose script never comes back is paused, says where it was, and is closed.
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Debugger.enable');
+  let beat = Date.now(), froze = false;
+  cdp.on('Debugger.paused', ({ callFrames }) => {
+    if (!froze) { cdp.send('Debugger.resume').catch(() => {}); return; }
+    const where = callFrames.slice(0, 60).map((f) => `    ${f.functionName || '(anonymous)'} ${f.url.split('/').pop()}:${f.location.lineNumber + 1}`).join('\n');
+    consoleLines.push(`[error] page frozen for ${FREEZE_S}s at\n${where}`);
+    result.failed = `page frozen for ${FREEZE_S}s (stack in console.log)`;
+    page.close().catch(() => {});
+  });
+  const deadline = Date.now() + (opts.timeout + 90) * 1000 + steps.length * 60000;
+  const watch = setInterval(() => {
+    if (froze) return;
+    if (Date.now() > deadline) { froze = true; result.failed = 'took too long (see console.log)'; page.close().catch(() => {}); return; }
+    if (Date.now() - beat > FREEZE_S * 1000) { froze = true; cdp.send('Debugger.pause').catch(() => {}); return; }
+    page.evaluate(() => 1).then(() => { beat = Date.now(); }, () => {});
+  }, 2000);
+
   try {
     await page.goto(url, { waitUntil: 'domcontentloaded' });
     await page.waitForFunction(() => !!window.__vcTest, null, { timeout: 30000 });
-    result.ready = await page.evaluate((ms) => Promise.race([
+    const crashed = new Promise((_, no) => page.on('pageerror', () => setTimeout(async () => {
+      if (!(await page.evaluate(() => !!document.querySelector('#root')?.childElementCount).catch(() => true))) no(new Error('the game crashed while starting (see console.log)'));
+    }, 500)));
+    crashed.catch(() => {});
+    result.ready = await Promise.race([crashed, page.evaluate((ms) => Promise.race([
       window.__vcTest.ready(),
       new Promise((r) => setTimeout(() => r({ ok: false, failed: `not ready after ${ms / 1000}s`, state: window.__vcTest.state() }), ms)),
-    ]), opts.timeout * 1000);
+    ]), opts.timeout * 1000)]);
     result.renderer = await page.evaluate(() => {
       const three = window.__three?.gl;
       if (three?.isWebGPURenderer) return three.backend.isWebGPUBackend ? 'WebGPU' : 'WebGPURenderer on WebGL 2';
@@ -174,12 +201,13 @@ async function runScene(scenario, outDir, steps) {
     result.state = await page.evaluate(() => window.__vcTest.state());
     result.errors = await page.evaluate(() => window.__vcTest.errors());
   } catch (e) {
-    result.failed = e.message.split('\n')[0];
-    try { await shot('failure'); } catch { /* page gone */ }
+    result.failed ??= e.message.split('\n')[0];
+    try { if (!froze) await shot('failure'); } catch { /* page gone */ }
   }
 
+  clearInterval(watch);
   await fs.writeFile(path.join(outDir, 'report.json'), JSON.stringify(result, null, 2));
-  await fs.writeFile(path.join(outDir, 'console.log'), consoleLines.join('\n'));
+  await fs.writeFile(live, consoleLines.list.join('\n'));
   if (!(opts.headed && opts.keepOpen)) await page.close();
   return result;
 }

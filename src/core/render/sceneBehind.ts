@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { gpuEngine } from '@core/gpu/gpu';
 
 /**
  * A copy of the picture and its depth, taken in the middle of drawing the scene:
@@ -16,10 +17,19 @@ class SceneBehind {
   };
   private copy: THREE.WebGLRenderTarget | null = null;
   private frame = -1;
+  private tick = 0;
+  private pictures: { color: THREE.FramebufferTexture; depth: THREE.DepthTexture } | null = null;
+
+  constructor() {
+    if (gpuEngine()) this.uniforms.uBehindDepth.value = new THREE.DepthTexture(1, 1, THREE.FloatType); // the shader is built for a depth map
+  }
+
+  /** New renderer: the scene is about to be drawn. */
+  nextFrame(): void { this.tick++; }
 
   /** From a see-through mesh's onBeforeRender. Copies on the first call of each render. */
   capture(renderer: THREE.WebGLRenderer, camera: THREE.Camera): void {
-    const frame = renderer.info.render.frame;
+    const frame = gpuEngine() ? this.tick : renderer.info.render.frame;
     if (frame === this.frame) return;
     this.frame = frame;
     const u = this.uniforms;
@@ -31,6 +41,22 @@ class SceneBehind {
     if (!source?.depthTexture || source.samples > 0) { u.uHasBehind.value = 0; return; }
     const { width, height } = source;
     const depth = source.depthTexture;
+    if (gpuEngine()) {
+      if (this.pictures?.color.image.width !== width || this.pictures.color.image.height !== height) {
+        this.pictures?.color.dispose();
+        this.pictures?.depth.dispose();
+        const color = new THREE.FramebufferTexture(width, height), copy = new THREE.DepthTexture(width, height, depth.type as THREE.TextureDataType);
+        color.type = source.texture.type;
+        color.minFilter = color.magFilter = THREE.LinearFilter;
+        this.pictures = { color, depth: copy };
+        u.uBehind.value = color;
+        u.uBehindDepth.value = copy;
+      }
+      renderer.copyFramebufferToTexture(this.pictures.color);
+      renderer.copyFramebufferToTexture(this.pictures.depth as unknown as THREE.FramebufferTexture);
+      u.uHasBehind.value = 1;
+      return;
+    }
     if (!this.copy || this.copy.width !== width || this.copy.height !== height || this.copy.depthTexture?.type !== depth.type || this.copy.depthTexture?.format !== depth.format) {
       this.copy?.dispose();
       const depthTexture = new THREE.DepthTexture(width, height, depth.type);

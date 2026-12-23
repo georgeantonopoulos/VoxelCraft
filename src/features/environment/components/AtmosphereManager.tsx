@@ -341,10 +341,8 @@ export const AtmosphereManager: React.FC<AtmosphereProps> = ({ sunDirection, sun
       airBlock.cascade.fromArray(CASCADES.map((c) => (2 * c.half) / c.size));
     }
     airBlock.eye.set(camera.position.x, camera.position.y, camera.position.z, airBlock.eye.w);
-    if (old) {
-      airBlock.upload(gl);
-      waterWaves.update(gl, t);
-    }
+    if (old) airBlock.upload(gl);
+    waterWaves.update(gl, t);
     w.frame++;
     frameProfiler.end('atmosphere');
   });

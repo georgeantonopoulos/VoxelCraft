@@ -16,7 +16,7 @@ import { ExposureMeter } from "./ExposureMeter";
 // restoration pulse, underwater absorption, vignette and film grain in one pass.
 // ---------------------------------------------------------------------------
 
-const GRADE_FRAGMENT = /* glsl */ `
+export const GRADE_FRAGMENT = /* glsl */ `
 uniform float uExposure;
 uniform float uVitality;
 uniform float uUnderwater;
@@ -61,7 +61,7 @@ float hash12(vec2 p) {
   return fract((p3.x + p3.y) * p3.z);
 }
 
-void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor) {
+void mainImage(in vec4 inputColor, in vec2 uv, out vec4 outputColor) {
 #ifdef NAN_DEBUG
   // ?nandebug: paint NaN/Inf scene pixels magenta to locate the offending material.
   vec3 probe = inputColor.rgb;
@@ -125,6 +125,12 @@ function nanDebugDefines(): Array<[string, string]> {
   return on ? [['NAN_DEBUG', '1']] : [];
 }
 
+export const gradeUniforms = (): Record<GradeUniform | 'uMeter', THREE.Uniform> => ({
+  uExposure: new THREE.Uniform(1), uVitality: new THREE.Uniform(0.3), uUnderwater: new THREE.Uniform(0), uNight: new THREE.Uniform(0),
+  uPulse: new THREE.Uniform(0), uPulseRadius: new THREE.Uniform(0), uVignette: new THREE.Uniform(0.5), uGrain: new THREE.Uniform(0.025),
+  uAspect: new THREE.Uniform(1), uSeed: new THREE.Uniform(0), uMeter: new THREE.Uniform(null),
+});
+
 export class GroveGradeEffect extends Effect {
   readonly meter = new ExposureMeter();
 
@@ -132,19 +138,7 @@ export class GroveGradeEffect extends Effect {
     super('GroveGradeEffect', GRADE_FRAGMENT, {
       blendFunction: BlendFunction.SRC,
       defines: new Map(nanDebugDefines()),
-      uniforms: new Map<string, THREE.Uniform>([
-        ['uExposure', new THREE.Uniform(1.0)],
-        ['uVitality', new THREE.Uniform(0.3)],
-        ['uUnderwater', new THREE.Uniform(0.0)],
-        ['uNight', new THREE.Uniform(0.0)],
-        ['uPulse', new THREE.Uniform(0.0)],
-        ['uPulseRadius', new THREE.Uniform(0.0)],
-        ['uVignette', new THREE.Uniform(0.5)],
-        ['uGrain', new THREE.Uniform(0.025)],
-        ['uAspect', new THREE.Uniform(1.0)],
-        ['uSeed', new THREE.Uniform(0.0)],
-        ["uMeter", new THREE.Uniform(null)],
-      ]),
+      uniforms: new Map(Object.entries(gradeUniforms()) as [string, THREE.Uniform][]),
     });
   }
 

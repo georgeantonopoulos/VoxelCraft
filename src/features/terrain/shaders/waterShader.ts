@@ -114,6 +114,15 @@ export const WATER_FRAGMENT = /* glsl */ `
     }
   #endif
 
+  // Where a point of the view (-1..1, y up) lies on the copied picture.
+  vec2 onPicture(vec2 ndc) {
+    #ifdef GPU_ENGINE
+      return vec2(ndc.x, -ndc.y) * 0.5 + 0.5;
+    #else
+      return ndc * 0.5 + 0.5;
+    #endif
+  }
+
   float viewZ(float d) { return uNearFar.x * uNearFar.y / (uNearFar.y - d * (uNearFar.y - uNearFar.x)); }
 
   vec3 skyIn(vec3 d) {
@@ -131,7 +140,7 @@ export const WATER_FRAGMENT = /* glsl */ `
       len *= 1.27;
       vec4 c = uViewProjection * vec4(from + r * t, 1.0);
       if (c.w < 0.1) break;
-      vec2 uv = c.xy / c.w * 0.5 + 0.5;
+      vec2 uv = onPicture(c.xy / c.w);
       if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) break;
       float behind = c.w - viewZ(textureLod(uBehindDepth, uv, 0.0).r);
       if (behind > 0.0) {
@@ -139,7 +148,7 @@ export const WATER_FRAGMENT = /* glsl */ `
         for (int j = 0; j < 5; j++) {
           float mid = 0.5 * (lo + hi);
           c = uViewProjection * vec4(from + r * mid, 1.0);
-          uv = c.xy / c.w * 0.5 + 0.5;
+          uv = onPicture(c.xy / c.w);
           if (c.w > viewZ(textureLod(uBehindDepth, uv, 0.0).r)) hi = mid; else lo = mid;
         }
         // Passing far behind something near is not a hit.
@@ -238,6 +247,9 @@ export const WATER_FRAGMENT = /* glsl */ `
       float zBed = viewZ(textureLod(uBehindDepth, screen, 0.0).r);
       float thick = max(zBed - zHere, 0.0);
       vec2 bend = (viewMatrix * vec4(N.x, 0.0, N.z, 0.0)).xy * min(thick, 2.5) * 0.42 / max(zHere, 1.0);
+      #ifdef GPU_ENGINE
+        bend.y = -bend.y;
+      #endif
       vec2 uv = clamp(screen + bend, 0.002, 0.998);
       float zBent = viewZ(textureLod(uBehindDepth, uv, 0.0).r);
       if (zBent < zHere) { uv = screen; zBent = zBed; } // something in front of the water: not seen through it

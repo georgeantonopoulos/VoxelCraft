@@ -33,7 +33,7 @@ import { useCraftingStore } from '@state/CraftingStore';
 
 // Environment Features (Refactored)
 import { AtmosphereManager } from '@features/environment/components/AtmosphereManager';
-import { CinematicComposer } from '@features/environment/components/CinematicComposer';
+import { CinematicComposer, GpuPicture } from '@features/environment/components/CinematicComposer';
 import { PerformanceMonitor } from '@features/environment/components/PerformanceMonitor';
 import { CinematicCamera } from '@features/environment/components/CinematicCamera';
 import { AdaptiveResolution } from '@features/environment/components/AdaptiveResolution';
@@ -133,6 +133,9 @@ const SpatialAudioListener: React.FC = () => {
 
 /** Full day/night cycle = 2 * 2PI / speed seconds: 0.0087 gives ~24 min. */
 const SUN_ORBIT_SPEED = 0.0087;
+
+/** The passes after the scene: one set per renderer. */
+const Finish = gpuEngine() ? GpuPicture : CinematicComposer;
 
 const App: React.FC = () => {
   const [gameStarted, setGameStarted] = useState(false);
@@ -653,7 +656,7 @@ const App: React.FC = () => {
             <FirstPersonTools />
           </Suspense>
 
-          <CinematicComposer
+          <Finish
             aoEnabled={aoEnabled}
             aoIntensity={aoIntensity}
             bloomEnabled={bloomEnabled}
@@ -668,7 +671,7 @@ const App: React.FC = () => {
             godRays={godRaysEnabled}
             antialias={antialiasEnabled}
             aoQuality={aoQuality}
-            skipPost={skipPost || !postProcessingEnabled || !!gpuEngine()}
+            skipPost={skipPost || !postProcessingEnabled}
           />
 
           {gameStarted && inputMode === 'mouse' && !isCraftingOpen && !isCarpentryOpen && !isSketchbookOpen && <PointerLockControls onUnlock={handleUnlock} />}
