@@ -6,6 +6,7 @@ import { useFrame } from '@react-three/fiber';
 import { litMaterial, type UniformMaterial } from '@core/render/materials';
 import { getNoiseTexture } from '@core/memory/sharedResources';
 import { sharedUniforms } from './SharedUniforms';
+import { burnUniform } from './burns';
 import { getTerrainTextureArrays } from './pbr/TerrainTextureArrays';
 
 import { triplanarVertexShader as vertexShader, triplanarFragmentShader as fragmentShader } from './TriplanarShader';
@@ -73,6 +74,7 @@ const getSharedTerrainMaterial = () => {
   // Merge with sharedUniforms - these are updated by VoxelTerrain each frame
   const uniforms = {
     ...sharedUniforms,
+    uBurns: burnUniform,
     ...materialUniforms,
   };
 

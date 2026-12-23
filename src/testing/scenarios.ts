@@ -7,6 +7,8 @@ import { chunkDataManager } from '@core/terrain/ChunkDataManager';
 import { terrainRuntime } from '@features/terrain/logic/TerrainRuntime';
 import { CHUNK_SIZE_XZ, WATER_LEVEL } from '@/constants';
 import { useLogStore, type LogData } from '@/state/LogStore';
+import { usePhysicsItemStore } from '@/state/PhysicsItemStore';
+import { ItemType } from '@/types';
 import { lyingQuat, uprightQuat } from '@features/building/logic/pieceFrame';
 import type { WeatherPhase } from '@/state/WeatherStore';
 import type { VcTestApi } from './TestHarness';
@@ -270,6 +272,25 @@ export const SCENARIOS: Record<string, Scenario> = {
     description: 'The usual spawn at night with a torch.',
     time: 23,
     give: ['torch:3'],
+  },
+  fire: {
+    description: 'A campfire two steps ahead at dusk, a torch in hand.',
+    time: 20.2,
+    give: ['torch:3'],
+    spawn: () => searchOut(160, 4, (x, z) => {
+      const h = TerrainService.getHeightAt(x, z);
+      if (h < WATER_LEVEL + 2.5) return null;
+      for (let i = 0; i < 8; i++) if (Math.abs(TerrainService.getHeightAt(x + Math.cos(i * 0.785) * 3, z + Math.sin(i * 0.785) * 3) - h) > 0.35) return null;
+      return { x, z, yaw: openViewYaw(x, z) };
+    }),
+    setup: async (t) => {
+      const { at } = frameAt(t);
+      const c = at(2.0, 0.1), y = t.groundAt(c.x, c.z);
+      usePhysicsItemStore.getState().spawnItem(ItemType.FIRE, [c.x, y + 0.05, c.z], [0, 0, 0]);
+      t.lookAt(c.x, y + 0.25, c.z);
+      t.select(4); // the torch
+      await t.wait(1200);
+    },
   },
   rain: {
     description: 'The usual spawn in steady rain.',

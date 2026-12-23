@@ -1,64 +1,83 @@
-import React, { useMemo, useRef } from 'react';
+import React from 'react';
 import * as THREE from 'three';
-import { useFrame } from '@react-three/fiber';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { litMaterial } from '@core/render/materials';
+import { CORD_SHADER, STICK_SHADER } from '@core/graphics/GroundItemShaders';
+import { cordUniforms, woodUniforms } from '@core/graphics/scans';
+import { ITEM_COLORS, ITEM_DIMENSIONS, createStickGeometry } from '@core/items/ItemGeometry';
 import { TorchFlame } from './TorchFlame';
 
 /**
- * A Keeper's torch: a tapered wooden handle, a head of resin-soaked fibre
- * wrapped under rope bindings, a charred crown whose embers breathe with the
- * flame, and the flame itself anchored on the tip (it used to float beside
- * it whenever the torch tilted). Shared by the held and the placed torch.
- * The handle's bottom is at y = 0; the flame sits at `height`.
+ * A torch: a stick with its bark on, its head rolled in resin-soaked bark and
+ * bound twice with twisted cord, burnt black and glowing where the flame sits.
+ * Shared by the held and the placed torch. The bottom of the handle is at
+ * y = 0; the flame burns from the torn rim of the roll.
  */
 
-const handleMat = new THREE.MeshStandardMaterial({ color: '#5b4632', roughness: 0.95, metalness: 0 });
-const wrapMat = new THREE.MeshStandardMaterial({ color: '#34261a', roughness: 0.98, metalness: 0 });
-const ropeMat = new THREE.MeshStandardMaterial({ color: '#6b5a44', roughness: 0.92, metalness: 0 });
-const emberMat = new THREE.MeshStandardMaterial({
-  color: '#1c130d', roughness: 0.8, emissive: new THREE.Color('#ff6a1f'), emissiveIntensity: 1.2, toneMapped: false,
-});
+export const TORCH_HEAD = 0.15;
 
-export const TORCH_HEAD = 0.13;
+const fract = (v: number) => v - Math.floor(v);
+const rough = (i: number, k: number) => fract(Math.sin(i * 12.9898 + k * 78.233) * 43758.5453);
+/** Noise around the roll that closes on itself. */
+const ragged = (a: number, k: number) => Math.sin(a * 3 + k) * 0.4 + Math.sin(a * 7 + k * 2.3) * 0.35 + Math.sin(a * 13 + k * 4.1) * 0.25;
+
+/** One turn of bark around the head: open ended, a torn rim, its edge standing off a little where the roll ends. */
+const roll = (radius: number, from: number, to: number, k: number): THREE.BufferGeometry => {
+  const around = 40, rings = 9;
+  const g = new THREE.CylinderGeometry(radius, radius, 1, around, rings, true);
+  const p = g.attributes.position as THREE.BufferAttribute;
+  for (let i = 0; i < p.count; i++) {
+    const u = p.getY(i) + 0.5, a = Math.atan2(p.getZ(i), p.getX(i)), turn = fract((a + k) / (Math.PI * 2));
+    const top = to + ragged(a, k) * 0.018, low = from + ragged(a, k + 5) * 0.006;
+    // Drawn in where the cords hold it, flaring at the rim.
+    const bound = Math.exp(-(((u - 0.28) / 0.07) ** 2)) + Math.exp(-(((u - 0.62) / 0.07) ** 2));
+    const r = radius * (1 + ragged(a * 2, k + 2) * 0.03 - bound * 0.05 + Math.max(0, u - 0.8) * (0.5 + ragged(a, k + 8) * 0.5)) + turn * 0.005;
+    p.setXYZ(i, Math.cos(a) * r, low + (top - low) * u, Math.sin(a) * r);
+  }
+  g.computeVertexNormals();
+  return g;
+};
+
+const cord = (radius: number, y: number, turns: number, k: number): THREE.BufferGeometry => {
+  const points = Array.from({ length: turns * 18 + 1 }, (_, i) => {
+    const t = i / (turns * 18), a = t * turns * Math.PI * 2 + k;
+    return new THREE.Vector3(Math.cos(a) * radius, y + t * turns * 0.0095 + (rough(i, k) - 0.5) * 0.0012, Math.sin(a) * radius);
+  });
+  // The loose end hangs down.
+  const last = points[points.length - 1];
+  points.push(new THREE.Vector3(last.x * 1.07, last.y - 0.012, last.z * 1.07 + 0.004), new THREE.Vector3(last.x * 1.1, last.y - 0.045, last.z * 1.05 + 0.007));
+  return new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points), turns * 40, 0.0052, 7, false);
+};
+
+const parts = (() => {
+  let made: { head: THREE.BufferGeometry; cords: THREE.BufferGeometry; bark: THREE.Material; rolled: THREE.Material; fibre: THREE.Material } | null = null;
+  return () => (made ??= {
+    head: mergeGeometries([roll(0.041, 0.012, TORCH_HEAD, 0.4), roll(0.047, 0, TORCH_HEAD - 0.028, 2.7)]),
+    cords: mergeGeometries([cord(0.052, 0.026, 3, 0.3), cord(0.053, 0.072, 3, 2.1)]),
+    bark: litMaterial({
+      baseMaterial: THREE.MeshStandardMaterial, vertexShader: STICK_SHADER.vertex, fragmentShader: STICK_SHADER.fragment,
+      uniforms: woodUniforms({ skin: 'oak', color: '#8d7a62', seed: 5.2, spin: true, zoom: 0.32 }), metalness: 0,
+    }),
+    rolled: litMaterial({
+      baseMaterial: THREE.MeshStandardMaterial, vertexShader: STICK_SHADER.vertex, fragmentShader: STICK_SHADER.fragment, side: THREE.DoubleSide,
+      uniforms: woodUniforms({ skin: 'acacia', color: '#d8c9ab', seed: 2.6, zoom: 0.28, burnt: [0.075, 0.125, 1] }), metalness: 0,
+    }),
+    fibre: litMaterial({
+      baseMaterial: THREE.MeshStandardMaterial, vertexShader: CORD_SHADER.vertex, fragmentShader: CORD_SHADER.fragment,
+      uniforms: cordUniforms(ITEM_COLORS.lashing.leather, 90), metalness: 0,
+    }),
+  });
+})();
 
 export const TorchModel: React.FC<{ length: number; flameScale?: number }> = ({ length, flameScale = 1 }) => {
-  const g = useMemo(() => {
-    const handle = new THREE.CylinderGeometry(0.03, 0.037, length, 10);
-    handle.translate(0, length / 2, 0);
-    const wrap = new THREE.CylinderGeometry(0.05, 0.044, TORCH_HEAD, 12, 3);
-    // Lumpy wrap: nudge rings in and out a little.
-    const pos = wrap.attributes.position as THREE.BufferAttribute;
-    for (let i = 0; i < pos.count; i++) {
-      const a = Math.atan2(pos.getZ(i), pos.getX(i));
-      const k = 1 + 0.08 * Math.sin(a * 5 + pos.getY(i) * 60) ;
-      pos.setX(i, pos.getX(i) * k);
-      pos.setZ(i, pos.getZ(i) * k);
-    }
-    wrap.computeVertexNormals();
-    wrap.translate(0, length + TORCH_HEAD / 2, 0);
-    const rope = [0.2, 0.55, 0.9].map((f) => {
-      const r = new THREE.TorusGeometry(0.052, 0.006, 6, 20);
-      r.rotateX(Math.PI / 2);
-      r.translate(0, length + TORCH_HEAD * f, 0);
-      return r;
-    });
-    const crown = new THREE.CylinderGeometry(0.036, 0.05, 0.03, 12);
-    crown.translate(0, length + TORCH_HEAD + 0.012, 0);
-    return { handle, wrap, rope, crown };
-  }, [length]);
-
-  const t0 = useRef(Math.random() * 10);
-  useFrame((state) => {
-    const t = state.clock.elapsedTime + t0.current;
-    emberMat.emissiveIntensity = 1.0 + 0.35 * Math.sin(t * 9.1) + 0.2 * Math.sin(t * 17.3);
-  });
-
+  const p = parts();
   return (
     <group>
-      <mesh geometry={g.handle} material={handleMat} castShadow receiveShadow />
-      <mesh geometry={g.wrap} material={wrapMat} castShadow receiveShadow />
-      {g.rope.map((r, i) => <mesh key={i} geometry={r} material={ropeMat} />)}
-      <mesh geometry={g.crown} material={emberMat} />
-      <TorchFlame position={[0, length + TORCH_HEAD + 0.02, 0]} scale={flameScale} anchor="base" />
+      <mesh geometry={createStickGeometry(false)} material={p.bark} position={[0, (length + 0.04) / 2, 0]} scale={[0.9, (length + 0.04) / ITEM_DIMENSIONS.stick.height, 0.9]} castShadow receiveShadow />
+      <mesh geometry={p.head} material={p.rolled} position={[0, length - 0.02, 0]} castShadow receiveShadow />
+      <mesh geometry={p.cords} material={p.fibre} position={[0, length - 0.02, 0]} castShadow receiveShadow />
+      <TorchFlame position={[0, length + TORCH_HEAD - 0.06, 0]} scale={flameScale} width={0.19} height={0.36} phase={3.1} />
+      <TorchFlame position={[0.018, length + TORCH_HEAD - 0.07, 0.012]} scale={flameScale} width={0.13} height={0.2} phase={11.7} />
     </group>
   );
 };

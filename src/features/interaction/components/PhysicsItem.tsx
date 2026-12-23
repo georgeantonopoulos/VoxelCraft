@@ -1,5 +1,5 @@
 import React, { useRef, useEffect, Suspense } from 'react';
-import { useFrame, useThree } from '@react-three/fiber';
+import { useFrame } from '@react-three/fiber';
 import { physicsItemBodies } from '@/state/physicsItemBodies';
 import { RigidBody, RapierRigidBody, CapsuleCollider, CuboidCollider, useRapier } from '@react-three/rapier';
 import { PositionalAudio } from '@react-three/drei';
@@ -9,8 +9,10 @@ import { useInventoryStore } from '@state/InventoryStore';
 import { MESH_Y_OFFSET } from '@/constants';
 import { ItemType, ActivePhysicsItem, MaterialType } from '@/types';
 import { terrainRuntime } from '@features/terrain/logic/TerrainRuntime';
-import { getItemMetadata } from '../logic/ItemRegistry';
 import { UniversalTool } from './UniversalTool';
+import { setBurn, updateBurns } from '@core/graphics/burns';
+
+const FIRE_HALF_HEIGHT = 0.2;
 import { emitImpact } from './ImpactFX';
 import { addWaterRipple } from '@core/graphics/waterRipples';
 import { Campfire } from './Campfire';
@@ -58,6 +60,7 @@ export const PhysicsItem: React.FC<PhysicsItemProps> = ({ item }) => {
 
 
   const lastVel = useRef(new THREE.Vector3());
+  const fireSettled = useRef(false);
   // Above the water last frame (null: unknown), to catch the moment it goes in.
   const wasAboveWater = useRef<boolean | null>(null);
 
@@ -68,6 +71,33 @@ export const PhysicsItem: React.FC<PhysicsItemProps> = ({ item }) => {
     physicsItemBodies.set(item.id, get);
     return () => { if (physicsItemBodies.get(item.id) === get) physicsItemBodies.delete(item.id); };
   }, [item.id]);
+
+  // A fire sits where it was made: on its patch of ground, leaning with it. It
+  // used to roll away down slopes. Dig the ground out and it follows.
+  const isFire = item.type === ItemType.FIRE;
+  const fireTimer = useRef(10);
+  useEffect(() => () => { if (isFire) setBurn(item.id, null); }, [isFire, item.id]);
+  useFrame((state, delta) => {
+    if (!isFire || (fireTimer.current += delta) < 0.5) return;
+    fireTimer.current = 0;
+    updateBurns(state.camera.position);
+    const rb = rigidBody.current;
+    if (!rb) return;
+    const t = rb.translation();
+    const hit = world.castRayAndGetNormal(new rapier.Ray({ x: t.x, y: t.y + 0.6, z: t.z }, { x: 0, y: -1, z: 0 }), 12, true, undefined, undefined, undefined, rb,
+      (c) => ['terrain', 'log'].includes((c.parent()?.userData as { type?: string } | undefined)?.type ?? ''));
+    if (!hit) return; // the ground there is not solid yet
+    const y = t.y + 0.6 - hit.timeOfImpact;
+    const up = new THREE.Vector3(hit.normal.x, hit.normal.y, hit.normal.z).lerp(new THREE.Vector3(0, 1, 0), 0.15).normalize();
+    const seat = new THREE.Vector3(t.x, y, t.z).addScaledVector(up, FIRE_HALF_HEIGHT);
+    if (Math.abs(seat.y - t.y) < 0.02 && fireSettled.current) return;
+    fireSettled.current = true;
+    const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), up);
+    rb.setTranslation({ x: t.x, y: seat.y, z: t.z }, true);
+    rb.setRotation(q, true);
+    setBurn(item.id, new THREE.Vector4(t.x, y, t.z, 0.72));
+    updateBurns(state.camera.position);
+  });
 
   // Lifecycle guard (throttled): items used to live forever. Far from the player
   // their chunk collider may unload, so freeze them in place; anything that
@@ -266,7 +296,7 @@ export const PhysicsItem: React.FC<PhysicsItemProps> = ({ item }) => {
       rotation={item.isPlanted ? [0, 0, 0] : undefined}
       linearVelocity={item.velocity as any}
       colliders={false}
-      type={(item.isPlanted || item.isAnchored) ? "fixed" : "dynamic"}
+      type={(item.isPlanted || item.isAnchored || isFire) ? "fixed" : "dynamic"}
       ccd={!(item.isPlanted || item.isAnchored)}
       userData={{ type: item.type, id: item.id }}
       onCollisionEnter={onCollisionEnter}
@@ -293,9 +323,9 @@ export const PhysicsItem: React.FC<PhysicsItemProps> = ({ item }) => {
 
       {item.type === ItemType.FIRE && (
         <>
-          <CuboidCollider args={[0.4, 0.2, 0.4]} />
+          <CuboidCollider args={[0.4, FIRE_HALF_HEIGHT, 0.4]} />
           <Campfire
-            intensity={getItemMetadata(ItemType.FIRE)?.emissiveIntensity || 2.5}
+            intensity={1.15}
             color="#ff9a4a" // amber firelight (the registry's #ff5500 turned grey stone pink)
           />
           <FireSound />

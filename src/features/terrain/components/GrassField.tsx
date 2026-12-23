@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
 import { litMaterial } from '@core/render/materials';
 import { sharedUniforms } from '@core/graphics/SharedUniforms';
+import { BURN_GLSL, burnUniform } from '@core/graphics/burns';
 import { useSettingsStore } from '@state/SettingsStore';
 import { GROUND_ATLAS_GLSL, GroundAtlas, NO_GROUND, groundAtlas } from '../logic/groundAtlas';
 import { getMeadowMap } from '../logic/meadowMap';
@@ -36,6 +37,7 @@ const RINGS: Ring[] = [
 const VERTEX = /* glsl */ `
   ${GROUND_ATLAS_GLSL}
   ${MEADOW_TINT_GLSL}
+  ${BURN_GLSL}
   attribute vec4 aBlade;   // xy place in the patch 0..1, zw random
   attribute vec3 aPatch;   // xz corner of the patch, y quarter turns
   uniform float uTime;
@@ -76,6 +78,7 @@ const VERTEX = /* glsl */ `
     float grow = (1.0 - smoothstep(keep - 0.08, keep, aBlade.z)) * step(0.5, g.w);
     grow *= smoothstep(mix(0.08, 0.6, r.x), mix(0.35, 0.95, r.x), g.y);
     grow *= 1.0 - smoothstep(92.0, 111.0, dist);
+    grow *= 1.0 - burnAt(vec3(xz.x, g.x, xz.y), r.y - 0.5);
     // Too steep to hold turf.
     grow *= smoothstep(0.48, 0.66, up.y + (r.y - 0.5) * 0.16);
 
@@ -247,6 +250,7 @@ const makeMaterial = (ring: Ring) => litMaterial({
     uGround: { value: groundAtlas.texture },
     uMeadowMap: { value: getMeadowMap() },
     uTime: sharedUniforms.uTime,
+    uBurns: burnUniform,
     uRain: sharedUniforms.uRain,
     uPatch: { value: ring.patch },
     uRange: { value: new THREE.Vector2(ring.from, ring.to) },

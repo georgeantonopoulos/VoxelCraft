@@ -116,6 +116,8 @@ export const STICK_SHADER = {
     ${SURFACE_FRAGMENT}
     ${SCAN_UNIFORMS}
     uniform float uWorn;
+    uniform vec3 uBurnt;
+    uniform float uTime;
     uniform vec2 uPith;
     // Each strip of the picture from another place along the board.
     vec2 strip(vec2 m) { return vec2(m.x, m.y + fract(sin(floor(m.x) * 41.3 + vSeed * 3.7) * 143.7) * 2.0); }
@@ -167,6 +169,14 @@ export const STICK_SHADER = {
         float held = uWorn * smoothstep(-0.50, -0.38, vOwn.y) * (1.0 - smoothstep(-0.06, 0.10, vOwn.y));
         col *= mix(1.0, 0.66, held * mix(0.6, 1.0, broad));
         rough = mix(rough, rough * 0.68, held);
+
+        // Burnt: black, cracked into small blocks, grey ash on some of them, fire still in the cracks.
+        float burnt = smoothstep(uBurnt.x, uBurnt.y, vOwn.y + (broad - 0.5) * 0.05 + (fine - 0.5) * 0.03);
+        float block = texture(uNoiseTexture, vOwn * vec3(9.0, 5.0, 9.0) + vSeed).b;
+        col = mix(col, mix(vec3(0.010, 0.009, 0.008), vec3(0.15, 0.145, 0.14), smoothstep(0.60, 0.74, block) * 0.7) * mix(0.7, 1.3, fine), burnt);
+        rough = mix(rough, 0.85, burnt);
+        float glow = burnt * uBurnt.z * (1.0 - smoothstep(0.0, 0.035, abs(block - 0.46))) * smoothstep(0.35, 0.7, broad) * (0.65 + 0.35 * sin(uTime * 2.3 + broad * 30.0));
+        csm_Emissive = vec3(1.0, 0.20, 0.025) * glow * 0.9;
 
         col *= mix(1.0, 0.62, uRain * 0.8);
         csm_DiffuseColor = vec4(col, 1.0);

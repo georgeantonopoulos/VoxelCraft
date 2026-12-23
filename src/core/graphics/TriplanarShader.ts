@@ -1,5 +1,6 @@
 import { GROUND_ATLAS_GLSL } from '@features/terrain/logic/groundAtlas';
 import { MEADOW_TINT_GLSL } from '@features/terrain/shaders/meadowTint';
+import { BURN_GLSL } from './burns';
 
 export const triplanarVertexShader = `
   attribute vec4 aMatWeightsA;
@@ -103,6 +104,7 @@ export const triplanarFragmentShader = `
   varying vec4 vWc;
   varying vec4 vWd;
   varying vec4 vSoil; // wetness, moss, cavity, humidity
+  ${BURN_GLSL}
   varying vec3 vWorldPosition;
   varying vec3 vWorldNormal;
   varying vec3 vLightColor;  // GI light interpolated from vertices
@@ -392,6 +394,12 @@ export const triplanarFragmentShader = `
     }
 
     // Apply voxel-based global illumination
+    if (!lowDetail) {
+      // Black and grey where a fire has burnt.
+      float ember = texture(uNoiseTexture, vWorldPosition * 1.9).r;
+      float burnt = burnAt(vWorldPosition, ember - 0.5);
+      col = mix(col, mix(vec3(0.016, 0.014, 0.012), vec3(0.10, 0.095, 0.09), smoothstep(0.5, 0.75, texture(uNoiseTexture, vWorldPosition * 6.3).g)), burnt * 0.92);
+    }
     vec3 giLight = getGILight();
     float giSky = clamp(dot(giLight, vec3(0.3333)), 0.0, 1.0); // baked sky light: scales indirect light, the sun has real shadows
     // Coloured light baked from lamps and Lumina, beyond what the sky explains.

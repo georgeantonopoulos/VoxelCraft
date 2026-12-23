@@ -83,16 +83,20 @@ export interface WoodLook {
   worn?: number;
   /** Where the heart of the tree lies from the middle of the end face (metres): 0 for round wood, off to a side for boards. */
   pith?: [number, number];
+  /** Burnt from here to there along its length (metres on it), and how much of the char still glows. */
+  burnt?: [number, number, number];
 }
 
 /** For STICK_SHADER. */
-export const woodUniforms = ({ skin, color = null, shade = 1, seed = 0, spin = false, instanced = false, zoom = 1, worn = 0, pith = [0, 0] }: WoodLook): Uniforms => ({
+export const woodUniforms = ({ skin, color = null, shade = 1, seed = 0, spin = false, instanced = false, zoom = 1, worn = 0, pith = [0, 0], burnt = [90, 91, 0] }: WoodLook): Uniforms => ({
   ...skinUniforms(skin, color, zoom, shade),
   uInstancing: { value: instanced },
   uSeed: { value: seed },
   uSpin: { value: spin ? 1 : 0 },
   uWorn: { value: worn },
   uPith: { value: new THREE.Vector2(...pith) },
+  uBurnt: { value: new THREE.Vector3(...burnt) },
+  uTime: sharedUniforms.uTime,
 });
 
 export interface StoneLook { color: string; seed?: number; instanced?: boolean; zoom?: number; /** 0..1: how much moss may sit on its top. */ moss?: number; /** 1: rests in the ground, soil on its foot. */ earthed?: number; /** Its own size, proportions and turn, from the seed. */ vary?: boolean }

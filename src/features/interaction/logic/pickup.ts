@@ -39,7 +39,7 @@ export const weightOf = (item: ItemType | CustomTool): number => {
 const X = new THREE.Vector3(1, 0, 0);
 const Y = new THREE.Vector3(0, 1, 0);
 const fract = (v: number) => v - Math.floor(v);
-const chance = (seed: number, k: number) => fract(Math.sin(seed * k) * 43758.5453);
+const chance = (seed: number, k: number) => fract(Math.sin(seed * k + k) * 43758.5453);
 /** `turnY` of the item shaders: they turn the other way round from three. */
 const turned = (seed: number) => new THREE.Quaternion().setFromAxisAngle(Y, -fract(Math.sin(seed * 12.9898 + 78.233) * 43758.5453) * 6.28318);
 
