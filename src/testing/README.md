@@ -54,8 +54,9 @@ that is already running), `--out dir`, `--timeout seconds`.
 
 ## Scenarios (`src/testing/scenarios.ts`)
 
-meadow, forest, shore, river, hollow, cave, night, rain, carpentry, workbench,
-hut, sky. Each
+meadow, forest, animals, shore, river, hollow, cave, night, rain, carpentry,
+workbench, hut, sky. In `animals`, `__animals([{ who: 'stag' | 'doe' | 'hare' |
+'bird' | 'fish', ahead, right, up, turn, speed, state }])` stands others in view. Each
 one can set the world, seed, time, weather and starting items. It can also
 choose where to stand, using only the world's generation functions (so the
 chunks stream in around that spot), and run a `setup(t)` once the scene is
