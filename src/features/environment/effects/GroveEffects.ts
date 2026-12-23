@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { BlendFunction, Effect, EffectAttribute } from 'postprocessing';
+import { ExposureMeter } from "./ExposureMeter";
 
 /**
  * Custom post-processing effects for The Grove.
@@ -26,6 +27,7 @@ uniform float uVignette;
 uniform float uGrain;
 uniform float uAspect;
 uniform float uSeed;
+uniform highp sampler2D uMeter; // log2 of the average scene luminance (ExposureMeter)
 
 // AgX (Troy Sobotka), polynomial fit by bwrensch — matches three.js AgX.
 const mat3 AGX_IN = mat3(
@@ -65,7 +67,10 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor)
   vec3 probe = inputColor.rgb;
   if (any(isnan(probe)) || any(isinf(probe))) { outputColor = vec4(1.0, 0.0, 1.0, 1.0); return; }
 #endif
-  vec3 c = inputColor.rgb * uExposure;
+  // Eye adaptation: dark places stay darker than bright ones, but readable.
+  float seen = exp2(texture2D(uMeter, vec2(0.5)).r);
+  float adapted = 0.17 / (0.35 * pow(max(seen, 1e-5) / 0.35, 0.78));
+  vec3 c = inputColor.rgb * uExposure * clamp(adapted, 0.12, 14.0);
 
   // Restoration pulse: a Lumina-coloured ring sweeping outward from the centre.
   vec2 centered = (uv - 0.5) * vec2(uAspect, 1.0);
@@ -79,25 +84,23 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor)
   c = mix(c, c * vec3(0.32, 0.72, 0.82) + vec3(0.0, 0.015, 0.025), uUnderwater);
 
   c = agx(c);
-  c = clamp(c, 0.0, 1.0);
+  c = pow(clamp(c, 0.0, 1.0), vec3(1.16)); // film-like contrast on the flat AgX base
 
   // --- Display-space grade ---
   float luma = dot(c, vec3(0.2126, 0.7152, 0.0722));
 
   // A fading world is muted and a little eerie; restoration brings colour back.
-  float sat = mix(0.86, 1.06, uVitality);
+  float sat = mix(1.06, 1.18, uVitality);
   c = mix(vec3(luma), c, sat);
 
   // Split toning: cool shadows, highlights warm up as the world heals.
-  vec3 shadowTint = vec3(0.94, 0.99, 1.07);
-  vec3 highlightTint = mix(vec3(1.0, 1.0, 0.99), vec3(1.07, 1.02, 0.91), uVitality);
+  vec3 shadowTint = vec3(0.98, 1.0, 1.03);
+  vec3 highlightTint = mix(vec3(1.0), vec3(1.03, 1.01, 0.96), uVitality);
   c *= mix(shadowTint, highlightTint, smoothstep(0.08, 0.75, luma));
 
   // Moonlit nights: push low-mids toward blue.
-  c = mix(c, c * vec3(0.84, 0.94, 1.18), uNight * (1.0 - smoothstep(0.15, 0.6, luma)));
+  c = mix(c, c * vec3(0.9, 0.97, 1.12), uNight * (1.0 - smoothstep(0.15, 0.6, luma)));
 
-  // Gentle filmic S-curve.
-  c = mix(c, c * c * (3.0 - 2.0 * c), 0.12);
 
   // Vignette (aspect-correct, soft).
   float vig = 1.0 - uVignette * smoothstep(0.25, 1.05, r * 1.25);
@@ -123,6 +126,8 @@ function nanDebugDefines(): Array<[string, string]> {
 }
 
 export class GroveGradeEffect extends Effect {
+  readonly meter = new ExposureMeter();
+
   constructor() {
     super('GroveGradeEffect', GRADE_FRAGMENT, {
       blendFunction: BlendFunction.SRC,
@@ -138,8 +143,20 @@ export class GroveGradeEffect extends Effect {
         ['uGrain', new THREE.Uniform(0.025)],
         ['uAspect', new THREE.Uniform(1.0)],
         ['uSeed', new THREE.Uniform(0.0)],
+        ["uMeter", new THREE.Uniform(null)],
       ]),
     });
+  }
+
+  /** Called by the composer with the frame about to be graded. */
+  override update(renderer: THREE.WebGLRenderer, inputBuffer: THREE.WebGLRenderTarget, deltaTime = 1 / 60): void {
+    this.meter.update(renderer, inputBuffer.texture, Math.min(deltaTime, 0.1));
+    this.uniforms.get("uMeter")!.value = this.meter.texture;
+  }
+
+  override dispose(): void {
+    this.meter.dispose();
+    super.dispose();
   }
 
   setUniform(name: GradeUniform, value: number): void {

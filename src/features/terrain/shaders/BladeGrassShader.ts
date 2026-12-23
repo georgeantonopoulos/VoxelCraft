@@ -371,19 +371,10 @@ export const BLADE_GRASS_VERTEX = /* glsl */ `
  * - Biome color tinting
  * - Tip brightening
  * - Subsurface scattering approximation
- * - Distance fog
  */
 export const BLADE_GRASS_FRAGMENT = /* glsl */ `
   uniform sampler3D uNoiseTexture;
   uniform vec3 uSunDir;
-  uniform vec3 uFogColor;
-  uniform float uFogNear;
-  uniform float uFogFar;
-  uniform float uHeightFogEnabled;
-  uniform float uHeightFogStrength;
-  uniform float uHeightFogRange;
-  uniform float uHeightFogOffset;
-  uniform float uShaderFogStrength;
   uniform float uGIEnabled;
   uniform vec3 uBaseColor;
   uniform vec3 uTipColor;
@@ -471,27 +462,6 @@ export const BLADE_GRASS_FRAGMENT = /* glsl */ `
     float rim = 1.0 - max(0.0, dot(viewDir, N));
     rim = pow(rim, 3.0) * t;
     col += tipCol * rim * 0.05;
-
-    // === Distance Fog ===
-    float fogDist = length(vWorldPos - cameraPosition);
-    float fogRange = max(uFogFar - uFogNear, 1.0);
-    float density = 3.0 / fogRange;
-    float distFactor = max(0.0, fogDist - uFogNear);
-    float fogAmt = 1.0 - exp(-pow(distFactor * density, 2.0));
-
-    // Height fog
-    if (uHeightFogEnabled > 0.5) {
-      float heightFactor = 1.0 - smoothstep(
-        uHeightFogOffset,
-        uHeightFogOffset + uHeightFogRange,
-        vWorldPos.y
-      );
-      float hDistFactor = smoothstep(5.0, 25.0, fogDist);
-      float heightFog = heightFactor * uHeightFogStrength * hDistFactor;
-      fogAmt = clamp(fogAmt + heightFog, 0.0, 1.0);
-    }
-
-    col = mix(col, uFogColor, fogAmt * uShaderFogStrength);
 
     csm_DiffuseColor = vec4(col, 1.0);
     // Dense grass occludes most sky light near the ground (CSM csm_AO = occlusion

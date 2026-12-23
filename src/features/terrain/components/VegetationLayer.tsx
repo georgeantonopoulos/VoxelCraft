@@ -71,14 +71,6 @@ const VEGETATION_SHADER = {
     varying vec2 vUv;
     varying vec3 vViewDir;
     
-    uniform vec3 uFogColor;
-    uniform float uFogNear;
-    uniform float uFogFar;
-    uniform float uHeightFogEnabled;
-    uniform float uHeightFogStrength;
-    uniform float uHeightFogRange;
-    uniform float uHeightFogOffset;
-    uniform float uShaderFogStrength;
     
     void main() {
        vec3 noiseCoord = vWorldPos * 0.08;
@@ -105,21 +97,6 @@ const VEGETATION_SHADER = {
        float translucency = pow(gradient, 2.0) * 0.15;
        col += vec3(0.8, 1.0, 0.6) * translucency;
   
-        // Sync with Terrain Fog
-        float fogDist = length(vWorldPos - cameraPosition);
-        float fogRange = max(uFogFar - uFogNear, 1.0);
-        float density = 4.0 / fogRange;
-        float distFactor = max(0.0, fogDist - uFogNear);
-        float fogAmt = 1.0 - exp(-pow(distFactor * density, 2.0));
-
-        if (uHeightFogEnabled > 0.5) {
-            float heightFactor = 1.0 - smoothstep(uHeightFogOffset, uHeightFogOffset + uHeightFogRange, vWorldPos.y);
-            float hDistFactor = smoothstep(5.0, 25.0, fogDist);
-            float heightFog = heightFactor * uHeightFogStrength * hDistFactor;
-            fogAmt = clamp(fogAmt + heightFog, 0.0, 1.0);
-        }
-
-        col = mix(col, uFogColor, fogAmt * uShaderFogStrength);
        csm_DiffuseColor = vec4(col, clamp(uOpacity, 0.0, 1.0));
     }
   `
@@ -183,14 +160,6 @@ const getVegetationMaterial = (asset: any) => {
       uWindDir: { value: new THREE.Vector2(0.85, 0.25) },
       uNoiseTexture: { value: getNoiseTexture() },
       uOpacity: { value: 1.0 },
-      uFogColor: sharedUniforms.uFogColor,
-      uFogNear: sharedUniforms.uFogNear,
-      uFogFar: sharedUniforms.uFogFar,
-      uShaderFogStrength: sharedUniforms.uShaderFogStrength,
-      uHeightFogEnabled: sharedUniforms.uHeightFogEnabled,
-      uHeightFogStrength: sharedUniforms.uHeightFogStrength,
-      uHeightFogRange: sharedUniforms.uHeightFogRange,
-      uHeightFogOffset: sharedUniforms.uHeightFogOffset,
     },
     color: asset.color,
     roughness: asset.roughness,

@@ -61,7 +61,6 @@ const getSharedTerrainMaterial = () => {
     uCavityStrength: { value: 1.0 },
     uWindDirXZ: { value: new THREE.Vector2(0.85, 0.25) },
     uNormalStrength: { value: 1.0 },
-    uFogDensity: { value: 0.01 },
     uWaterLevel: { value: 4.5 },
     // Note: GI uniforms (uGIEnabled, uGIIntensity) come from sharedUniforms
     // and are updated via updateSharedUniforms() in VoxelTerrain

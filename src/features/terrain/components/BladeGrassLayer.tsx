@@ -220,15 +220,6 @@ export const BladeGrassLayer: React.FC<BladeGrassLayerProps> = React.memo(({
         // Sun direction for SSS
         uSunDir: sharedUniforms.uSunDir,
 
-        // Fog uniforms
-        uFogColor: sharedUniforms.uFogColor,
-        uFogNear: sharedUniforms.uFogNear,
-        uFogFar: sharedUniforms.uFogFar,
-        uHeightFogEnabled: sharedUniforms.uHeightFogEnabled,
-        uHeightFogStrength: sharedUniforms.uHeightFogStrength,
-        uHeightFogRange: sharedUniforms.uHeightFogRange,
-        uHeightFogOffset: sharedUniforms.uHeightFogOffset,
-        uShaderFogStrength: sharedUniforms.uShaderFogStrength,
 
         // Grass colors (base to tip gradient): moss to dry olive
         uBaseColor: { value: new THREE.Color(0x2f5322) }, // Deep moss at the root

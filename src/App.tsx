@@ -319,16 +319,16 @@ const App: React.FC = () => {
   const [fogFar, setFogFar] = useState(96);
   const [atmosphereHaze, setAtmosphereHaze] = useState(0.25);
   const [atmosphereBrightness, setAtmosphereBrightness] = useState(1.0);
-  const [sunIntensityMul, setSunIntensityMul] = useState(4.6);
+  const [sunIntensityMul, setSunIntensityMul] = useState(1.0);
   const [ambientIntensityMul, setAmbientIntensityMul] = useState(1.0);
-  const [moonIntensityMul, setMoonIntensityMul] = useState(1.7);
+  const [moonIntensityMul, setMoonIntensityMul] = useState(1.0);
   const [exposureSurface, setExposureSurface] = useState(1.0);
-  const [exposureCaveMax, setExposureCaveMax] = useState(1.5);
+  const [exposureCaveMax, setExposureCaveMax] = useState(1.0);
   const [exposureUnderwater, setExposureUnderwater] = useState(0.9);
-  const [bloomIntensity, setBloomIntensity] = useState(0.6);
+  const [bloomIntensity, setBloomIntensity] = useState(0.06);
   // 0.95: only real highlights bloom (sun, Lumina, fire). At 0.4 the whole
   // daylight sky bloomed into a milky veil over the scene.
-  const [bloomThreshold, setBloomThreshold] = useState(0.95);
+  const [bloomThreshold, setBloomThreshold] = useState(0.0);
 
   const [heightFogEnabled, setHeightFogEnabled] = useState(true);
   const [heightFogStrength, setHeightFogStrength] = useState(0.16);
@@ -591,17 +591,9 @@ const App: React.FC = () => {
           <AtmosphereManager
             sunDirection={sunDirection}
             sunIntensityMul={sunIntensityMul}
-            sunShadowBias={sunShadowBias}
-            sunShadowNormalBias={sunShadowNormalBias}
-            sunShadowMapSize={sunShadowMapSize}
-            sunShadowCamSize={sunShadowCamSize}
             ambientIntensityMul={ambientIntensityMul}
             moonIntensityMul={moonIntensityMul}
-            fogNear={fogNear}
-            fogFar={fogFar}
             hazeAmount={atmosphereHaze}
-            brightness={atmosphereBrightness}
-            viewDistance={viewDistance}
             orbitConfig={orbitConfig}
           />
 

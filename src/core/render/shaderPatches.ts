@@ -1,0 +1,194 @@
+import * as THREE from 'three';
+import { AIR_BLOCK_GLSL } from './airBlock';
+
+/**
+ * Engine-wide replacements for three.js shader chunks. Import this module
+ * before any material compiles.
+ *
+ *  - Air: `fog_*` becomes aerial perspective with height falloff, ground mist
+ *    and forward scattering toward the sun, the same for every material.
+ *  - Sun: four shadow maps make one sun. Maps 0-2 are cascades (near to far,
+ *    soft, sharper at contact); map 3 looks straight down and tells how much
+ *    sky a point sees, which shades everything under trees and roofs.
+ *
+ * A shader can define AIR_LIGHT (a float expression) to say how much daylight
+ * reaches its own air, e.g. terrain inside a cave seen from outside.
+ */
+
+/** Aerial perspective: `applyAir(colour, vector from camera to point, light 0..1)`. */
+export const AIR_GLSL = /* glsl */ `
+${AIR_BLOCK_GLSL}
+#ifndef AIR_FUNCTIONS
+#define AIR_FUNCTIONS
+float airColumn(float density, float invH, float base, float camY, float dy, float dist) {
+  float start = density * exp(-clamp((camY - base) * invH, -1.5, 60.0));
+  float k = dy * invH;
+  float f = abs(k) < 1e-3 ? 1.0 - 0.5 * k : (1.0 - exp(-clamp(k, -8.0, 60.0))) / k;
+  return start * f * dist;
+}
+vec3 airInscatter(vec3 dir) {
+  float mu = dot(dir, airSun.xyz);
+  float g = airGlow.w;
+  float ph = (1.0 - g) * (1.0 - g) * (1.0 - g) / pow(max(1.0 + g * g - 2.0 * g * mu, 1e-3), 1.5);
+  return airHaze.rgb + airGlow.rgb * ph;
+}
+vec3 applyAir(vec3 col, vec3 ray, float light) {
+  float dist = length(ray);
+  vec3 dir = ray / max(dist, 1e-3);
+  float od = airColumn(airHaze.w, airShape.x, airShape.y, cameraPosition.y, ray.y, dist);
+  float mist = airColumn(airShape.z, airShape.w, airShape.y, cameraPosition.y, ray.y, dist);
+  vec3 T = exp(-od * airTint.rgb - mist);
+  return col * T + airInscatter(dir) * (1.0 - T) * airSun.w * light;
+}
+#endif
+`;
+
+const FOG_PARS_VERTEX = /* glsl */ `
+#ifdef USE_FOG
+  varying vec3 vAirRay;
+#endif
+`;
+const FOG_VERTEX = /* glsl */ `
+#ifdef USE_FOG
+  vAirRay = mvPosition.xyz * mat3(viewMatrix); // v * M = transpose(M) * v: view back to world directions
+#endif
+`;
+const FOG_PARS_FRAGMENT = /* glsl */ `
+#ifdef USE_FOG
+  uniform vec3 fogColor;
+  uniform float fogNear;
+  uniform float fogFar;
+  varying vec3 vAirRay;
+  ${AIR_GLSL}
+#endif
+`;
+const FOG_FRAGMENT = /* glsl */ `
+#ifdef USE_FOG
+  #ifndef AIR_LIGHT
+    #define AIR_LIGHT 1.0
+  #endif
+  gl_FragColor.rgb = applyAir(gl_FragColor.rgb, vAirRay, AIR_LIGHT);
+#endif
+`;
+
+/** Appended to the shadow helpers; only active when the four-map sun is in the scene. */
+const SUN_SHADOW_PARS = /* glsl */ `
+#if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS == 4
+  ${AIR_BLOCK_GLSL}
+  float shadowNoise() {
+    // Interleaved gradient noise, shifted every frame (temporal AA averages it).
+    vec2 p = gl_FragCoord.xy + 5.588238 * mod(airSky.w, 32.0);
+    return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))));
+  }
+  vec2 shadowDisk(int i, int n, float phi) {
+    float r = sqrt((float(i) + 0.5) / float(n));
+    float a = float(i) * 2.39996323 + phi;
+    return r * vec2(cos(a), sin(a));
+  }
+  bool shadowInside(vec3 c, float m) {
+    return all(greaterThan(c, vec3(m, m, 0.0))) && all(lessThan(c, vec3(1.0 - m, 1.0 - m, 1.0)));
+  }
+  // World-space softness: a sharp contact that widens with distance to the caster.
+  float sunCascade(sampler2D map, vec3 c, float texel, float bias, float depthRange, float phi) {
+    float inv = 1.0 / (texel * directionalLightShadows[ 0 ].shadowMapSize.x);
+    float blockers = 0.0, sum = 0.0;
+    float search = max(0.35, texel * 2.0) * inv;
+    for (int j = 0; j < 5; j++) {
+      float d = unpackRGBAToDepth(texture2D(map, c.xy + shadowDisk(j, 5, phi) * search));
+      if (d < c.z + bias) { blockers += 1.0; sum += d; }
+    }
+    if (blockers < 0.5) return 1.0;
+    float gap = (c.z - sum / blockers) * depthRange; // metres between caster and receiver
+    float soft = clamp(gap * 0.022, texel * 1.1, 0.45) * inv;
+    float lit = 0.0;
+    for (int j = 0; j < 9; j++) lit += texture2DCompare(map, c.xy + shadowDisk(j, 9, phi) * soft, c.z + bias);
+    return lit / 9.0;
+  }
+  float sunShadow() {
+    float phi = shadowNoise() * 6.2831853;
+    float dither = fract(phi * 1.7) * 0.06;
+    vec3 c0 = vDirectionalShadowCoord[ 0 ].xyz / vDirectionalShadowCoord[ 0 ].w;
+    if (shadowInside(c0, 0.02 + dither)) return sunCascade(directionalShadowMap[ 0 ], c0, airCascade.x, directionalLightShadows[ 0 ].shadowBias, 600.0, phi);
+    vec3 c1 = vDirectionalShadowCoord[ 1 ].xyz / vDirectionalShadowCoord[ 1 ].w;
+    if (shadowInside(c1, 0.02 + dither)) return sunCascade(directionalShadowMap[ 1 ], c1, airCascade.y, directionalLightShadows[ 1 ].shadowBias, 600.0, phi);
+    vec3 c2 = vDirectionalShadowCoord[ 2 ].xyz / vDirectionalShadowCoord[ 2 ].w;
+    if (shadowInside(c2, 0.01)) {
+      float s = 0.0;
+      float r = 1.6 / directionalLightShadows[ 2 ].shadowMapSize.x;
+      for (int j = 0; j < 4; j++) s += texture2DCompare(directionalShadowMap[ 2 ], c2.xy + shadowDisk(j, 4, phi) * r, c2.z + directionalLightShadows[ 2 ].shadowBias);
+      vec2 e = abs(c2.xy - 0.5) * 2.0;
+      return mix(s * 0.25, 1.0, smoothstep(0.82, 0.98, max(e.x, e.y)));
+    }
+    return 1.0;
+  }
+  // Share of open sky above: a wide look at the map drawn from straight above.
+  float skyOpen() {
+    vec3 c = vDirectionalShadowCoord[ 3 ].xyz / vDirectionalShadowCoord[ 3 ].w;
+    if (!shadowInside(c, 0.02)) return 1.0;
+    float phi = shadowNoise() * 6.2831853;
+    float inv = 1.0 / (airCascade.w * directionalLightShadows[ 3 ].shadowMapSize.x);
+    float open = 0.0;
+    for (int j = 0; j < 7; j++) {
+      vec2 o = shadowDisk(j, 7, phi);
+      // Farther samples only count casters that rise above a slanted cone.
+      float rise = length(o) * 1.2 / 300.0;
+      open += texture2DCompare(directionalShadowMap[ 3 ], c.xy + o * 3.4 * inv, c.z - rise - 0.0009);
+    }
+    vec2 e = abs(c.xy - 0.5) * 2.0;
+    float v = mix(open / 7.0, 1.0, smoothstep(0.8, 0.98, max(e.x, e.y)));
+    return mix(1.0, v, airSky.x);
+  }
+#endif
+`;
+
+const DIR_LIGHT_OPEN = '#if ( NUM_DIR_LIGHTS > 0 ) && defined( RE_Direct )';
+
+const SUN_LIGHT = /* glsl */ `
+#if ( NUM_DIR_LIGHTS >= 4 ) && ( NUM_DIR_LIGHT_SHADOWS == 4 ) && defined( RE_Direct )
+
+  DirectionalLight directionalLight;
+  directionalLight = directionalLights[ 0 ];
+  getDirectionalLightInfo( directionalLight, directLight );
+  #if defined( USE_SHADOWMAP )
+    float sunVisible = receiveShadow ? sunShadow() : 1.0;
+    float skyVisible = receiveShadow ? skyOpen() : 1.0;
+    directLight.color *= sunVisible;
+  #endif
+  RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );
+  // Lights after the four sun maps (the moon).
+  #pragma unroll_loop_start
+  for ( int i = 4; i < NUM_DIR_LIGHTS; i ++ ) {
+    directionalLight = directionalLights[ i ];
+    getDirectionalLightInfo( directionalLight, directLight );
+    RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );
+  }
+  #pragma unroll_loop_end
+
+#elif ( NUM_DIR_LIGHTS > 0 ) && defined( RE_Direct )`;
+
+const SKY_VISIBLE = /* glsl */ `
+#if ( NUM_DIR_LIGHTS >= 4 ) && ( NUM_DIR_LIGHT_SHADOWS == 4 ) && defined( USE_SHADOWMAP ) && defined( RE_Direct ) && defined( RE_IndirectDiffuse )
+  irradiance *= skyVisible;
+  iblIrradiance *= skyVisible;
+  #if defined( RE_IndirectSpecular )
+    radiance *= skyVisible * skyVisible;
+  #endif
+#endif
+`;
+
+let applied = false;
+export function applyShaderPatches(): void {
+  if (applied) return;
+  applied = true;
+  const C = THREE.ShaderChunk as unknown as Record<string, string>;
+  C.fog_pars_vertex = FOG_PARS_VERTEX;
+  C.fog_vertex = FOG_VERTEX;
+  C.fog_pars_fragment = FOG_PARS_FRAGMENT;
+  C.fog_fragment = FOG_FRAGMENT;
+  if (!C.lights_fragment_begin.includes(DIR_LIGHT_OPEN)) throw new Error('three.js light chunk changed: update shaderPatches.ts');
+  C.lights_fragment_begin = C.lights_fragment_begin.replace(DIR_LIGHT_OPEN, SUN_LIGHT);
+  C.lights_fragment_maps += SKY_VISIBLE;
+  C.shadowmap_pars_fragment += SUN_SHADOW_PARS;
+}
+
+applyShaderPatches();

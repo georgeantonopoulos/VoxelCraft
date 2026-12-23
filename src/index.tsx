@@ -1,5 +1,6 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
+import '@core/render/shaderPatches'; // before any material compiles
 import App from './App';
 import './index.css';
 

@@ -65,108 +65,6 @@ export const triplanarVertexShader = `
     return len > 1e-5 ? v / len : fallback;
   }
 
-  vec3 applyDominantNormal(vec3 n, vec3 worldPos, float channel, float weight) {
-    vec3 nn = normalize(n);
-    vec2 wind = safeNormalize2(uWindDirXZ);
-    float w = clamp(weight, 0.0, 1.0);
-    float base = uNormalStrength * (0.6 + 0.4 * w);
-
-    // Slope factors
-    float flatness = clamp(nn.y, 0.0, 1.0);
-    float steepness = 1.0 - flatness;
-    float flatnessPow = flatness * flatness;
-
-    // --- 1. SAND & RED SAND (Wind Ripples) ---
-    if (channel == 5.0 || channel == 10.0) {
-      // Simple ripples with cheap warp
-      float warp = cheapNoise(worldPos * 0.08) * 1.5;
-      float phase = dot(worldPos.xz, wind) * 3.2 + warp;
-      float ripple = sin(phase) * 0.7 + sin(phase * 2.0 + 0.5) * 0.3;
-
-      // Cross-ripples (pure sine, no noise)
-      vec2 crossWind = vec2(-wind.y, wind.x);
-      float crossRipple = sin(dot(worldPos.xz, crossWind) * 5.0) * 0.15;
-
-      vec3 g = vec3(wind.x, 0.0, wind.y);
-      g = g - nn * dot(g, nn);
-      nn = normalize(nn + g * ((ripple + crossRipple) * base * flatnessPow * 0.35));
-    }
-
-    // --- 2. ROCK, BEDROCK, OBSIDIAN (Stratified Layers) ---
-    else if (channel == 2.0 || channel == 1.0 || channel == 15.0 || channel == 9.0) {
-      // Simple strata with cheap warp
-      float strataWarp = cheapNoise(worldPos * 0.12) * 1.5;
-      float strataPhase = worldPos.y * 2.8 + strataWarp;
-      float strata = abs(mod(strataPhase, 2.0) - 1.0);
-      strata = smoothstep(0.25, 0.75, strata);
-
-      // Simple weathering (single noise sample)
-      float weathering = cheapNoise(worldPos * 0.4) * 2.0 - 1.0;
-
-      float strataContrib = (strata - 0.5) * steepness * 0.6;
-      float weatherContrib = weathering * 0.2;
-
-      vec3 strataDir = vec3(0.0, 1.0, 0.0);
-      strataDir = strataDir - nn * dot(strataDir, nn);
-
-      // Simplified weathering direction (derived from position, no extra noise)
-      vec3 weatherDir = safeNormalize3(vec3(sin(worldPos.x * 0.3), 0.0, cos(worldPos.z * 0.3)), vec3(1.0, 0.0, 0.0));
-      weatherDir = weatherDir - nn * dot(weatherDir, nn);
-
-      nn = normalize(nn + strataDir * strataContrib * base + weatherDir * weatherContrib * base);
-    }
-
-    // --- 3. DIRT, CLAY, TERRACOTTA (Clumpy) ---
-    else if (channel == 3.0 || channel == 7.0 || channel == 11.0) {
-      // Single noise sample for clumps
-      float clumps = cheapNoise(worldPos * 0.6) * 2.0 - 1.0;
-
-      // Direction derived from position (no extra noise calls)
-      vec3 g = safeNormalize3(vec3(
-        sin(worldPos.x * 0.7 + 50.0),
-        sin(worldPos.y * 0.7 + 25.0) * 0.5,
-        cos(worldPos.z * 0.7 + 50.0)
-      ), vec3(1.0, 0.0, 0.0));
-      g = g - nn * dot(g, nn);
-      nn = normalize(nn + g * (clumps * base * 0.25));
-    }
-
-    // --- 4. GRASS & JUNGLE GRASS (Gentle swells) ---
-    else if (channel == 4.0 || channel == 13.0) {
-      // Single low-freq noise + sine wave
-      float swell = cheapNoise(worldPos * 0.15) * 2.0 - 1.0;
-      float bladeHint = sin(worldPos.x * 1.5 + worldPos.z * 0.8) * 0.3;
-      float combined = swell * 0.7 + bladeHint * 0.3;
-
-      vec3 g = vec3(1.0, 0.0, 0.5);
-      g = g - nn * dot(g, nn);
-      nn = normalize(nn + g * (combined * base * flatnessPow * 0.15));
-    }
-
-    // --- 5. SNOW (Soft Drifts) ---
-    else if (channel == 6.0) {
-      // Single low-freq noise for drift shape
-      float drift = cheapNoise(worldPos * 0.08);
-      float windDrift = sin(dot(worldPos.xz, wind) * 0.3 + drift * 4.0);
-
-      vec3 g = vec3(wind.x * 0.5, 0.0, wind.y * 0.5 + 0.5);
-      g = g - nn * dot(g, nn);
-      nn = normalize(nn + g * ((drift + windDrift) * 0.5 * base * 0.2));
-    }
-
-    // --- 6. ICE (Subtle variation) ---
-    else if (channel == 12.0) {
-      // Single noise sample
-      float surface = cheapNoise(worldPos * 0.3) * 2.0 - 1.0;
-
-      vec3 g = safeNormalize3(vec3(sin(worldPos.x * 0.8), 0.0, cos(worldPos.z * 0.8)), vec3(1.0, 0.0, 0.0));
-      g = g - nn * dot(g, nn);
-      nn = normalize(nn + g * (surface * base * 0.1));
-    }
-
-    return nn;
-  }
-
   void main() {
     vWa = aMatWeightsA;
     vWb = aMatWeightsB;
@@ -199,13 +97,15 @@ export const triplanarVertexShader = `
     vDominantChannel = ch;
     vDominantWeight = wMax;
     csm_Position = position;
-    csm_Normal = applyDominantNormal(normal, vWorldPosition, vDominantChannel, vDominantWeight);
+    csm_Normal = normal; // surface detail comes from the scanned normal maps
   }
 `;
 
 export const triplanarFragmentShader = `
   precision highp float;
   precision highp sampler3D;
+  // The air inside a cave seen from outside is dark (core/render/shaderPatches.ts).
+  #define AIR_LIGHT mix(0.03, 1.0, smoothstep(0.03, 0.45, dot(vLightColor, vec3(0.3333))))
 
   uniform sampler3D uNoiseTexture;
   uniform vec3 uColorStone;
@@ -224,18 +124,8 @@ export const triplanarFragmentShader = `
   uniform vec3 uColorGlowStone;
   uniform vec3 uColorObsidian;
 
-  uniform vec3 uFogColor;
-  uniform float uFogNear;
-  uniform float uFogFar;
-  uniform float uFogDensity; // For Exp2
-  uniform float uHeightFogEnabled;
-  uniform float uHeightFogStrength;
-  uniform float uHeightFogRange;
-  uniform float uHeightFogOffset;
   uniform float uOpacity;
   uniform float uTriplanarDetail;
-  uniform float uShaderFogEnabled;
-  uniform float uShaderFogStrength;
   uniform float uWetnessEnabled;
   uniform float uRain;
   uniform float uMossEnabled;
@@ -253,12 +143,6 @@ export const triplanarFragmentShader = `
   uniform float uGIEnabled;       // Toggle for GI (0 = off, 1 = on)
   uniform float uGIIntensity;     // GI strength multiplier
 
-  // Biome-aware fog uniforms
-  uniform float uBiomeFogDensityMul;  // Density multiplier from biome
-  uniform float uBiomeFogHeightMul;   // Height fog multiplier from biome
-  uniform vec3 uBiomeFogTint;         // RGB tint offset from biome
-  uniform float uBiomeFogAerial;      // Aerial perspective strength
-  uniform float uBiomeFogEnabled;     // Toggle for biome fog effects
 
   // Fragment normal perturbation (Phase 1 AAA improvement)
   uniform float uFragmentNormalStrength; // 0.0 = off, 0.3-0.5 = subtle, 1.0 = strong
@@ -558,7 +442,9 @@ export const triplanarFragmentShader = `
 
     // Apply voxel-based global illumination
     vec3 giLight = getGILight();
-    col *= giLight;
+    float giSky = clamp(dot(giLight, vec3(0.3333)), 0.0, 1.0); // baked sky light: scales indirect light, the sun has real shadows
+    // Coloured light baked from lamps and Lumina, beyond what the sky explains.
+    vec3 giLamp = max(giLight - vec3(min(giLight.r, min(giLight.g, giLight.b))), vec3(0.0)) * col * 0.5 * (1.0 - giSky);
 
     col = clamp(col, 0.0, 5.0); col += glow;
     if (!lowDetail && vWetness > 0.05 && vWorldPosition.y < uWaterLevel && uSunDirection.y > 0.0) {
@@ -577,80 +463,8 @@ export const triplanarFragmentShader = `
              col += finalCaustic * 0.12; // a gentle shimmer, not bright worm lines
         }
     } 
-    if (uShaderFogEnabled > 0.5) {
-      float fogDist = length(vWorldPosition - cameraPosition);
-
-      // === BIOME-AWARE FOG SYSTEM ===
-
-      // 1. Base density from biome (deserts thin, jungles thick)
-      float biomeDensity = uBiomeFogEnabled > 0.5 ? uBiomeFogDensityMul : 1.0;
-
-      // 2. Exponential Squared Fog with biome modulation
-      float fogRange = max(uFogFar - uFogNear, 1.0);
-      // Clear near field, soft distance: ~60% at mid range, ~99% at fog far.
-      float density = (2.2 / fogRange) * biomeDensity;
-      float distFactor = max(0.0, fogDist - uFogNear);
-      float baseFog = 1.0 - exp(-pow(distFactor * density, 2.0));
-
-      float fogAmt = baseFog;
-
-      // 3. Height Fog with biome modulation and valley pooling
-      if (uHeightFogEnabled > 0.5) {
-          float biomeHeightMul = uBiomeFogEnabled > 0.5 ? uBiomeFogHeightMul : 1.0;
-
-          // Base height factor: 1.0 at floor, 0.0 at ceiling
-          float heightFactor = 1.0 - smoothstep(uHeightFogOffset, uHeightFogOffset + uHeightFogRange, vWorldPosition.y);
-
-          // Valley pooling: use world-space noise to create natural fog accumulation
-          // Low-frequency noise simulates fog pooling in terrain depressions
-          float valleyPool = 1.0;
-          if (heightFactor > 0.001 && uBiomeFogEnabled > 0.5) {
-              vec4 valleyNoise = texture(uNoiseTexture, vec3(vWorldPosition.xz * 0.008, 0.1));
-              valleyPool = valleyNoise.r * 0.4 + 0.6; // 0.6 to 1.0 range
-          }
-
-          // Boost factor in valleys (lower areas get more fog)
-          float valleyBoost = mix(1.0, valleyPool * 1.3, heightFactor);
-
-          // Distance factor: Don't fog the player's feet.
-          // Fade in height fog from 5m to 25m.
-          float hDistFactor = smoothstep(18.0, 60.0, fogDist);
-
-          float heightFog = heightFactor * uHeightFogStrength * biomeHeightMul * valleyBoost * hDistFactor;
-          fogAmt = clamp(fogAmt + heightFog, 0.0, 1.0);
-      }
-
-      // 4. Aerial Perspective (desaturation with distance, independent of fog opacity)
-      // This simulates how air scatters light, making distant objects appear washed out
-      if (uBiomeFogEnabled > 0.5 && uBiomeFogAerial > 0.01) {
-          float aerialDist = smoothstep(uFogNear * 0.5, uFogFar * 0.8, fogDist);
-          float aerialStrength = aerialDist * uBiomeFogAerial;
-
-          // Desaturate: blend toward luminance
-          float luma = dot(col, vec3(0.299, 0.587, 0.114));
-          vec3 desaturated = vec3(luma);
-          col = mix(col, desaturated, aerialStrength * 0.6);
-
-          // Shift toward sky color slightly
-          col = mix(col, uFogColor, aerialStrength * 0.15);
-      }
-
-      // 5. Biome color tinting
-      vec3 tintedFogColor = uFogColor;
-      if (uBiomeFogEnabled > 0.5) {
-          tintedFogColor = clamp(uFogColor + uBiomeFogTint, 0.0, 1.0);
-      }
-
-      // Fog only glows where light reaches: inside caves (baked GI ~0) it fades
-      // to dark, so a cave mouth seen from the surface is a dark opening, not a
-      // white hole of fully fogged walls.
-      float fogLit = smoothstep(0.03, 0.45, dot(giLight, vec3(0.3333)));
-      tintedFogColor *= mix(0.05, 1.0, fogLit);
-
-      col = mix(col, tintedFogColor, fogAmt * uShaderFogStrength);
-    }
     csm_DiffuseColor = vec4(col, clamp(uOpacity, 0.0, 1.0));
-    csm_Emissive = glow + keeperGlow;
+    csm_Emissive = glow + keeperGlow + giLamp;
     // Apply combined wetness (simulation + humidity) to roughness - wet surfaces are shinier
     if (uWetnessEnabled > 0.5) {
       float roughnessWetness = max(max(vWetness, totalHumidity * wettabilityFactor * 0.7), uRain * 0.7 * wettabilityFactor * smoothstep(0.35, 0.8, dot(vLightColor, vec3(0.3333))));
@@ -663,7 +477,7 @@ export const triplanarFragmentShader = `
     // Per-pixel normal from the PBR maps (view space) and texture AO for indirect light.
     csm_FragNormal = normalize((viewMatrix * vec4(N, 0.0)).xyz);
     // CSM semantics: csm_AO is the occlusion AMOUNT (indirectDiffuse *= 1 - csm_AO).
-    csm_AO = 1.0 - ao;
+    csm_AO = 1.0 - ao * giSky;
 
     // Debug views (window.__terrainView). Applied as overrides at the end: CSM
     // inlines this main(), so an early return would skip writing the output.
