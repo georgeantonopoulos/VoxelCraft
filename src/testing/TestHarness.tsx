@@ -1,3 +1,4 @@
+import { gpuEngine } from '@core/gpu/gpu';
 import { useEffect } from 'react';
 import { useFrame, useThree, type RootState } from '@react-three/fiber';
 import * as THREE from 'three';
@@ -90,7 +91,8 @@ export type CostTries = Record<string, (scene: THREE.Scene, gl: THREE.WebGLRende
 async function measureCost(frames = 40, tries?: CostTries): Promise<Record<string, unknown>> {
   if (!rootState) return {};
   const root = rootState();
-  const gl = root.gl.getContext() as WebGL2RenderingContext;
+  const engine = gpuEngine();
+  const gl = engine ? null : (root.gl.getContext() as WebGL2RenderingContext);
   const settings = useSettingsStore.getState();
   const wasDynamic = settings.dynamicResolution;
   useSettingsStore.setState({ dynamicResolution: false });
@@ -98,20 +100,24 @@ async function measureCost(frames = 40, tries?: CostTries): Promise<Record<strin
   root.setDpr(1);
   await new Promise((r) => setTimeout(r, 300));
   const px = new Uint8Array(4);
+  const drawnAll = async () => {
+    if (gl) gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    else await engine!.finished(root.gl as unknown as Parameters<typeof engine.finished>[0]);
+  };
   const run = async () => {
     // Frames go out back to back and are waited for once at the end: waiting after
     // each one lets the GPU clock down and doubles every number.
-    const batch = (n: number) => {
+    const batch = async (n: number) => {
       const t0 = performance.now();
       for (let i = 0; i < n; i++) root.advance(root.clock.elapsedTime + 1 / 60, true);
       const cpu = performance.now() - t0;
-      gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+      await drawnAll();
       return { ms: +((performance.now() - t0) / n).toFixed(1), cpu: +(cpu / n).toFixed(1) };
     };
-    batch(8);
-    const r = batch(frames);
+    await batch(8);
+    const r = await batch(frames);
     await new Promise((res) => setTimeout(res, 0));
-    return { width: gl.drawingBufferWidth, ...r };
+    return { width: root.gl.domElement.width, ...r };
   };
   const groups = new Map<string, THREE.Object3D[]>();
   const casters: THREE.Object3D[] = [];
@@ -126,7 +132,7 @@ async function measureCost(frames = 40, tries?: CostTries): Promise<Record<strin
   info.autoReset = false;
   info.reset();
   root.advance(root.clock.elapsedTime + 1 / 60, true);
-  const drawn = { calls: info.render.calls, triangles: info.render.triangles };
+  const drawn = { calls: (info.render as { drawCalls?: number }).drawCalls ?? info.render.calls, triangles: info.render.triangles };
   info.autoReset = true;
   const out: Record<string, unknown> = { whole: await run(), drawn };
   if (tries) {
