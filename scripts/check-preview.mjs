@@ -38,8 +38,12 @@ console.log('buttons:', await page.locator('button').allInnerTexts());
 
 // Into a new world, the way a player goes.
 t0 = Date.now();
-await page.getByRole('button', { name: /begin/i }).last().click();
-await page.waitForTimeout(25000);
+await page.getByText('New land').click();
+await page.getByText('Begin').click();
+await page.waitForSelector('[data-ready]', { timeout: 120000 });
+console.log(`a new land is ready after ${((Date.now() - t0) / 1000).toFixed(1)} s`);
+await page.locator('[data-ready]').click();
+await page.waitForTimeout(5000);
 await shot('3-world');
 
 t0 = Date.now();
