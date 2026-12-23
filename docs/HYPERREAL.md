@@ -28,20 +28,19 @@ better logic, more to create, a better story and progression. The parts are belo
 
 ## The whole game
 
-Story and progression follow `THE_KEEPERS_PATH.md`.
+A sandbox first: explore, find things, make better things, reach further. Not a
+story game; the lore is short, fun and optional (`THE_KEEPERS_PATH.md` holds it).
 
 | # | Part | What | State |
 |---|------|------|-------|
-| A | Story | Hollows ask for more each time; a verse for each one woken; the Book of the Grove | next |
-| B | Land heals | Grass, flowers and birds return around each woken hollow, for good | to do |
-| C | Gifts | Each hollow gives an ability you choose (stride, night-sight, deep sense, soft step) | to do |
-| D | Making | Resin and fibre; lantern, offering bowl, rope | to do |
-| E | Home | The Keeper's Hearth: where you wake, store and read; grows with the story | to do |
-| F | The Weave | Wayshrines on hilltops, threads of light between woken hollows, the Heart as the ending | to do |
-| G | Land | Rivers that run downhill, eroded valleys and scree, cliffs, lakes, landmarks to walk toward | to do |
-| H | Life | Animals with needs and daily habits, more kinds per land | to do |
-| I | Logic | One table of what each thing is and can do, instead of checks spread over files | to do |
-| J | Creative | Free building beyond the hut: more pieces, shaping, decoration | to do |
+| A | Creatures | Realistic animals up close: anatomy, fur, feathers, scales, eyes, weight in the walk; more kinds per land; needs and daily habits | in work |
+| B | Discovery | Landmarks to walk toward, rare finds, places worth entering, a journal of what you have met | to do |
+| C | Progression | Materials that open the next tool, tools that open the next place; gifts from woken hollows | to do |
+| D | Land | Rivers that run downhill, eroded valleys and scree, cliffs, lakes, landmarks | to do |
+| E | Creative | Free building beyond the hut: more pieces, shaping, decoration | to do |
+| F | Land heals | Grass, flowers and animals return around each woken hollow, for good | to do |
+| G | Logic | One table of what each thing is and can do, instead of checks spread over files | to do |
+| H | Lore | Hollows ask for more each time; a page for the book from each; the Heart at the end | asking and book done, the Heart to do |
 
 ## WebGPU (8)
 

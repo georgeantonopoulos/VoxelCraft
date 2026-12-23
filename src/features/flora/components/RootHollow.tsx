@@ -56,6 +56,8 @@ export const RootHollow: React.FC<RootHollowProps> = ({
             emitGroveEvent({ type: 'hollow-restored', hollowId, x: px, y: py, z: pz });
         }
     }, [hollowId, px, py, pz]);
+    /** Flora given so far: each one adds light around the stump. */
+    const given = useGroveStore((s) => s.offerings[hollowId] ?? 0);
     const [swarmVisible, setSwarmVisible] = useState(false);
     const [swarmDissipating, setSwarmDissipating] = useState(false);
 
@@ -142,6 +144,13 @@ export const RootHollow: React.FC<RootHollowProps> = ({
 
     const absorb = (entityId: string) => {
         removeEntity(entityId);
+        if (!useGroveStore.getState().offerTo(hollowId)) {
+            // It drinks the light and waits for more (`story.offeringFor`).
+            window.dispatchEvent(new CustomEvent('vc-audio-play', {
+                detail: { soundId: 'pickup_item', options: { volume: 0.4, pitch: 0.75 } }
+            }));
+            return;
+        }
         setStatus('CHARGING');
         setSwarmVisible(true);
         setSwarmDissipating(false);
@@ -227,7 +236,8 @@ export const RootHollow: React.FC<RootHollowProps> = ({
             {status !== 'GROWING' && (
                 <group position={[0, 0.8, 0]}>
                     <HollowFireflies
-                        count={3}
+                        key={given}
+                        count={3 + given * 3}
                         radius={1.8}
                         heightRange={[0.3, 1.5]}
                         seed={Math.abs(px * 31 + pz * 17)}

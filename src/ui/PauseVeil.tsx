@@ -59,6 +59,12 @@ export const PauseVeil: React.FC = () => {
           >
             Building sketches
           </button>
+          <button
+            className="grove-button-quiet px-6 py-2 text-[13px]"
+            onClick={(e) => { e.stopPropagation(); useSketchbookStore.getState().setOpen(true, 'verses'); }}
+          >
+            Book of the Grove
+          </button>
         </div>
       </div>
     </div>

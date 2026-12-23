@@ -3,6 +3,8 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useGroveStore, GroveToast } from '@state/GroveStore';
 import { playerState, subscribeThrottled } from '@core/player/PlayerState';
 import { questAt, questProgress, RANKS, rankIndexFor, STRIDE_PER_RANK } from '@features/grove/questLine';
+import { hollowIdAt } from '@features/grove/groveEvents';
+import { offeringFor } from '@features/grove/story';
 import { VineRule } from '@ui/grove/GroveOrnaments';
 import { useHudPresence, presenceStyle } from '@state/HudPresenceStore';
 
@@ -22,8 +24,8 @@ const TOAST_LIFETIME_MS = 4600;
 
 /** Turns "press Q" / "right click" in hint text into key caps. */
 export const renderHint = (text: string): React.ReactNode[] =>
-  text.split(/(\b[QCHZ]\b|right click|left click)/gi).map((part, i) => {
-    if (/^[QCHZ]$/.test(part)) return <span key={i} className="grove-key">{part}</span>;
+  text.split(/(\b[QCHZB]\b|right click|left click)/g).map((part, i) => {
+    if (/^[QCHZB]$/.test(part)) return <span key={i} className="grove-key">{part}</span>;
     if (/^(right|left) click$/i.test(part)) {
       return <span key={i} className="grove-key">{part.toLowerCase().startsWith('right') ? 'Right click' : 'Left click'}</span>;
     }
@@ -57,6 +59,23 @@ const ProgressPips: React.FC<{ value: number; goal: number }> = ({ value, goal }
   );
 };
 
+/** Standing before a sleeping hollow: what it asks, and what it has been given. */
+const HollowAsks: React.FC = () => {
+  const id = useGroveStore((s) => (s.compass?.kind === 'hollow' && s.compass.distance < 14 ? hollowIdAt(s.compass.x, s.compass.z) : null));
+  const given = useGroveStore((s) => (id ? s.offerings[id] ?? 0 : 0));
+  const asks = useGroveStore((s) => offeringFor(s.progression.stats.hollowsRestored));
+  if (!id) return null;
+  return (
+    <div className="mt-3">
+      <p className="font-display text-[16px] font-semibold italic leading-snug text-lumina">This hollow asks for {asks} Lumina flora.</p>
+      <div className="mt-1.5 flex items-center gap-3">
+        <ProgressPips value={given} goal={asks} />
+        <span className="grove-num text-[12px] text-lichen/90">{given} / {asks}</span>
+      </div>
+    </div>
+  );
+};
+
 const QuestTracker: React.FC = () => {
   const progression = useGroveStore((s) => s.progression);
   const touch = useSettingsStore((s) => s.inputMode) === 'touch';
@@ -78,6 +97,8 @@ const QuestTracker: React.FC = () => {
         <span className="grove-num text-[12px] text-lichen/90">{value} / {goal}</span>
       </div>
       <p className="mt-2 text-[14px] font-medium leading-snug text-parchment">{renderHint(touch && quest.touchHint ? quest.touchHint : quest.hint)}</p>
+
+      <HollowAsks />
 
       <div className="mt-4 flex items-center gap-2 text-[12px]" title={next ? `${next.minEssence - essence} essence to ${next.title}` : 'Highest rank'}>
         <span className="font-display text-[16px] font-semibold italic text-ember">{rank.title}</span>
@@ -246,6 +267,14 @@ const ToastItem: React.FC<{ toast: GroveToast }> = ({ toast }) => {
     case 'discovery':
       eyebrow = n.detail; title = n.title; detail = ''; tone = '#d7dcb6';
       break;
+    case 'offering':
+      eyebrow = 'The hollow drinks the light'; title = `${n.left} more`; detail = 'It is not enough yet to wake it'; tone = '#a4f2e4';
+      break;
+    case 'verse':
+      // Lore stays out of the way: it waits in the book for whoever wants it.
+      eyebrow = 'A page for your book'; title = n.title; tone = '#a4f2e4';
+      detail = touchMode ? 'Read it from the pause screen' : renderHint('Read it with B');
+      break;
   }
 
   return (
@@ -285,6 +314,7 @@ const CONTROL_ROWS: Array<[string[], string]> = [
   [['Q'], 'Gather · take up or set down a log'],
   [['R'], 'Turn a carried log (or scroll)'],
   [['J'], 'Building sketches'],
+  [['B'], 'Book of the Grove'],
   [['C'], 'Craft (with a stick selected)'],
   [['1–9'], 'Choose item (or scroll)'],
   [['Esc'], 'Pause'],

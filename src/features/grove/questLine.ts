@@ -6,6 +6,8 @@
  * mutable state and delegates every rule decision here.
  */
 
+import { HOLLOWS_FOR_HEART } from './story';
+
 /** Lifetime counters the quest line and ranks are evaluated against. */
 export interface GroveStats {
   sticksGathered: number;
@@ -174,6 +176,27 @@ export const QUEST_LINE: readonly QuestDef[] = [
     absolute: true,
     essence: 150,
   },
+  {
+    id: 'bright-halls',
+    title: 'What Was Taken',
+    lore: 'The verses turn dark. Someone cut the roots.',
+    hint: 'Wake 5 Root Hollows in total. Each asks for more light than the last.',
+    stat: 'hollowsRestored',
+    goal: 5,
+    absolute: true,
+    essence: 200,
+  },
+  {
+    id: 'seven',
+    title: 'Seven Voices',
+    lore: 'When seven hollows sing to each other, the Heart hears them.',
+    hint: 'Wake 7 Root Hollows in total. Read their verses with B.',
+    touchHint: 'Wake 7 Root Hollows in total. Read their verses from the pause screen.',
+    stat: 'hollowsRestored',
+    goal: HOLLOWS_FOR_HEART,
+    absolute: true,
+    essence: 300,
+  },
 ];
 
 /**
@@ -251,7 +274,9 @@ export type GroveNotice =
   | { kind: 'quest-complete'; title: string; essence: number }
   | { kind: 'quest-start'; title: string; hint: string; touchHint?: string }
   | { kind: 'rank-up'; title: string }
-  | { kind: 'discovery'; title: string; detail: string };
+  | { kind: 'discovery'; title: string; detail: string }
+  | { kind: 'offering'; left: number }
+  | { kind: 'verse'; title: string };
 
 export interface ProgressionState {
   stats: GroveStats;

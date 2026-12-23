@@ -28,6 +28,7 @@ import { CraftingInterface } from '@features/crafting/components/CraftingInterfa
 import { CarpentryInterface } from '@features/building/components/CarpentryInterface';
 import { useCarpentryStore } from '@state/CarpentryStore';
 import { useSketchbookStore } from '@state/SketchbookStore';
+import { BookOfTheGrove } from '@ui/grove/BookOfTheGrove';
 import { Sketchbook } from '@/ui/grove/Sketchbook';
 import { useCraftingStore } from '@state/CraftingStore';
 
@@ -694,6 +695,7 @@ const App: React.FC = () => {
       {gameStarted && <CraftingInterface />}
       {gameStarted && <CarpentryInterface />}
       {gameStarted && <Sketchbook />}
+      {gameStarted && <BookOfTheGrove />}
 
       <TouchControls />
       <SettingsMenu onRestartWorld={handleRestartWorld} />

@@ -114,6 +114,8 @@ export const WildlifeManager: React.FC<{ enabled: boolean }> = ({ enabled }) => 
   const lastPlayer = useRef<{ x: number; z: number; speed: number } | null>(null);
   const rand = useMemo(() => mulberry32(0xa11ce), []);
   const groups = useRef<Group[]>([]);
+  /** Test mode: only these creatures, standing where they were put. */
+  const held = useRef(false);
   const spawnTimer = useRef(0);
   const rootling = useRef<RootlingState>({
     active: false, agent: makeAgent(0, 0, 0, 0, rand), mode: 'wait', targetX: 0, targetZ: 0, timer: 0,
@@ -138,6 +140,15 @@ export const WildlifeManager: React.FC<{ enabled: boolean }> = ({ enabled }) => 
       groups: groups.current,
       summary: () => groups.current.map((g) => ({ kind: g.kind, state: g.state, n: g.members.length, x: Math.round(g.members[0].x), y: Math.round(g.members[0].y), z: Math.round(g.members[0].z) })),
       rootling: () => rootling.current,
+      /** Stand creatures still for pictures (`pose` over the agent's own fields); an empty list lets the world run on. */
+      hold: (list: Array<{ kind: Group['kind']; x: number; z: number; yaw: number; pose?: Partial<Group['members'][number]> }>) => {
+        held.current = list.length > 0;
+        rootling.current.active = false;
+        groups.current = list.map(({ kind, x, z, yaw, pose }) => {
+          const a = Object.assign(makeAgent(x, world.surfaceAt?.(x, z, world.groundAt(x, z)) ?? world.groundAt(x, z), z, 0, rand), { yaw, seed: 0.5 }, pose);
+          return { kind, state: kind === 'bird' ? 'ground' : kind === 'deer' ? 'graze' : 'swim', timer: 1e9, tx: x, ty: a.y, tz: z, members: [a] };
+        });
+      },
     };
     Object.defineProperty(api, 'groups', { get: () => groups.current });
     (window as unknown as { __wildlife?: typeof api }).__wildlife = api;
@@ -165,7 +176,7 @@ export const WildlifeManager: React.FC<{ enabled: boolean }> = ({ enabled }) => 
     const life = 0.35 + 0.65 * vitality;
 
     // --- Population management (1 Hz) ---
-    spawnTimer.current -= dt;
+    if (!held.current) spawnTimer.current -= dt;
     if (spawnTimer.current <= 0) {
       spawnTimer.current = 1;
       // Despawn far groups (and birds at night: they roost out of sight).
@@ -217,7 +228,7 @@ export const WildlifeManager: React.FC<{ enabled: boolean }> = ({ enabled }) => 
     }
 
     // --- Behaviour ---
-    for (const g of groups.current) {
+    if (!held.current) for (const g of groups.current) {
       if (g.kind === 'bird') updateBirds(g, dt, player, world, rand);
       else if (g.kind === 'deer') updateDeer(g, dt, player, world, rand);
       else updateFish(g, dt, player, world, rand);
