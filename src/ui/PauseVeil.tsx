@@ -26,7 +26,7 @@ export const PauseVeil: React.FC<{ onLeave?: () => void }> = ({ onLeave }) => {
   useEffect(() => {
     const onChange = () => { setLocked(isPointerCaptured()); setArriving(false); };
     document.addEventListener('pointerlockchange', onChange);
-    const take = window.setTimeout(() => { if (!isPointerCaptured() && navigator.userActivation?.isActive !== false) document.body.click(); }, 60);
+    const take = window.setTimeout(() => { if (!isPointerCaptured() && !useSettingsStore.getState().isSettingsOpen && navigator.userActivation?.isActive !== false) document.body.click(); }, 60);
     const give = window.setTimeout(() => setArriving(false), 900);
     return () => { document.removeEventListener('pointerlockchange', onChange); window.clearTimeout(take); window.clearTimeout(give); };
   }, []);

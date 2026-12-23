@@ -44,6 +44,13 @@ export const updatePlayerState = (x: number, y: number, z: number, rotation: num
   playerState.version++;
 };
 
+/** Where the player last stood on firm ground (not falling, flying or held over a void). `steps` counts the frames on it. */
+export const lastStood = { x: 0, y: 0, z: 0, rotation: 0, steps: 0 };
+export const markStanding = (): void => {
+  const { x, y, z, rotation } = playerState;
+  Object.assign(lastStood, { x, y, z, rotation, steps: lastStood.steps + 1 });
+};
+
 // --- Throttled Listener System for UI Components ---
 
 type PlayerUpdateCallback = (state: PlayerPosition) => void;

@@ -1,5 +1,5 @@
 import { GEN_VERSION } from '@/constants';
-import { playerState } from '@core/player/PlayerState';
+import { lastStood } from '@core/player/PlayerState';
 
 /** Where the player was when they left a land, so that Continue goes on from there. */
 export interface SavedPlace { x: number; y: number; z: number; yaw: number; gen: number }
@@ -15,11 +15,11 @@ export const loadPlace = (type: string, seed: number): SavedPlace | null => {
 
 /** Keeps the place saved while playing; returns a cleanup that saves once more and stops. */
 export const bindPlace = (type: string, seed: number): (() => void) => {
-  // The last land's place is still in playerState until the player has walked in this one.
-  const from = playerState.version;
+  // The last land's place is still there until the player has stood in this one.
+  const from = lastStood.steps;
   const save = () => {
-    if (playerState.version - from < 60) return;
-    const { x, y, z, rotation } = playerState;
+    if (lastStood.steps - from < 30) return;
+    const { x, y, z, rotation } = lastStood;
     const r = (v: number) => Math.round(v * 100) / 100;
     try { window.localStorage.setItem(placeKey(type, seed), JSON.stringify({ x: r(x), y: r(y), z: r(z), yaw: r(rotation), gen: GEN_VERSION } satisfies SavedPlace)); } catch { /* storage full or blocked */ }
   };

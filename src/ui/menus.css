@@ -147,11 +147,20 @@
 .work-actions .carved-sign { width: max(220px, calc(var(--menu) * 38)); }
 .work-actions .carved-word { font-size: max(20px, calc(var(--menu) * 4)); }
 
+@media (max-width: 1080px) {
+  .work-actions-between { left: 0; right: 0; bottom: 100px; }
+}
+@media (max-width: 780px) {
+  .work-note { left: 10px; right: 10px; width: auto; bottom: auto; top: 10px; margin: 0; max-height: 34%; }
+  .work-note ~ .work-note { top: auto; bottom: 200px; }
+}
+
 /* --- Settings --- */
 
 .settings-place { position: fixed; inset: 0; z-index: 80; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(4, 7, 6, 0.5); animation: grove-fade-in 260ms ease both; }
 .settings-place[data-beside="true"] { justify-content: flex-end; padding-right: max(16px, 7vw); background: none; pointer-events: none; }
 .settings-paper { width: min(500px, 100%); max-height: 100%; pointer-events: auto; }
+.settings-paper:focus { outline: none; }
 .settings-paper section { margin-top: 16px; }
 .settings-paper h3 { font-family: var(--font-display); font-style: italic; font-weight: 500; font-size: 22px; line-height: 1.2; margin-bottom: 8px; border-bottom: 1px solid rgba(80, 55, 30, 0.45); }
 .paper-note { margin-top: 4px; font-size: 14.5px; color: var(--ink-soft); }
@@ -211,7 +220,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .menu-place-picture, .menu-light { animation: none; }
+  .menu-place-picture, .menu-light, .pause-plank, .pause-veil, .settings-place { animation: none; }
   .carved-sign, .menu-token, .menu-seed button { transition: none; }
 }
 

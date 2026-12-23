@@ -207,6 +207,7 @@ const App: React.FC = () => {
     setGameStarted(false);
     setTerrainLoaded(false);
     setCollidersReady(false);
+    setWarm(false);
     setSpawnPos(null);
     setWorldType(null);
     // Generate a fresh seed for the next world
@@ -453,7 +454,9 @@ const App: React.FC = () => {
     }
 
     // Continue: back to where the player was.
-    const place = autoStart || requestedBiome ? null : loadPlace(worldType, worldSeed);
+    const saved = autoStart || requestedBiome ? null : loadPlace(worldType, worldSeed);
+    // Between floating islands there is nothing to stand on.
+    const place = saved && worldType === WorldType.SKY_ISLANDS && TerrainService.skyIslandTop(saved.x, saved.z) == null ? null : saved;
     spawnIsFree.current = !autoStart && !requestedBiome && !place;
     setSpawnYaw(place?.yaw ?? null);
     if (place) { targetX = place.x; targetZ = place.z; }

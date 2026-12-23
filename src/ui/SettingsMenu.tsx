@@ -111,6 +111,7 @@ export const SettingsMenu: React.FC<SettingsMenuProps> = ({ onRestartWorld }) =>
 
   useEffect(() => {
     if (!isOpen) return;
+    document.querySelector<HTMLElement>('.settings-paper')?.focus({ preventScroll: true });
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') toggle(); };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -129,7 +130,7 @@ export const SettingsMenu: React.FC<SettingsMenuProps> = ({ onRestartWorld }) =>
 
   return (
     <div className="settings-place" data-beside={beside} onClick={beside ? undefined : toggle}>
-      <Paper className="settings-paper" role="dialog" aria-label="Settings" onClick={(e) => e.stopPropagation()}>
+      <Paper className="settings-paper" role="dialog" tabIndex={-1} aria-label="Settings" onClick={(e) => e.stopPropagation()}>
         <h2>Settings</h2>
         {onRestartWorld && (
           <p className="paper-note">
