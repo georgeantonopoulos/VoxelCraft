@@ -116,8 +116,11 @@ export function buildFarTile(tx: number, tz: number, step: number, withTrees: bo
   const barren: number[] = [];
   for (let j = 0; j < wide; j++) {
     for (let i = 0; i < wide; i++) {
-      const c = columnInfo(ox + (i - 1) * step, oz + (j - 1) * step);
-      heights[i + j * wide] = c.height;
+      const wx = ox + (i - 1) * step, wz = oz + (j - 1) * step;
+      const c = columnInfo(wx, wz);
+      // The true surface sits up to 6 m off the column height (overhangs). Its bumps are
+      // ~16 m across, so only the finer steps can carry them.
+      heights[i + j * wide] = step <= 8 ? TerrainService.getHeightAt(wx, wz) : c.height - 0.5;
       climates.push(c.climate);
       barren.push(c.groveMod.useBarrenMaterial ? 1 : 0);
     }

@@ -398,7 +398,7 @@ export const triplanarFragmentShader = `
     if (turfUp > 0.01) {
       Meadow m = meadowAt(P.xz, groundTexel(ivec2(floor(P.xz))).z);
       float detail = clamp(dot(albedoH.rgb, vec3(0.2126, 0.7152, 0.0722)) / 0.10, 0.35, 1.9);
-      vec3 sward = mix(mix(m.root, m.tip, 0.62), m.straw, m.dry * 0.45) * mix(1.0, detail, 0.45);
+      vec3 sward = farSward(m, P.xz) * mix(1.0, detail, 0.3);
       vec3 thatch = mix(m.root * 1.1, albedoH.rgb * vec3(0.62, 0.58, 0.42), 0.45) * mix(1.0, detail, 0.7);
       float whole = smoothstep(12.0, 75.0, sqrt(distSq));
       albedoH.rgb = mix(albedoH.rgb, mix(thatch, sward, whole), turfUp);

@@ -32,4 +32,15 @@ export const MEADOW_TINT_GLSL = /* glsl */ `
     }
     return m;
   }
+
+  // Clumps and hollows of ground seen from afar, around 1. Mip maps smooth it with distance.
+  float farMottle(vec2 xz) {
+    float fine = texture(uMeadowMap, xz / 9.0).g, mid = texture(uMeadowMap, xz.yx / 31.0 + 0.4).b;
+    return mix(0.62, 1.38, fine) * mix(0.78, 1.22, mid);
+  }
+  // Grass too far away to have blades: they shade each other, so it is darker than any one of them.
+  vec3 farSward(Meadow m, vec2 xz) {
+    vec3 c = mix(mix(m.root, m.tip, 0.55), m.straw, m.dry * 0.5) * vec3(0.74, 0.66, 0.62);
+    return c * farMottle(xz);
+  }
 `;

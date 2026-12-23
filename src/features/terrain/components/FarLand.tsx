@@ -54,7 +54,12 @@ const FRAGMENT = /* glsl */ `
   ${MEADOW_TINT_GLSL}
   void main() {
     vec2 off = abs(vAt.xz - airEye.xz);
-    if (max(off.x, off.y) < 124.0 && groundTexel(ivec2(floor(vAt.xz))).x > -900.0) discard;
+    // Give way to real ground, but reach two metres under its edge so no gap shows.
+    if (max(off.x, off.y) < 124.0) {
+      ivec2 p = ivec2(floor(vAt.xz));
+      float near = min(min(groundTexel(p + ivec2(2, 0)).x, groundTexel(p - ivec2(2, 0)).x), min(groundTexel(p + ivec2(0, 2)).x, groundTexel(p - ivec2(0, 2)).x));
+      if (near > -900.0) discard;
+    }
     float dist = length(vAt - cameraPosition);
     vec3 N = normalize(vUp);
     float a = texture(uMeadowMap, vAt.xz / 61.0).g;
@@ -69,8 +74,8 @@ const FRAGMENT = /* glsl */ `
       csm_FragNormal = normalize((viewMatrix * vec4(normalize(vec3(w.x * 0.12, 1.0, w.y * 0.12)), 0.0)).xyz);
     } else {
       Meadow m = meadowAt(vAt.xz, vBiomeId);
-      vec3 sward = mix(mix(m.root, m.tip, 0.62), m.straw, m.dry * 0.45);
-      vec3 bare = vTint.rgb * mix(0.72, 1.22, a) * mix(0.84, 1.12, b);
+      vec3 sward = farSward(m, vAt.xz);
+      vec3 bare = vTint.rgb * mix(0.72, 1.22, a) * mix(0.84, 1.12, b) * mix(1.0, farMottle(vAt.xz), 0.45);
       // The border between turf and bare ground wanders instead of following the grid.
       float turf = smoothstep(0.35, 0.65, vTint.a + (a - 0.5) * 0.5 * step(0.02, vTint.a) * step(vTint.a, 0.98));
       csm_DiffuseColor = vec4(mix(bare, sward, turf) * mix(1.0, 0.6, uRain * 0.7), 1.0);
