@@ -9,6 +9,7 @@ import { useWorldStore, FloraHotspot, GroundHotspot } from '@state/WorldStore';
 import { CHUNK_SIZE_XZ, RENDER_DISTANCE, ISO_LEVEL } from '@/constants';
 import { MaterialType, ChunkState, ItemType } from '@/types';
 import { ChunkMesh } from '@features/terrain/components/ChunkMesh';
+import { GrassField } from './GrassField';
 import { emitGroveEvent } from '@features/grove/groveEvents';
 import { RootHollow } from '@features/flora/components/RootHollow';
 import { StumpLayer } from '@features/terrain/components/StumpLayer';
@@ -1658,6 +1659,7 @@ export const VoxelTerrain: React.FC<VoxelTerrainProps> = React.memo(({
 
   return (
     <group>
+      <GrassField />
       {Object.keys(chunkVersions).map(key => {
         // Use chunkDataRef instead of chunkDataManager to get NEW object references
         // This ensures React.memo can properly detect changes via reference comparison

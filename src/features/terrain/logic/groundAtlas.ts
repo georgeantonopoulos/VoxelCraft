@@ -1,0 +1,115 @@
+import * as THREE from 'three';
+
+/**
+ * One map of the ground around the player, 1 m per texel, wrapping around like
+ * a tile (world position modulo ATLAS_SIZE). Chunks write their 32x32 piece when
+ * they appear or change; grass and plants anywhere can then be drawn from it in
+ * world space, without knowing about chunks.
+ *
+ * Texel: surface height (NO_GROUND = none), grass cover 0..1, biome id,
+ * baked daylight 0..1.
+ */
+export const ATLAS_SIZE = 256;
+export const NO_GROUND = -999;
+const CHUNK = 32;
+
+export interface GroundSource {
+  height: Float32Array;
+  cover: Uint8Array;
+  biome: Uint8Array;
+  /** 1 where the column is open ground, 0 over a cave mouth. */
+  open: Uint8Array;
+  lightGrid?: Uint8Array;
+}
+
+/** Biomes where grass does not grow: deserts, snow, ice, beach. */
+const BARREN = new Set([2, 3, 5, 6, 8]);
+
+export class GroundAtlas {
+  readonly data = new Float32Array(ATLAS_SIZE * ATLAS_SIZE * 4);
+  readonly texture: THREE.DataTexture;
+  private readonly owners = new Map<number, string>();
+  /** Grows with every change, so consumers can refresh cached placement. */
+  version = 0;
+
+  constructor() {
+    for (let i = 0; i < this.data.length; i += 4) this.data[i] = NO_GROUND;
+    this.texture = new THREE.DataTexture(this.data, ATLAS_SIZE, ATLAS_SIZE, THREE.RGBAFormat, THREE.FloatType);
+    this.texture.minFilter = this.texture.magFilter = THREE.NearestFilter;
+    this.texture.wrapS = this.texture.wrapT = THREE.RepeatWrapping;
+    this.texture.needsUpdate = true;
+  }
+
+  private static slot(cx: number, cz: number): number {
+    const n = ATLAS_SIZE / CHUNK;
+    return (((cz % n) + n) % n) * n + (((cx % n) + n) % n);
+  }
+
+  static index(x: number, z: number): number {
+    const m = ATLAS_SIZE - 1;
+    return ((Math.floor(z) & m) * ATLAS_SIZE + (Math.floor(x) & m)) * 4;
+  }
+
+  write(cx: number, cz: number, src: GroundSource): void {
+    this.owners.set(GroundAtlas.slot(cx, cz), `${cx},${cz}`);
+    for (let z = 0; z < CHUNK; z++) {
+      for (let x = 0; x < CHUNK; x++) {
+        const i = x + z * CHUNK;
+        const o = GroundAtlas.index(cx * CHUNK + x, cz * CHUNK + z);
+        const h = src.height[i];
+        const biome = src.biome[i];
+        const grows = h > 5 && src.open[i] > 127 && !BARREN.has(biome);
+        this.data[o] = h > -900 ? h : NO_GROUND;
+        this.data[o + 1] = grows ? src.cover[i] / 255 : 0;
+        this.data[o + 2] = biome;
+        this.data[o + 3] = src.lightGrid ? sampleLight(src.lightGrid, x, h, z) : 1;
+      }
+    }
+    this.texture.needsUpdate = true;
+    this.version++;
+  }
+
+  clear(cx: number, cz: number): void {
+    const slot = GroundAtlas.slot(cx, cz);
+    if (this.owners.get(slot) !== `${cx},${cz}`) return; // another chunk has taken the place
+    this.owners.delete(slot);
+    for (let z = 0; z < CHUNK; z++) {
+      for (let x = 0; x < CHUNK; x++) {
+        const o = GroundAtlas.index(cx * CHUNK + x, cz * CHUNK + z);
+        this.data[o] = NO_GROUND;
+        this.data[o + 1] = 0;
+      }
+    }
+    this.texture.needsUpdate = true;
+    this.version++;
+  }
+}
+
+/** Mean of the baked light just above the surface (light grid: 8x32x8 cells of 4 voxels, RGBA). */
+function sampleLight(grid: Uint8Array, x: number, h: number, z: number): number {
+  const gx = Math.min(7, x >> 2);
+  const gz = Math.min(7, z >> 2);
+  const gy = Math.max(0, Math.min(31, Math.floor((h + 35) / 4) + 1));
+  const i = (gx + gy * 8 + gz * 8 * 32) * 4;
+  return Math.min(1, (grid[i] + grid[i + 1] + grid[i + 2]) / (3 * 255));
+}
+
+export const groundAtlas = new GroundAtlas();
+if (typeof window !== 'undefined') (window as unknown as { __groundAtlas?: GroundAtlas }).__groundAtlas = groundAtlas;
+
+/** Smooth ground lookups in a vertex shader. */
+export const GROUND_ATLAS_GLSL = /* glsl */ `
+  uniform highp sampler2D uGround;
+  vec4 groundTexel(ivec2 p) { return texelFetch(uGround, p & ivec2(${ATLAS_SIZE - 1}), 0); }
+  // xyz: height, cover, light (blended); w: 0 when any corner has no ground.
+  vec4 groundAt(vec2 xz, out vec3 normal) {
+    ivec2 i = ivec2(floor(xz));
+    vec2 f = xz - vec2(i);
+    vec4 a = groundTexel(i), b = groundTexel(i + ivec2(1, 0)), c = groundTexel(i + ivec2(0, 1)), d = groundTexel(i + ivec2(1, 1));
+    float ok = step(-900.0, min(min(a.x, b.x), min(c.x, d.x)));
+    float dx = mix(b.x - a.x, d.x - c.x, f.y), dz = mix(c.x - a.x, d.x - b.x, f.x);
+    normal = normalize(vec3(-dx, 1.0, -dz));
+    vec4 m = mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+    return vec4(m.x, m.y, m.w, ok);
+  }
+`;

@@ -8,8 +8,7 @@ import {
   LOD_DISTANCE_VEGETATION_ANY, LOD_DISTANCE_PHYSICS, LOD_DISTANCE_TREES_ANY
 } from '@/constants';
 import { ChunkState } from '@/types';
-import { VegetationLayer } from './VegetationLayer';
-import { BladeGrassLayer } from './BladeGrassLayer';
+import { groundAtlas } from '../logic/groundAtlas';
 import { TreeLayer } from './TreeLayer';
 import { FelledStumpLayer } from './FelledStumpLayer';
 import { LuminaLayer } from './LuminaLayer';
@@ -238,6 +237,15 @@ export const ChunkMesh: React.FC<ChunkMeshProps> = React.memo(({
     }
   }, [colliderEnabled, lodLevel, chunk.spawnedAt]);
 
+  // Tell the ground atlas what this column looks like (grass and plants read it).
+  useEffect(() => {
+    if (!chunk.grassHeightTex || !chunk.grassMaterialTex || !chunk.grassBiomeTex || !chunk.grassCaveTex) return;
+    groundAtlas.write(chunk.cx, chunk.cz, {
+      height: chunk.grassHeightTex, cover: chunk.grassMaterialTex, biome: chunk.grassBiomeTex, open: chunk.grassCaveTex, lightGrid: chunk.lightGrid,
+    });
+  }, [chunk.cx, chunk.cz, chunk.grassHeightTex, chunk.grassMaterialTex, chunk.grassBiomeTex, chunk.grassCaveTex, chunk.lightGrid]);
+  useEffect(() => () => groundAtlas.clear(chunk.cx, chunk.cz), [chunk.cx, chunk.cz]);
+
   useEffect(() => {
     return () => {
       terrainGeometry?.dispose();
@@ -302,28 +310,6 @@ export const ChunkMesh: React.FC<ChunkMeshProps> = React.memo(({
 
       {showLayers && (
         <>
-          {/* Blade grass layer - high quality single draw call grass */}
-          {lodLevel <= LOD_DISTANCE_VEGETATION_ANY && chunk.grassHeightTex && (
-            <BladeGrassLayer
-              heightTex={chunk.grassHeightTex}
-              materialTex={chunk.grassMaterialTex!}
-              normalTex={chunk.grassNormalTex!}
-              biomeTex={chunk.grassBiomeTex!}
-              caveTex={chunk.grassCaveTex!}
-              lightGrid={chunk.lightGrid}
-              chunkX={chunk.cx}
-              chunkZ={chunk.cz}
-              lodLevel={lodLevel}
-            />
-          )}
-
-          {/* Legacy vegetation layer - fallback if procedural textures not available */}
-          {lodLevel <= LOD_DISTANCE_VEGETATION_ANY && !chunk.grassHeightTex && chunk.vegetationData && (
-            <VegetationLayer
-              data={chunk.vegetationData}
-              lodLevel={lodLevel}
-            />
-          )}
 
           {lodLevel <= LOD_DISTANCE_TREES_ANY && chunk.treePositions && chunk.treePositions.length > 0 && (
             <TreeLayer

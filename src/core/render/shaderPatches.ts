@@ -155,7 +155,15 @@ const SUN_LIGHT = /* glsl */ `
     directLight.color *= sunVisible;
   #endif
   RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );
-  // Lights after the four sun maps (the moon).
+  #ifdef LEAF_TRANSMIT
+  {
+    // Light through a thin leaf: seen from its shaded side, strongest against the sun.
+    float leafBack = saturate( 0.25 - 0.75 * dot( geometryNormal, directLight.direction ) );
+    float leafSee = 0.55 + 1.6 * pow( saturate( dot( - geometryViewDir, directLight.direction ) ), 5.0 );
+    reflectedLight.directDiffuse += directLight.color * ( LEAF_TRANSMIT ) * ( leafBack * leafSee * RECIPROCAL_PI );
+  }
+  #endif
+  // Lights after the four sun maps.
   #pragma unroll_loop_start
   for ( int i = 4; i < NUM_DIR_LIGHTS; i ++ ) {
     directionalLight = directionalLights[ i ];
