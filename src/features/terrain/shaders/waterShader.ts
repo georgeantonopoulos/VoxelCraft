@@ -123,6 +123,7 @@ export const WATER_FRAGMENT = /* glsl */ `
 
   // The banks and trees as they stand in the picture. a: how sure.
   vec4 mirrored(vec3 from, vec3 r, float grain) {
+    vec4 found = vec4(0.0);
     float t = 0.0, len = 0.35, last = 0.0;
     for (int i = 0; i < 22; i++) {
       last = t;
@@ -144,10 +145,11 @@ export const WATER_FRAGMENT = /* glsl */ `
         // Passing far behind something near is not a hit.
         if (c.w - viewZ(textureLod(uBehindDepth, uv, 0.0).r) > 0.4 + hi * 0.08) continue;
         vec2 edge = smoothstep(vec2(0.0), vec2(0.07), uv) * smoothstep(vec2(0.0), vec2(0.07), 1.0 - uv);
-        return vec4(textureLod(uBehind, uv, 0.0).rgb, edge.x * edge.y);
+        found = vec4(textureLod(uBehind, uv, 0.0).rgb, edge.x * edge.y);
+        break;
       }
     }
-    return vec4(0.0);
+    return found;
   }
 
   void main() {

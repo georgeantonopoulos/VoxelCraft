@@ -1,6 +1,7 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
+import { shaderMaterial } from '@core/render/materials';
 import { BiomeManager, BiomeType } from '@features/terrain/logic/BiomeManager';
 import { useEnvironmentStore } from '@state/EnvironmentStore';
 import { playerState } from '@core/player/PlayerState';
@@ -75,7 +76,7 @@ const FirefliesField: React.FC<{
 
   const material = useMemo(() => {
     // NOTE: Keep this shader tiny and stable. No GLSL version forcing.
-    return new THREE.ShaderMaterial({
+    return shaderMaterial({
       transparent: true,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
@@ -115,9 +116,9 @@ const FirefliesField: React.FC<{
           float s = max(0.08, 0.45 + 0.75 * blink);
           vec3 pos = position * s;
 
-          mat4 im = instanceMatrix;
-          im[3].xyz += drift;
-          gl_Position = projectionMatrix * modelViewMatrix * im * vec4(pos, 1.0);
+          vec4 placed = instanceMatrix * vec4(pos, 1.0);
+          placed.xyz += drift;
+          gl_Position = projectionMatrix * modelViewMatrix * placed;
         }
       `,
       fragmentShader: `

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { shaderMaterial } from '@core/render/materials';
 
 /**
  * The moving water surface, drawn once a frame into one small repeating tile:
@@ -64,7 +65,7 @@ class WaterWaves {
   });
   private readonly ripples = buildWaves(RIPPLES, RIPPLE_TILE, 2.2, 30, RIPPLE_VARIANCE, 77);
   private readonly swells = buildWaves(SWELLS, SWELL_TILE, 3, 26, SWELL_VARIANCE, 4711);
-  private readonly material = new THREE.ShaderMaterial({
+  private readonly material = shaderMaterial({
     vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
     fragmentShader: FRAGMENT,
     uniforms: {

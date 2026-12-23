@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo } from 'react';
 import * as THREE from 'three';
-import CustomShaderMaterial from 'three-custom-shader-material';
+import { LitMaterial } from '@core/render/LitMaterial';
 import { STICK_SHADER } from '@core/graphics/GroundItemShaders';
 import { getNoiseTexture } from '@core/memory/sharedResources';
 import { PLANK_THICKNESS, ROOF_THICKNESS, DOOR_THICKNESS, type LogData, type NotchFormation } from '@/state/LogStore';
@@ -68,7 +68,7 @@ const Wood: React.FC<{ color: string; length: number; seed: number; spin?: boole
     uColor: { value: new THREE.Color(color) },
   }), [seed, length, color, spin]);
   return (
-    <CustomShaderMaterial
+    <LitMaterial
       attach={attach}
       baseMaterial={THREE.MeshStandardMaterial}
       vertexShader={STICK_SHADER.vertex}

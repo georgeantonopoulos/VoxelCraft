@@ -78,9 +78,8 @@ const FOG_FRAGMENT = /* glsl */ `
 #endif
 `;
 
-/** Appended to the shadow helpers; only active when the four-map sun is in the scene. */
-const SUN_SHADOW_PARS = /* glsl */ `
-#if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS == 4
+/** Reading the sun's four maps. The old renderer appends it to the shadow helpers when the four-map sun is in the scene. */
+export const SUN_SHADOW_GLSL = /* glsl */ `
   ${AIR_BLOCK_GLSL}
   float shadowNoise() {
     // Interleaved gradient noise, shifted every frame (temporal AA averages it).
@@ -158,6 +157,10 @@ const SUN_SHADOW_PARS = /* glsl */ `
     float v = mix(open / float(LOOKS), 1.0, smoothstep(0.8, 0.98, max(e.x, e.y)));
     return mix(1.0, v, airSky.x);
   }
+`;
+const SUN_SHADOW_PARS = /* glsl */ `
+#if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS == 4
+${SUN_SHADOW_GLSL}
 #endif
 `;
 

@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { shaderMaterial, type UniformMaterial } from '@core/render/materials';
+import { gpuEngine } from '@core/gpu/gpu';
 import React, { useEffect, useMemo } from 'react';
 import { getNoiseTexture } from '@core/memory/sharedResources';
 import { CHUNK_SIZE_XZ, WATER_LEVEL } from '@/constants';
@@ -25,8 +27,8 @@ const NO_SURFACE = -900;
 
 const sharedDebugMode = { value: 0 };
 
-const createWaterMaterial = (uniforms: Record<string, THREE.IUniform>, far: boolean): THREE.ShaderMaterial => {
-  const material = new THREE.ShaderMaterial({
+const createWaterMaterial = (uniforms: Record<string, THREE.IUniform>, far: boolean): UniformMaterial => {
+  const material = shaderMaterial({
     vertexShader: WATER_VERTEX,
     fragmentShader: WATER_FRAGMENT,
     defines: far ? { FAR_WATER: '' } : {},
@@ -46,11 +48,11 @@ const createWaterMaterial = (uniforms: Record<string, THREE.IUniform>, far: bool
       ...uniforms,
     },
   });
-  material.onBeforeRender = (renderer, _scene, camera) => sceneBehind.capture(renderer, camera);
+  if (!gpuEngine()) material.onBeforeRender = (renderer, _scene, camera) => sceneBehind.capture(renderer, camera);
   return material;
 };
 
-const createChunkWaterMaterial = (seabed: THREE.Texture | null, flow: THREE.Texture | null): THREE.ShaderMaterial => createWaterMaterial({
+const createChunkWaterMaterial = (seabed: THREE.Texture | null, flow: THREE.Texture | null): UniformMaterial => createWaterMaterial({
   uChunkSize: { value: CHUNK_SIZE_XZ },
   uRipples: waterRippleUniform,
   uFlow: { value: flow },
@@ -60,7 +62,7 @@ const createChunkWaterMaterial = (seabed: THREE.Texture | null, flow: THREE.Text
 }, false);
 
 /** Water beyond the loaded chunks (FarLand). */
-export const createFarWaterMaterial = (): THREE.ShaderMaterial => createWaterMaterial({ uGround: { value: groundAtlas.texture } }, true);
+export const createFarWaterMaterial = (): UniformMaterial => createWaterMaterial({ uGround: { value: groundAtlas.texture } }, true);
 
 /** Seabed (surface height, world Y) texture from the chunk's 32x32 height map. */
 export const createSeabedTexture = (heights: Float32Array | undefined): THREE.DataTexture | null => {

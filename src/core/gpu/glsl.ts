@@ -14,6 +14,8 @@ import Linker from 'three/addons/transpiler/Linker.js';
  * Rules for GLSL that has to pass through here:
  *  - A function that reads varyings or takes samplers is written out in place:
  *    it may return early, but not from inside a loop.
+ *  - A matrix column may be read (`m[3]`), not written.
+ *  - A function that takes or gives a struct has one return, at its end.
  *  - No `#include`; conditions may use defined(), numbers and names.
  */
 
@@ -78,14 +80,14 @@ const takeDeclarations = (source: string): Declared => {
   const code = source
     .replace(/^\s*precision\s[^;]*;/gm, '')
     .replace(/layout\s*\([^)]*\)\s*uniform\s+\w+\s*\{[^}]*\}\s*;/g, '') // blocks: their values are in the scope
-    .replace(/(^|[;}\n])\s*(?:flat\s+)?(uniform|varying|attribute)\s+(?:(?:highp|mediump|lowp)\s+)?(\w+)\s+([^;]+);/g, (_all, before: string, kind: string, type: string, names: string) => {
+    .replace(/(?<=^|[;}\n])\s*(?:flat\s+)?(uniform|varying|attribute)\s+(?:(?:highp|mediump|lowp)\s+)?(\w+)\s+([^;]+);/g, (_all, kind: string, type: string, names: string) => {
       for (const item of names.split(',')) {
         const [, name, count] = /^\s*(\w+)\s*(?:\[\s*(\d+)\s*\])?\s*$/.exec(item) ?? [];
         if (!name) throw new Error(`GLSL bridge: cannot read "${kind} ${type} ${names}"`);
         if (kind === 'uniform') uniforms.set(name, { type, count: count ? Number(count) : 0 });
         else (kind === 'varying' ? varyings : attributes).set(name, type);
       }
-      return before;
+      return '';
     });
   return { uniforms, varyings, attributes, code };
 };
@@ -143,8 +145,9 @@ class Encoder extends (TSLEncoder as unknown as { new(): Nd }) {
     for (let n: AstNode | null = node; n; n = n.next) {
       let value: string;
       if (global && n.value) value = `$const( '${n.type}', ${this.emitExpression(n.value)} )`;
+      else if (global) value = `$prop( '${n.type}', '${n.name}' )`;
       else if (n.value) value = `$var( '${n.type}', ${this.emitExpression(n.value)} )`;
-      else value = n.getProgram().structTypes.has(n.type) ? `${n.type}().toVar()` : `$var( '${n.type}' )`;
+      else value = n.getProgram().structTypes.has(n.type) ? `${n.type}()` : `$var( '${n.type}' )`;
       parts.push(`${n.name} = ${value}`);
     }
     return `${isRoot ? 'const ' : ''}${parts.join(', ')}`;
@@ -156,11 +159,17 @@ class Encoder extends (TSLEncoder as unknown as { new(): Nd }) {
     return super.emitExpression(node, output);
   }
 
+  /** A struct is a plain object of variables. */
+  emitStructDefinition(node: AstNode): string {
+    return `const ${node.name} = () => ({ ${node.members.map((m: AstNode) => `${m.name}: $var( '${m.type}' )`).join(', ')} });`;
+  }
+
   emitFunction(node: AstNode): string {
     // Written-back parameters are the caller's own variables.
     for (const p of node.params) if (p.qualifier === 'out' || p.qualifier === 'inout') p.linker.assignments.length = 0;
     // Written out in place: three.js only needs to know what comes back ('void' makes a call a statement).
-    const typed = (js: string) => (node.layout === false ? `${js.slice(0, js.lastIndexOf('}') + 1)}, '${node.type}' );\n` : js);
+    // `main` and functions that pass a struct are plain code that runs where it is called.
+    const typed = (js: string) => (node.plain ? `const ${node.name} = ${js.slice(js.indexOf('Fn( (') + 4, js.lastIndexOf('}') + 1).replace(/^\( \[/, '( ...[')};\n` : node.name === 'main' ? `const main = ${js.slice(js.indexOf('Fn( (') + 4, js.lastIndexOf('}') + 1)};\n` : node.layout === false ? `${js.slice(0, js.lastIndexOf('}') + 1)}, '${node.type}' );\n` : js);
     if (node.layout !== false || !node.body.some((s: AstNode) => !s.isReturn && mentionsReturn(s))) return typed(super.emitFunction(node));
     node.body = nestReturns(node.body);
     visit(node.body, (n) => { if (n.isReturn) n.nested = true; });
@@ -171,30 +180,40 @@ class Encoder extends (TSLEncoder as unknown as { new(): Nd }) {
   }
 }
 
-const toTsl = (code: string, inline: Set<string>): { js: string; functions: string[] } => {
+const toTsl = (code: string, inline: Set<string>): { js: string; functions: string[]; globals: string[] } => {
   const decoder: Nd = new (GLSLDecoder as unknown as { new(): Nd })();
   decoder.keywords.length = 0; // its own stand-ins for gl_ names: ours are in the scope
   const ast: AstNode = decoder.parse(code);
   new (Linker as unknown as { new(): Nd })().process(ast);
   const functions = ast.body.filter((s: AstNode) => s.isFunctionDeclaration) as AstNode[];
+  inline.add('main');
+  for (const s of ast.body) if (s.isVariableDeclaration && !s.value) inline.add(s.name); // written by one function, read by another
   const reads = new Map(functions.map((f) => {
     const names = new Set<string>();
     visit(f.body, (n) => { if (n.isAccessor) names.add(String(n.property).split('.')[0]); if (n.isFunctionCall) names.add(n.name); });
     return [f.name as string, names];
   }));
+  const structs = new Set(ast.body.filter((s: AstNode) => s.isStructDefinition).map((s: AstNode) => s.name));
+  const hasStruct = (f: AstNode) => structs.has(f.type) || f.params.some((p: AstNode) => structs.has(p.type));
   // Functions that see varyings, fragment built-ins or samplers (themselves or
   // through what they call) are written out in place, not as shader functions.
   for (let grew = true; grew;) {
     grew = false;
     for (const f of functions) {
       if (inline.has(f.name)) continue;
-      const samplerParam = f.params.some((p: AstNode) => /sampler|texture/i.test(p.type) || p.qualifier === 'out' || p.qualifier === 'inout');
+      const samplerParam = hasStruct(f) || f.params.some((p: AstNode) => /sampler|texture/i.test(p.type) || p.qualifier === 'out' || p.qualifier === 'inout');
       if (samplerParam || [...reads.get(f.name)!].some((n) => inline.has(n))) { inline.add(f.name); grew = true; }
     }
   }
-  for (const f of functions) if (inline.has(f.name)) f.layout = false;
-  const js = (new Encoder().emit(ast) as string).replace(/^import .*$/gm, '').replace(/^\/\/ Three.*$/gm, '').replace(/\bexport const\b/g, 'const');
-  return { js, functions: [...new Set(functions.map((f) => f.name as string))] };
+  for (const f of functions) {
+    if (inline.has(f.name)) f.layout = false;
+    f.plain = hasStruct(f);
+  }
+  const js = (new Encoder().emit(ast) as string).replace(/^import .*$/gm, '').replace(/^\/\/ Three.*$/gm, '').replace(/\bexport const\b/g, 'const')
+    .replace(/(?<=[\w)\]])( ?)\.?\[ ?\(? ?(\d+) ?\)? ?\]/g, '.element( $2 )') // columns of a matrix
+    .replace(/(?<![\w.)])((?:(?<=[(,] ?)- ?)?\d+\.?\d*(?:e-?\d+)?)\.(?=[a-z]+\()/g, 'float( $1 ).');
+  const names = (kind: string) => ast.body.filter((s: AstNode) => s[kind]).map((s: AstNode) => s.name as string);
+  return { js, functions: [...new Set(names('isFunctionDeclaration'))] as string[], globals: names('isVariableDeclaration') };
 };
 
 // ---- running it ----
@@ -209,15 +228,25 @@ const HELPERS: Scope = {
   $grad: (t: Nd, p: Nd, x: Nd, y: Nd) => at(t, p).grad(x, y),
   $fetch: (t: Nd, p: Nd, level: Nd) => (isArray(t) ? t.load(p.xy).depth(p.z) : t.load(p)).level(level),
   $const: (type: string, value: Nd) => (maker(type) ? maker(type)(value) : value),
+  $prop: (type: string, name: string) => TSL.property(type as never, name),
   $var: (type: string, value?: Nd) => {
     const make = maker(type);
     if (value === undefined) return make().toVar();
-    return (make ? make(value) : value).toVar();
+    return make ? make(value).toVar() : value.isNode ? value.toVar() : value; // a struct is already made of variables
   },
 };
 
 /** What the vertex and fragment text of one material share. */
-export interface Stage { scope: Scope; varyings: Set<string> }
+export interface Stage {
+  scope: Scope;
+  varyings: Set<string>;
+  /** Expressions the text gives the lighting (`HOOKS`). */
+  hooks: Record<string, () => Nd>;
+  /** Plain switches the text sets for the lighting. */
+  defines: Set<string>;
+  /** Does the drawn geometry carry this attribute? */
+  has: (attribute: string) => boolean;
+}
 
 const EMPTY = new THREE.Texture();
 const EMPTY_FLOAT = new THREE.DataTexture(new Float32Array(4), 1, 1, THREE.RGBAFormat, THREE.FloatType);
@@ -255,9 +284,9 @@ const builtIns = (): Scope => ({
 });
 
 /** Built-ins only the main stage can see. */
-const STAGE_ONLY = ['position', 'normal', 'uv', 'gl_FragCoord', 'gl_FrontFacing', 'gl_InstanceID', 'gl_VertexID', 'modelMatrix', 'modelViewMatrix', 'normalMatrix'];
+const STAGE_ONLY = ['instanceMatrix', 'position', 'normal', 'uv', 'gl_FragCoord', 'gl_FrontFacing', 'gl_InstanceID', 'gl_VertexID', 'modelMatrix', 'modelViewMatrix', 'normalMatrix'];
 
-export const createStage = (extra: Scope = {}): Stage => ({ scope: { ...builtIns(), ...extra }, varyings: new Set() });
+export const createStage = (extra: Scope = {}, has: Stage['has'] = () => true): Stage => ({ has, scope: { ...builtIns(), ...extra }, varyings: new Set(), hooks: {}, defines: new Set() });
 
 /**
  * Build a piece of GLSL. Returns its functions by name; `main()` runs in place,
@@ -275,22 +304,36 @@ export const buildGlsl = (source: string, stage: Stage, uniforms: Uniforms, defi
   }
   const stageOnly = new Set([...STAGE_ONLY, ...stage.varyings]);
   for (const [name, type] of declared.attributes) {
-    scope[name] ??= name === 'uv' ? TSL.uv() : TSL.attribute(name, type as never);
+    scope[name] ??= name === 'uv' ? TSL.uv() : (stage.has(name) ? TSL.attribute(name, type as never) : TSL.property(type as never, `none_${name}`)); // absent reads as zero
     stageOnly.add(name);
   }
   for (const name of Object.keys(scope)) if (name.startsWith('csm_') || scope[name]?.stageOnly) stageOnly.add(name);
   const hookText = hooks.map(([name, value]) => `${HOOKS[name]} ${name}_hook() { return ${value}; }`).join('\n');
   hooks.forEach(([name]) => stageOnly.add(`${name}_hook`));
-  const { js, functions } = toTsl(addBraces(`${declared.code}\n${hookText}\n`), stageOnly);
+  const { js, functions, globals } = toTsl(addBraces(`${declared.code}\n${hookText}\n`), stageOnly);
   const all: Scope = { ...(TSL as Scope), ...HELPERS, ...scope };
-  const own = new Set(functions);
+  const own = new Set([...functions, ...globals]);
   const names = [...new Set(js.match(/[$A-Za-z_][$\w]*/g) ?? [])].filter((n) => n in all && !own.has(n));
-  if (import.meta.env.DEV) ((window as unknown as { __glsl?: string[] }).__glsl ??= []).push(js); // for reading what came out
+  // Development: name the code, so an error says where (`window.__glsl[n]` is the text of `glsl-n`).
+  let label = '';
+  if (import.meta.env.DEV) label = `\n//# sourceURL=glsl-${((window as unknown as { __glsl?: string[] }).__glsl ??= []).push(js) - 1}.js`;
   let run: (...a: Nd[]) => Record<string, (...args: Nd[]) => Nd>;
   try {
-    run = new Function(...names, `${js}\nreturn { ${functions.join(', ')} };`) as typeof run;
+    run = new Function(...names, `${js}\nreturn { ${functions.join(', ')} };${label}`) as typeof run;
   } catch (e) {
     throw new Error(`GLSL bridge: ${(e as Error).message}\n${js}`);
   }
-  return run(...names.map((n) => all[n]));
+  const built = run(...names.map((n) => all[n]));
+  for (const [name] of hooks) stage.hooks[name] = built[`${name}_hook`];
+  for (const name of pre.defines.keys()) stage.defines.add(name);
+  return {
+    ...built,
+    main: () => {
+      try { return built.main(); } catch (e) {
+        // Say which shader it was: the stack only names generated code.
+        console.error(`GLSL bridge: ${(e as Error).message} in\n${source.trim().slice(0, 300)}`);
+        throw e;
+      }
+    },
+  };
 };

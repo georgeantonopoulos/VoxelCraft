@@ -1,7 +1,7 @@
 import React, { useRef, useMemo, useEffect } from 'react';
 import * as THREE from 'three';
 import { RigidBody } from '@react-three/rapier';
-import CustomShaderMaterial from 'three-custom-shader-material/vanilla';
+import { litMaterial } from '@core/render/materials';
 import { getNoiseTexture } from '@core/memory/sharedResources';
 import { sharedUniforms } from '@core/graphics/SharedUniforms';
 import { createLuminaPlantGeometry } from '@core/items/ItemGeometry';
@@ -25,7 +25,7 @@ const getStemMaterial = () => (stemMat ??= new THREE.MeshStandardMaterial({ colo
 const getLuminaMaterial = () => {
   if (luminaMaterial) return luminaMaterial;
 
-  luminaMaterial = new (CustomShaderMaterial as any)({
+  luminaMaterial = litMaterial({
     baseMaterial: THREE.MeshStandardMaterial,
     vertexShader: `
       uniform float uTime;

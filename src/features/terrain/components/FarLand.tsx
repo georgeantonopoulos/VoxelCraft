@@ -2,7 +2,7 @@ import { DRAW_ORDER } from '@core/render/drawOrder';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { useFrame, useThree } from '@react-three/fiber';
-import CustomShaderMaterial from 'three-custom-shader-material/vanilla';
+import { litMaterial } from '@core/render/materials';
 import { WATER_LEVEL } from '@/constants';
 import { AIR_BLOCK_GLSL } from '@core/render/airBlock';
 import { sharedUniforms } from '@core/graphics/SharedUniforms';
@@ -89,7 +89,7 @@ export const FarLand: React.FC<{ seed?: number; worldType: WorldType }> = ({ see
   const group = useRef<THREE.Group>(null);
   const [treeMaterials, setTreeMaterials] = useState<FarTreeMaterials | null>(null);
 
-  const material = useMemo(() => new CustomShaderMaterial({
+  const material = useMemo(() => litMaterial({
     baseMaterial: THREE.MeshStandardMaterial, vertexShader: VERTEX, fragmentShader: FRAGMENT, metalness: 0,
     uniforms: { uGround: { value: groundAtlas.texture }, uMeadowMap: { value: getMeadowMap() }, uRain: sharedUniforms.uRain },
   }), []);

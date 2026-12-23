@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import CustomShaderMaterial from 'three-custom-shader-material/vanilla';
+import { litMaterial, shaderMaterial } from '@core/render/materials';
 import { AIR_BLOCK_GLSL } from '@core/render/airBlock';
 import { sharedUniforms } from '@core/graphics/SharedUniforms';
 import { TreeGeometryFactory } from '@features/flora/logic/TreeGeometryFactory';
@@ -75,7 +75,7 @@ async function bake(renderer: THREE.WebGLRenderer): Promise<FarTreeSheet> {
   const color = target(), shape = target();
   const white = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
   white.needsUpdate = true;
-  const material = (leaf: boolean) => new THREE.ShaderMaterial({
+  const material = (leaf: boolean) => shaderMaterial({
     vertexShader: BAKE_VERTEX, fragmentShader: BAKE_FRAGMENT, defines: leaf ? { LEAF: '' } : {}, side: leaf ? THREE.DoubleSide : THREE.FrontSide,
     uniforms: { uMap: { value: white }, uTint: { value: new THREE.Color(1, 1, 1) }, uShape: { value: 0 } }, toneMapped: false,
   });
@@ -214,7 +214,11 @@ const CARD_SAMPLE = /* glsl */ `
   flat varying float vPush;
   varying float vTreeDist;
   vec2 cardUv(float view) {
-    return (vec2(view, vRow) + clamp(vCard * 0.5 + 0.5, 0.012, 0.988)) / vec2(${VIEWS}.0, ${FAR_TREE_ROWS.length}.0);
+    vec2 in01 = clamp(vCard * 0.5 + 0.5, 0.012, 0.988);
+    #ifdef GPU_ENGINE
+      in01.y = 1.0 - in01.y; // drawn maps have their first row on top there
+    #endif
+    return (vec2(view, vRow) + in01) / vec2(${VIEWS}.0, ${FAR_TREE_ROWS.length}.0);
   }
 `;
 
@@ -269,10 +273,10 @@ export function createFarTreeMaterials(from: FarTreeSheet, survey: boolean): Far
     uSurvey: { value: survey ? 1 : 0 }, uGround: { value: groundAtlas.texture }, uRain: sharedUniforms.uRain,
   });
   return {
-    card: new CustomShaderMaterial({
-      baseMaterial: THREE.MeshStandardMaterial, vertexShader: CARD_VERTEX, fragmentShader: CARD_FRAGMENT, uniforms: uniforms(), side: THREE.DoubleSide, metalness: 0,
+    card: litMaterial({
+      baseMaterial: THREE.MeshStandardMaterial, vertexShader: CARD_VERTEX, fragmentShader: CARD_FRAGMENT, uniforms: uniforms(), shadow: { vertexShader: `#define CARD_SHADOW\n${CARD_VERTEX}`, fragmentShader: CARD_DEPTH_FRAGMENT }, side: THREE.DoubleSide, metalness: 0,
     }),
-    depth: new CustomShaderMaterial({
+    depth: litMaterial({
       baseMaterial: THREE.MeshDepthMaterial, depthPacking: THREE.RGBADepthPacking, vertexShader: `#define CARD_SHADOW\n${CARD_VERTEX}`, fragmentShader: CARD_DEPTH_FRAGMENT, uniforms: uniforms(), side: THREE.DoubleSide,
     }),
   };

@@ -1,8 +1,14 @@
 import * as THREE from 'three/webgpu';
 import { GPU_FORCE_WEBGL } from './gpu';
+import { getNoiseTexture } from '@core/memory/sharedResources';
+import { uploadVolume } from './volumeMips';
+import { WorldMaterial } from './litMaterial';
 import { TextMaterial, type TextOptions } from './textMaterial';
 
 export const createText = (options: TextOptions): TextMaterial => new TextMaterial(options);
+
+export { createLit, setShadowText } from './litMaterial';
+export { createSun, createAir } from './sunShadow';
 
 /** Turns a drawn sky into light for rough and smooth surfaces. */
 export const createSkyLight = (renderer: unknown): THREE.PMREMGenerator => new THREE.PMREMGenerator(renderer as THREE.Renderer);
@@ -13,6 +19,10 @@ export const createRenderer = async (canvas: HTMLCanvasElement): Promise<THREE.W
     canvas, antialias: false, powerPreference: 'high-performance', forceWebGL: GPU_FORCE_WEBGL,
   });
   await renderer.init();
+  uploadVolume(renderer, getNoiseTexture() as unknown as THREE.Data3DTexture);
+  // Plain three.js materials get the same sun, sky shade and air as our own.
+  const library = renderer.library as unknown as { materialNodes: Map<string, unknown> };
+  library.materialNodes.set('MeshStandardMaterial', WorldMaterial);
   return renderer;
 };
 

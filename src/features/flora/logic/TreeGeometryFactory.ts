@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { packAttributes } from '@core/render/packAttributes';
 import { TreeType } from '@features/terrain/logic/VegetationConfig';
 import { growTree } from '@features/flora/trees/treeGrowth';
 
@@ -67,7 +68,7 @@ export class TreeGeometryFactory {
             leaves.computeBoundingSphere();
         }
 
-        return { wood, leaves, collisionData: data.collision };
+        return { wood: packAttributes(wood), leaves: packAttributes(leaves), collisionData: data.collision };
     }
 }
 

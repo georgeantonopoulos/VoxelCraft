@@ -1,5 +1,6 @@
 import React, { useMemo, useRef } from 'react';
 import * as THREE from 'three';
+import { shaderMaterial } from '@core/render/materials';
 import { useFrame } from '@react-three/fiber';
 import { useRapier } from '@react-three/rapier';
 import { sharedUniforms } from '@core/graphics/SharedUniforms';
@@ -79,7 +80,7 @@ export const RainFX: React.FC = () => {
     }
     geo.setAttribute('aDrop', new THREE.InstancedBufferAttribute(drops, 4));
     geo.instanceCount = COUNT;
-    const mat = new THREE.ShaderMaterial({
+    const mat = shaderMaterial({
       vertexShader: VERT,
       fragmentShader: FRAG,
       uniforms: {

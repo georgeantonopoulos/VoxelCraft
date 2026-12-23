@@ -1,6 +1,6 @@
 import { AIR_BLOCK_GLSL } from '@core/render/airBlock';
 import * as THREE from 'three';
-import CustomShaderMaterial from 'three-custom-shader-material/vanilla';
+import { litMaterial } from '@core/render/materials';
 import { getNoiseTexture } from '@core/memory/sharedResources';
 import { sharedUniforms } from '@core/graphics/SharedUniforms';
 import { TreeType } from '@features/terrain/logic/VegetationConfig';
@@ -128,7 +128,7 @@ const WOOD_VERTEX = /* glsl */ `
     vTurn = toWorld[0].xz / max(length(toWorld[0].xz), 1e-4);
     csm_Position = treeSway(position, aBranchDepth * aBranchDepth, 0.0);
     #ifdef USE_INSTANCING
-      vTreeDist = distance(airEye.xz, (modelMatrix * instanceMatrix)[3].xz);
+      vTreeDist = distance(airEye.xz, (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xz);
       if (vTreeDist > airEye.w + ${TREE_SWAP_BAND}.0) csm_Position = vec3(0.0, -9999.0, 0.0);
     #else
       vTreeDist = 0.0;
@@ -224,8 +224,6 @@ const WOOD_FRAGMENT = /* glsl */ `
 `;
 
 type Uniforms = Record<string, THREE.IUniform>;
-type CsmCtor = new (options: object) => THREE.Material & { uniforms: Uniforms };
-const Csm = CustomShaderMaterial as unknown as CsmCtor;
 
 /** A tree drawn by itself (felled) instead of as an instance. */
 export interface SingleTree {
@@ -246,7 +244,7 @@ interface WoodOptions { moss?: number; around?: number; fade?: number; single?: 
 function createWood(type: number, { moss = 1, around = 0, fade = 0, single }: WoodOptions): THREE.Material {
   const bark = BARK_FILES[type] ?? 'oak';
   const dry = type === TreeType.ACACIA || type === TreeType.PALM;
-  return new Csm({
+  return litMaterial({
     baseMaterial: THREE.MeshStandardMaterial,
     vertexShader: WOOD_VERTEX,
     fragmentShader: (type === TreeType.CACTUS ? '#define CACTUS_SKIN\n' : '') + WOOD_FRAGMENT,
@@ -345,10 +343,11 @@ const LEAF_DEPTH_FRAGMENT = /* glsl */ `
   }
 `;
 
-const createLeaves = (type: number, single?: SingleTree): THREE.Material => new Csm({
+const createLeaves = (type: number, single?: SingleTree): THREE.Material => litMaterial({
   baseMaterial: THREE.MeshStandardMaterial,
   vertexShader: LEAF_VERTEX,
   fragmentShader: LEAF_FRAGMENT,
+  shadow: { vertexShader: LEAF_DEPTH_VERTEX, fragmentShader: LEAF_DEPTH_FRAGMENT },
   uniforms: {
     uLeafMap: { value: getLeafTexture(type as TreeType) },
     uRain: sharedUniforms.uRain,
@@ -359,7 +358,7 @@ const createLeaves = (type: number, single?: SingleTree): THREE.Material => new 
 });
 
 /** Shadow depth for leaf cards: same sway, same cut-out, so leaves cast leaf-shaped shadows. */
-const createLeafDepth = (type: number, single?: SingleTree): THREE.Material => new Csm({
+const createLeafDepth = (type: number, single?: SingleTree): THREE.Material => litMaterial({
   baseMaterial: THREE.MeshDepthMaterial,
   depthPacking: THREE.RGBADepthPacking,
   vertexShader: LEAF_DEPTH_VERTEX,

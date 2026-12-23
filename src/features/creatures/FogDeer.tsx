@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
+import { shaderMaterial } from '@core/render/materials';
 import { BiomeManager, BiomeType } from '@features/terrain/logic/BiomeManager';
 import { TerrainService } from '@features/terrain/logic/terrainService';
 import { useEnvironmentStore } from '@state/EnvironmentStore';
@@ -249,7 +250,7 @@ export const FogDeer: React.FC<{
       }
     `;
 
-    const mat = new THREE.ShaderMaterial({
+    const mat = shaderMaterial({
       uniforms,
       vertexShader,
       fragmentShader,

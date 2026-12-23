@@ -3,7 +3,7 @@ import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { useEnvironmentStore } from '@/state/EnvironmentStore';
 import { WATER_LEVEL } from '@/constants';
-import CustomShaderMaterial from 'three-custom-shader-material';
+import { LitMaterial } from '@core/render/LitMaterial';
 
 const MAX_BUBBLES = 800;
 
@@ -148,7 +148,7 @@ export const BubbleSystem: React.FC = () => {
                 <instancedBufferAttribute ref={directionsAttr} attach="attributes-aDirection" args={bufferArgs.directions} />
                 <instancedBufferAttribute ref={paramsAttr} attach="attributes-aParams" args={bufferArgs.params} />
             </sphereGeometry>
-            <CustomShaderMaterial
+            <LitMaterial
                 baseMaterial={THREE.MeshPhysicalMaterial}
                 vertexShader={BUBBLE_VSHADER}
                 uniforms={uniforms}

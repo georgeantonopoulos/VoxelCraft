@@ -1,5 +1,6 @@
 import React, { useRef } from 'react';
 import * as THREE from 'three';
+import { shaderMaterial } from '@core/render/materials';
 import { useFrame } from '@react-three/fiber';
 
 const FLAME_VERT = /* glsl */ `
@@ -46,7 +47,7 @@ const FLAME_FRAG = /* glsl */ `
 `;
 
 /** One shared material for every torch flame (time is set from the clock). */
-const flameMaterial = new THREE.ShaderMaterial({
+const flameMaterial = shaderMaterial({
   vertexShader: FLAME_VERT,
   fragmentShader: FLAME_FRAG,
   uniforms: { uTime: { value: 0 } },

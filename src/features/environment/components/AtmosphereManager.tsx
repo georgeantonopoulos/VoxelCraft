@@ -1,6 +1,6 @@
 import { gpuEngine } from '@core/gpu/gpu';
 import { waterWaves } from '@core/render/waterWaves';
-import React, { useEffect, useMemo, useRef } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { useFrame, useThree } from '@react-three/fiber';
 import { useEnvironmentStore } from '@state/EnvironmentStore';
@@ -166,6 +166,15 @@ export const AtmosphereManager: React.FC<AtmosphereProps> = ({ sunDirection, sun
   }), []);
 
   useEffect(() => () => { scene.environment = null; sky.dispose(); }, [scene, sky]);
+
+  useLayoutEffect(() => {
+    const engine = gpuEngine();
+    if (!engine || !lights.current) return undefined;
+    const world = scene as unknown as { fogNode?: unknown };
+    world.fogNode = engine.createAir();
+    const drop = engine.createSun(lights.current.children as never);
+    return () => { world.fogNode = undefined; drop(); };
+  }, [scene]);
 
   useFrame(({ clock, camera, size }, delta) => {
     frameProfiler.begin('atmosphere');

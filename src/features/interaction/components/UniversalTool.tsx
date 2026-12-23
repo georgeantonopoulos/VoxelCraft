@@ -8,7 +8,7 @@
 import React, { useMemo } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
-import CustomShaderMaterial from 'three-custom-shader-material';
+import { LitMaterial } from '@core/render/LitMaterial';
 import { STICK_SHADER, ROCK_SHADER, SHARD_SHADER, FLORA_SHADER } from '@core/graphics/GroundItemShaders';
 import { getNoiseTexture } from '@core/memory/sharedResources';
 import { ItemType, CustomTool } from '@/types';
@@ -90,7 +90,7 @@ export const StickMesh: React.FC<StickMeshProps> = ({
 
     return (
         <mesh scale={[scale * branchR, scale * heightScale * branchL, scale * branchR]} geometry={geometry} castShadow receiveShadow>
-            <CustomShaderMaterial
+            <LitMaterial
                 baseMaterial={THREE.MeshStandardMaterial}
                 vertexShader={STICK_SHADER.vertex}
                 fragmentShader={STICK_SHADER.fragment}
@@ -149,7 +149,7 @@ export const StoneMesh: React.FC<StoneMeshProps> = ({
 
     return (
         <mesh scale={scale} geometry={geometry} castShadow receiveShadow>
-            <CustomShaderMaterial
+            <LitMaterial
                 baseMaterial={THREE.MeshStandardMaterial}
                 vertexShader={ROCK_SHADER.vertex}
                 fragmentShader={ROCK_SHADER.fragment}
@@ -210,7 +210,7 @@ export const ShardMesh: React.FC<ShardMeshProps> = ({
 
     return (
         <mesh scale={scale} geometry={geometry} castShadow receiveShadow>
-            <CustomShaderMaterial
+            <LitMaterial
                 baseMaterial={THREE.MeshStandardMaterial}
                 vertexShader={SHARD_SHADER.vertex}
                 fragmentShader={SHARD_SHADER.fragment}
@@ -268,7 +268,7 @@ export const FloraMesh: React.FC<FloraMeshProps> = ({ scale = 1, isThumbnail = f
                     {isThumbnail ? (
                         <meshStandardMaterial color="#c9f7ef" emissive={ITEM_COLORS.flora.glow} emissiveIntensity={1.4} toneMapped={false} />
                     ) : (
-                        <CustomShaderMaterial
+                        <LitMaterial
                             baseMaterial={THREE.MeshStandardMaterial}
                             vertexShader={FLORA_SHADER.vertex}
                             fragmentShader={FLORA_SHADER.fragment}

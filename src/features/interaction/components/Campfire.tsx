@@ -1,5 +1,7 @@
 import React, { useMemo, useRef } from 'react';
 import * as THREE from 'three';
+import { spriteCloud } from '@core/render/sprites';
+import { shaderMaterial } from '@core/render/materials';
 import { useFrame } from '@react-three/fiber';
 import { createGroundStickGeometry, createStoneGeometry } from '@core/items/ItemGeometry';
 import { PooledPointLight, type VirtualPointLight } from '@core/graphics/PointLightPool';
@@ -112,43 +114,33 @@ export const Campfire: React.FC<{ intensity?: number; color?: string }> = ({ int
   }), []);
 
   const embers = useMemo(() => {
-    const g = new THREE.BufferGeometry();
     const pos = new Float32Array(EMBERS * 3);
     const seed = new Float32Array(EMBERS * 4);
     for (let i = 0; i < EMBERS; i++) {
       pos.set([(hash(i + 40) - 0.5) * 0.2, 0.05, (hash(i + 41) - 0.5) * 0.2], i * 3);
       seed.set([hash(i + 42), 0.6 + hash(i + 43) * 0.7, 0.05 + hash(i + 44) * 0.12, 0.02 + hash(i + 45) * 0.02], i * 4);
     }
-    g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    g.setAttribute('aSeed', new THREE.BufferAttribute(seed, 4));
-    const m = new THREE.ShaderMaterial({
+    const m = shaderMaterial({
       vertexShader: EMBER_VERT, fragmentShader: EMBER_FRAG,
       uniforms: { uTime: { value: 0 }, uViewScale: { value: 800 } },
       transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false,
     });
-    const p = new THREE.Points(g, m);
-    p.frustumCulled = false;
-    return p;
+    return spriteCloud({ position: new THREE.BufferAttribute(pos, 3), aSeed: new THREE.BufferAttribute(seed, 4) }, m);
   }, []);
 
   const smoke = useMemo(() => {
-    const g = new THREE.BufferGeometry();
     const pos = new Float32Array(SMOKE * 3);
     const seed = new Float32Array(SMOKE * 2);
     for (let i = 0; i < SMOKE; i++) {
       pos.set([(hash(i + 60) - 0.5) * 0.1, 0, (hash(i + 61) - 0.5) * 0.1], i * 3);
       seed.set([i / SMOKE, (hash(i + 62) - 0.5) * 0.3], i * 2);
     }
-    g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    g.setAttribute('aSeed', new THREE.BufferAttribute(seed, 2));
-    const m = new THREE.ShaderMaterial({
+    const m = shaderMaterial({
       vertexShader: SMOKE_VERT, fragmentShader: SMOKE_FRAG,
       uniforms: { uTime: { value: 0 }, uViewScale: { value: 800 }, uLight: { value: 1 } },
       transparent: true, depthWrite: false,
     });
-    const p = new THREE.Points(g, m);
-    p.frustumCulled = false;
-    return p;
+    return spriteCloud({ position: new THREE.BufferAttribute(pos, 3), aSeed: new THREE.BufferAttribute(seed, 2) }, m);
   }, []);
 
   useFrame((state) => {
@@ -156,12 +148,12 @@ export const Campfire: React.FC<{ intensity?: number; color?: string }> = ({ int
     const cam = state.camera as THREE.PerspectiveCamera;
     const viewScale = (state.size.height * state.gl.getPixelRatio()) / (2 * Math.tan(THREE.MathUtils.degToRad(cam.fov ?? 60) / 2));
     for (const pts of [embers, smoke]) {
-      const u = (pts.material as THREE.ShaderMaterial).uniforms;
+      const u = pts.material.uniforms;
       u.uTime.value = t;
       u.uViewScale.value = viewScale;
     }
     const fc = sharedUniforms.uFogColor.value as THREE.Color;
-    (smoke.material as THREE.ShaderMaterial).uniforms.uLight.value =
+    smoke.material.uniforms.uLight.value =
       THREE.MathUtils.clamp((fc.r * 0.2126 + fc.g * 0.7152 + fc.b * 0.0722) * 1.5, 0.08, 1);
     // The light and the coals breathe with the flames.
     const flicker = 0.82 + 0.1 * Math.sin(t * 7.3) + 0.06 * Math.sin(t * 13.1 + 1.3) + 0.04 * Math.sin(t * 23.7);

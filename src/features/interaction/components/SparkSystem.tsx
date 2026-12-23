@@ -1,7 +1,7 @@
 import React, { useRef, useEffect, useMemo } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
-import CustomShaderMaterial from 'three-custom-shader-material';
+import { LitMaterial } from '@core/render/LitMaterial';
 
 const MAX_PARTICLES = 120; // Increased pool slightly
 
@@ -98,7 +98,7 @@ export const SparkSystem: React.FC = () => {
                 <instancedBufferAttribute ref={directionsAttr} attach="attributes-aDirection" args={[new Float32Array(MAX_PARTICLES * 4), 4]} />
                 <instancedBufferAttribute ref={lifeAttr} attach="attributes-aLife" args={[new Float32Array(MAX_PARTICLES), 1]} />
             </boxGeometry>
-            <CustomShaderMaterial
+            <LitMaterial
                 baseMaterial={THREE.MeshBasicMaterial}
                 vertexShader={SPARK_VSHADER}
                 uniforms={uniforms}

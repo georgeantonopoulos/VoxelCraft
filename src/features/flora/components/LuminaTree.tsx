@@ -2,7 +2,7 @@ import React, { useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
 import { RigidBody, CylinderCollider } from '@react-three/rapier';
-import CustomShaderMaterial from 'three-custom-shader-material/vanilla';
+import { litMaterial } from '@core/render/materials';
 import { TreeGeometryFactory } from '@features/flora/logic/TreeGeometryFactory';
 import { TreeType } from '@features/terrain/logic/VegetationConfig';
 import { getLeafTexture } from '@features/flora/trees/leafAtlas';
@@ -141,7 +141,7 @@ export const LuminaTree: React.FC<{
   const growth = useRef(grown ? 1 : 0);
   const lightRef = useRef<VirtualPointLight>(null);
 
-  const woodMat = useMemo(() => new (CustomShaderMaterial as unknown as new (o: object) => THREE.Material)({
+  const woodMat = useMemo(() => litMaterial({
     baseMaterial: THREE.MeshStandardMaterial,
     vertexShader: WOOD_VERT,
     fragmentShader: WOOD_FRAG,
@@ -156,7 +156,7 @@ export const LuminaTree: React.FC<{
     roughness: 0.85,
   }), [height]);
 
-  const leafMat = useMemo(() => new (CustomShaderMaterial as unknown as new (o: object) => THREE.Material)({
+  const leafMat = useMemo(() => litMaterial({
     baseMaterial: THREE.MeshStandardMaterial,
     vertexShader: LEAF_VERT,
     fragmentShader: LEAF_FRAG,

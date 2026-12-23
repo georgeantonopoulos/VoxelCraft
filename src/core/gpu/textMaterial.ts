@@ -13,7 +13,7 @@ export interface TextOptions extends THREE.MaterialParameters {
 
 /** The once-a-frame values every shader may read (`airBlock.ts`), one copy on the graphics chip. */
 const shared = (v: THREE.Vector4): Nd => TSL.uniform(v).setGroup(TSL.renderGroup);
-const AIR: Record<string, Nd> = {
+export const AIR: Record<string, Nd> = {
   airSun: shared(airBlock.sun), airHaze: shared(airBlock.haze), airGlow: shared(airBlock.glow), airShape: shared(airBlock.shape),
   airTint: shared(airBlock.tint), airSky: shared(airBlock.sky), airCascade: shared(airBlock.cascade), airView: shared(airBlock.view),
   airShade: shared(airBlock.shade), airEye: shared(airBlock.eye),
@@ -27,7 +27,7 @@ export const stageOf = (builder: Nd): Stage => {
   if (!stage) {
     const extra: Record<string, Nd> = { ...AIR };
     if (builder.object.isInstancedMesh) extra.instanceMatrix = TSL.referenceAttribute('instanceMatrix', 'mat4');
-    stages.set(builder, stage = createStage(extra));
+    stages.set(builder, stage = createStage(extra, (name) => builder.geometry.hasAttribute(name)));
   }
   return stage;
 };
@@ -35,6 +35,14 @@ export const stageOf = (builder: Nd): Stage => {
 export const definesOf = (builder: Nd, own: Record<string, unknown> = {}): Record<string, unknown> => ({
   GPU_ENGINE: '1', ...(builder.object.isInstancedMesh ? { USE_INSTANCING: '1' } : {}), ...own,
 });
+
+/** Dots (`spriteCloud`) are squares here: the text says how big, this moves the four corners apart. */
+const DOT: Record<string, Nd> = { gl_PointSize: TSL.property('float', 'text_gl_PointSize'), gl_PointCoord: TSL.varyingProperty('vec2', 'text_gl_PointCoord') };
+const spread = (position: Nd): void => {
+  const corner: Nd = TSL.vec2(TSL.float(TSL.vertexIndex.bitAnd(1)), TSL.float(TSL.vertexIndex.shiftRight(1)));
+  DOT.gl_PointCoord.assign(TSL.vec2(corner.x, corner.y.oneMinus()));
+  position.xy.addAssign(corner.mul(2).sub(1).mul(DOT.gl_PointSize).div(TSL.screenSize).mul(position.w));
+};
 
 interface Program { vertex: Nd; fragment: Nd }
 const programs = new Map<string, Program>();
@@ -46,8 +54,11 @@ const programFor = (o: TextOptions, uniforms: Uniforms): Program => {
   if (!program) {
     const run = (source: string, result: string) => (TSL as Nd).Fn((builder: Nd) => {
       const stage = stageOf(builder);
-      const out = stage.scope[result] ??= TSL.property('vec4', result);
+      const out = stage.scope[result] ??= TSL.property('vec4', `text_${result}`);
+      const dots = o.vertexShader.includes('gl_PointSize');
+      if (dots) Object.assign(stage.scope, DOT);
       buildGlsl(source, stage, uniforms, definesOf(builder, o.defines)).main();
+      if (dots && result === 'gl_Position') spread(out);
       return out;
     })();
     program = { vertex: run(o.vertexShader, 'gl_Position'), fragment: run(o.fragmentShader, 'gl_FragColor') };

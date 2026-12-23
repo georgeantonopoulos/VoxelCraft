@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import CustomShaderMaterial from 'three-custom-shader-material/vanilla';
 import { gpuEngine } from '@core/gpu/gpu';
 
 /**
@@ -13,6 +14,23 @@ export type UniformMaterial = THREE.Material & { uniforms: UniformMap };
 export const shaderMaterial = (options: THREE.ShaderMaterialParameters): UniformMaterial => {
   const engine = gpuEngine();
   return engine ? engine.createText(options as never) as unknown as UniformMaterial : new THREE.ShaderMaterial(options);
+};
+
+export type LitOptions = THREE.MeshPhysicalMaterialParameters & {
+  baseMaterial?: unknown; vertexShader?: string; fragmentShader?: string; uniforms?: UniformMap; defines?: Record<string, string>; depthPacking?: THREE.DepthPackingStrategies;
+  /** New renderer: how it looks to the sun, when not simply the vertex text (the old one takes a `customDepthMaterial`). */
+  shadow?: { vertexShader?: string; fragmentShader?: string; defines?: Record<string, string> };
+};
+const Csm = CustomShaderMaterial as unknown as new (options: object) => UniformMaterial;
+
+/** A lit material whose surface comes from GLSL (`csm_*` names): takes what three-custom-shader-material takes. */
+export const litMaterial = ({ shadow, ...options }: LitOptions): UniformMaterial => {
+  const engine = gpuEngine();
+  if (!engine) return new Csm({ baseMaterial: THREE.MeshStandardMaterial, ...options });
+  if (options.baseMaterial === THREE.MeshDepthMaterial) return Object.assign(new THREE.MeshDepthMaterial(), { uniforms: options.uniforms ?? {} });
+  const material = engine.createLit(options as never);
+  if (shadow) engine.setShadowText(material, { ...shadow, uniforms: options.uniforms });
+  return material as unknown as UniformMaterial;
 };
 
 /** Corners of a full-screen pass. Maps drawn by the new renderer have their first row on top. */

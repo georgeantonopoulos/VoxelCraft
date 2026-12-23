@@ -2,7 +2,7 @@ import { DRAW_ORDER } from '@core/render/drawOrder';
 import React, { useEffect, useMemo } from 'react';
 import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
-import CustomShaderMaterial from 'three-custom-shader-material/vanilla';
+import { litMaterial } from '@core/render/materials';
 import { sharedUniforms } from '@core/graphics/SharedUniforms';
 import { useSettingsStore } from '@state/SettingsStore';
 import { GROUND_ATLAS_GLSL, GroundAtlas, NO_GROUND, groundAtlas } from '../logic/groundAtlas';
@@ -236,7 +236,7 @@ function createStep(patch: THREE.BufferGeometry, ring: Ring): THREE.InstancedBuf
   return g;
 }
 
-const makeMaterial = (ring: Ring) => new CustomShaderMaterial({
+const makeMaterial = (ring: Ring) => litMaterial({
   baseMaterial: THREE.MeshStandardMaterial,
   vertexShader: VERTEX,
   fragmentShader: FRAGMENT,

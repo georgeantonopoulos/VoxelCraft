@@ -1,6 +1,7 @@
 import { DRAW_ORDER } from '@core/render/drawOrder';
 import React, { useRef, useMemo, useEffect } from 'react';
 import * as THREE from 'three';
+import { packAttributes } from '@core/render/packAttributes';
 import { RigidBody, HeightfieldCollider, TrimeshCollider } from '@react-three/rapier';
 import { TriplanarMaterial } from '@core/graphics/TriplanarMaterial';
 import { WaterMaterial } from '@features/terrain/materials/WaterMaterial';
@@ -169,6 +170,7 @@ export const ChunkMesh: React.FC<ChunkMeshProps> = React.memo(({
     ensureAttribute(chunk.meshBaseHumidity, 'aBaseHumidity', 1);  // Per-vertex base humidity
     ensureAttribute(chunk.meshTreeHumidityBoost, 'aTreeHumidityBoost', 1);  // Per-vertex tree boost
 
+    packAttributes(geom);
     geom.setIndex(new THREE.BufferAttribute(chunk.meshIndices, 1));
 
     // Fixed chunk-volume sphere (no per-vertex computeBoundingSphere pass, whose

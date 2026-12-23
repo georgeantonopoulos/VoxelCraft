@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import * as BufferGeometryUtils from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import CustomShaderMaterial from 'three-custom-shader-material/vanilla';
+import { litMaterial } from '@core/render/materials';
 import { sharedUniforms } from '@core/graphics/SharedUniforms';
 
 /**
@@ -326,7 +326,7 @@ const KIND_ID: Record<CreatureKind, number> = { bird: 0, deer: 1, fish: 2, rootl
 
 /** One material per kind (the rig logic branches on a constant uniform). */
 export function createCreatureMaterial(kind: CreatureKind): THREE.Material {
-  return new (CustomShaderMaterial as unknown as new (o: object) => THREE.Material)({
+  return litMaterial({
     baseMaterial: THREE.MeshStandardMaterial,
     vertexColors: true,
     roughness: kind === 'fish' ? 0.35 : 0.85,

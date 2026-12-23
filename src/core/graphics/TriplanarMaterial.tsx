@@ -3,7 +3,7 @@ import { getMeadowMap } from '@features/terrain/logic/meadowMap';
 import { groundAtlas } from '@features/terrain/logic/groundAtlas';
 import React, { useMemo } from 'react';
 import { useFrame } from '@react-three/fiber';
-import CustomShaderMaterial from 'three-custom-shader-material/vanilla';
+import { litMaterial, type UniformMaterial } from '@core/render/materials';
 import { getNoiseTexture } from '@core/memory/sharedResources';
 import { sharedUniforms } from './SharedUniforms';
 import { getTerrainTextureArrays } from './pbr/TerrainTextureArrays';
@@ -11,7 +11,7 @@ import { getTerrainTextureArrays } from './pbr/TerrainTextureArrays';
 import { triplanarVertexShader as vertexShader, triplanarFragmentShader as fragmentShader } from './TriplanarShader';
 
 // Shared material instance to avoid redundant shader compilation/patching per chunk.
-let sharedTerrainMaterial: THREE.MeshStandardMaterial | null = null;
+let sharedTerrainMaterial: (UniformMaterial & Partial<Pick<THREE.MeshStandardMaterial, 'fog' | 'wireframe'>>) | null = null;
 let noiseTextureInitialized = false;
 
 const PLACEHOLDER_NOISE_3D = (() => {
@@ -76,7 +76,7 @@ const getSharedTerrainMaterial = () => {
     ...materialUniforms,
   };
 
-  sharedTerrainMaterial = new (CustomShaderMaterial as any)({
+  sharedTerrainMaterial = litMaterial({
     baseMaterial: THREE.MeshStandardMaterial,
     roughness: 0.9,
     metalness: 0.0,
@@ -86,7 +86,8 @@ const getSharedTerrainMaterial = () => {
     vertexShader: vertexShader,
     fragmentShader: fragmentShader,
     uniforms: uniforms,
-  }) as THREE.MeshStandardMaterial;
+    shadow: {}, // the text does not move the ground
+  });
 
   return sharedTerrainMaterial;
 };

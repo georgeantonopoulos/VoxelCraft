@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { MESH_Y_OFFSET, CHUNK_SIZE_Y } from '@/constants';
 import { InstancedRigidBodies, InstancedRigidBodyProps } from '@react-three/rapier';
 import { RockVariant } from '@features/terrain/logic/GroundItemKinds';
-import CustomShaderMaterial from 'three-custom-shader-material/vanilla';
+import { litMaterial } from '@core/render/materials';
 import { getNoiseTexture } from '@core/memory/sharedResources';
 import { STICK_SHADER, ROCK_SHADER } from '@core/graphics/GroundItemShaders';
 import { sharedUniforms } from '@core/graphics/SharedUniforms';
@@ -48,7 +48,7 @@ const getGroundItemMaterial = (shader: any, color: string, roughness: number, is
     config.fragmentShader = shader.fragment;
   }
 
-  groundItemMaterialPool[key] = new (CustomShaderMaterial as any)(config);
+  groundItemMaterialPool[key] = litMaterial(config);
 
   return groundItemMaterialPool[key];
 };
