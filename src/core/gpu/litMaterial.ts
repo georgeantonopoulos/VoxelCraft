@@ -2,6 +2,7 @@ import * as THREE from 'three/webgpu';
 import * as TSL from 'three/tsl';
 import { buildGlsl, type Nd, type Uniforms } from './glsl';
 import { definesOf, stageOf } from './textMaterial';
+import { motionOutput, writeMotion } from './motion';
 import { skyOpenness } from './sunShadow';
 
 /** Options of a lit material written as GLSL text: what three-custom-shader-material takes. */
@@ -17,6 +18,8 @@ export interface LitOptions extends THREE.MeshPhysicalMaterialParameters {
 const OUT: Record<string, Nd> = {
   csm_Position: TSL.property('vec3', 'csm_Position'),
   csm_Normal: TSL.property('vec3', 'csm_Normal'),
+  /** Optional: where in the world the vertex was a frame ago (`motion.ts`). */
+  csm_PositionLast: TSL.property('vec3', 'csm_PositionLast'),
   csm_DiffuseColor: TSL.property('vec4', 'csm_DiffuseColor'),
   csm_Roughness: TSL.property('float', 'csm_Roughness'),
   csm_Metalness: TSL.property('float', 'csm_Metalness'),
@@ -99,6 +102,7 @@ export class WorldMaterial extends THREE.MeshStandardNodeMaterial {
   constructor({ vertexShader, fragmentShader, uniforms = {}, defines, baseMaterial: _base, ...rest }: LitOptions = {}) {
     super();
     this.uniforms = uniforms;
+    this.mrtNode = motionOutput;
     if (vertexShader || fragmentShader) {
       this._text = { vertexShader, fragmentShader, defines, uniforms };
       this.roughnessNode = OUT.csm_Roughness;
@@ -129,7 +133,9 @@ export class WorldMaterial extends THREE.MeshStandardNodeMaterial {
       TSL.positionLocal.assign(OUT.csm_Position);
       if (builder.geometry.hasAttribute('normal')) TSL.normalLocal.assign(OUT.csm_Normal);
     }
-    return super.setupPosition(builder);
+    const out = super.setupPosition(builder);
+    writeMotion(this._text?.vertexShader?.includes('csm_PositionLast') ? OUT.csm_PositionLast : null);
+    return out;
   }
 
   setupDiffuseColor(builder: Nd): void {

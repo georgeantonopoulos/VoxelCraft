@@ -134,6 +134,7 @@ export const BUILD_FRAGMENT = /* glsl */ `
   uniform sampler2D uNow;
   uniform sampler2D uLast;
   uniform sampler2D uDepth;
+  uniform sampler2D uMotion; // how far a thing moved by itself (xy), is it a moving thing (a)
   uniform vec2 uSize;     // drawn scene
   uniform vec2 uOut;      // picture
   uniform vec2 uJitter;   // how far aside this frame was drawn, in scene pixels
@@ -168,7 +169,9 @@ export const BUILD_FRAGMENT = /* glsl */ `
     vec3 spread = sqrt(max(square / 9.0 - mean * mean, vec3(0.0)));
 
     vec4 back = uBack * vec4(vUv.x * 2.0 - 1.0, 1.0 - vUv.y * 2.0, near, 1.0);
-    vec2 uv = back.xy / back.w * vec2(0.5, -0.5) + 0.5;
+    vec4 motion = texelFetch(uMotion, front, 0);
+    float moving = step(0.5, motion.a);
+    vec2 uv = back.xy / back.w * vec2(0.5, -0.5) + 0.5 + motion.xy;
     float moved = length((uv - vUv) * uOut);
     vec3 result = now;
     float trust = 0.0;
@@ -182,7 +185,9 @@ export const BUILD_FRAGMENT = /* glsl */ `
              + textureLod(uLast, t12, 0.0) * (w12.x * w12.y) + textureLod(uLast, vec2(t3.x, t12.y), 0.0) * (w3.x * w12.y)
              + textureLod(uLast, vec2(t12.x, t3.y), 0.0) * (w12.x * w3.y);
       float hw = w12.x * w0.y + w0.x * w12.y + w12.x * w12.y + w3.x * w12.y + w12.x * w3.y;
-      trust = clamp(textureLod(uLast, uv, 0.0).a, 0.0, 1.0);
+      // The sign says whether a moving thing stood there. If that changed, it came or went: start afresh.
+      float was = texelFetch(uLast, clamp(ivec2(floor(pos)), ivec2(0), ivec2(uOut) - 1), 0).a;
+      trust = abs(step(was, 0.0) - moving) > 0.5 ? 0.0 : min(abs(was), 1.0);
       vec3 last = toYCoCg(squeeze(max(h.rgb / hw, vec3(0.0))));
       // What was there must look like something around here now; otherwise it has gone.
       vec3 box = spread * mix(1.6, 1.0, clamp(moved * 0.1, 0.0, 1.0)) + 0.004;
@@ -195,7 +200,7 @@ export const BUILD_FRAGMENT = /* glsl */ `
       trust = min(trust + 0.14, 1.0);
       if (far > 4.0) trust *= 0.7;
     }
-    gl_FragColor = vec4(max(release(fromYCoCg(result)), vec3(0.0)), trust);
+    gl_FragColor = vec4(max(release(fromYCoCg(result)), vec3(0.0)), max(trust, 0.01) * (1.0 - 2.0 * moving));
   }
 `;
 

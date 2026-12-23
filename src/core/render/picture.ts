@@ -2,12 +2,13 @@ import * as THREE from 'three';
 import { FULLSCREEN_VERTEX, shaderMaterial, type UniformMap, type UniformMaterial } from './materials';
 import { AO_FRAGMENT, BUILD_FRAGMENT, finishFragment, GROW_FRAGMENT, LIGHT_FRAGMENT, SHRINK_FRAGMENT } from './pictureShaders';
 import { sceneBehind } from './sceneBehind';
+import { gpuEngine } from '@core/gpu/gpu';
 
 /**
  * How the new renderer makes the picture:
  *   scene (a little smaller than the screen, each frame a fraction of a pixel aside)
  *   -> openness (half size) -> scene x openness + sun shafts
- *   -> built up over time to full size (also the anti-aliasing)
+ *   -> built up over time to full size (also the anti-aliasing), following what moves (`gpu/motion.ts`)
  *   -> glow -> exposure, tone, grade, sharpening -> screen.
  * Every pass is GLSL through the same bridge as the rest of the game.
  */
@@ -60,7 +61,9 @@ export class Picture {
 
   constructor(private readonly options: PictureOptions, grade: string, gradeUniforms: UniformMap, private readonly meter: Meter) {
     const depthTexture = new THREE.DepthTexture(4, 4, THREE.FloatType);
-    this.scene = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthTexture });
+    this.scene = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthTexture, count: 2 });
+    this.scene.textures[0].name = 'output';
+    this.scene.textures[1].name = 'motion';
     const pass = (fragmentShader: string, uniforms: UniformMap, defines: Record<string, string> = {}) =>
       shaderMaterial({ vertexShader: FULLSCREEN_VERTEX, fragmentShader, uniforms, defines, depthTest: false, depthWrite: false, toneMapped: false, blending: THREE.NoBlending });
     const eye = { uDepth: { value: depthTexture }, uLens: this.view, uSize: this.size, uFrame: this.frame };
@@ -71,7 +74,7 @@ export class Picture {
         uSunUv: { value: new THREE.Vector2() }, uShafts: { value: 0 }, uShaftColor: { value: this.sun.shaftColor },
       }, { ...(options.ao > 0 ? { AO: '1' } : {}), ...(options.shafts ? { SHAFTS: '1' } : {}) }),
       build: pass(BUILD_FRAGMENT, {
-        uNow: { value: this.lit.texture }, uLast: { value: this.built[1].texture }, uDepth: { value: depthTexture }, uSize: this.size, uOut: this.out,
+        uNow: { value: this.lit.texture }, uLast: { value: this.built[1].texture }, uDepth: { value: depthTexture }, uMotion: { value: this.scene.textures[1] }, uSize: this.size, uOut: this.out,
         uJitter: { value: this.jitter }, uBack: { value: this.back }, uStart: { value: 1 },
       }),
       shrink: this.down.map((_, i) => pass(SHRINK_FRAGMENT, { uFrom: { value: i ? this.down[i - 1].texture : null }, uTexel: { value: new THREE.Vector2() } }, i ? {} : { FIRST: '1' })),
@@ -135,6 +138,7 @@ export class Picture {
     this.back.copy(view).invert().premultiply(this.lastView);
     // Depth maps hold 0..1; the WebGL 2 fallback's view space runs -1..1.
     if (camera.coordinateSystem === THREE.WebGLCoordinateSystem) this.back.multiply(DEPTH_TO_VIEW);
+    gpuEngine()?.beginMotion(this.lastView);
     this.lastView.copy(view);
     const step = (this.frame.value % JITTER_STEPS) + 1;
     this.jitter.set(halton(step, 2) - 0.5, halton(step, 3) - 0.5);
@@ -144,8 +148,11 @@ export class Picture {
     camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
     this.view.value.set(camera.near, camera.far, 1 / e[0], 1 / e[5]);
     sceneBehind.nextFrame();
+    const maps = renderer as unknown as { setMRT(maps: unknown): void };
+    maps.setMRT(gpuEngine()?.sceneMaps ?? null);
     renderer.setRenderTarget(this.scene);
     renderer.render(scene, camera);
+    maps.setMRT(null);
     e[8] = e8; e[9] = e9;
     camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
 

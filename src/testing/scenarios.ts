@@ -170,7 +170,7 @@ const frameAt = (t: VcTestApi) => {
 };
 
 /** One animal in front of the camera: metres ahead and to the right, turned by `turn` radians from facing away. */
-interface Cast { who: string; ahead: number; right?: number; turn?: number; state?: string; up?: number; pose?: object }
+interface Cast { who: string; /** Metres per second, straight ahead. */ speed?: number; ahead: number; right?: number; turn?: number; state?: string; up?: number; pose?: object }
 type Hold = (list: { kind: string; x: number; z: number; yaw: number; state?: string; pose: object }[]) => void;
 
 /** Stand animals still in front of the camera (steps: `__animals([{ who: 'stag', ahead: 3 }])`). */
@@ -178,10 +178,11 @@ const placeAnimals = (t: VcTestApi, cast: Cast[]): void => {
   const { at, fwd } = frameAt(t);
   const life = (window as unknown as { __wildlife?: { hold: Hold; groups: { members: { y: number }[] }[] } }).__wildlife;
   if (!life) throw new Error('no wildlife in this scene');
-  life.hold(cast.map(({ who, ahead, right = 0, turn = 1.9, state = 'alert', pose = {} }) => {
+  life.hold(cast.map(({ who, speed = 0, ahead, right = 0, turn = 1.9, state = 'alert', pose = {} }) => {
     const p = at(ahead, right);
     const kind = who === 'doe' || who === 'stag' ? 'deer' : who;
-    return { kind, x: p.x, z: p.z, yaw: Math.atan2(fwd.x, fwd.z) + turn, state, pose: { amp: 0, head: 0, species: who, ...pose } };
+    const yaw = Math.atan2(fwd.x, fwd.z) + turn;
+    return { kind, x: p.x, z: p.z, yaw, state, pose: { amp: 0, head: 0, species: who, vx: Math.sin(yaw) * speed, vz: Math.cos(yaw) * speed, ...pose } };
   }));
   cast.forEach((c, i) => { if (c.up !== undefined) life.groups[i].members[0].y = t.player().y + c.up; });
 };

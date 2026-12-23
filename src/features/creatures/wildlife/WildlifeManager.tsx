@@ -231,7 +231,10 @@ export const WildlifeManager: React.FC<{ enabled: boolean }> = ({ enabled }) => 
     }
 
     // --- Behaviour ---
-    if (!held.current) for (const g of groups.current) {
+    if (held.current) {
+      // Posed animals only keep the speed they were given.
+      for (const g of groups.current) for (const a of g.members) { a.x += a.vx * dt; a.z += a.vz * dt; a.y = g.kind === 'deer' ? world.groundAt(a.x, a.z) : a.y; }
+    } else for (const g of groups.current) {
       if (g.kind === 'bird') updateBirds(g, dt, player, world, rand);
       else if (g.kind === 'deer') updateDeer(g, dt, player, world, rand);
       else updateFish(g, dt, player, world, rand);

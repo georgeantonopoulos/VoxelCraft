@@ -1,6 +1,7 @@
 import * as THREE from 'three/webgpu';
 import * as TSL from 'three/tsl';
 import { airBlock } from '@core/render/airBlock';
+import { withStill } from './motion';
 import { buildGlsl, createStage, type Nd, type Stage, type Uniforms } from './glsl';
 
 /** Options of an unlit material written as GLSL text: what `THREE.ShaderMaterial` takes. */
@@ -69,6 +70,7 @@ const programFor = (o: TextOptions, uniforms: Uniforms): Program => {
 
 export class TextMaterial extends THREE.NodeMaterial {
   readonly uniforms: Uniforms;
+  private readonly _colour: Nd;
 
   constructor({ vertexShader, fragmentShader, uniforms = {}, defines, ...rest }: TextOptions) {
     super();
@@ -76,8 +78,14 @@ export class TextMaterial extends THREE.NodeMaterial {
     this.fog = false;
     const program = programFor({ vertexShader, fragmentShader, defines }, uniforms);
     this.vertexNode = program.vertex;
-    this.fragmentNode = program.fragment;
+    this.fragmentNode = this._colour = program.fragment;
     this.setValues(rest);
+  }
+
+  setup(builder: Nd): void {
+    this.fragmentNode = withStill(builder, this._colour);
+    super.setup(builder);
+    this.fragmentNode = this._colour;
   }
 
   /** The text places its own vertices. */

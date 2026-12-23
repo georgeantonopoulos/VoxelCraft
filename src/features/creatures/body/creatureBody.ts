@@ -36,8 +36,14 @@ const VERTEX = /* glsl */ `
   varying vec4 vLayer; // layer, own number, sky seen, layer step
   varying vec3 vLie;
 
+  uniform float uRows;
+
   vec4 boneRow(float joint, float line) {
     return texelFetch(uBones, ivec2(int(joint * 255.0 + 0.5) * 3 + int(line), int(aOne.x)), 0);
+  }
+  // The same bone a frame ago, in the lower half of the map.
+  vec4 boneLast(float joint, float line) {
+    return texelFetch(uBones, ivec2(int(joint * 255.0 + 0.5) * 3 + int(line), int(aOne.x + uRows)), 0);
   }
 
   void main() {
@@ -50,7 +56,14 @@ const VERTEX = /* glsl */ `
     vec3 lie = vec3(dot(r0.xyz, aFlow.xyz), dot(r1.xyz, aFlow.xyz), dot(r2.xyz, aFlow.xyz));
     float layer = aOne.y;
     // Hair leaves the skin, then bends over to lie along it.
-    at += (n * (0.62 * layer - 0.12 * layer * layer) + lie * (0.35 * layer + 0.75 * layer * layer)) * aCoat.x;
+    vec3 hair = (n * (0.62 * layer - 0.12 * layer * layer) + lie * (0.35 * layer + 0.75 * layer * layer)) * aCoat.x;
+    at += hair;
+    #ifdef GPU_ENGINE
+      vec4 l0 = boneLast(aJoint.x, 0.0) * aWeight.x + boneLast(aJoint.y, 0.0) * aWeight.y + boneLast(aJoint.z, 0.0) * aWeight.z + boneLast(aJoint.w, 0.0) * aWeight.w;
+      vec4 l1 = boneLast(aJoint.x, 1.0) * aWeight.x + boneLast(aJoint.y, 1.0) * aWeight.y + boneLast(aJoint.z, 1.0) * aWeight.z + boneLast(aJoint.w, 1.0) * aWeight.w;
+      vec4 l2 = boneLast(aJoint.x, 2.0) * aWeight.x + boneLast(aJoint.y, 2.0) * aWeight.y + boneLast(aJoint.z, 2.0) * aWeight.z + boneLast(aJoint.w, 2.0) * aWeight.w;
+      csm_PositionLast = vec3(dot(l0, p), dot(l1, p), dot(l2, p)) + hair;
+    #endif
     #ifdef SHADOW_PASS
       if (layer > 0.0) at = vec3(0.0, -9999.0, 0.0);
     #endif
@@ -126,6 +139,8 @@ export class CreatureBody {
   private readonly ones: THREE.InstancedBufferAttribute;
   private readonly geometry = new THREE.InstancedBufferGeometry();
   private readonly rows: Row[] = [];
+  /** Each animal's bones as last drawn. */
+  private readonly last = new WeakMap<Pose, Float32Array>();
 
   constructor(readonly file: CreatureFile, colours: THREE.Texture, readonly capacity: number, uniforms: Record<string, THREE.IUniform>, look: CreatureLook = {}) {
     const { arrays } = file, g = this.geometry;
@@ -140,8 +155,8 @@ export class CreatureBody {
     g.instanceCount = 0;
 
     const width = file.bones.length * 3;
-    this.bonesData = new Float32Array(width * capacity * 4);
-    this.bones = new THREE.DataTexture(this.bonesData, width, capacity, THREE.RGBAFormat, THREE.FloatType);
+    this.bonesData = new Float32Array(width * capacity * 2 * 4);
+    this.bones = new THREE.DataTexture(this.bonesData, width, capacity * 2, THREE.RGBAFormat, THREE.FloatType);
     this.bones.needsUpdate = true;
 
     const defines: Record<string, string> = {};
@@ -151,7 +166,7 @@ export class CreatureBody {
       roughness: look.roughness ?? 0.8, metalness: look.scales ? 0.35 : 0,
       side: look.cutout ? THREE.DoubleSide : THREE.FrontSide,
       vertexShader: VERTEX, fragmentShader: FRAGMENT, defines,
-      uniforms: { uBones: { value: this.bones }, uColours: { value: colours }, uHair: { value: look.hair ?? 0.0016 }, uRain: uniforms.uRain },
+      uniforms: { uBones: { value: this.bones }, uRows: { value: capacity }, uColours: { value: colours }, uHair: { value: look.hair ?? 0.0016 }, uRain: uniforms.uRain },
     });
     this.mesh = new THREE.Mesh(g, material);
     this.mesh.frustumCulled = false; // its animals stand all around
@@ -176,7 +191,12 @@ export class CreatureBody {
     const coat = most > this.capacity;
     const layers = rows.map((r) => (coat ? layersAt(r.distance) : 0));
     rows.forEach((r, n) => {
-      writeBones(file, r.pose.now, r.stand, bonesData, n * file.bones.length * 12);
+      const size = file.bones.length * 12, at = n * size;
+      writeBones(file, r.pose.now, r.stand, bonesData, at);
+      const now = bonesData.subarray(at, at + size);
+      const last = this.last.get(r.pose);
+      bonesData.set(last ?? now, (n + this.capacity) * size);
+      if (last) last.set(now); else this.last.set(r.pose, now.slice());
       put(n, 0, r.own, layers[n] ? 1 / layers[n] : 0);
     });
     rows.forEach((r, n) => { for (let l = layers[n]; l > 0; l--) put(n, l / layers[n], r.own, 1 / layers[n]); });

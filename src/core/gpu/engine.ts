@@ -9,6 +9,7 @@ export const createText = (options: TextOptions): TextMaterial => new TextMateri
 
 export { createLit, setShadowText } from './litMaterial';
 export { createSun, createAir } from './sunShadow';
+export { beginMotion, sceneMaps } from './motion';
 
 /** Turns a drawn sky into light for rough and smooth surfaces. */
 export const createSkyLight = (renderer: unknown): THREE.PMREMGenerator => new THREE.PMREMGenerator(renderer as THREE.Renderer);
