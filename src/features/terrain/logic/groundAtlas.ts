@@ -102,13 +102,15 @@ export const GROUND_ATLAS_GLSL = /* glsl */ `
   uniform highp sampler2D uGround;
   vec4 groundTexel(ivec2 p) { return texelFetch(uGround, p & ivec2(${ATLAS_SIZE - 1}), 0); }
   // xyz: height, cover, light (blended); w: 0 when any corner has no ground.
-  vec4 groundAt(vec2 xz, out vec3 normal) {
+  // biome: that of one corner, picked by pick (0..1), for ragged borders.
+  vec4 groundAt(vec2 xz, vec2 pick, out vec3 normal, out float biome) {
     ivec2 i = ivec2(floor(xz));
     vec2 f = xz - vec2(i);
     vec4 a = groundTexel(i), b = groundTexel(i + ivec2(1, 0)), c = groundTexel(i + ivec2(0, 1)), d = groundTexel(i + ivec2(1, 1));
     float ok = step(-900.0, min(min(a.x, b.x), min(c.x, d.x)));
     float dx = mix(b.x - a.x, d.x - c.x, f.y), dz = mix(c.x - a.x, d.x - b.x, f.x);
     normal = normalize(vec3(-dx, 1.0, -dz));
+    biome = pick.x < f.x ? (pick.y < f.y ? d.z : b.z) : (pick.y < f.y ? c.z : a.z);
     vec4 m = mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
     return vec4(m.x, m.y, m.w, ok);
   }

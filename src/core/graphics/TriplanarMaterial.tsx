@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { getMeadowMap } from '@features/terrain/logic/meadowMap';
+import { groundAtlas } from '@features/terrain/logic/groundAtlas';
 import React, { useMemo } from 'react';
 import { useFrame } from '@react-three/fiber';
 import CustomShaderMaterial from 'three-custom-shader-material/vanilla';
@@ -41,6 +43,8 @@ const getSharedTerrainMaterial = () => {
     uPbrB: { value: pbr.normalRoughAO },
     uPbrScale: { value: pbr.scales },
     uNoiseTexture: { value: PLACEHOLDER_NOISE_3D },
+    uGround: { value: groundAtlas.texture },
+    uMeadowMap: { value: getMeadowMap() },
     uColorStone: { value: new THREE.Color('#888c8d') },
     uColorGrass: { value: new THREE.Color('#41a024') },
     uColorDirt: { value: new THREE.Color('#755339') },

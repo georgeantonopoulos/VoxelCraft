@@ -313,7 +313,7 @@ const App: React.FC = () => {
   const [terrainWireframeEnabled, setTerrainWireframeEnabled] = useState(false);
   const [terrainWeightsView, setTerrainWeightsView] = useState('off');
   const [caOffset, setCaOffset] = useState(0.00001);
-  const [vignetteDarkness, setVignetteDarkness] = useState(0.35);
+  const [vignetteDarkness, setVignetteDarkness] = useState(0.16);
 
   const [fogNear, setFogNear] = useState(30);
   const [fogFar, setFogFar] = useState(96);

@@ -62,6 +62,7 @@ export class TreeGeometryFactory {
             leaves.setAttribute('normal', new THREE.BufferAttribute(data.leaves.normals, 3));
             leaves.setAttribute('uv', new THREE.BufferAttribute(data.leaves.uvs, 2));
             leaves.setAttribute('aLeafRand', new THREE.BufferAttribute(data.leaves.rand, 1));
+            leaves.setAttribute('aLeafAo', new THREE.BufferAttribute(data.leaves.ao, 1));
             leaves.setIndex(new THREE.BufferAttribute(data.leaves.indices, 1));
             leaves.computeBoundingSphere();
         }

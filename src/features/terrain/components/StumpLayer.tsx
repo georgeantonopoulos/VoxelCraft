@@ -1,7 +1,7 @@
 import React, { useLayoutEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { getHollowStumpGeometry } from '@features/flora/trees/hollowStump';
-import { getHollowBarkMaterial } from '@features/terrain/components/TreeLayer';
+import { getHollowBarkMaterial } from '@features/flora/trees/treeMaterials';
 
 interface StumpLayerProps {
     positions: Float32Array; // Stride 6: x, y, z, nx, ny, nz

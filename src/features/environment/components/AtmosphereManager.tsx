@@ -237,7 +237,7 @@ export const AtmosphereManager: React.FC<AtmosphereProps> = ({ sunDirection, sun
     }
 
     // --- Clouds and the light of the whole sky ---
-    state.cover = THREE.MathUtils.lerp(0.40, 0.97, overcast);
+    state.cover = THREE.MathUtils.lerp(0.26, 0.97, overcast);
     state.rain = Math.max(rain, overcast * 0.6);
     if (!w.started || jumped || Math.abs(state.cover - w.lastCover) > 0.2) {
       sky.rebuildClouds(state);
@@ -266,7 +266,7 @@ export const AtmosphereManager: React.FC<AtmosphereProps> = ({ sunDirection, sun
     airBlock.sun.set(w.keyDir.x, w.keyDir.y, w.keyDir.z, 1 - cave * 0.97);
     const biomeAir = sharedUniforms.uBiomeFogDensityMul.value;
     const morning = 1 - THREE.MathUtils.smoothstep(Math.abs(state.sun.y), 0.06, 0.42);
-    airBlock.haze.w = (0.75 + hazeAmount) * biomeAir * (1 + rain * 5 + overcast * 0.8) / 1500;
+    airBlock.haze.w = (0.75 + hazeAmount) * biomeAir * (1 + rain * 5 + overcast * 0.8) / 620;
     airBlock.shape.set(1 / 170, 4.5, (0.0006 + morning * 0.0042 + rain * 0.003) * sharedUniforms.uBiomeFogHeightMul.value, 1 / 11);
     airBlock.tint.w = t;
     airBlock.sky.set(0.88, rain, overcast, w.frame % 1024);

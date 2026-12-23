@@ -69,7 +69,7 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor)
 #endif
   // Eye adaptation: dark places stay darker than bright ones, but readable.
   float seen = exp2(texture2D(uMeter, vec2(0.5)).r);
-  float adapted = 0.17 / (0.35 * pow(max(seen, 1e-5) / 0.35, 0.78));
+  float adapted = 0.29 / (0.35 * pow(max(seen, 1e-5) / 0.35, 0.78));
   vec3 c = inputColor.rgb * uExposure * clamp(adapted, 0.12, 14.0);
 
   // Restoration pulse: a Lumina-coloured ring sweeping outward from the centre.
@@ -84,7 +84,7 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor)
   c = mix(c, c * vec3(0.32, 0.72, 0.82) + vec3(0.0, 0.015, 0.025), uUnderwater);
 
   c = agx(c);
-  c = pow(clamp(c, 0.0, 1.0), vec3(1.16)); // film-like contrast on the flat AgX base
+  c = pow(clamp(c, 0.0, 1.0), vec3(1.3)); // film-like contrast on the flat AgX base
 
   // --- Display-space grade ---
   float luma = dot(c, vec3(0.2126, 0.7152, 0.0722));

@@ -1,9 +1,10 @@
 import { useEffect } from 'react';
-import { useFrame } from '@react-three/fiber';
+import { useFrame, useThree, type RootState } from '@react-three/fiber';
 import * as THREE from 'three';
 import { ItemType, type CustomTool } from '@/types';
 import { useInventoryStore } from '@/state/InventoryStore';
 import { useMaterialsStore } from '@/state/MaterialsStore';
+import { useSettingsStore } from '@/state/SettingsStore';
 import { useHudPresence } from '@/state/HudPresenceStore';
 import { useLogStore } from '@/state/LogStore';
 import { useGroveStore } from '@/state/GroveStore';
@@ -57,6 +58,11 @@ export interface VcTestApi {
   frames: (n?: number) => Promise<void>;
   /** Average rendered fps over a few seconds. */
   fps: (seconds?: number) => Promise<number>;
+  /**
+   * What a frame costs, in ms of CPU + GPU, whole and with each part taken away
+   * (meshes grouped by userData.cost), at a fixed resolution. Uncapped.
+   */
+  cost: (frames?: number) => Promise<Record<string, unknown>>;
   scenarios: () => { name: string; description: string }[];
 }
 
@@ -76,8 +82,73 @@ export interface ReadyReport {
 let frameCount = 0;
 const frameWaiters: { at: number; resolve: () => void }[] = [];
 
+let rootState: (() => RootState) | null = null;
+
+async function measureCost(frames = 20): Promise<Record<string, unknown>> {
+  if (!rootState) return {};
+  const root = rootState();
+  const gl = root.gl.getContext() as WebGL2RenderingContext;
+  const settings = useSettingsStore.getState();
+  const wasDynamic = settings.dynamicResolution;
+  useSettingsStore.setState({ dynamicResolution: false });
+  await new Promise((r) => setTimeout(r, 300));
+  root.setDpr(1);
+  await new Promise((r) => setTimeout(r, 300));
+  const px = new Uint8Array(4);
+  const run = async () => {
+    const times: number[] = [];
+    for (let i = 0; i < frames + 4; i++) {
+      const t0 = performance.now();
+      root.advance(root.clock.elapsedTime + 1 / 60, true);
+      const cpu = performance.now() - t0;
+      gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+      if (i >= 4) times.push(performance.now() - t0, cpu);
+      await new Promise((r) => setTimeout(r, 0));
+    }
+    const mid = (a: number[]) => +a.sort((x, y) => x - y)[a.length >> 1].toFixed(1);
+    return { ms: mid(times.filter((_, i) => i % 2 === 0)), cpu: mid(times.filter((_, i) => i % 2 === 1)) };
+  };
+  const groups = new Map<string, THREE.Object3D[]>();
+  const casters: THREE.Object3D[] = [];
+  root.scene.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if (!mesh.isMesh || !mesh.visible) return;
+    const key = String(mesh.userData.cost ?? mesh.userData.type ?? mesh.parent?.userData.cost ?? 'other');
+    groups.set(key, [...(groups.get(key) ?? []), mesh]);
+    if (mesh.castShadow) casters.push(mesh);
+  });
+  const info = root.gl.info;
+  info.autoReset = false;
+  info.reset();
+  root.advance(root.clock.elapsedTime + 1 / 60, true);
+  const drawn = { calls: info.render.calls, triangles: info.render.triangles };
+  info.autoReset = true;
+  const out: Record<string, unknown> = { whole: await run(), drawn };
+  casters.forEach((m) => { m.castShadow = false; });
+  out['without shadow casters'] = await run();
+  casters.forEach((m) => { m.castShadow = true; });
+  for (const [key, list] of groups) {
+    list.forEach((m) => { m.visible = false; });
+    const tris = list.reduce((sum, o) => {
+      const m = o as THREE.InstancedMesh;
+      const g = m.geometry as THREE.InstancedBufferGeometry;
+      const n = Math.min(g.index?.count ?? g.attributes.position?.count ?? 0, g.drawRange.count) / 3;
+      return sum + n * (m.isInstancedMesh ? m.count : g.isInstancedBufferGeometry ? Math.min(g.instanceCount, 1e6) : 1);
+    }, 0);
+    out[`without ${key} (${list.length} meshes, ${Math.round(tris / 1000)}k triangles in the scene)`] = await run();
+    list.forEach((m) => { m.visible = true; });
+  }
+  root.setDpr(0.5);
+  await new Promise((r) => setTimeout(r, 300));
+  out['at half resolution'] = await run();
+  root.setDpr(1);
+  useSettingsStore.setState({ dynamicResolution: wasDynamic });
+  return out;
+}
+
 /** Mount inside the Canvas in test mode: counts rendered frames. */
 export const TestFrameProbe: React.FC = () => {
+  rootState = useThree((s) => s.get);
   useFrame(() => {
     frameCount++;
     for (let i = frameWaiters.length - 1; i >= 0; i--) {
@@ -291,6 +362,7 @@ export const TestHarness: React.FC<HarnessProps> = ({ test, spawn, gameStarted, 
         await wait(seconds * 1000);
         return +(((frameCount - f0) * 1000) / (performance.now() - t0)).toFixed(1);
       },
+      cost: measureCost,
       scenarios: () => Object.entries(SCENARIOS).map(([name, s]) => ({ name, description: s.description })),
     };
 

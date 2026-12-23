@@ -1,3 +1,6 @@
+import { GROUND_ATLAS_GLSL } from '@features/terrain/logic/groundAtlas';
+import { MEADOW_TINT_GLSL } from '@features/terrain/shaders/meadowTint';
+
 export const triplanarVertexShader = `
   attribute vec4 aMatWeightsA;
   attribute vec4 aMatWeightsB;
@@ -108,6 +111,8 @@ export const triplanarFragmentShader = `
   #define AIR_LIGHT mix(0.03, 1.0, smoothstep(0.03, 0.45, dot(vLightColor, vec3(0.3333))))
 
   uniform sampler3D uNoiseTexture;
+  ${GROUND_ATLAS_GLSL}
+  ${MEADOW_TINT_GLSL}
   uniform vec3 uColorStone;
   uniform vec3 uColorGrass;
   uniform vec3 uColorDirt;
@@ -227,6 +232,8 @@ export const triplanarFragmentShader = `
     nWorld = nl > 1e-5 ? nWorld / nl : N;
   }
 
+  float isTurf(int c) { return c == 4 || c == 14 ? 1.0 : 0.0; }
+
   vec2 safeNormalize2(vec2 v) {
       float len = length(v);
       if (len < 0.0001) return vec2(1.0, 0.0);
@@ -327,6 +334,7 @@ export const triplanarFragmentShader = `
 
     vec4 albedoH = A0; vec3 Nm = N0; float rough = r0; float ao = ao0;
     float wSum = w0 + w1;
+    float turf = isTurf(c0); // share of the surface that is turf
     float kLayer1 = 0.0; // share of the second layer in the final blend (for anti-tiling)
     if (w1 > 0.02 && !(distSq > 6400.0 && w1 < 0.25 * wSum)) {
       vec4 A1; vec3 N1; float r1; float ao1;
@@ -358,6 +366,7 @@ export const triplanarFragmentShader = `
       float kInv = 1.0 / max(k0 + k1, 1e-4);
       k0 *= kInv; k1 *= kInv;
       kLayer1 = k1;
+      turf = isTurf(c0) * k0 + isTurf(c1) * k1;
       albedoH = A0 * k0 + A1 * k1;
       Nm = normalize(N0 * k0 + N1 * k1);
       rough = r0 * k0 + r1 * k1;
@@ -381,6 +390,19 @@ export const triplanarFragmentShader = `
       }
       float mixK = smoothstep(0.35, 0.75, nMacro.g) * 0.45;
       albedoH.rgb = mix(albedoH.rgb, far, mixK);
+    }
+
+    // Turf takes the colour of the grass growing on it: thatch and shade between
+    // the blades up close, the whole sward where the blades have faded out.
+    float turfUp = turf * smoothstep(0.45, 0.68, N.y);
+    if (turfUp > 0.01) {
+      Meadow m = meadowAt(P.xz, groundTexel(ivec2(floor(P.xz))).z);
+      float detail = clamp(dot(albedoH.rgb, vec3(0.2126, 0.7152, 0.0722)) / 0.10, 0.35, 1.9);
+      vec3 sward = mix(mix(m.root, m.tip, 0.62), m.straw, m.dry * 0.45) * mix(1.0, detail, 0.45);
+      vec3 thatch = mix(m.root * 1.1, albedoH.rgb * vec3(0.62, 0.58, 0.42), 0.45) * mix(1.0, detail, 0.7);
+      float whole = smoothstep(12.0, 75.0, sqrt(distSq));
+      albedoH.rgb = mix(albedoH.rgb, mix(thatch, sward, whole), turfUp);
+      Nm = normalize(mix(Nm, N, turfUp * whole * 0.6));
     }
 
     vec3 accColor = albedoH.rgb;

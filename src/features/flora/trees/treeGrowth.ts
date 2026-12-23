@@ -11,7 +11,7 @@ import { TreeType } from '@features/terrain/logic/VegetationConfig';
  * Wood attributes (consumed by the tree shaders):
  *   aBranchDepth  0 trunk .. 1 finest twigs (wind sway weight)
  *   aBranchAxis   segment direction, aBranchOrigin segment start (bark mapping)
- * Leaf attributes: uv (leaf atlas), aLeafRand (per-card random).
+ * Leaf attributes: uv (a quarter of the leaf sheet), aLeafRand (per-card random), aLeafAo (light reaching into the crown).
  * Collision: unit-cylinder transforms (radius 0.25 * scale.x, height scale.y,
  * base at position, growing along the rotated +Y), trunk and main limbs only.
  */
@@ -23,7 +23,7 @@ export interface TreeMeshData {
   };
   leaves: {
     positions: Float32Array; normals: Float32Array; uvs: Float32Array; indices: Uint32Array;
-    rand: Float32Array;
+    rand: Float32Array; ao: Float32Array;
   };
   collision: Array<{ position: THREE.Vector3; quaternion: THREE.Quaternion; scale: THREE.Vector3 }>;
   /** Approximate height of the tree (m). */
@@ -76,13 +76,13 @@ const SPECIES: Record<number, Species> = {
     trunkLength: [3.2, 4.2], trunkRadius: 0.36, taper: 0.22, step: 0.55, depth: 4,
     children: [2, 4], childStart: 0.35, angle: 42 * DEG, angleJitter: 14 * DEG,
     lengthRatio: 0.72, radiusRatio: 0.62, gravitropism: 0.18, wobble: 0.35,
-    crownCenter: 0.72, crownFlatten: 0.85, leafSize: [1.1, 1.5], leafDensity: 6, buttress: 0.35,
+    crownCenter: 0.72, crownFlatten: 0.85, leafSize: [0.95, 0.95], leafDensity: 7, buttress: 0.35,
   },
   [TreeType.PINE]: {
     trunkLength: [10, 13], trunkRadius: 0.32, taper: 0.08, step: 0.6, depth: 2,
     children: [4, 5], childStart: 0.18, angle: 82 * DEG, angleJitter: 8 * DEG,
     lengthRatio: 0.32, radiusRatio: 0.28, gravitropism: -0.06, wobble: 0.12, whorl: true,
-    crownCenter: 0.55, crownFlatten: 1.6, leafSize: [0.9, 1.3], leafDensity: 4, leafAlong: true, buttress: 0.2,
+    crownCenter: 0.55, crownFlatten: 1.6, leafSize: [1.2, 1.2], leafDensity: 5, leafAlong: true, buttress: 0.2,
   },
   [TreeType.PALM]: {
     trunkLength: [6.5, 8.5], trunkRadius: 0.22, taper: 0.75, step: 0.5, depth: 1,
@@ -94,13 +94,13 @@ const SPECIES: Record<number, Species> = {
     trunkLength: [11, 15], trunkRadius: 0.6, taper: 0.3, step: 0.7, depth: 4,
     children: [2, 3], childStart: 0.62, angle: 55 * DEG, angleJitter: 15 * DEG,
     lengthRatio: 0.5, radiusRatio: 0.55, gravitropism: 0.08, wobble: 0.25,
-    crownCenter: 0.88, crownFlatten: 0.55, leafSize: [2.0, 2.4], leafDensity: 12, buttress: 1.0,
+    crownCenter: 0.88, crownFlatten: 0.55, leafSize: [1.5, 1.5], leafDensity: 14, buttress: 1.0,
   },
   [TreeType.ACACIA]: {
     trunkLength: [2.2, 3.0], trunkRadius: 0.26, taper: 0.25, step: 0.5, depth: 4,
     children: [2, 3], childStart: 0.7, angle: 38 * DEG, angleJitter: 12 * DEG,
     lengthRatio: 0.85, radiusRatio: 0.66, gravitropism: 0.05, wobble: 0.3,
-    crownCenter: 0.92, crownFlatten: 0.3, leafSize: [1.4, 1.6], leafDensity: 12, leafFlat: 0.85, buttress: 0.2,
+    crownCenter: 0.92, crownFlatten: 0.3, leafSize: [1.0, 1.0], leafDensity: 14, leafFlat: 0.85, buttress: 0.2,
   },
   [TreeType.CACTUS]: {
     trunkLength: [3.0, 4.2], trunkRadius: 0.32, taper: 0.8, step: 0.35, depth: 1,
@@ -254,7 +254,7 @@ export function growTree(type: TreeType, variant = 0, lod: Lod = 'high'): TreeMe
   const wood = new Buf(7); // depth(1) axis(3) origin(3)
   const collision: TreeMeshData['collision'] = [];
   const maxDepth = Math.max(1, sp.depth);
-  const BARK_TILE = 1.2; // metres per bark UV repeat
+  const BARK_TILE = 0.9; // metres per bark repeat; whole repeats around, so thin branches get finer bark
 
   for (const br of branches) {
     // Far trees: twigs are sub-pixel, so skip their tubes (their leaves stay).
@@ -268,6 +268,8 @@ export function growTree(type: TreeType, variant = 0, lod: Lod = 'high'): TreeMe
     let nrmA = ref.clone().cross(dir).normalize();
     let along = 0;
     const depthN = Math.min(1, br.depth / maxDepth);
+    const circ = Math.max(1, Math.round((Math.PI * 2 * nodes[0].r) / BARK_TILE));
+    let barkV = br.depth * 0.37;
     for (let i = 0; i < nodes.length; i++) {
       const n = nodes[i];
       if (i > 0) {
@@ -275,14 +277,16 @@ export function growTree(type: TreeType, variant = 0, lod: Lod = 'high'): TreeMe
         const q = new THREE.Quaternion().setFromUnitVectors(dir, nd);
         nrmA.applyQuaternion(q);
         dir = nd;
-        along += n.p.distanceTo(nodes[i - 1].p);
+        const ds = n.p.distanceTo(nodes[i - 1].p);
+        along += ds;
+        // Same scale along as around, whatever the branch has thinned to.
+        barkV += (ds * circ) / (Math.PI * (n.r + nodes[i - 1].r));
       }
       const nrmB = dir.clone().cross(nrmA).normalize();
       // Flare the trunk base; bark ridges give the silhouette some irregularity.
       let radius = n.r;
       if (br.depth === 0 && i <= 1 && br === trunk) radius *= 1 + sp.buttress * 0.35 + 0.25;
       const segStart = nodes[Math.max(0, i - 1)].p;
-      const circ = Math.max(1, Math.round((Math.PI * 2 * radius) / BARK_TILE * 2));
       for (let s = 0; s <= sides; s++) {
         const a = (s / sides) * Math.PI * 2;
         const ca = Math.cos(a), sa = Math.sin(a);
@@ -290,7 +294,7 @@ export function growTree(type: TreeType, variant = 0, lod: Lod = 'high'): TreeMe
         const nx = nrmA.x * ca + nrmB.x * sa, ny = nrmA.y * ca + nrmB.y * sa, nz = nrmA.z * ca + nrmB.z * sa;
         wood.pos.push(n.p.x + nx * radius * ridge, n.p.y + ny * radius * ridge, n.p.z + nz * radius * ridge);
         wood.nrm.push(nx, ny, nz);
-        wood.uv.push((s / sides) * circ, along / BARK_TILE);
+        wood.uv.push((s / sides) * circ, barkV);
         wood.extra[0].push(depthN);
         wood.extra[1].push(dir.x); wood.extra[2].push(dir.y); wood.extra[3].push(dir.z);
         wood.extra[4].push(segStart.x); wood.extra[5].push(segStart.y); wood.extra[6].push(segStart.z);
@@ -308,7 +312,7 @@ export function growTree(type: TreeType, variant = 0, lod: Lod = 'high'): TreeMe
     const tipIdx = wood.vertexCount;
     wood.pos.push(tip.p.x + dir.x * tip.r, tip.p.y + dir.y * tip.r, tip.p.z + dir.z * tip.r);
     wood.nrm.push(dir.x, dir.y, dir.z);
-    wood.uv.push(0, along / BARK_TILE);
+    wood.uv.push(0, barkV);
     wood.extra[0].push(depthN);
     wood.extra[1].push(dir.x); wood.extra[2].push(dir.y); wood.extra[3].push(dir.z);
     wood.extra[4].push(tip.p.x); wood.extra[5].push(tip.p.y); wood.extra[6].push(tip.p.z);
@@ -335,10 +339,17 @@ export function growTree(type: TreeType, variant = 0, lod: Lod = 'high'): TreeMe
   }
 
   // --- Leaves ----------------------------------------------------------------------
-  const leaves = new Buf(1); // rand
+  const leaves = new Buf(2); // rand, ao
   let top = 0;
   for (const br of branches) for (const n of br.nodes) top = Math.max(top, n.p.y);
   const crownCenter = new THREE.Vector3(0, top * sp.crownCenter, 0);
+
+  // How far the crown reaches, to tell how deep inside it a spray hangs.
+  let reach = 0.5;
+  for (const br of branches) {
+    if (br.root || br.depth < Math.max(1, sp.depth - 1)) continue;
+    for (const n of br.nodes) reach = Math.max(reach, Math.hypot(n.p.x, (n.p.y - crownCenter.y) * sp.crownFlatten, n.p.z));
+  }
 
   const addCard = (center: THREE.Vector3, normal: THREE.Vector3, tangent: THREE.Vector3, w: number, h: number, bend: number) => {
     const n = normal.clone().normalize();
@@ -347,11 +358,13 @@ export function growTree(type: TreeType, variant = 0, lod: Lod = 'high'): TreeMe
     // Soft "volumetric" normal: mostly outward from the crown centre.
     const out = center.clone().sub(crownCenter);
     out.y *= sp.crownFlatten;
+    const ao = 0.28 + 0.72 * Math.pow(Math.min(1, out.length() / reach), 1.4) * (out.y < 0 ? 0.65 : 1);
     out.normalize();
-    const shadeN = n.clone().multiplyScalar(0.3).add(out.multiplyScalar(0.7)).normalize();
+    const shadeN = n.clone().multiplyScalar(n.dot(out) < 0 ? -0.45 : 0.45).add(out.multiplyScalar(0.7)).normalize();
     const seg = bend > 0 ? 3 : 1;
     const base = leaves.vertexCount;
     const r = rand();
+    const qu = r < 0.5 ? 0 : 0.5, qv = (r * 2) % 1 < 0.5 ? 0 : 0.5; // which spray of the sheet
     for (let j = 0; j <= seg; j++) {
       const v = j / seg;
       const along = (v - (bend > 0 ? 0 : 0.5)) * h;
@@ -364,8 +377,9 @@ export function growTree(type: TreeType, variant = 0, lod: Lod = 'high'): TreeMe
         const pz = center.z + t.z * along + b.z * across - n.z * droop;
         leaves.pos.push(px, py, pz);
         leaves.nrm.push(shadeN.x, shadeN.y, shadeN.z);
-        leaves.uv.push(u, v);
+        leaves.uv.push(qu + u * 0.5, qv + v * 0.5);
         leaves.extra[0].push(r);
+        leaves.extra[1].push(ao);
       }
     }
     for (let j = 0; j < seg; j++) {
@@ -386,7 +400,7 @@ export function growTree(type: TreeType, variant = 0, lod: Lod = 'high'): TreeMe
       const side = new THREE.Vector3(-Math.sin(a), 0, Math.cos(a));
       const normal = outDir.clone().cross(side).normalize();
       if (normal.y < 0) normal.negate();
-      addCard(center, normal, outDir, lw * 0.32, rr(lh * 0.85, lh), rr(0.25, 0.4));
+      addCard(center, normal, outDir, lw * 0.42, rr(lh * 0.85, lh), rr(0.25, 0.4));
     }
   } else if (sp.leafDensity > 0) {
     const effectiveDepth = sp.depth;
@@ -404,27 +418,31 @@ export function growTree(type: TreeType, variant = 0, lod: Lod = 'high'): TreeMe
         while (acc >= 1) {
           acc -= 1;
           const center = nodes[i - 1].p.clone().addScaledVector(seg, rand());
-          const scatter = sp.leafAlong ? 0.15 : 0.45;
+          const scatter = sp.leafAlong ? 0.08 : 0.12;
           center.add(new THREE.Vector3(rr(-1, 1), rr(-0.6, 0.8), rr(-1, 1)).multiplyScalar(scatter));
           const dirN = seg.clone().normalize();
           let normal: THREE.Vector3;
           let tangent: THREE.Vector3;
           if (sp.leafAlong) {
             // Needle sprays lie along the twig, facing up-ish.
-            tangent = dirN.clone();
+            // They leave the twig to both sides, a little forward.
+            tangent = dirN.clone().cross(up).normalize().multiplyScalar(rand() < 0.5 ? -1 : 1).addScaledVector(dirN, rr(0.5, 1.6)).normalize();
             normal = new THREE.Vector3(rr(-0.3, 0.3), 1, rr(-0.3, 0.3)).normalize();
           } else {
             const outward = center.clone().sub(crownCenter).normalize();
             const flat = sp.leafFlat ?? 0.35;
             normal = new THREE.Vector3(rr(-1, 1), rr(-0.3, 1), rr(-1, 1)).normalize()
               .lerp(outward, 0.35).lerp(up, flat).normalize();
-            tangent = new THREE.Vector3(rr(-1, 1), rr(-1, 1), rr(-1, 1));
+            // A spray grows on from its twig, outward and toward the light.
+            tangent = new THREE.Vector3(rr(-1, 1), rr(-0.7, 0.9), rr(-1, 1)).multiplyScalar(0.8).addScaledVector(dirN, 0.7).addScaledVector(outward, 0.6).normalize();
           }
           const s = rr(0.8, 1.2);
+          // Anchored at the cut end: the middle of the card sits half a spray out.
+          center.addScaledVector(tangent.clone().addScaledVector(normal, -tangent.dot(normal)).normalize(), lh * s * 0.46);
           addCard(center, normal, tangent, lw * s, (sp.leafAlong ? lh : lw) * s, 0);
           // A second, crossed card for volume (not for flat acacia crowns).
           if (!sp.leafFlat && rand() < 0.5) {
-            addCard(center, tangent.clone().cross(normal).normalize(), normal, lw * s * 0.9, (sp.leafAlong ? lh : lw) * s * 0.9, 0);
+            addCard(center, tangent.clone().cross(normal).normalize(), tangent, lw * s * 0.9, (sp.leafAlong ? lh : lw) * s * 0.9, 0);
           }
         }
       }
@@ -447,7 +465,7 @@ export function growTree(type: TreeType, variant = 0, lod: Lod = 'high'): TreeMe
     },
     leaves: {
       positions: f32(leaves.pos), normals: f32(leaves.nrm), uvs: f32(leaves.uv), indices: new Uint32Array(leaves.idx),
-      rand: f32(leaves.extra[0]),
+      rand: f32(leaves.extra[0]), ao: f32(leaves.extra[1]),
     },
     collision,
     height: top,

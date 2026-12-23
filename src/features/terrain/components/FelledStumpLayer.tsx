@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { RigidBody, CylinderCollider } from '@react-three/rapier';
 import { TreeType } from '@features/terrain/logic/VegetationConfig';
 import { getFelledStumpGeometry, felledStumpCollider } from '@features/flora/trees/felledStump';
-import { getTreeBarkMaterial } from './TreeLayer';
+import { getTreeBarkMaterial } from '@features/flora/trees/treeMaterials';
 import { getRingTexture } from '@features/building/components/Log';
 
 /**

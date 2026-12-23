@@ -3,9 +3,9 @@ import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
 import CustomShaderMaterial from 'three-custom-shader-material/vanilla';
 import { sharedUniforms } from '@core/graphics/SharedUniforms';
-import { getNoiseTexture } from '@core/memory/sharedResources';
 import { useSettingsStore } from '@state/SettingsStore';
 import { GROUND_ATLAS_GLSL, GroundAtlas, NO_GROUND, groundAtlas } from '../logic/groundAtlas';
+import { getMeadowMap } from '../logic/meadowMap';
 import { MEADOW_TINT_GLSL } from '../shaders/meadowTint';
 
 /**
@@ -27,9 +27,9 @@ interface Ring {
 }
 
 const RINGS: Ring[] = [
-  { patch: 2, from: 0, to: 15, dense: [560, 200], width: [0.0062, 0.0125], rows: 5, maxPatches: 260 },
-  { patch: 4, from: 15, to: 42, dense: [200, 52], width: [0.0125, 0.034], rows: 3, maxPatches: 420 },
-  { patch: 8, from: 42, to: 112, dense: [52, 14], width: [0.034, 0.088], rows: 2, maxPatches: 640 },
+  { patch: 2, from: 0, to: 15, dense: [900, 330], width: [0.0040, 0.0082], rows: 4, maxPatches: 260 },
+  { patch: 4, from: 15, to: 42, dense: [330, 90], width: [0.0082, 0.022], rows: 2, maxPatches: 420 },
+  { patch: 8, from: 42, to: 112, dense: [90, 22], width: [0.022, 0.066], rows: 1, maxPatches: 640 },
 ];
 
 const VERTEX = /* glsl */ `
@@ -64,7 +64,8 @@ const VERTEX = /* glsl */ `
     vec2 xz = aPatch.xz + (q + 0.5) * uPatch;
     vec4 r = h42(floor(xz * 331.0) + 17.0);
     vec3 up;
-    vec4 g = groundAt(xz, up);
+    float biome;
+    vec4 g = groundAt(xz, r.zw, up, biome);
     vec2 toCam = xz - cameraPosition.xz;
     float dist = length(toCam);
 
@@ -76,7 +77,6 @@ const VERTEX = /* glsl */ `
     grow *= 1.0 - smoothstep(92.0, 111.0, dist);
     // Too steep to hold turf.
     grow *= smoothstep(0.48, 0.66, up.y + (r.y - 0.5) * 0.16);
-    float biome = groundTexel(ivec2(floor(xz + (r.zw - 0.5) * 3.0))).z;
 
     vT = position.y; vSide = position.x; vGi = g.z; vStalk = 0.0; vDepthIn = 0.0;
     vBladeColor = vec3(0.0); vBladeN = up;
@@ -88,8 +88,8 @@ const VERTEX = /* glsl */ `
       float t = position.y;
       float kind = r.w;
       // Sward: tussocks of long grass among short turf.
-      float len = m.height * mix(0.55, 1.25, r.y) * grow;
-      float lean = mix(0.25, 1.0, r.z * r.z) * mix(0.8, 1.25, uRain);
+      float len = m.height * mix(0.6, 1.25, r.y * r.y) * grow;
+      float lean = mix(0.35, 1.35, r.z) * mix(0.8, 1.25, uRain);
       float stalk = step(1.0 - m.seed, kind);
       vStalk = stalk;
       if (stalk > 0.5) { len *= 1.75; lean *= 0.45; }
@@ -97,9 +97,8 @@ const VERTEX = /* glsl */ `
       vec2 dir = vec2(cos(ang), sin(ang));
 
       // Wind: gusts roll over the field; the tips flutter.
-      vec2 wuv = xz * 0.022 - vec2(0.8, 0.33) * uTime * 0.16;
-      float gust = texture(uNoiseTexture, vec3(wuv, 0.21)).r;
-      gust = smoothstep(0.32, 0.78, gust);
+      float gust = textureLod(uMeadowMap, (xz - vec2(0.92, 0.38) * uTime * 7.0) / 256.0, 1.0).a;
+      gust = smoothstep(0.35, 0.95, gust);
       float flutter = sin(uTime * (3.2 + r.y * 2.6) + r.x * 30.0 + xz.x * 0.7) * (0.06 + 0.16 * gust);
       vec2 wind = vec2(0.92, 0.38) * (0.10 + 0.75 * gust) + dir.yx * flutter;
 
@@ -174,7 +173,7 @@ const FRAGMENT = /* glsl */ `
 `;
 
 /** One patch: blades at jittered-grid places, shuffled so any prefix is an even, thinner patch. */
-function createPatch(ring: Ring): THREE.InstancedBufferGeometry {
+function createPatch(ring: Ring): THREE.BufferGeometry {
   const blades = Math.round(ring.dense[0] * ring.patch * ring.patch);
   const vertsPer = ring.rows * 2 + 1;
   const pos = new Float32Array(blades * vertsPer * 3);
@@ -208,11 +207,25 @@ function createPatch(ring: Ring): THREE.InstancedBufferGeometry {
     index.set([a, a + 1, a + 2], ix);
     ix += 3;
   }
-  const g = new THREE.InstancedBufferGeometry();
+  const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(pos.length).fill(0.577), 3));
   g.setAttribute('aBlade', new THREE.BufferAttribute(blade, 4));
   g.setIndex(new THREE.BufferAttribute(index, 1));
+  return g;
+}
+
+/**
+ * A ring is drawn in a few distance steps. They share the patch, but each step
+ * submits only the blades still standing at its near edge: blades are ordered by
+ * rank, so a shorter draw range is an even, thinner sward.
+ */
+const STEPS = 5;
+
+function createStep(patch: THREE.BufferGeometry, ring: Ring): THREE.InstancedBufferGeometry {
+  const g = new THREE.InstancedBufferGeometry();
+  for (const name of ['position', 'normal', 'aBlade']) g.setAttribute(name, patch.getAttribute(name));
+  g.setIndex(patch.getIndex());
   const patches = new THREE.InstancedBufferAttribute(new Float32Array(ring.maxPatches * 3), 3);
   patches.setUsage(THREE.DynamicDrawUsage);
   g.setAttribute('aPatch', patches);
@@ -230,7 +243,7 @@ const makeMaterial = (ring: Ring) => new CustomShaderMaterial({
   metalness: 0,
   uniforms: {
     uGround: { value: groundAtlas.texture },
-    uNoiseTexture: { value: getNoiseTexture() },
+    uMeadowMap: { value: getMeadowMap() },
     uTime: sharedUniforms.uTime,
     uRain: sharedUniforms.uRain,
     uPatch: { value: ring.patch },
@@ -245,24 +258,31 @@ const patchTurn = (i: number, j: number) => Math.abs(Math.imul(i * 73856093 ^ j 
 export const GrassField: React.FC = () => {
   const density = useSettingsStore((s) => s.grassDensity);
   const rings = useMemo(() => RINGS.map((ring) => {
-    const geometry = createPatch(ring);
+    const patch = createPatch(ring);
     const material = makeMaterial(ring);
-    const mesh = new THREE.Mesh(geometry, material);
-    mesh.frustumCulled = false;
-    mesh.receiveShadow = true;
-    mesh.castShadow = false;
-    return { ring, geometry, material, mesh };
+    const steps = Array.from({ length: STEPS }, () => {
+      const geometry = createStep(patch, ring);
+      const mesh = new THREE.Mesh(geometry, material);
+      mesh.userData.cost = `grass ${ring.to} m`;
+      mesh.frustumCulled = false;
+      mesh.receiveShadow = true;
+      mesh.castShadow = false;
+      return { geometry, mesh };
+    });
+    return { ring, steps, material };
   }), []);
   const tools = useMemo(() => ({ frustum: new THREE.Frustum(), matrix: new THREE.Matrix4(), sphere: new THREE.Sphere() }), []);
 
-  useEffect(() => () => rings.forEach((r) => { r.geometry.dispose(); r.material.dispose(); }), [rings]);
+  useEffect(() => () => rings.forEach((r) => { r.steps.forEach((s) => s.geometry.dispose()); r.material.dispose(); }), [rings]);
 
   // Fewer blades on lighter presets; what is left grows a little wider.
   useEffect(() => {
     const share = THREE.MathUtils.clamp(density, 0.2, 1);
-    for (const { ring, geometry, material } of rings) {
-      const blades = Math.round(ring.dense[0] * ring.patch * ring.patch * share);
-      geometry.setDrawRange(0, blades * (ring.rows * 2 - 1) * 3);
+    for (const { ring, steps, material } of rings) {
+      steps.forEach(({ geometry }, i) => {
+        const dense = THREE.MathUtils.lerp(ring.dense[0], ring.dense[1], i / STEPS);
+        geometry.setDrawRange(0, Math.ceil(dense * ring.patch * ring.patch * share) * (ring.rows * 2 - 1) * 3);
+      });
       const wide = Math.pow(share, -0.6);
       (material as unknown as { uniforms: Record<string, THREE.IUniform> }).uniforms.uDense.value.set(share, share * ring.dense[1] / ring.dense[0]);
       (material as unknown as { uniforms: Record<string, THREE.IUniform> }).uniforms.uWidth.value.set(ring.width[0] * wide, ring.width[1] * wide);
@@ -276,16 +296,15 @@ export const GrassField: React.FC = () => {
     const cx = camera.position.x;
     const cz = camera.position.z;
     const ground = groundAtlas.data;
-    for (const { ring, geometry } of rings) {
+    for (const { ring, steps } of rings) {
       const { patch, from, to, maxPatches } = ring;
-      const attr = geometry.getAttribute('aPatch') as THREE.InstancedBufferAttribute;
-      const out = attr.array as Float32Array;
-      let n = 0;
+      const outs = steps.map((s) => (s.geometry.getAttribute('aPatch') as THREE.InstancedBufferAttribute).array as Float32Array);
+      const counts = steps.map(() => 0);
       const i0 = Math.floor((cx - to) / patch), i1 = Math.floor((cx + to) / patch);
       const j0 = Math.floor((cz - to) / patch), j1 = Math.floor((cz + to) / patch);
       const half = patch / 2;
-      for (let j = j0; j <= j1 && n < maxPatches; j++) {
-        for (let i = i0; i <= i1 && n < maxPatches; i++) {
+      for (let j = j0; j <= j1; j++) {
+        for (let i = i0; i <= i1; i++) {
           // Rings hand over per patch of the coarser grid, so no square is drawn twice or missed.
           const px = i * patch, pz = j * patch;
           if (!inRing(px + half, pz + half, cx, cz, from, to, patch)) continue;
@@ -303,20 +322,28 @@ export const GrassField: React.FC = () => {
           sphere.center.set(px + half, (lo + hi) / 2, pz + half);
           sphere.radius = Math.hypot(half * 1.42, (hi - lo) / 2 + 1);
           if (!frustum.intersectsSphere(sphere)) continue;
-          out[n * 3] = px;
-          out[n * 3 + 1] = patchTurn(i, j);
-          out[n * 3 + 2] = pz;
-          n++;
+          const nearest = Math.hypot(px + half - cx, pz + half - cz) - half * 1.42;
+          const step = THREE.MathUtils.clamp(Math.floor(((nearest - from) / (to - from)) * STEPS), 0, STEPS - 1);
+          const n = counts[step];
+          if (n >= maxPatches) continue;
+          outs[step][n * 3] = px;
+          outs[step][n * 3 + 1] = patchTurn(i, j);
+          outs[step][n * 3 + 2] = pz;
+          counts[step] = n + 1;
         }
       }
-      geometry.instanceCount = n;
-      attr.clearUpdateRanges();
-      attr.addUpdateRange(0, n * 3);
-      attr.needsUpdate = true;
+      steps.forEach(({ geometry, mesh }, i) => {
+        geometry.instanceCount = counts[i];
+        mesh.layers.mask = counts[i] > 0 ? 1 : 0;
+        const attr = geometry.getAttribute('aPatch') as THREE.InstancedBufferAttribute;
+        attr.clearUpdateRanges();
+        attr.addUpdateRange(0, counts[i] * 3);
+        attr.needsUpdate = true;
+      });
     }
   });
 
-  return <>{rings.map((r, i) => <primitive key={i} object={r.mesh} />)}</>;
+  return <>{rings.flatMap((r) => r.steps).map((s, i) => <primitive key={i} object={s.mesh} />)}</>;
 };
 
 /** Which ring a place belongs to, decided on an 8 m grid shared by all rings. */
