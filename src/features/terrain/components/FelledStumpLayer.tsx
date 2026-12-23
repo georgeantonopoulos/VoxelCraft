@@ -3,7 +3,8 @@ import * as THREE from 'three';
 import { RigidBody, CylinderCollider } from '@react-three/rapier';
 import { TreeType } from '@features/terrain/logic/VegetationConfig';
 import { getFelledStumpGeometry, felledStumpCollider } from '@features/flora/trees/felledStump';
-import { getCutWoodMaterial, getTreeWoodMaterial } from '@features/flora/trees/treeMaterials';
+import { getTreeWoodMaterial } from '@features/flora/trees/treeMaterials';
+import { getCutWoodMaterial } from '@core/graphics/scans';
 
 /**
  * Stumps of felled trees in a chunk (chunk-local, stride 5 like treePositions).

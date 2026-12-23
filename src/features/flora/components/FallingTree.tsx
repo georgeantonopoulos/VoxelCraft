@@ -1,8 +1,9 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
+import { getCutWoodMaterial } from '@core/graphics/scans';
 import { useFrame } from '@react-three/fiber';
 import { RigidBody, CylinderCollider, useRapier, type RapierRigidBody } from '@react-three/rapier';
-import { getTreeLeafMaterial, getTreeWoodMaterial, getCutWoodMaterial, treeBarkColor } from '@features/flora/trees/treeMaterials';
+import { getTreeLeafMaterial, getTreeWoodMaterial, treeBarkColor } from '@features/flora/trees/treeMaterials';
 import { getFelledTrunk } from '@features/flora/trees/felledTrunk';
 import { emitImpact } from '@features/interaction/components/ImpactFX';
 import { TreeType } from '@features/terrain/logic/VegetationConfig';

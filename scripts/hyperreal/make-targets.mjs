@@ -3,7 +3,9 @@
  * Photoreal look targets for the renderer.
  *
  *   node scripts/hyperreal/make-targets.mjs shots [scene...]    capture output/refs/<scene>.png from the game
+ *   node scripts/hyperreal/make-targets.mjs tools               capture output/refs/tool-<name>.png, each tool close up
  *   node scripts/hyperreal/make-targets.mjs targets [scene...]  Codex image generation -> output/targets/<scene>.png
+ *                                                               (also tool-*, ui-*, land-*: see EXTRA)
  *
  * The targets are what the renderer is tuned toward. They never ship.
  */
@@ -37,6 +39,33 @@ const SCENES = {
   carpentry: 'Looking down a grassy slope at a simple plank bench with a short log on it, loose boards and logs with bark in the grass, a primitive flint axe with a cord-lashed handle held at the right.',
 };
 
+const NEW = (out, size) => `Use your built-in image generation tool (gpt-image-2) to create ONE image, then save it as a PNG file at ${out} in the current directory. Landscape, ${size}. Do not edit any other files. Do not write code to draw it.
+
+`;
+const HELD = 'A close first-person view over grass; what matters is the hand-made object floating at the right (no hand, no arm: do not add one). Keep its shape, size, angle and place. Show the finest real detail of a museum photograph of a stone-age find: ';
+const PLACE = 'A real landscape photograph from a low hill, full-frame camera, 24mm, f/8, morning light, natural colour, no people, no buildings, no text. ';
+const SCREEN = 'A finished screen of a top studio first-person nature exploration game called GROVE, a quiet, slightly eerie, hyperreal forest sandbox (gather, craft with flint and cord, build log cabins, wake sleeping hollow oaks with turquoise glowing plants called Lumina). The interface is made of real things from that world: carved and worn wood, bark, flint, twisted cord, pressed leaves, beeswax light; refined, legible, plenty of quiet space, elegant old serif lettering; no glass cards, no rounded web buttons, no neon, no fantasy gold. ';
+
+/** `from`: the picture to work over (default output/refs/<name>.png); null: made from words alone. */
+const EXTRA = {
+  'tool-axe': { text: HELD + 'a flint axe. Split and scraped ash handle with grain, small knots, dents and hand polish; two dark knapped flint blades with conchoidal scars, translucent thin edges; tight twisted plant-fibre cord with loose hairs and a tucked end.' },
+  'tool-maul': { text: HELD + 'a stone maul: a pecked, slightly polished river cobble bound to a wooden handle with twisted cord.' },
+  'tool-saw': { text: HELD + 'a flint saw: small knapped flint teeth set in a row in a groove of a wooden handle, fixed with dark birch pitch and cord.' },
+  'tool-stone': { text: HELD + 'a fist-sized field stone, weathered, with lichen specks, grain and broken faces.' },
+  'tool-shard': { text: HELD + 'a freshly knapped flint flake: glassy dark grey, rippled conchoidal scars, razor-thin translucent edge, a little chalky white rind.' },
+  'tool-stick': { text: HELD + 'a fallen dead branch with peeling bark, lichen, a side twig and splintered broken ends.' },
+  'ui-title': { from: 'title', text: SCREEN + 'The title screen. The attached picture is the present one: keep the wooden, mossy word GROVE as the logo, but set the whole screen in a breathtaking photoreal forest at first light with depth, mist and sun shafts. Few choices: Continue, New land, Settings, as carved wooden or cut-in-bark entries at the lower left, one of them chosen and softly lit.' },
+  'ui-lands': { from: null, text: SCREEN + 'The screen to choose a land for a new world: five hand-carved wooden tokens hanging on cord or lying on a mossy stump, each with a small landscape painted or burnt into it (temperate valley, sky islands, frozen waste, jungle, strange desert), the chosen one lifted and lit; its name and one line of text beneath; a small seed field; a Begin action.' },
+  'ui-hud': { from: 'meadow', text: SCREEN + 'The view while playing. Work over the attached game picture, making it photoreal. Very little on screen: a slim row of nine small slots at the bottom centre made of worn wood and cord, real miniature items lying in some (stick, stone, flint flake, flint axe, saw, torch), the chosen one raised and lit; a hair-thin compass at the top; one short line about the current goal at the upper left with a small carved mark.' },
+  'ui-pause': { from: 'meadow', text: SCREEN + 'The pause menu over the attached game picture, softened and darkened: a tall narrow plank of weathered oak bound with cord at the left with the entries Resume, Sketchbook, Settings, Leave; at the right a worn sheet with sound and picture settings as simple carved sliders.' },
+  'ui-craft': { from: null, text: SCREEN + 'The crafting screen: seen from above, a flat mossy stone work surface in soft forest light; a wooden handle lies in the middle with three marked places for parts, flint flakes, stones, sticks and cord lie around it ready to be used, a small handwritten name of what is being made.' },
+  'land-ecotone': { from: null, text: PLACE + 'The gradual change from temperate broadleaf forest through scattered trees, shrubs and tall grass into dry open grassland, following soil, slope and water: trees thicker along the stream and in the hollows, thin on the ridge.' },
+  'land-valley': { from: null, text: PLACE + 'A river valley shaped by water over a long time: branching side valleys and gullies, spurs, a meandering river with gravel bars, cut banks, terraces and a flood plain, woods on the shaded slopes.' },
+  'land-mountain': { from: null, text: PLACE + 'A mountain range beyond foothills: sharp ridges, cirques, scree fans below cliffs, layered rock, tree line, snow in gullies, a lake in the valley.' },
+  'land-coast': { from: null, text: PLACE + 'A coast with a headland of layered cliffs, a sea stack, a bay with a curved beach, dunes with marram grass and a small river mouth.' },
+  'land-arid': { from: null, text: PLACE + 'Dry canyon land: a stepped canyon with hard and soft rock layers, talus slopes, a dry wash with a line of green shrubs, mesas behind.' },
+};
+
 const run = (cmd, args, { input, log, cwd = ROOT } = {}) => new Promise((resolve) => {
   const child = spawn(cmd, args, { cwd, stdio: [input == null ? 'ignore' : 'pipe', 'pipe', 'pipe'] });
   let out = '';
@@ -51,7 +80,14 @@ const scenes = names.length ? names : Object.keys(SCENES);
 await fs.mkdir(REFS, { recursive: true });
 await fs.mkdir(TARGETS, { recursive: true });
 
-if (mode === 'shots') {
+if (mode === 'tools') {
+  // Every tool in the hand, by a real zoom of the camera.
+  const kinds = ['stick', 'stone', 'shard', 'axe', 'maul', 'saw'], dir = path.join(REFS, 'tools');
+  const zoom = '(()=>{const c=window.__three.camera,w=innerWidth,h=innerHeight;c.setViewOffset(w,h,w*0.5,h*0.44,w*0.5,h*0.5);c.updateProjectionMatrix()})()';
+  await run('node', ['scripts/scene.mjs', 'meadow', '--hud', 'hidden', '--size', '1536x1024', '--out', dir, '--give', 'flintaxe,maul,saw,stone:3,shard:3,stick:3', '--do', zoom,
+    ...kinds.flatMap((k, i) => ['--do', `t.select(${6 + i})`, '--do', 't.wait(800)', '--shot', k])]);
+  for (const f of await fs.readdir(dir)) { const k = kinds.find((n) => f.endsWith(`-${n}.png`)); if (k) await fs.copyFile(path.join(dir, f), path.join(REFS, `tool-${k}.png`)); }
+} else if (mode === 'shots') {
   for (const s of scenes) {
     const dir = path.join(REFS, s);
     const r = await run('node', ['scripts/scene.mjs', s, '--hud', 'hidden', '--size', '1536x1024', '--out', dir]);
@@ -61,8 +97,12 @@ if (mode === 'shots') {
   }
 } else if (mode === 'targets') {
   await Promise.all(scenes.map(async (s) => {
-    await run('codex', ['exec', '--skip-git-repo-check', '-s', 'workspace-write', '--image', `../refs/${s}.png`, '-'], {
-      cwd: TARGETS, input: COMMON(`${s}.png`) + SCENES[s], log: path.join(TARGETS, `codex-${s}.log`),
+    const extra = EXTRA[s];
+    const from = extra && 'from' in extra ? extra.from : s;
+    const held = s.startsWith('tool-');
+    const input = (extra && !held ? NEW(`${s}.png`, '1536x1024') : COMMON(`${s}.png`)) + (extra?.text ?? SCENES[s]);
+    await run('codex', ['exec', '--skip-git-repo-check', '-s', 'workspace-write', ...(from ? ['--image', `../refs/${from}.png`] : []), '-'], {
+      cwd: TARGETS, input, log: path.join(TARGETS, `codex-${s}.log`),
     });
     const ok = await fs.stat(path.join(TARGETS, `${s}.png`)).then(() => true, () => false);
     console.log(s, ok ? 'ok' : 'MISSING (see log)');

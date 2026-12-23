@@ -5,7 +5,7 @@ import { getNoiseTexture } from '@core/memory/sharedResources';
 import { sharedUniforms } from '@core/graphics/SharedUniforms';
 import { TreeType } from '@features/terrain/logic/VegetationConfig';
 import { getLeafTexture } from './leafAtlas';
-import { getRingTexture } from '@features/building/components/PieceMeshes';
+import { scanTexture, type WoodSkin } from '@core/graphics/scans';
 
 /**
  * Bark and leaves of every tree: standing (instanced), felled (single mesh) and
@@ -64,10 +64,6 @@ export const TREE_SWAP_GLSL = /* glsl */ `
   float treeSwap(float d) { return smoothstep(airEye.w, airEye.w + ${TREE_SWAP_BAND}.0, d); }
 `;
 
-let cutWood: THREE.MeshStandardMaterial | null = null;
-/** The rings a cut trunk shows, on the stump and on the tree that fell from it. */
-export const getCutWoodMaterial = () => (cutWood ??= new THREE.MeshStandardMaterial({ map: getRingTexture(), color: '#a89880', roughness: 0.95, metalness: 0 }));
-
 /** Bark colour (sRGB) per tree type: what planks, chips and logs cut from it are tinted with. */
 export const treeBarkColor = (type: number): string => {
   // Warm grey-browns (red-browns read mauve under the cool sky fill).
@@ -80,30 +76,22 @@ export const treeBarkColor = (type: number): string => {
   return '#3e2723';
 };
 
-const BARK_FILES: Partial<Record<number, string>> = {
+const BARK_FILES: Partial<Record<number, Exclude<WoodSkin, 'timber'>>> = {
   [TreeType.OAK]: 'oak',
   [TreeType.PINE]: 'pine',
   [TreeType.JUNGLE]: 'jungle',
   [TreeType.ACACIA]: 'acacia',
   [TreeType.PALM]: 'palm',
 };
-const barkTextures = new Map<string, THREE.Texture>();
+
+/** The bark a log wears, known by the colour it was cut with. */
+export const barkOf = (color: string): Exclude<WoodSkin, 'timber'> => {
+  const type = Object.keys(BARK_FILES).find((t) => treeBarkColor(Number(t)) === color);
+  return (type !== undefined && BARK_FILES[Number(type)]) || 'oak';
+};
 
 /** Scanned bark: `color` (sRGB) or `surface` (normal xy, roughness). */
-export function getBarkTexture(name: string, kind: 'color' | 'surface'): THREE.Texture {
-  const key = `${name}-${kind}`;
-  let tex = barkTextures.get(key);
-  if (!tex) {
-    tex = typeof document === 'undefined'
-      ? new THREE.Texture()
-      : new THREE.TextureLoader().load(`${import.meta.env.BASE_URL}textures/bark/${key}.webp`);
-    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-    tex.anisotropy = 8;
-    if (kind === 'color') tex.colorSpace = THREE.SRGBColorSpace;
-    barkTextures.set(key, tex);
-  }
-  return tex;
-}
+export const getBarkTexture = (name: string, kind: 'color' | 'surface'): THREE.Texture => scanTexture(`bark/${name}`, kind);
 
 const WOOD_VERTEX = /* glsl */ `
   ${AIR_BLOCK_GLSL}

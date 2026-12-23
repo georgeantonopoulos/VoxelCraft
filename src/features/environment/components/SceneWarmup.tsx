@@ -67,7 +67,7 @@ const Prototypes: React.FC = React.memo(() => (
     <FelledStumpLayer data={ONE_OF_EACH_TREE} collidersEnabled={false} />
     <StumpLayer positions={ONE_HOLLOW} chunkKey="warmup" />
     <LuminaLayer data={ONE_FLOWER} cx={0} cz={0} collidersEnabled={false} />
-    <GroundItemsLayer drySticks={ONE_LYING} jungleSticks={ONE_LYING} rockDataBuckets={ONE_OF_EACH_STONE} largeRockData={ONE_OF_EACH_BOULDER} collidersEnabled />
+    <GroundItemsLayer drySticks={ONE_LYING} jungleSticks={ONE_LYING} rockDataBuckets={ONE_OF_EACH_STONE} largeRockData={ONE_OF_EACH_BOULDER} chunkKey="0,0" collidersEnabled={false} />
     <ChunkTreeCards cx={0} cz={0} trees={ONE_OF_EACH_TREE} />
     <HollowFireflies />
     <Suspense fallback={null}><LumaSwarm dissipating={false} /></Suspense>

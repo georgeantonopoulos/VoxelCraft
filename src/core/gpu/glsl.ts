@@ -261,10 +261,18 @@ const EMPTY = new THREE.Texture();
 const EMPTY_FLOAT = new THREE.DataTexture(new Float32Array(4), 1, 1, THREE.RGBAFormat, THREE.FloatType);
 EMPTY_FLOAT.needsUpdate = true;
 
-/** The material whose values are drawn: in shadow passes the object's own, not the pass's. */
-const valuesOf = (frame: Nd): Uniforms | undefined => frame.object?.material?.uniforms;
+/**
+ * The material whose values are drawn: in shadow passes the object's own, not
+ * the pass's. An object in several materials (a notched log: bark and cut
+ * faces) asks for the one being drawn; without it every part wore the material
+ * that happened to be built first.
+ */
+const valuesOf = (frame: Nd): Uniforms | undefined => {
+  const own = frame.object?.material;
+  return Array.isArray(own) ? (own.includes(frame.material) ? frame.material : own[0])?.uniforms : own?.uniforms;
+};
 
-/** A node for one uniform. Values are read through the drawn object's `material.uniforms`, so materials with the same shader share its program. */
+/** A node for one uniform. Values are read through the drawn material's `uniforms`, so materials with the same shader share its program. */
 const uniformNode = (name: string, type: string, count: number, uniforms: Uniforms): Nd => {
   const given = uniforms[name];
   if (!given) throw new Error(`GLSL bridge: no value for uniform ${name}`);

@@ -13,7 +13,7 @@ import { TerrainService } from '@features/terrain/logic/terrainService';
 import { settleLogs } from '../logic/settleLogs';
 import { findBenches, type Bench } from '../logic/benches';
 
-export { LogMesh, PlankMesh, PieceMesh, getRingTexture } from './PieceMeshes';
+export { LogMesh, PlankMesh, PieceMesh } from './PieceMeshes';
 
 /**
  * Building pieces in the world: sawn logs and everything shaped from them.

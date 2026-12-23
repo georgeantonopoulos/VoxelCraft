@@ -9,7 +9,8 @@ import React, { useMemo } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { LitMaterial } from '@core/render/LitMaterial';
-import { STICK_SHADER, ROCK_SHADER, SHARD_SHADER, FLORA_SHADER } from '@core/graphics/GroundItemShaders';
+import { STICK_SHADER, ROCK_SHADER, SHARD_SHADER, FLORA_SHADER, CORD_SHADER } from '@core/graphics/GroundItemShaders';
+import { cordUniforms, flintUniforms, stoneUniforms, woodUniforms } from '@core/graphics/scans';
 import { getNoiseTexture } from '@core/memory/sharedResources';
 import { ItemType, CustomTool } from '@/types';
 import { STICK_SLOTS } from '../../crafting/CraftingData';
@@ -30,7 +31,6 @@ import {
     type ShardVariant,
     type StickVariant,
     getStoneVariantFromSeed,
-    getShardVariantFromSeed,
 } from '@core/items/ItemGeometry';
 
 // Re-export types for backwards compatibility
@@ -60,19 +60,15 @@ export const StickMesh: React.FC<StickMeshProps> = ({
     seed = 123.45,
     natural = false
 }) => {
-    const geometry = useMemo(() => (natural && !isThumbnail ? createGroundStickGeometry() : createStickGeometry(isThumbnail)), [isThumbnail, natural]);
+    const geometry = useMemo(() => (natural && !isThumbnail ? createGroundStickGeometry(true) : createStickGeometry(isThumbnail)), [isThumbnail, natural]);
     const mat = STICK_MATERIALS[variant];
     // Memoized: the CSM React wrapper disposes and rebuilds the material whenever
     // the uniforms object identity changes, so an inline literal recompiled it on
     // every re-render.
-    const uniforms = useMemo(() => ({
-        uInstancing: { value: false },
-        uSeed: { value: seed },
-        uHeight: { value: height },
-        uSpin: { value: 1 },
-        uNoiseTexture: { value: getNoiseTexture() },
-        uColor: { value: new THREE.Color(mat.color) }
-    }), [seed, height, mat.color]);
+    // Straight ones are handles: peeled and worn. Fallen ones still wear their bark.
+    const uniforms = useMemo(() => woodUniforms(natural
+        ? { skin: 'oak', color: ITEM_COLORS.stick.dry, seed, spin: true, zoom: 0.3 }
+        : { skin: 'timber', color: mat.color, seed, spin: true, worn: 1 }), [seed, mat.color, natural]);
 
     // Scale height proportionally. The branch geometry is in radius units
     // (unit radius, unit length), so it takes the stick's real size here.
@@ -125,13 +121,7 @@ export const StoneMesh: React.FC<StoneMeshProps> = ({
     // Memoized: the CSM React wrapper disposes and rebuilds the material whenever
     // the uniforms object identity changes, so an inline literal recompiled it on
     // every re-render.
-    const uniforms = useMemo(() => ({
-        uInstancing: { value: false },
-        uNoiseTexture: { value: getNoiseTexture() },
-        uSeed: { value: seed },
-        uDisplacementStrength: { value: 0.15 },
-        uColor: { value: new THREE.Color(mat.color) }
-    }), [seed, mat.color]);
+    const uniforms = useMemo(() => stoneUniforms({ color: mat.color, seed, zoom: 0.6 }), [seed, mat.color]);
 
     if (isThumbnail) {
         return (
@@ -186,13 +176,7 @@ export const ShardMesh: React.FC<ShardMeshProps> = ({
     // Memoized: the CSM React wrapper disposes and rebuilds the material whenever
     // the uniforms object identity changes, so an inline literal recompiled it on
     // every re-render.
-    const uniforms = useMemo(() => ({
-        uInstancing: { value: false },
-        uNoiseTexture: { value: getNoiseTexture() },
-        uSeed: { value: seed },
-        uDisplacementStrength: { value: 0.08 },
-        uColor: { value: new THREE.Color(mat.color) }
-    }), [seed, mat.color]);
+    const uniforms = useMemo(() => flintUniforms(mat.color, seed), [seed, mat.color]);
 
     if (isThumbnail) {
         return (
@@ -300,6 +284,8 @@ export const LashingMesh: React.FC<LashingMeshProps> = ({ slotId, attachmentType
         ? ITEM_COLORS.lashing.fiber
         : ITEM_COLORS.lashing.leather;
 
+    const uniforms = useMemo(() => cordUniforms(color, 90), [color]);
+
     const slot = STICK_SLOTS.find(s => s.id === slotId);
     if (!slot) return null;
 
@@ -315,51 +301,23 @@ export const LashingMesh: React.FC<LashingMeshProps> = ({ slotId, attachmentType
         <mesh
             geometry={geometry}
             position={[0, lashingY, 0]}
+            scale={slotId === 'tip_center' ? [1.45, 1, 1.05] : 1}
             castShadow={!isThumbnail}
             receiveShadow={!isThumbnail}
         >
-            <meshStandardMaterial color={color} roughness={0.85} metalness={0.0} />
+            {isThumbnail ? <meshStandardMaterial color={color} roughness={0.85} metalness={0.0} /> : (
+                <LitMaterial baseMaterial={THREE.MeshStandardMaterial} vertexShader={CORD_SHADER.vertex} fragmentShader={CORD_SHADER.fragment} uniforms={uniforms} metalness={0} />
+            )}
         </mesh>
     );
 };
 
 // ============================================================================
-// TOOL HEAD MESHES (Axe, Pickaxe)
-// ============================================================================
-
-export const AxeHeadMesh: React.FC = () => (
-    <group>
-        <mesh castShadow receiveShadow>
-            <boxGeometry args={[0.4, 0.2, 0.1]} />
-            <meshStandardMaterial color="#888888" metalness={0.8} roughness={0.2} />
-        </mesh>
-        <mesh position={[0.2, 0, 0]} castShadow receiveShadow>
-            <boxGeometry args={[0.05, 0.25, 0.02]} />
-            <meshStandardMaterial color="#bbbbbb" metalness={1.0} roughness={0.1} />
-        </mesh>
-    </group>
-);
-
-export const PickaxeHeadMesh: React.FC = () => (
-    <group>
-        <mesh rotation={[0, 0, Math.PI / 2]} castShadow receiveShadow>
-            <cylinderGeometry args={[0.05, 0.05, 0.6, 4]} />
-            <meshStandardMaterial color="#888888" metalness={0.8} roughness={0.3} />
-        </mesh>
-        <mesh position={[0.3, 0, 0]} rotation={[0, 0, -Math.PI / 2]} castShadow receiveShadow>
-            <coneGeometry args={[0.05, 0.1, 4]} />
-            <meshStandardMaterial color="#888888" metalness={0.9} roughness={0.2} />
-        </mesh>
-        <mesh position={[-0.3, 0, 0]} rotation={[0, 0, Math.PI / 2]} castShadow receiveShadow>
-            <coneGeometry args={[0.05, 0.1, 4]} />
-            <meshStandardMaterial color="#888888" metalness={0.9} roughness={0.2} />
-        </mesh>
-    </group>
-);
-
-// ============================================================================
 // UNIVERSAL TOOL - Main dispatcher component
 // ============================================================================
+
+const PLAIN_PICKAXE: CustomTool = { id: 'plain-pickaxe', baseType: ItemType.STICK, attachments: { side_left: ItemType.SHARD, side_right: ItemType.SHARD } };
+const PLAIN_AXE: CustomTool = { id: 'plain-axe', baseType: ItemType.STICK, attachments: { side_left: ItemType.SHARD, tip_center: ItemType.SHARD } };
 
 interface UniversalToolProps {
     item: ItemType | string | CustomTool | null;
@@ -390,23 +348,9 @@ export const UniversalTool: React.FC<UniversalToolProps> = ({ item, isThumbnail 
             case ItemType.SHARD:
                 return <ShardMesh isThumbnail={isThumbnail} />;
             case ItemType.PICKAXE:
-                return (
-                    <group scale={thumbScale}>
-                        <StickMesh height={0.8} isThumbnail={isThumbnail} />
-                        <group position={[0, 0.35, 0]}>
-                            <PickaxeHeadMesh />
-                        </group>
-                    </group>
-                );
+                return <UniversalTool item={PLAIN_PICKAXE} isThumbnail={isThumbnail} />;
             case ItemType.AXE:
-                return (
-                    <group scale={thumbScale}>
-                        <StickMesh height={0.8} isThumbnail={isThumbnail} />
-                        <group position={[0, 0.3, 0]}>
-                            <AxeHeadMesh />
-                        </group>
-                    </group>
-                );
+                return <UniversalTool item={PLAIN_AXE} isThumbnail={isThumbnail} />;
             case ItemType.TORCH:
                 // The same torch as in hand and on the wall (no light of its own:
                 // mounting a raw light recompiled every lit shader).

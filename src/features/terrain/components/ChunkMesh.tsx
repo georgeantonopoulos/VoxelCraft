@@ -262,6 +262,7 @@ export const ChunkMesh: React.FC<ChunkMeshProps> = React.memo(({
               jungleSticks={chunk.jungleSticks}
               rockDataBuckets={chunk.rockDataBuckets}
               largeRockData={chunk.largeRockPositions}
+              chunkKey={chunk.key}
               collidersEnabled={colliderEnabled}
             />
           ) : null}
