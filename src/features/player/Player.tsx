@@ -2,12 +2,13 @@ import * as THREE from 'three';
 import { useRef, useState, useEffect, useMemo } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import { RigidBody, CapsuleCollider, useRapier } from '@react-three/rapier';
-import { PLAYER_SPEED, JUMP_FORCE } from '@/constants';
+import { PLAYER_SPEED, PLAYER_RUN_SPEED, JUMP_FORCE } from '@/constants';
 import { MaterialType } from '@/types';
 import { useLogStore, CARRY_CAPACITY } from '@/state/LogStore';
 import { useGroveStore } from '@state/GroveStore';
 import { strideMultiplier } from '@features/grove/questLine';
 import { climbOut } from './climbOut';
+import { Eye, Walker, type Mover } from './walker';
 import { terrainRuntime } from '@features/terrain/logic/TerrainRuntime';
 import { addWaterRipple } from '@core/graphics/waterRipples';
 import { emitImpact } from '@features/interaction/components/ImpactFX';
@@ -61,10 +62,12 @@ const CROUCH_SPEED_MULTIPLIER = 0.5;
 const CAPSULE_HALF_HEIGHT_NORMAL = 0.4;
 const CAPSULE_HALF_HEIGHT_CROUCHED = 0.1;
 const CAPSULE_RADIUS = 0.4;
-/** Distance below the capsule's feet that still counts as standing (slopes, steps). */
-const GROUND_TOLERANCE = 0.35;
 /** Ground steeper than this (normal.y = cos 50 degrees) is not stood on: the player slides. */
 const WALKABLE_NORMAL_Y = 0.64;
+/** Air kept between the body and everything else; what it steps up onto and down off without falling (metres). */
+const SKIN = 0.02, STEP_UP = 0.42, STEP_DOWN = 0.4;
+/** How hard walking into loose things pushes them (kg behind the push). */
+const PUSH_MASS = 12;
 /** How far below the spawn point to look for a terrain collider before releasing the player. */
 const SPAWN_GROUND_SEARCH = 64;
 /** Seconds the body's centre may sit in solid terrain before it is taken out. */
@@ -99,7 +102,11 @@ export const Player = ({ position = [16, 32, 16] }: { position?: [number, number
   const isCrouching = useRef(false);
   const lastSpacePress = useRef<number>(0);
   const wasJumpPressed = useRef<boolean>(false);
-  const strideDistance = useRef(0);
+  const walker = useMemo(() => new Walker(JUMP_FORCE), []);
+  const eye = useMemo(() => new Eye(), []);
+  const push = useMemo(() => new THREE.Vector3(), []);
+  /** Strides walked: whole numbers are footfalls. */
+  const strides = useRef(0);
   // Rings on the water around the body (wading, swimming, landing in it).
   const rippleTimer = useRef(0);
   // Swim strokes / treading sounds while floating or underwater.
@@ -123,8 +130,8 @@ export const Player = ({ position = [16, 32, 16] }: { position?: [number, number
   useEffect(() => {
     const api = {
       teleport: (x: number, y: number, z: number) => {
+        walker.place(x, y, z);
         body.current?.setTranslation({ x, y, z }, true);
-        body.current?.setLinvel({ x: 0, y: 0, z: 0 }, true);
       },
       look: (yaw: number, pitch: number) => {
         camera.rotation.set(pitch, yaw, 0, 'YXZ');
@@ -133,7 +140,7 @@ export const Player = ({ position = [16, 32, 16] }: { position?: [number, number
       player: () => {
         const b = body.current;
         if (!b) return null;
-        return { t: b.translation(), v: b.linvel(), gravity: b.gravityScale(), input: getInput() };
+        return { t: { ...walker.at }, v: { ...walker.velocity }, grounded: walker.grounded, input: getInput() };
       },
       /** Terrain rigid bodies in the physics world: chunk key, translation, collider shape types. */
       terrainBodies: () => {
@@ -177,7 +184,51 @@ export const Player = ({ position = [16, 32, 16] }: { position?: [number, number
     };
     (window as unknown as { __vcDebug?: typeof api }).__vcDebug = api;
     return () => { delete (window as unknown as { __vcDebug?: typeof api }).__vcDebug; };
-  }, [camera, world, rapier]);
+  }, [camera, world, rapier, walker]);
+
+  // The body is moved by us, not by forces: swept through the world each drawn
+  // frame, sliding along what it meets, up small steps and down with the ground.
+  const mover = useRef<Mover | null>(null);
+  useEffect(() => {
+    const walk = world.createCharacterController(SKIN);
+    walk.setMaxSlopeClimbAngle(Math.acos(WALKABLE_NORMAL_Y));
+    walk.setMinSlopeSlideAngle(Math.acos(WALKABLE_NORMAL_Y));
+    walk.enableAutostep(STEP_UP, 0.12, true);
+    walk.setApplyImpulsesToDynamicBodies(true);
+    walk.setCharacterMass(PUSH_MASS);
+    const want = { x: 0, y: 0, z: 0 };
+    const feel = new rapier.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 });
+    mover.current = (dx, dy, dz, stick) => {
+      if (stick) walk.enableSnapToGround(STEP_DOWN); else walk.disableSnapToGround();
+      want.x = dx; want.y = dy; want.z = dz;
+      const self = body.current, shape = collider.current;
+      if (stick) {
+        // Walk along the slope, not into it: pressed into a hill, the sweep loses speed at every bump.
+        const { at } = walker;
+        feel.origin.x = at.x + dx; feel.origin.y = at.y; feel.origin.z = at.z + dz;
+        const hit = world.castRayAndGetNormal(feel, 2, true, rapier.QueryFilterFlags.EXCLUDE_SENSORS, undefined, undefined, self);
+        if (hit && hit.normal.y > WALKABLE_NORMAL_Y) {
+          const climb = -(hit.normal.x * dx + hit.normal.z * dz) / hit.normal.y;
+          // Uphill is a little slower than downhill.
+          const slow = 1 - 0.3 * Math.max(0, climb / Math.max(1e-6, Math.hypot(dx, dz)));
+          want.x = dx * slow; want.z = dz * slow; want.y = climb * slow - 0.002;
+        }
+      }
+      self.setTranslation(walker.at, true);
+      world.propagateModifiedBodyPositionsToColliders();
+      walk.computeColliderMovement(shape, want, rapier.QueryFilterFlags.EXCLUDE_SENSORS);
+      const { x, y, z } = walk.computedMovement();
+      let grounded = walk.computedGrounded();
+      if (grounded && walk.numComputedCollisions() > 0) {
+        // Too steep to stand on: it is a slide, not ground.
+        let flattest = -1;
+        for (let i = 0; i < walk.numComputedCollisions(); i++) flattest = Math.max(flattest, walk.computedCollision(i)?.normal1.y ?? 1);
+        grounded = flattest > WALKABLE_NORMAL_Y || flattest < 0.05;
+      }
+      return { x, y, z, grounded };
+    };
+    return () => { mover.current = null; world.removeCharacterController(walk); };
+  }, [world, rapier, walker]);
 
   // Throttle WorldStore sync for backward compatibility (10Hz instead of 60fps)
   const lastStoreSyncTime = useRef(0);
@@ -194,14 +245,9 @@ export const Player = ({ position = [16, 32, 16] }: { position?: [number, number
   const buriedFor = useRef(0);
 
   useEffect(() => {
-    if (!body.current) return;
-    body.current.setGravityScale(isFlying || !spawnSettled ? 0 : 1, true);
-  }, [isFlying, spawnSettled]);
-
-  useEffect(() => {
     const handleLumina = () => {
       if (!body.current) return;
-      const pos = body.current.translation();
+      const pos = walker.at;
       const exit = LuminaExitFinder.findClosestExit(pos.x, pos.y, pos.z);
 
       if (exit) {
@@ -219,7 +265,7 @@ export const Player = ({ position = [16, 32, 16] }: { position?: [number, number
 
   useFrame((state, delta) => {
     frameProfiler.begin('player');
-    if (!body.current) {
+    if (!body.current || !collider.current || !mover.current) {
       frameProfiler.end('player');
       return;
     }
@@ -228,13 +274,12 @@ export const Player = ({ position = [16, 32, 16] }: { position?: [number, number
       const ray = new rapier.Ray({ x: position[0], y: position[1], z: position[2] }, { x: 0, y: -1, z: 0 });
       // Real ground only: anything else down there (warm-up samples, a dropped item) let the player fall.
       const ground = world.castRay(ray, SPAWN_GROUND_SEARCH, true, undefined, undefined, undefined, body.current, isTerrainCollider);
-      body.current.setTranslation({ x: position[0], y: position[1], z: position[2] }, true);
-      body.current.setLinvel({ x: 0, y: 0, z: 0 }, true);
+      walker.place(...position);
       if (ground) setSpawnSettled(true);
     }
 
-    const pos = body.current.translation();
-    scratchPos.set(pos.x, pos.y, pos.z);
+    const pos = walker.at;
+    scratchPos.copy(pos);
 
     // Never lost inside the ground: a long stall while a chunk swaps its collider, or
     // earth built onto the player, can leave the body in solid terrain.
@@ -245,8 +290,7 @@ export const Player = ({ position = [16, 32, 16] }: { position?: [number, number
       } else if ((buriedFor.current += delta) > BURIED_GRACE) {
         const out = climbOut(lastClear.current, (x, y, z) => terrainRuntime.isSolidAtWorld(x, y, z) === true);
         console.warn(`[Player] inside the ground at ${pos.x.toFixed(1)}, ${pos.y.toFixed(1)}, ${pos.z.toFixed(1)}; back to y ${out.y.toFixed(1)}`);
-        body.current.setTranslation(out, true);
-        body.current.setLinvel({ x: 0, y: 0, z: 0 }, true);
+        walker.place(out.x, out.y, out.z);
         scratchPos.copy(out);
         buriedFor.current = 0;
       }
@@ -262,11 +306,8 @@ export const Player = ({ position = [16, 32, 16] }: { position?: [number, number
         if (scratchMoveDir.lengthSq() > 0.001) {
           scratchMoveDir.normalize();
           scratchMoveDir.multiplyScalar(Math.min(dist, delta * 120));
-          body.current.setTranslation({
-            x: pos.x + scratchMoveDir.x,
-            y: pos.y + scratchMoveDir.y,
-            z: pos.z + scratchMoveDir.z
-          }, true);
+          walker.place(pos.x + scratchMoveDir.x, pos.y + scratchMoveDir.y, pos.z + scratchMoveDir.z);
+          body.current.setTranslation(walker.at, true);
         } else {
           setIsLuminaDashing(false);
           luminaTarget.current = null;
@@ -277,8 +318,7 @@ export const Player = ({ position = [16, 32, 16] }: { position?: [number, number
     }
 
     const { move, jump, shift, crouch } = getInput();
-    const vel = body.current.linvel();
-    scratchVelocity.set(vel.x, vel.y, vel.z);
+    scratchVelocity.copy(walker.velocity);
 
     const camera = state.camera;
 
@@ -318,7 +358,7 @@ export const Player = ({ position = [16, 32, 16] }: { position?: [number, number
     const setCrouched = (next: boolean) => {
       if (!collider.current || !body.current) return;
       const delta = CAPSULE_HALF_HEIGHT_NORMAL - CAPSULE_HALF_HEIGHT_CROUCHED;
-      const t = body.current.translation();
+      const t = walker.at;
       if (!next) {
         // Stand up only with headroom above the crouched capsule.
         const top = t.y + CAPSULE_HALF_HEIGHT_CROUCHED + CAPSULE_RADIUS;
@@ -327,7 +367,9 @@ export const Player = ({ position = [16, 32, 16] }: { position?: [number, number
       }
       isCrouching.current = next;
       collider.current.setHalfHeight(next ? CAPSULE_HALF_HEIGHT_CROUCHED : CAPSULE_HALF_HEIGHT_NORMAL);
-      body.current.setTranslation({ x: t.x, y: t.y + (next ? -delta : delta), z: t.z }, true);
+      const lower = next ? -delta : delta;
+      t.y += lower;
+      eye.shift(lower + (next ? EYE_HEIGHT_CROUCHED - EYE_HEIGHT : EYE_HEIGHT - EYE_HEIGHT_CROUCHED)); // the view goes down with the knees
     };
     if (crouch !== isCrouching.current && !isFlying && !inWater) setCrouched(crouch);
     // Reset crouch when flying or in water
@@ -371,13 +413,14 @@ export const Player = ({ position = [16, 32, 16] }: { position?: [number, number
     // Carrying slows the walk, more for a heavier load (a full load: 0.65).
     const logStore = useLogStore.getState();
     const carryMul = logStore.carried.length ? 1 - 0.35 * Math.min(1, logStore.carryLoad() / CARRY_CAPACITY) : 1.0;
-    const baseSpeed = isFlying ? FLY_SPEED : (inWater ? SWIM_SPEED : PLAYER_SPEED * crouchMul * strideMul * carryMul);
+    const pace = shift && !isCrouching.current && move.z < 0 ? PLAYER_RUN_SPEED : PLAYER_SPEED;
+    const baseSpeed = isFlying ? FLY_SPEED : (inWater ? SWIM_SPEED : pace * crouchMul * strideMul * carryMul);
     const drag = (inWater && !isFlying) ? (1.0 - 0.35 * submersion) : 1.0;
 
     if (scratchMoveDir.lengthSq() > 1.0) scratchMoveDir.normalize();
-    scratchMoveDir.multiplyScalar(baseSpeed * drag);
-
-    let yVelocity = scratchVelocity.y;
+    /** Swimming or flying: the vertical speed wanted (gravity rules otherwise). */
+    let lift: number | undefined;
+    let leap = false;
 
     // Jump / Fly double tap
     const isDoubleTap = jump && !wasJumpPressed.current && !inWater;
@@ -393,74 +436,57 @@ export const Player = ({ position = [16, 32, 16] }: { position?: [number, number
     }
 
     if (isFlying) {
-      if (jump && !spacePressHandled.current) yVelocity = FLY_SPEED;
-      else if (shift) yVelocity = -FLY_SPEED;
-      else yVelocity = 0;
+      if (jump && !spacePressHandled.current) lift = FLY_SPEED;
+      else if (shift) lift = -FLY_SPEED;
+      else lift = 0;
     } else if (inWater) {
       if (jump && !spacePressHandled.current) {
-        yVelocity = SWIM_VERTICAL_SPEED;
+        lift = SWIM_VERTICAL_SPEED;
       } else if (shift) {
-        yVelocity = -SWIM_VERTICAL_SPEED;
+        lift = -SWIM_VERTICAL_SPEED;
       } else {
         const surfaceY = terrainRuntime.getSeaSurfaceYAtWorld(pos.x, pos.z);
         if (surfaceY != null) {
           const targetCenterY = surfaceY - 0.55;
           const error = targetCenterY - pos.y;
-          yVelocity = THREE.MathUtils.clamp(error * 2.2 - scratchVelocity.y * 0.35, -3.0, 3.0);
+          lift = THREE.MathUtils.clamp(error * 2.2, -3.0, 3.0);
         } else {
-          yVelocity = scratchVelocity.y * 0.7;
+          lift = 0;
         }
       }
     } else {
-      if (jump && !wasJumpPressed.current && !spacePressHandled.current) {
-        // Grounded check: exclude the player's own body (a solid ray starting inside
-        // the capsule otherwise hits it at t=0, allowing infinite mid-air jumps).
-        const halfHeight = isCrouching.current ? CAPSULE_HALF_HEIGHT_CROUCHED : CAPSULE_HALF_HEIGHT_NORMAL;
-        const feetDistance = halfHeight + CAPSULE_RADIUS;
-        const t = body.current.translation();
-        const ray = new rapier.Ray({ x: t.x, y: t.y, z: t.z }, { x: 0, y: -1, z: 0 });
-        const hit = world.castRay(ray, feetDistance + GROUND_TOLERANCE, true, undefined, undefined, undefined, body.current);
-        if (hit && hit.timeOfImpact <= feetDistance + GROUND_TOLERANCE) yVelocity = JUMP_FORCE;
-      }
+      leap = jump && !wasJumpPressed.current && !spacePressHandled.current;
     }
 
     // Unloaded-ground guard: every loaded column has terrain (at worst bedrock)
     // below it. If a downward ray finds no terrain collider at all, the chunk
     // under the player has not got its collider yet (fast travel into a chunk
     // still generating), so hold height instead of falling through the world.
-    if (!isFlying && !inWater && yVelocity < 0) {
+    if (lift === undefined && !walker.grounded) {
       groundProbeRay.origin.x = pos.x;
       groundProbeRay.origin.y = pos.y;
       groundProbeRay.origin.z = pos.z;
       const below = world.castRay(groundProbeRay, UNLOADED_GROUND_SEARCH, true, undefined, undefined, undefined, undefined, isTerrainCollider);
-      if (!below) yVelocity = 0;
+      if (!below) lift = 0;
     }
-
-    // Standing still on a slope: the body is frictionless, so gravity pressing
-    // it into the ground made the solver slide it downhill every step. While
-    // idle on walkable ground, switch gravity off and hold still; steep faces
-    // (normal below ~50 degrees from up) still slide.
-    let holdOnSlope = false;
-    if (!isFlying && !inWater && spawnSettled && scratchMoveDir.lengthSq() < 1e-4
-      && yVelocity <= 0.5 && !(jump && !spacePressHandled.current)) {
-      const halfHeight = isCrouching.current ? CAPSULE_HALF_HEIGHT_CROUCHED : CAPSULE_HALF_HEIGHT_NORMAL;
-      groundProbeRay.origin.x = pos.x;
-      groundProbeRay.origin.y = pos.y;
-      groundProbeRay.origin.z = pos.z;
-      // On a slope the capsule rests on its side, so the ground under its
-      // centre sits halfHeight + radius / normal.y below it. Only hold when
-      // actually resting there (never hover above a step).
-      const hit = world.castRayAndGetNormal(groundProbeRay, halfHeight + CAPSULE_RADIUS / WALKABLE_NORMAL_Y + 0.06, true, undefined, undefined, undefined, body.current);
-      holdOnSlope = !!hit && hit.normal.y > WALKABLE_NORMAL_Y
-        && hit.timeOfImpact <= halfHeight + CAPSULE_RADIUS / hit.normal.y + 0.06;
-    }
-    if (holdOnSlope) yVelocity = 0;
-    if (!isFlying && spawnSettled) body.current.setGravityScale(holdOnSlope ? 0 : 1, false);
 
     if (!jump && wasJumpPressed.current) spacePressHandled.current = false;
     wasJumpPressed.current = jump;
 
-    body.current.setLinvel({ x: scratchMoveDir.x, y: yVelocity, z: scratchMoveDir.z }, true);
+    const fallSpeed = walker.velocity.y;
+    // A stall (a tab left alone) is not walked through in one go.
+    const dt = Math.min(delta, 0.1);
+    if (spawnSettled) {
+      walker.step(dt, { x: scratchMoveDir.x, z: scratchMoveDir.z, speed: baseSpeed * drag, jump: leap, lift }, mover.current);
+      body.current.setTranslation(walker.at, true);
+      eye.shift(walker.stepped);
+      if (walker.landed) eye.land(walker.landed);
+    }
+    scratchVelocity.copy(walker.velocity);
+    if (walker.landed > 4 && !inWater) {
+      const under = footstepSurface(terrainRuntime.getMaterialAtWorld(pos.x, pos.y - 1.2, pos.z));
+      if (under) window.dispatchEvent(new CustomEvent('vc-audio-footstep', { detail: { surface: under, loudness: Math.min(1, 0.5 + walker.landed * 0.05) } }));
+    }
 
     // Footsteps: one per stride while walking on the ground or wading.
     const horizSpeed = Math.hypot(scratchVelocity.x, scratchVelocity.z);
@@ -478,16 +504,14 @@ export const Player = ({ position = [16, 32, 16] }: { position?: [number, number
         swimSoundTimer.current = isFullyUnderwater ? (moving ? 1.2 : 3.5) : moving ? 1.0 : 2.4;
         window.dispatchEvent(new CustomEvent('vc-audio-water', { detail: { kind, depth: 1, loudness: moving ? 0.8 : 0.5 } }));
       }
-      strideDistance.current = 0;
+      strides.current = 0;
     } else if (!isFlying && horizSpeed > 0.6) {
-      strideDistance.current += horizSpeed * delta;
-      const stride = isCrouching.current ? 1.1 : 1.9;
-      if (strideDistance.current >= stride) {
-        strideDistance.current = 0;
+      const before = Math.floor(strides.current);
+      strides.current += (horizSpeed * dt) / (isCrouching.current ? 1.1 : 1.45 + 0.09 * horizSpeed);
+      if (Math.floor(strides.current) > before) {
         const halfHeight = isCrouching.current ? CAPSULE_HALF_HEIGHT_CROUCHED : CAPSULE_HALF_HEIGHT_NORMAL;
         const feetY = pos.y - halfHeight - CAPSULE_RADIUS;
-        const grounded = Math.abs(scratchVelocity.y) < 2.5;
-        const surface = inWater ? 'water' : grounded
+        const surface = inWater ? 'water' : walker.grounded
           ? (footstepSurface(terrainRuntime.getMaterialAtWorld(pos.x, feetY - 0.35, pos.z))
             ?? footstepSurface(terrainRuntime.getMaterialAtWorld(pos.x, feetY - 1.0, pos.z)))
           : null;
@@ -501,16 +525,17 @@ export const Player = ({ position = [16, 32, 16] }: { position?: [number, number
           }
         }
       }
-    } else {
-      strideDistance.current = Math.min(strideDistance.current, 1.0);
+    } else if (strides.current % 1 > 0) {
+      // Stopping: the foot in the air comes down softly.
+      strides.current = Math.min(Math.ceil(strides.current), strides.current + dt * 2.5);
     }
 
     // The body breaks the surface: rings spread from it, more often and
     // stronger when moving; dropping in throws up a splash.
     const atSurface = seaSurfaceY != null && footY - 0.4 < seaSurfaceY && headY + 0.4 > seaSurfaceY;
     if (atSurface && seaSurfaceY != null) {
-      if (!wasAtSurface.current && vel.y < -3) {
-        const strength = Math.min(2, -vel.y / 6);
+      if (!wasAtSurface.current && fallSpeed < -3) {
+        const strength = Math.min(2, -fallSpeed / 6);
         addWaterRipple(pos.x, pos.z, 1.2 + strength * 0.5);
         window.dispatchEvent(new CustomEvent('vc-audio-water', { detail: { kind: 'plunge', depth: strength, loudness: 1 } }));
         emitImpact({ position: new THREE.Vector3(pos.x, seaSurfaceY, pos.z), kind: 'water', color: '#d6e4e2', strength, floorY: seaSurfaceY });
@@ -528,6 +553,8 @@ export const Player = ({ position = [16, 32, 16] }: { position?: [number, number
     // Start with intended eye position (lower when crouching)
     const eyeHeight = isCrouching.current ? EYE_HEIGHT_CROUCHED : EYE_HEIGHT;
     scratchCameraPos.set(pos.x, pos.y + eyeHeight, pos.z);
+    scratchCameraPos.add(eye.step(dt, horizSpeed, walker.grounded && !inWater && !isFlying, strides.current, scratchSide.x, scratchSide.z));
+    scratchPushDir.set(0, 0, 0);
 
     // Raycast in multiple directions from camera position to detect nearby terrain walls
     // Push camera away from any walls that are too close
@@ -541,10 +568,12 @@ export const Player = ({ position = [16, 32, 16] }: { position?: [number, number
       if (hit && hit.timeOfImpact < CAMERA_CLIP_MARGIN) {
         // Wall is too close - push camera away from it
         const pushDistance = CAMERA_CLIP_MARGIN - hit.timeOfImpact;
-        scratchPushDir.set(-dir.x, -dir.y, -dir.z).multiplyScalar(pushDistance);
-        scratchCameraPos.add(scratchPushDir);
+        scratchPushDir.x -= dir.x * pushDistance; scratchPushDir.y -= dir.y * pushDistance; scratchPushDir.z -= dir.z * pushDistance;
       }
     }
+    // Eased: a push that came and went with each bump shook the view.
+    push.lerp(scratchPushDir, 1 - Math.exp(-dt / 0.05));
+    scratchCameraPos.add(push);
 
     camera.position.copy(scratchCameraPos);
     frameProfiler.end('player');
@@ -552,17 +581,10 @@ export const Player = ({ position = [16, 32, 16] }: { position?: [number, number
 
   return (
     <RigidBody
-      canSleep={false} /* asleep in the air after spawning, gravity forgot them until the first key */
       ref={body}
       colliders={false}
-      mass={1}
-      type="dynamic"
+      type="kinematicPosition"
       position={position}
-      gravityScale={0}
-      enabledRotations={[false, false, false]}
-      friction={0}
-      // Terrain trimeshes have no thickness: without CCD a fast fall can step past one.
-      ccd
     >
       <CapsuleCollider ref={collider} args={[CAPSULE_HALF_HEIGHT_NORMAL, CAPSULE_RADIUS]} />
     </RigidBody>

@@ -52,7 +52,9 @@ export const GEN_VERSION = 13;
 
 // Physics
 export const GRAVITY = -15.0;
-export const PLAYER_SPEED = 6;
+export const PLAYER_SPEED = 5;
+/** Holding Shift while going forward. */
+export const PLAYER_RUN_SPEED = 8;
 export const JUMP_FORCE = 9;
 
 // Tool Settings
