@@ -409,3 +409,5 @@ export const useWorldStore = create<WorldState>((set, get) => ({
     return trees;
   },
 }));
+
+if (typeof window !== 'undefined') (window as unknown as { __worldStore?: typeof useWorldStore }).__worldStore = useWorldStore;

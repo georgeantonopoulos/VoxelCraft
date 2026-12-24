@@ -6,6 +6,7 @@ import { UniversalTool } from '@features/interaction/components/UniversalTool';
 import { ItemType, type CustomTool } from '@/types';
 import { ForageMesh } from '@features/making/MadeMeshes';
 import type { ForageKind } from '@features/making/makings';
+import { POUCH_THINGS } from './PouchPictures';
 
 /**
  * ?debug=items&item=<name>: one item on nothing, posed for the hotbar.
@@ -15,7 +16,7 @@ const S = ItemType.SHARD, C = ItemType.BLADE;
 const tool = (attachments: CustomTool['attachments']): CustomTool => ({ id: 'tool_picture', baseType: ItemType.STICK, attachments });
 
 /** What it is, and how it lies in its place: turned in the picture, then towards the eye. */
-const PICTURES: Record<string, { item?: ItemType | CustomTool; find?: ForageKind; roll: number; yaw?: number; pitch?: number }> = {
+const PICTURES: Record<string, { item?: ItemType | CustomTool; find?: ForageKind; pouch?: keyof typeof POUCH_THINGS; roll: number; yaw?: number; pitch?: number }> = {
   stick: { item: ItemType.STICK, roll: -0.8, yaw: 0.5 },
   stone: { item: ItemType.STONE, roll: 0.3, yaw: 0.6, pitch: 0.5 },
   shard: { item: ItemType.SHARD, roll: -0.65, yaw: 3.5, pitch: 0.2 },
@@ -42,6 +43,9 @@ const PICTURES: Record<string, { item?: ItemType | CustomTool; find?: ForageKind
   feather: { find: 'feather', roll: 0.75, pitch: 1.15 },
   shell: { find: 'shell', roll: 0.6, pitch: 1.0 },
   antler: { find: 'antler', roll: 0.5, pitch: 1.1 },
+  copper: { pouch: 'copper', roll: 0.3, yaw: 0.5, pitch: 0.4 },
+  hinges: { pouch: 'hinges', roll: 0.5, yaw: 0.25, pitch: 0.2 },
+  fibre: { pouch: 'fibre', roll: -0.55, yaw: 0.3 },
   staff: { item: tool({ side_right: ItemType.STICK }), roll: -0.75, yaw: 0.3 },
 };
 
@@ -72,7 +76,7 @@ export const ItemPictures: React.FC = () => {
       <style>{'html, body, #root { background: transparent !important; }'}</style>
       <ItemStage camera={{ position: [0, 0, 4], fov: 20 }} near={1} far={9} light={1.25} shadow={{ y: -50, size: 0.01 }}>
         <Framed>
-          <group rotation={[p.pitch ?? 0, 0, 0]}><group rotation={[0, 0, p.roll]}><group rotation={[0, p.yaw ?? 0, 0]}>{p.find ? <ForageMesh kind={p.find} /> : <UniversalTool item={p.item!} />}</group></group></group>
+          <group rotation={[p.pitch ?? 0, 0, 0]}><group rotation={[0, 0, p.roll]}><group rotation={[0, p.yaw ?? 0, 0]}>{p.pouch ? React.createElement(POUCH_THINGS[p.pouch]) : p.find ? <ForageMesh kind={p.find} /> : <UniversalTool item={p.item!} />}</group></group></group>
         </Framed>
       </ItemStage>
     </div>

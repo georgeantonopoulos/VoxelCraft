@@ -17,7 +17,7 @@ import { smithing, smithingAt, tellItGlows, tellOfSmithing } from '../smithy';
  */
 
 /** A nugget: a ball with a few dents, one unit across the half. */
-const nugget = (seed: number): THREE.BufferGeometry => {
+export const nugget = (seed: number): THREE.BufferGeometry => {
   const g = new THREE.IcosahedronGeometry(1, 4);
   g.deleteAttribute('uv'); g.deleteAttribute('normal');
   const ball = mergeVertices(g), p = ball.attributes.position as THREE.BufferAttribute, v = new THREE.Vector3();

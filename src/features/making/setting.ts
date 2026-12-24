@@ -5,6 +5,9 @@ import { ItemType } from '@/types';
 import { useInventoryStore } from '@/state/InventoryStore';
 import { useWorldStore, type EntityData } from '@/state/WorldStore';
 import { emitGroveEvent } from '@features/grove/groveEvents';
+import { BiomeManager } from '@features/terrain/logic/BiomeManager';
+import { healedLand } from '@features/terrain/logic/healedLand';
+import { TerrainService } from '@features/terrain/logic/terrainService';
 import { CAGE_FOOT, HOOK, MADE, WALL_ROOM, type SetItem } from './makings';
 
 type Rapier = ReturnType<typeof useRapier>['rapier'];
@@ -44,6 +47,13 @@ export const placeOn = (item: SetItem, point: THREE.Vector3, normal: THREE.Vecto
     : 'Hang it from a beam, a wall or a trunk';
 };
 
+const COLD = new Set(['SNOW', 'ICE_SPIKES', 'DESERT', 'RED_DESERT']);
+/** Why no firefly comes to a place, if none does. */
+export const noFireflies = (p: THREE.Vector3): string | null => {
+  if (TerrainService.getHeightAt(p.x, p.z) > p.y + 4) return 'Fireflies do not come down here. Hang the cage under the open sky';
+  return COLD.has(BiomeManager.getBiomeAt(p.x, p.z)) && healedLand.at(p.x, p.z) < 0.3 ? 'No firefly lives in this land. Hang the cage where there is grass' : null;
+};
+
 const typeOf = (c: { parent: () => { userData?: unknown } | null }): string => (c.parent()?.userData as { type?: string } | undefined)?.type ?? '';
 
 /** The thing in the hand is set where the player looks. A word is given where it cannot be. */
@@ -57,6 +67,7 @@ export const setInPlace = (item: SetItem, world: World, rapier: Rapier, eye: THR
   if (pack.getItemCount(item) < 1) return false;
   useWorldStore.getState().addEntity({ id: Math.random().toString(36).slice(2, 11), type: item, ...place });
   pack.removeItem(item, 1);
+  if (item === ItemType.LANTERN) { const none = noFireflies(place.position); if (none) say(none); }
   if (item === ItemType.PITCH) emitGroveEvent({ type: 'torch-placed' });
   window.dispatchEvent(new CustomEvent('vc-audio-play', { detail: { soundId: 'wood_hit', options: { pitch: 1.35, volume: 0.3 } } }));
   return true;

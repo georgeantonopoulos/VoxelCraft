@@ -14,13 +14,10 @@ import { spriteCloud } from '@core/render/sprites';
 import { standsSolid } from '@core/physics/staticBodies';
 import { PlacedTorch } from '@features/interaction/components/PlacedTorch';
 import { playerState } from '@core/player/PlayerState';
-import { BiomeManager } from '@features/terrain/logic/BiomeManager';
-import { healedLand } from '@features/terrain/logic/healedLand';
-import { TerrainService } from '@features/terrain/logic/terrainService';
 import { tellOnce } from './atHand';
 import { Bough, CageMesh, ChimeMesh, MarkerMesh } from './MadeMeshes';
 import { HOOK, WALL_ROOM, isSet, type SetItem } from './makings';
-import { stillHeld } from './setting';
+import { noFireflies, stillHeld } from './setting';
 import { stirAt } from './wind';
 
 /** What is made of finds and set or hung in the world. */
@@ -94,15 +91,13 @@ const flyMaterial = (() => {
   }));
 })();
 
-const COLD = new Set(['SNOW', 'ICE_SPIKES', 'DESERT', 'RED_DESERT']);
-/** Why no firefly comes to a place, if none does. */
-export const noFireflies = (p: THREE.Vector3): string | null => {
-  if (TerrainService.getHeightAt(p.x, p.z) > p.y + 4) return 'Fireflies do not come down here. Hang the cage under the open sky';
-  return COLD.has(BiomeManager.getBiomeAt(p.x, p.z)) && healedLand.at(p.x, p.z) < 0.3 ? 'No firefly lives in this land. Hang the cage where there is grass' : null;
-};
 const dusk = (): number => 1 - THREE.MathUtils.smoothstep(sharedUniforms.uSunDir.value.y, -0.06, 0.1);
 
-const Fireflies: React.FC<{ at: THREE.Vector3; /** Already dark when it was loaded: they are in. */ full: boolean }> = ({ at, full }) => {
+/** How many of them are in, 0..1, by cage (debug: window.__made.flies(id)). */
+const flies = new Map<string, number>();
+if (typeof window !== 'undefined') (window as unknown as { __made?: unknown }).__made = { flies: (id: string) => flies.get(id) ?? 0 };
+
+const Fireflies: React.FC<{ id: string; at: THREE.Vector3; /** Already dark when it was loaded: they are in. */ full: boolean }> = ({ id, at, full }) => {
   const light = useRef<VirtualPointLight>(null), lives = useMemo(() => noFireflies(at) === null, [at]);
   const inside = useRef(full && lives && dusk() > 0.5 ? 1 : 0);
   const cloud = useMemo(() => {
@@ -114,11 +109,12 @@ const Fireflies: React.FC<{ at: THREE.Vector3; /** Already dark when it was load
     c.frustumCulled = false;
     return c;
   }, []);
-  useEffect(() => () => cloud.geometry.dispose(), [cloud]);
+  useEffect(() => () => { cloud.geometry.dispose(); flies.delete(id); }, [cloud, id]);
   useFrame(({ clock }, delta) => {
     const dark = lives ? dusk() : 0, t = clock.elapsedTime, away = near(at);
     inside.current = THREE.MathUtils.clamp(inside.current + (dark > 0.5 ? delta / COME : -delta / GO), 0, 1);
     const f = inside.current;
+    flies.set(id, f);
     cloud.visible = f > 0 && away < 70;
     if (light.current) light.current.intensity = f * 0.95 * (0.88 + 0.07 * Math.sin(t * 1.3) + 0.05 * Math.sin(t * 2.9));
     if (!cloud.visible) return;
@@ -156,7 +152,7 @@ const Cage: React.FC<{ thing: EntityData; full: boolean }> = ({ thing, full }) =
     <group position={thing.position} quaternion={thing.rotation}>
       {thing.held === 'side' && <Peg />}
       <group position={[0, HOOK, 0]}><group ref={swing}><group position={[0, -HOOK, 0]}><CageMesh /></group></group></group>
-      <Fireflies at={thing.position} full={full} />
+      <Fireflies id={thing.id} at={thing.position} full={full} />
     </group>
   );
 };
