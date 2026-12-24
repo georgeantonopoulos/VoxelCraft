@@ -7,6 +7,11 @@ import { gifted, useGroveStore } from '@state/GroveStore';
 import { GRADE_FRAGMENT, gradeUniforms, type GradeUniform } from '@features/environment/effects/grade';
 import { ExposureMeter } from '@features/environment/effects/ExposureMeter';
 import { Picture } from '@core/render/picture';
+import { sharedUniforms } from '@core/graphics/SharedUniforms';
+import { airBlock } from '@core/render/airBlock';
+import { WATER_LEVEL } from '@/constants';
+import { terrainRuntime } from '@features/terrain/logic/TerrainRuntime';
+import { riverSilt } from '@features/terrain/logic/waterFlow';
 
 /** Seconds the restoration pulse takes to sweep across the screen. */
 const PULSE_DURATION = 3.5;
@@ -71,7 +76,7 @@ function useLook(props: GrovePictureProps, grade: GradeSink, shafts: ShaftSink |
     grade.setUniform('uNight', night);
     grade.setUniform('uPulse', pulse);
     grade.setUniform('uPulseRadius', pulseRadius);
-    grade.setUniform('uVignette', vignetteDarkness + env.underwaterBlend * 0.35 + env.undergroundBlend * 0.15);
+    grade.setUniform('uVignette', vignetteDarkness + env.underwaterBlend * 0.15 + env.undergroundBlend * 0.15);
     grade.setUniform('uGrain', filmGrain);
     grade.setUniform('uAspect', aspect);
     grade.setUniform('uSeed', (state.clock.elapsedTime * 60) % 1000);
@@ -113,7 +118,18 @@ export const GrovePicture: React.FC<GrovePictureProps> = (props) => {
   }, [picture]);
   useLook(props, grade, picture.sun);
   useFrame(({ gl: renderer, scene, camera }, dt) => {
-    picture.fringe = useEnvironmentStore.getState().underwaterBlend * 0.007;
+    // The eye crosses the surface at once: no fade, or the bed shows as dry land for a hand's breadth.
+    const { x, y, z } = camera.position, wet = terrainRuntime.depthOfEye(x, y, z) > 0 ? 1 : 0, { water } = picture;
+    picture.fringe = wet * 0.0015;
+    water.wet = wet;
+    if (wet > 0) {
+      water.top = WATER_LEVEL;
+      water.silt = riverSilt(x, z);
+      water.key.copy(sharedUniforms.uKeyLight.value);
+      water.cloudy = sharedUniforms.uOvercast.value;
+      water.sky.copy(sharedUniforms.uSkyTop.value).multiplyScalar(1.25);
+      water.sun.set(airBlock.sun.x, airBlock.sun.y, airBlock.sun.z); // the moon at night, as for the surface
+    }
     picture.render(renderer, scene, camera as THREE.PerspectiveCamera, dt);
   }, 1);
   return null;

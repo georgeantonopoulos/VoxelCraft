@@ -15,4 +15,8 @@ export const DRAW_ORDER = {
   terrain: -4,
   farTrees: 1,
   farLand: 2,
+  // See-through things have a list of their own, after all of the above. Water comes first in it: it copies the picture,
+  // hides what is behind it, and embers, fireflies and smoke in front of it are drawn over it.
+  farWater: -2,
+  water: -1,
 } as const;

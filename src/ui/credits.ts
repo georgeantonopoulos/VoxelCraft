@@ -19,7 +19,7 @@ export const CREDITS: readonly CreditGroup[] = [
     from: 'The bodies began as models given to the public domain on OpenGameArt. Coats, movement and behaviour were made for the game.',
     link: { href: 'https://opengameart.org', words: 'opengameart.org' },
     credits: [
-      { what: 'Deer, hare, fish and butterflies', who: 'Čestmír Dammer', covers: ['doe', 'stag', 'hare', 'fish', 'butterfly'] },
+      { what: 'Deer, hare, fish, pike and butterflies', who: 'Čestmír Dammer', covers: ['doe', 'stag', 'hare', 'fish', 'pike', 'butterfly'] },
       { what: 'Boar', who: 'Teh_Bucket', covers: ['boar'] },
       { what: 'Fox and wolves', who: 'NewDLC', covers: ['fox', 'wolf'] },
       { what: 'Birds', who: 'pistachio', covers: ['bird'] },

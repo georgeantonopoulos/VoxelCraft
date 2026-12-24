@@ -30,6 +30,7 @@ import {
 import { NEEDS, spreadAlarm } from './needs';
 import { threatTo, updateFox } from './hunting';
 import { updatePack } from './pack';
+import { updatePike } from './pike';
 import { groundAtlas } from '@features/terrain/logic/groundAtlas';
 import { swardWear } from '@features/terrain/logic/swardWear';
 import { healedLand } from '@features/terrain/logic/healedLand';
@@ -120,6 +121,10 @@ const KINDS: Record<GroupKind, Kind> = {
   fish: {
     most: 48, together: [3, 6], groups: () => 3, suits: (_biome, depth) => (depth > 1.5 ? 1 : 0),
     body: () => 'fish', spread: 4, begins: 'swim', height: () => WATER_LEVEL - 1, live: updateFish,
+  },
+  pike: {
+    most: 2, together: [1, 1], groups: () => 1, suits: (_biome, depth) => (depth > 1.8 ? 0.5 : 0),
+    body: () => 'pike', spread: 0, begins: 'lurk', height: (y) => y + 0.5, live: updatePike,
   },
 };
 const KIND_LIST = Object.entries(KINDS) as [GroupKind, Kind][];
@@ -263,6 +268,7 @@ export const WildlifeManager: React.FC<{ enabled: boolean }> = ({ enabled }) => 
       const f = meadowFlowers.pick(x, z, reach, rand, like);
       return f && { x: f.x, z: f.z, kind: f.kind, head: () => headOf(f, sharedUniforms.uTime.value, sharedUniforms.uRain.value), stands: () => meadowFlowers.stands(f) };
     };
+    w.weed = (x, z) => meadowFlowers.weedAt(x, z);
     w.pollinated = (f, rand) => { meadowFlowers.setSeed(f, rand); };
     w.perches = findPerches; w.plantSeed = (type, x, z) => { youngTrees.sow(type, x, z, 'bird'); }; w.cover = findCover; w.food = foodAt; w.graze = grazeAt; w.eaten = (x, z) => swardWear.at(x, z).eaten; w.conditions = { daylight: 1, rain: 0 }; w.fire = fireNear; w.voice = heard;
     // The rootling walks right beside the player: stand it on the real terrain
@@ -427,7 +433,7 @@ export const WildlifeManager: React.FC<{ enabled: boolean }> = ({ enabled }) => 
     if (held.current) {
       // Posed animals only keep the speed they were given.
       if (rootling.current.active) { const a = rootling.current.agent; a.x += a.vx * dt; a.z += a.vz * dt; }
-      for (const g of groups.current) for (const a of g.members) { a.x += a.vx * dt; a.z += a.vz * dt; if (g.state !== 'fly' && g.state !== 'swim' && !a.spot?.high) a.y = world.groundAt(a.x, a.z); }
+      for (const g of groups.current) for (const a of g.members) { a.x += a.vx * dt; a.z += a.vz * dt; if (g.state !== 'fly' && g.kind !== 'fish' && g.kind !== 'pike' && !a.spot?.high) a.y = world.groundAt(a.x, a.z); }
     } else for (const g of groups.current) {
       KINDS[g.kind].live(g, dt, threatTo(g, groups.current, player), world, rand);
     }

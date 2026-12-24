@@ -7,7 +7,7 @@ import { WATER_LEVEL } from '@/constants';
 import { AIR_BLOCK_GLSL } from '@core/render/airBlock';
 import { sharedUniforms } from '@core/graphics/SharedUniforms';
 import { createFarTreeGeometry, createFarTreeMaterial, getFarTreeSheet } from '@features/flora/trees/farTrees';
-import { createFarWaterMaterial } from '../materials/WaterMaterial';
+import { beforeWater, createFarWaterMaterial } from '../materials/WaterMaterial';
 import type { WorldType } from '../logic/BiomeManager';
 import { FAR_TILE, healTile, type FarTile } from '../logic/farLand';
 import { healedLand } from '../logic/healedLand';
@@ -151,6 +151,8 @@ export const FarLand: React.FC<{ seed?: number; worldType: WorldType }> = ({ see
         const sea = new THREE.Mesh(waterSquare, water);
         sea.position.set(tile.positions[0], WATER_LEVEL, tile.positions[2]);
         sea.userData.cost = 'far water';
+        sea.onBeforeRender = beforeWater;
+        sea.renderOrder = DRAW_ORDER.farWater;
         group.current?.add(sea);
         meshes.push(sea);
       }

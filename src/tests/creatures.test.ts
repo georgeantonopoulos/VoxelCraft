@@ -13,7 +13,7 @@ const load = (name: string) => {
 const CLIPS: Record<string, string[]> = {
   doe: ['idle', 'look', 'graze', 'run', 'stand', 'walk', 'trot'], stag: ['idle', 'look', 'graze', 'run', 'stand', 'walk', 'trot'],
   hare: ['idle', 'look', 'run', 'hop'], boar: ['stand', 'walk', 'trot', 'run'], butterfly: ['fly', 'open', 'shut'], bird: ['fly', 'glide', 'land', 'stand', 'look', 'peck', 'hop'], fish: ['swim'],
-  fox: ['stand', 'walk', 'trot', 'run'], wolf: ['stand', 'walk', 'trot', 'run'], rootling: ['stand', 'walk', 'trot', 'run'],
+  fox: ['stand', 'walk', 'trot', 'run'], wolf: ['stand', 'walk', 'trot', 'run'], pike: ['still', 'swim', 'dash'], rootling: ['stand', 'walk', 'trot', 'run'],
 };
 
 describe('creature bodies', () => {

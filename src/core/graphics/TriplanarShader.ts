@@ -287,36 +287,6 @@ export const triplanarFragmentShader = `
       return mix(vec3(luma), color, sat);
   }
 
-  float sampleCausticPattern(vec2 uv, float ang, float tz1, float tz2) {
-      vec2 flow1 = vec2(cos(ang), sin(ang)) * 0.5;
-      vec3 p1a = vec3(uv * 0.7 + flow1, tz1);
-      vec3 p1b = vec3(uv * 0.7 - flow1, tz2);
-      float n1a = texture(uNoiseTexture, p1a).r;
-      float n1b = texture(uNoiseTexture, p1b).r;
-      float r1 = pow(1.0 - abs(min(n1a, n1b) - 0.5) * 2.0, 10.0);
-      return r1;
-  }
-
-  vec3 getRealisticCaustics(vec3 pos, vec3 sunDir, float t) {
-      const float TWO_PI = 6.28318530718;
-      const float CAUSTICS_LOOP_SECONDS = 20.0;
-      float lt = mod(t * 0.5, CAUSTICS_LOOP_SECONDS);
-      float ang = (lt / CAUSTICS_LOOP_SECONDS) * TWO_PI;
-      vec3 lightDir = normalize(vec3(sunDir.x, sunDir.y + 0.5, sunDir.z));
-      float distToSurface = uWaterLevel - pos.y;
-      vec2 uv = (pos.xz - lightDir.xz * (distToSurface / max(0.2, lightDir.y))) * 0.45;
-      float tz1 = 0.5 + 0.5 * sin(ang);
-      float tz2 = 0.5 + 0.5 * cos(ang);
-      // Single-channel pattern: per-channel UV offsets (dispersion) read as
-      // oil-slick rainbows through clear shallow water. Real caustics are ~white.
-      float c = sampleCausticPattern(uv, ang, tz1, tz2);
-      vec3 finalC = vec3(c) * vec3(1.0, 0.98, 0.9);
-      finalC += c * c * 0.8; // sharpen the bright filaments
-      finalC *= 3.2;
-      float depthFade = exp(-distToSurface * 0.18); 
-      return finalC * depthFade;
-  }
-
   void main() {
     vec3 N = safeNormalize(vWorldNormal);
     float distSq = dot(vWorldPosition - cameraPosition, vWorldPosition - cameraPosition);
@@ -560,22 +530,6 @@ export const triplanarFragmentShader = `
     vec3 giLamp = mix(lampTint, vec3(max(lampTint.r, max(lampTint.g, lampTint.b))), 0.55) * col * 0.22 * (1.0 - giSky);
 
     col = clamp(col, 0.0, 5.0); col += glow;
-    if (!lowDetail && vSoil.x > 0.05 && vWorldPosition.y < uWaterLevel && uSunDirection.y > 0.0) {
-        float waterDepth = uWaterLevel - vWorldPosition.y;
-        // Fade in with real depth: ground a few cm under sea level is usually dry
-        // (no water sheet there), and full caustics drew a white shimmer on it.
-        float depthMask = (1.0 - smoothstep(0.0, 16.0, waterDepth)) * smoothstep(0.35, 0.9, waterDepth);
-        float normalMask = clamp(dot(N, uSunDirection), 0.0, 1.0);
-        float openMask = 1.0 - smoothstep(0.0, 0.3, vSoil.z);
-        float floorMask = smoothstep(0.25, 0.65, N.y);
-        if (depthMask > 0.01 && normalMask > 0.01 && openMask > 0.01 && floorMask > 0.01) {
-             vec3 caus = getRealisticCaustics(vWorldPosition, uSunDirection, uTime);
-             float variation = texture(uNoiseTexture, vec3(vWorldPosition.xz * 0.008, 0.0)).b;
-             float variationMask = smoothstep(0.35, 0.65, variation);
-             vec3 finalCaustic = caus * depthMask * normalMask * openMask * floorMask * variationMask;
-             col += finalCaustic * 0.12; // a gentle shimmer, not bright worm lines
-        }
-    } 
     csm_DiffuseColor = vec4(col, clamp(uOpacity, 0.0, 1.0));
     csm_Emissive = glow + keeperGlow + giLamp;
     // Apply combined wetness (simulation + humidity) to roughness - wet surfaces are shinier

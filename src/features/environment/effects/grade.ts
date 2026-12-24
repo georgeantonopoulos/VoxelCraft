@@ -60,8 +60,8 @@ void mainImage(in vec4 inputColor, in vec2 uv, out vec4 outputColor) {
   // Whole-frame lift while the pulse is alive: the world "breathes in".
   c *= 1.0 + uPulse * 0.18 * vec3(0.8, 1.1, 1.05);
 
-  // Underwater: depth absorption (reds die first) and a touch of in-scatter.
-  c = mix(c, c * vec3(0.32, 0.72, 0.82) + vec3(0.0, 0.015, 0.025), uUnderwater);
+  // Eyes under water never quite get used to the colour of it (the water itself: core/render/underWater.ts).
+  c = mix(c, c * vec3(0.86, 0.98, 1.0), uUnderwater);
 
   c = agx(c);
   c = pow(clamp(c, 0.0, 1.0), vec3(1.3)); // film-like contrast on the flat AgX base

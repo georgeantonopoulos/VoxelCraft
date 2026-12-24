@@ -313,9 +313,7 @@ export const Player = ({ position = [16, 32, 16], yaw = null }: { position?: [nu
     // water, so compare the eye against the real surface height instead.
     const eyeY = pos.y + (isCrouching.current ? EYE_HEIGHT_CROUCHED : EYE_HEIGHT);
     const seaSurfaceY = terrainRuntime.getSeaSurfaceYAtWorld(pos.x, pos.z);
-    const eyeDepth = seaSurfaceY != null
-      ? seaSurfaceY - eyeY
-      : (terrainRuntime.isLiquidAtWorld(pos.x, eyeY, pos.z) ? 1 : -1);
+    const eyeDepth = terrainRuntime.depthOfEye(pos.x, eyeY, pos.z);
     const underwaterVisual = THREE.MathUtils.smoothstep(eyeDepth, 0.0, 0.2);
     const setUnderwaterBlend = useEnvironmentStore.getState().setUnderwaterBlend;
     const setUnderwaterState = useEnvironmentStore.getState().setUnderwaterState;

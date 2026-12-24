@@ -21,15 +21,16 @@ const ANIMALS = {
   wolf: { who: 'wolf', ahead: 5, turn: 2.0, wide: 2.1, up: 0.58 },
   bird: { who: 'bird', ahead: 2.5, turn: 2.1, wide: 0.34, up: 0.07, state: 'ground' },
   butterfly: { who: 'butterfly', ahead: 2, turn: 2.6, wide: 0.2, up: 0.02, lift: 0.75, state: 'fly', pose: { sat: true } },
-  fish: { who: 'fish', ahead: 5, turn: 1.7, wide: 0.7, up: 0, lift: 2.5, state: 'swim' },
   rootling: { who: 'rootling', ahead: 4, turn: 2.8, wide: 1.4, up: 0.45, state: 'wait' },
 };
 const FLOWERS = ['daisy', 'buttercup', 'poppy', 'cornflower', 'knapweed', 'bluebell', 'anemone', 'fern', 'brittlebush', 'needlegrass'];
 /** Taken whole, not by their heads: metres across. */
+/** What lives in the water, taken there: how wide the picture is (metres). */
+const WET = { fish: 0.7, pike: 1.3, ribbonweed: 2.6 };
 const WHOLE = { fern: 1.1, brittlebush: 1.15, needlegrass: 0.75 };
 /** The finds, and how many metres of ground the picture shows. */
 const FINDS = { flute: 0.36, comb: 0.32, amber: 0.22, whorl: 0.22, arrowhead: 0.22 };
-const wanted = args.length ? args : [...Object.keys(ANIMALS), ...FLOWERS, 'stones', ...Object.keys(FINDS)];
+const wanted = args.length ? args : [...Object.keys(ANIMALS), ...Object.keys(WET), ...FLOWERS, 'stones', ...Object.keys(FINDS)];
 const out = new URL('../../src/assets/journal/', import.meta.url).pathname;
 fs.mkdirSync(out, { recursive: true });
 
@@ -133,6 +134,26 @@ for (const scene of flowers.length ? ['meadow', 'forest', 'desert'] : []) {
     if (!f) { console.log(`${name}: none in ${scene}`); continue; }
     await shoot(name, { ...f, y: f.y + f.tall * (WHOLE[name] ? 0.5 : 0.85) }, WHOLE[name] ?? 0.34);
   }
+}
+const wet = wanted.filter((n) => WET[n]);
+if (wet.length) await open('pike', '&time=11');
+for (const name of wet) {
+  const spot = await page.evaluate(async (name) => {
+    const t = window.__vcTest;
+    if (name !== 'ribbonweed') {
+      window.__pike(name === 'fish' ? 6 : 2.2, name === 'fish' ? 1.4 : 9);
+      await t.wait(600);
+      const { x, y, z } = window.__wildlife.groups.find((g) => g.kind === name).members[0];
+      return { x, y, z };
+    }
+    // Beside the thickest of it, the current running across the picture.
+    const p = t.player(), all = window.__flowers.meadow.near(p.x, p.z, 60).filter((f) => f.kind === name);
+    const crowd = (o) => all.filter((q) => Math.hypot(q.x - o.x, q.z - o.z) < 1).length, best = all.sort((a, b) => crowd(b) - crowd(a))[0], a = best.drawn.way;
+    t.teleport(best.x + Math.sin(a) * 2.2, best.y + 0.3, best.z + Math.cos(a) * 2.2);
+    await t.wait(2500);
+    return { x: best.x + Math.cos(a) * 0.4, y: best.y + best.tall * 0.4, z: best.z - Math.sin(a) * 0.4 };
+  }, name);
+  await shoot(name, spot, WET[name]);
 }
 await browser.close();
 for (const [name, picture] of taken) fs.writeFileSync(`${out}${name}.webp`, picture);

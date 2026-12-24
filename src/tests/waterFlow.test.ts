@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeAll } from 'vitest';
 import { BiomeManager, WorldType } from '@features/terrain/logic/BiomeManager';
 import { initializeNoise } from '@core/math/noise';
-import { computeRiverFlow, FLOW_GRID } from '@features/terrain/logic/waterFlow';
+import { computeRiverFlow, FLOW_GRID, FLOW_STEP, riverSilt } from '@features/terrain/logic/waterFlow';
 
 describe('river current field', () => {
   // Find a chunk a river runs through (the river network is fixed by the noise).
@@ -40,6 +40,16 @@ describe('river current field', () => {
     for (let j = 0; j < FLOW_GRID; j++) {
       const ia = ((FLOW_GRID - 1) + j * FLOW_GRID) * 3, ib = (0 + j * FLOW_GRID) * 3;
       for (let k = 0; k < 3; k++) expect(a[ia + k]).toBeCloseTo(b[ib + k], 5);
+    }
+  });
+
+  it('silt reaches from bank to bank, beyond the pull of the current, and matches what an eye in the water asks for', () => {
+    for (let c = -2; c <= 2; c++) {
+      const silt = new Float32Array(FLOW_GRID * FLOW_GRID), f = computeRiverFlow(cx + c, cz, silt);
+      for (let k = 0; k < silt.length; k++) {
+        if (f[k * 3 + 2] > 0.01) expect(silt[k]).toBe(1);
+        expect(silt[k]).toBeCloseTo(riverSilt((cx + c) * 32 + (k % FLOW_GRID) * FLOW_STEP, cz * 32 + Math.floor(k / FLOW_GRID) * FLOW_STEP), 5);
+      }
     }
   });
 
