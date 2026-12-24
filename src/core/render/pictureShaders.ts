@@ -133,9 +133,9 @@ export const BUILD_FRAGMENT = /* glsl */ `
   varying vec2 vUv;
   uniform sampler2D uNow;
   uniform sampler2D uLast;
-  uniform sampler2D uDepth;
   uniform sampler2D uMotion; // how far a thing moved by itself (xy), is it a moving thing (a)
-  uniform vec2 uSize;     // drawn scene
+  uniform sampler2D uWasFar; // how far away everything was a frame ago (m); 0: not known
+  ${VIEW_GLSL}
   uniform vec2 uOut;      // picture
   uniform vec2 uJitter;   // how far aside this frame was drawn, in scene pixels
   uniform mat4 uBack;     // from this frame's screen to the last one's
@@ -189,13 +189,31 @@ export const BUILD_FRAGMENT = /* glsl */ `
       float was = texelFetch(uLast, clamp(ivec2(floor(pos)), ivec2(0), ivec2(uOut) - 1), 0).a;
       trust = abs(step(was, 0.0) - moving) > 0.5 ? 0.0 : min(abs(was), 1.0);
       vec3 last = toYCoCg(squeeze(max(h.rgb / hw, vec3(0.0))));
+      // Something nearer stood before this a frame ago: what it hid has no past to build on.
+      // The farthest of a few neighbours counts, or every leaf's rim would start afresh each frame.
+      // Where near things slide past far ones quickly the nearest counts instead: a rim's own
+      // blurred pixel would stay behind, one thin line a frame. (Turning on the spot slides nothing.)
+      if (moving < 0.5) {
+        vec2 px = 1.0 / uSize;
+        float here = back.w * viewZ(near), stood = textureLod(uWasFar, uv, 0.0).r;
+        float e = textureLod(uWasFar, uv + px * vec2(1.0, 0.0), 0.0).r, o = textureLod(uWasFar, uv - px * vec2(1.0, 0.0), 0.0).r;
+        float n = textureLod(uWasFar, uv + px * vec2(0.0, 1.0), 0.0).r, s1 = textureLod(uWasFar, uv - px * vec2(0.0, 1.0), 0.0).r;
+        float nearest = min(stood, min(min(e, o), min(n, s1))), farthest = max(stood, max(max(e, o), max(n, s1)));
+        // How far the nearest of them slid over what lies endlessly far away, in pixels.
+        vec2 at = vec2(vUv.x * 2.0 - 1.0, 1.0 - vUv.y * 2.0);
+        vec4 beyond = uBack * vec4(at, 1.0, 1.0);
+        vec4 rim = uBack * vec4(at, (uLens.y - uLens.x * uLens.y / max(nearest, uLens.x)) / (uLens.y - uLens.x), 1.0);
+        float slid = length((beyond.xy / beyond.w - rim.xy / rim.w) * 0.5 * uOut);
+        stood = mix(farthest, nearest, smoothstep(1.0, 4.0, slid));
+        if (stood > 0.0) trust *= smoothstep(0.86, 0.94, stood / max(here, 1e-3));
+      }
       // What was there must look like something around here now; otherwise it has gone.
       vec3 box = spread * mix(1.6, 1.0, clamp(moved * 0.1, 0.0, 1.0)) + 0.004;
       vec3 off = (last - mean) / box;
       float far = max(abs(off.x), max(abs(off.y), abs(off.z)));
       if (far > 1.0) last = mean + (last - mean) / far;
       // New samples weigh by how near this pixel they fell.
-      float share = mix(1.0, mix(0.045, 0.11, clamp(moved * 0.08, 0.0, 1.0)), trust) * mix(0.35, 1.0, best);
+      float share = mix(1.0, mix(0.045, 0.11, clamp(moved * 0.08, 0.0, 1.0)) * mix(0.35, 1.0, best), trust);
       result = mix(last, now, clamp(share, 0.0, 1.0));
       trust = min(trust + 0.14, 1.0);
       if (far > 4.0) trust *= 0.7;
@@ -204,6 +222,15 @@ export const BUILD_FRAGMENT = /* glsl */ `
     // whatever it uncovers next: else each blade smears over the ground it swept.
     if (motion.a > 0.1 && motion.a < 0.5) trust = min(trust, 1.0 - 0.6 * clamp(length(motion.xy * uOut), 0.0, 1.0));
     gl_FragColor = vec4(max(release(fromYCoCg(result)), vec3(0.0)), max(trust, 0.01) * (1.0 - 2.0 * moving));
+  }
+`;
+
+/** How far away everything is, kept for the next frame. */
+export const FAR_FRAGMENT = /* glsl */ `
+  varying vec2 vUv;
+  ${VIEW_GLSL}
+  void main() {
+    gl_FragColor = vec4(min(viewZ(texelFetch(uDepth, ivec2(gl_FragCoord.xy), 0).r), 60000.0), 0.0, 0.0, 1.0);
   }
 `;
 

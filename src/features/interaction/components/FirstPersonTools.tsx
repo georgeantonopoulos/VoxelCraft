@@ -13,6 +13,8 @@ import { getToolCapabilities } from '@features/interaction/logic/ToolCapabilitie
 import { frameProfiler } from '@core/utils/FrameProfiler';
 import { useInputStore } from '@/state/InputStore';
 import { sharedUniforms } from '@core/graphics/SharedUniforms';
+import { ITEM_COLORS } from '@core/items/ItemGeometry';
+import { useEnvironmentStore } from '@state/EnvironmentStore';
 import { CARRY_CAPACITY, useLogStore } from '@/state/LogStore';
 import { useShallow } from 'zustand/react/shallow';
 import { PieceMesh } from '@features/building/components/PieceMeshes';
@@ -600,7 +602,9 @@ export const FirstPersonTools: React.FC = () => {
         if (luminaLightRef.current) {
             const isLumina = capabilities.isLuminaTool;
             const count = capabilities.luminaCount ?? 0;
-            const intensity = isLumina ? (count * 1.5 + glowBoost.current) : 0;
+            // Like any small lamp it is hardly seen by day.
+            const day = THREE.MathUtils.smoothstep(sharedUniforms.uSunDir.value.y, -0.05, 0.3) * (1 - useEnvironmentStore.getState().undergroundBlend);
+            const intensity = isLumina ? count * 1.5 * (1 - 0.8 * day) + glowBoost.current : 0;
 
             // Dim rather than hide: toggling `visible` changes the light count
             // and recompiles every lit shader.
@@ -618,7 +622,7 @@ export const FirstPersonTools: React.FC = () => {
                 ref={luminaLightRef}
                 position={[0.5, 0.2, -0.5]}
                 intensity={0}
-                color="#00FFFF"
+                color={ITEM_COLORS.flora.glow}
                 distance={8}
                 decay={2}
             />
