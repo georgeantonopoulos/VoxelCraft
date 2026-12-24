@@ -200,6 +200,9 @@ export const BUILD_FRAGMENT = /* glsl */ `
       trust = min(trust + 0.14, 1.0);
       if (far > 4.0) trust *= 0.7;
     }
+    // A plant swaying fast (motion.a 0.25) leaves little to build on, for itself and for
+    // whatever it uncovers next: else each blade smears over the ground it swept.
+    if (motion.a > 0.1 && motion.a < 0.5) trust = min(trust, 1.0 - 0.6 * clamp(length(motion.xy * uOut), 0.0, 1.0));
     gl_FragColor = vec4(max(release(fromYCoCg(result)), vec3(0.0)), max(trust, 0.01) * (1.0 - 2.0 * moving));
   }
 `;

@@ -22,6 +22,7 @@ const PER_FRAME = 40;
 const VARIANTS = 2;
 
 const VERTEX = /* glsl */ `
+  #define SWAYS
   ${BURN_GLSL}
   attribute vec3 aShut;
   attribute vec3 aTint;

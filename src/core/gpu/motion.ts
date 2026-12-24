@@ -11,7 +11,10 @@ import type { Nd } from './glsl';
  * it moved across the screen than the camera alone explains (xy), and whether it
  * is a moving thing (a). Objects that move as a whole need nothing. A text that
  * bends its own shape (an animal's bones) writes the vertex's last place in the
- * world to `csm_PositionLast`.
+ * world to `csm_PositionLast`. Plants also `#define SWAYS`: they are followed in
+ * the wind, but count as part of the ground they stand on. The picture starts
+ * afresh where a moving thing comes or goes, and between waving blades that is
+ * everywhere, every frame (black specks all over the meadow).
  */
 
 const lastView: Nd = TSL.uniform(new THREE.Matrix4()).setGroup(TSL.renderGroup);
@@ -41,9 +44,9 @@ const moving: Nd = (TSL.uniform(0) as Nd).onObjectUpdate(({ object }: { object: 
 /** Last place, and whether it moves: one value, since only sixteen may pass between the two halves of a program. */
 const last: Nd = TSL.varyingProperty('vec4', 'motionLast');
 
-/** In the vertex half, once the vertex is in its place. `own`: its last place in the world, if the text knows it. */
-export const writeMotion = (own: Nd | null): void => {
-  last.assign(own ? TSL.vec4(own, 1) : TSL.vec4(lastPlace.mul(TSL.vec4(TSL.positionLocal, 1)).xyz, moving));
+/** In the vertex half, once the vertex is in its place. `own`: its last place in the world, if the text knows it; `sways`: a plant. */
+export const writeMotion = (own: Nd | null, sways = false): void => {
+  last.assign(own ? TSL.vec4(own, sways ? 0.25 : 1) : TSL.vec4(lastPlace.mul(TSL.vec4(TSL.positionLocal, 1)).xyz, moving));
 };
 
 const onScreen = (place: Nd): Nd => {
@@ -53,7 +56,7 @@ const onScreen = (place: Nd): Nd => {
 
 /** What a lit material adds to the second map. */
 export const motionOutput: Nd = (TSL as Nd).mrt({
-  motion: (TSL as Nd).Fn(() => TSL.vec4(onScreen(last.xyz).sub(onScreen(TSL.positionWorld)).mul(last.w), 0, last.w))(),
+  motion: (TSL as Nd).Fn(() => TSL.vec4(onScreen(last.xyz).sub(onScreen(TSL.positionWorld)).mul(TSL.step(0.1, last.w)), 0, last.w))(),
 });
 
 const still: Nd = TSL.vec4(0);

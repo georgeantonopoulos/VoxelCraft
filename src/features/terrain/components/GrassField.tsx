@@ -35,6 +35,7 @@ const RINGS: Ring[] = [
 ];
 
 const VERTEX = /* glsl */ `
+  #define SWAYS
   ${GROUND_ATLAS_GLSL}
   ${MEADOW_TINT_GLSL}
   ${BURN_GLSL}

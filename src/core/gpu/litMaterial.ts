@@ -141,7 +141,7 @@ export class WorldMaterial extends THREE.MeshStandardNodeMaterial {
       if (builder.geometry.hasAttribute('normal')) TSL.normalLocal.assign(OUT.csm_Normal);
     }
     const out = super.setupPosition(builder);
-    writeMotion(this._text?.vertexShader?.includes('csm_PositionLast') ? OUT.csm_PositionLast : null);
+    writeMotion(this._text?.vertexShader?.includes('csm_PositionLast') ? OUT.csm_PositionLast : null, this._text?.vertexShader?.includes('#define SWAYS'));
     return out;
   }
 
