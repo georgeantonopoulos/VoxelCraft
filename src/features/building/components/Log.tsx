@@ -192,8 +192,8 @@ export const LogsLayer: React.FC = () => {
       useMaterialsStore.getState().load(raw ? JSON.parse(raw) : null);
     } catch { useMaterialsStore.getState().load(null); }
     const save = () => {
-      const { copper, hinges, fibre } = useMaterialsStore.getState();
-      try { window.localStorage.setItem(key, JSON.stringify({ copper, hinges, fibre })); } catch { /* ignore */ }
+      const { copper, hinges, fibre, mined } = useMaterialsStore.getState();
+      try { window.localStorage.setItem(key, JSON.stringify({ copper, hinges, fibre, mined })); } catch { /* ignore */ }
     };
     const unsubscribe = useMaterialsStore.subscribe(save);
     return () => { unsubscribe(); save(); };

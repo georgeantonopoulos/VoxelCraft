@@ -102,7 +102,7 @@ export const PhysicsItem: React.FC<PhysicsItemProps> = ({ item }) => {
 
   // Lifecycle guard (throttled): items used to live forever. Far from the player
   // their chunk collider may unload, so freeze them in place; anything that
-  // still falls below the world is removed (tools/pickaxes go back to inventory).
+  // still falls below the world is removed (tools, pickaxes and blades go back to the inventory).
   const lifecycleTimer = useRef(0);
   useFrame((state, delta) => {
     lifecycleTimer.current += delta;
@@ -114,6 +114,7 @@ export const PhysicsItem: React.FC<PhysicsItemProps> = ({ item }) => {
     if (t.y < MESH_Y_OFFSET - 20) {
       if (item.customToolData) useInventoryStore.getState().addCustomTool(item.customToolData);
       else if (item.type === ItemType.PICKAXE) useInventoryStore.getState().setHasPickaxe(true);
+      else if (item.type === ItemType.BLADE) useInventoryStore.getState().addItem(ItemType.BLADE, 1);
       removeItem(item.id);
       return;
     }

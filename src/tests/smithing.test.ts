@@ -1,4 +1,9 @@
-import { describe, expect, it } from 'vitest';
+import { Vector3 } from 'three';
+import { describe, expect, it, vi } from 'vitest';
+import { createBladeGeometry } from '@core/items/ItemGeometry';
+import { beatCopper, layCopper, smithing } from '@features/building/smithy';
+import { useInventoryStore } from '@/state/InventoryStore';
+import { useMaterialsStore } from '@/state/MaterialsStore';
 import { AGAINST_WATER } from '@features/terrain/logic/buoyancy';
 import { ItemType, type CustomTool } from '@/types';
 import { getToolCapabilities, toolDisplayName } from '@features/interaction/logic/ToolCapabilities';
@@ -49,6 +54,34 @@ describe('hinges from copper in a campfire', () => {
     expect(toolDisplayName(tool({ side_left: C, side_right: F }))).toBe('Copper pick');
     expect(toolDisplayName(tool({ tip_center: C }))).toBe('Copper spear');
     expect(toolDisplayName(tool({ side_left: C, tail: ItemType.ROPE }))).toBe('Climbing hook');
+    expect(toolDisplayName(tool({ edge_1: F, edge_2: F, edge_3: F, tip_center: C }))).toBe('Flint saw');
+  });
+
+  it('the blade is a closed body with its outside out', () => {
+    const g = createBladeGeometry(), p = g.attributes.position, i = g.index!, at = (k: number) => new Vector3().fromBufferAttribute(p, i.getX(k));
+    let volume = 0;
+    for (let k = 0; k < i.count; k += 3) volume += at(k).dot(at(k + 1).cross(at(k + 2))) / 6;
+    expect(volume).toBeGreaterThan(5e-5);
+  });
+
+  it('two nuggets become one pair of hinges, three one blade, and an old pack takes it', () => {
+    vi.stubGlobal('window', { dispatchEvent: () => true, matchMedia: undefined });
+    const { bladeCount: _none, ...old } = useInventoryStore.getState();
+    useInventoryStore.getState().loadInventory({ ...old, stickCount: 2 } as never);
+    const mats = useMaterialsStore.getState();
+    mats.load({ copper: 5 });
+    const work = (lays: number, blows: number) => {
+      for (let k = 0; k < lays; k++) layCopper('a', 0, true);
+      smithing.warm(100);
+      for (let k = 0; k < blows; k++) beatCopper(true);
+    };
+    work(1, WORKS.hinges.blows);
+    expect(useMaterialsStore.getState()).toMatchObject({ copper: 3, hinges: 1 });
+    work(2, WORKS.blade.blows);
+    expect(useMaterialsStore.getState()).toMatchObject({ copper: 0, hinges: 1 });
+    expect(useInventoryStore.getState().getItemCount(ItemType.BLADE)).toBe(1);
+    expect(useInventoryStore.getState().inventorySlots).toContain(ItemType.BLADE);
+    vi.unstubAllGlobals();
   });
 
   it('whatever a hand can throw knows whether it floats', () => {

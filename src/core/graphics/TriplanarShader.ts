@@ -316,6 +316,19 @@ export const triplanarFragmentShader = `
       float life = lifeAt(vWorldPosition.xz) * step(abs(vWorldPosition.y - groundTexel(here).x), 2.0);
       w[4] += w[3] * life; w[3] *= 1.0 - life;
     }
+    // Which way the ground really faces here. The smoothed normal is far off at the rim and in the
+    // corners of a pit, and a texture laid along it is drawn out into streaks down the wall.
+    vec3 lies = cross(dFdx(vWorldPosition), dFdy(vWorldPosition));
+    lies = dot(lies, lies) > 1e-16 ? normalize(lies) : N;
+    if (dot(lies, N) < 0.0) lies = -lies;
+    lies = safeNormalize(mix(N, lies, smoothstep(0.03, 0.16, 1.0 - dot(N, lies))));
+    // Turf lies on the ground, it does not hang on a wall: where the land is cut steep the earth shows,
+    // with a ragged edge of sod above it. (Asked of the smoothed normal: the other changes at every triangle.)
+    if (w[4] > 0.01 && N.y < 0.96) {
+      float ragged = texture(uNoiseTexture, vWorldPosition * 0.31 + vec3(0.4, 0.2, 0.9)).g + texture(uNoiseTexture, vWorldPosition * 1.7).r * 0.6 - 0.8;
+      float cut = 1.0 - smoothstep(0.64, 0.74, N.y + ragged * 0.42);
+      w[3] += w[4] * cut; w[4] *= 1.0 - cut;
+    }
     int c0 = 2; int c1 = 2; float w0 = -1.0; float w1 = -1.0; float w2 = 0.0;
     for (int i = 1; i < 16; i++) {
       if (i == 8) continue; // water is rendered by the water mesh
@@ -331,7 +344,7 @@ export const triplanarFragmentShader = `
     if (w0 < 0.001) { c0 = 2; w0 = 1.0; }
 
     // === TRIPLANAR PBR ===
-    vec3 tw = pow(abs(N), vec3(6.0));
+    vec3 tw = pow(abs(lies), vec3(6.0));
     tw /= max(dot(tw, vec3(1.0)), 1e-5);
     vec3 P = vWorldPosition;
 
@@ -441,10 +454,10 @@ export const triplanarFragmentShader = `
         float bare = 1.0 - tuftAt(P.xz) * 0.75;
         vec4 leaves = texture(uPbrA, vec3(P.xz * uPbrScale[0] * 1.35, 0.0));
         leaves.rgb = mix(vec3(0.92, 0.66, 0.42) * dot(leaves.rgb, vec3(0.3, 0.6, 0.1)), leaves.rgb, 0.35) * 0.74;
-        float lies = smoothstep(0.32, 0.62, wood.x * 0.55 + bare * 0.35 + (leaves.a - 0.5) * 0.5) * smoothstep(0.05, 0.35, wood.x);
+        float litter = smoothstep(0.32, 0.62, wood.x * 0.55 + bare * 0.35 + (leaves.a - 0.5) * 0.5) * smoothstep(0.05, 0.35, wood.x);
         vec3 mossy = vec3(0.050, 0.060, 0.012) * mix(0.45, 1.3, leaves.a);
         float moss = smoothstep(0.55, 0.95, wood.y + (leaves.a - 0.5) * 0.7 + (tuftAt(P.xz * 2.3) - 0.5) * 0.5) * 0.85;
-        thatch = mix(mix(thatch, leaves.rgb, lies), mossy, moss);
+        thatch = mix(mix(thatch, leaves.rgb, litter), mossy, moss);
         sward = mix(sward, mix(sward * 0.8, vec3(0.060, 0.052, 0.024), bare * 0.7), wood.x);
       }
       albedoH.rgb = mix(albedoH.rgb, mix(thatch, sward, whole), turfUp);

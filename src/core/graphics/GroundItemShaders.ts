@@ -723,7 +723,7 @@ export const COPPER_SHADER = {
       // Heat leaves a dark skin on it.
       csm_DiffuseColor = vec4(mix(metal, vec3(0.05, 0.03, 0.025), uHot * 0.7), 1.0);
       csm_Roughness = mix(mix(mix(0.55, 0.33, clean), 0.22 + 0.16 * lines, ground), 0.75, uHot);
-      csm_Metalness = mix(mix(0.55, 1.0, max(clean, ground)), 0.0, uHot);
+      csm_Metalness = mix(mix(0.88, 1.0, max(clean, ground)), 0.0, uHot);
       float marks = (1.0 - ground) * (1.0 - uHot) * smoothstep(1.5, 4.0, uZoom);
       if (marks > 0.01) {
         vec3 p = vAt * uZoom * 7.0;

@@ -86,6 +86,6 @@ export const toolDisplayName = (tool: CustomTool | null | undefined): string => 
     else if (parts.some(isEdge)) base = 'spear';
     else if (lumina) return 'Lumina wand';
     else return 'Bound stick';
-    const material = base === 'maul' ? 'Stone' : parts.includes(ItemType.BLADE) ? 'Copper' : 'Flint';
+    const material = base === 'maul' ? 'Stone' : parts.includes(ItemType.BLADE) && base !== 'saw' ? 'Copper' : 'Flint';
     return lumina ? `Lumina ${base}` : `${material} ${base}`;
 };

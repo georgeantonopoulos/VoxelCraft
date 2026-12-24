@@ -456,12 +456,12 @@ export function createBladeGeometry(): THREE.BufferGeometry {
         }
         for (let j = 0; j < ROWS; j++) for (let i = 0; i < RING; i++) {
             const a = j * RING + i, b = j * RING + (i + 1) % RING, c = a + RING, d = b + RING;
-            index.push(a, b, c, b, d, c);
+            index.push(a, c, b, b, c, d);
         }
         for (const [row, up] of [[0, false], [ROWS, true]] as const) {
             const first = row * RING, mid = position.length / 3;
             position.push(0, position[first * 3 + (RING / 4) * 3 + 1], 0);
-            for (let i = 0; i < RING; i++) { const a = first + i, b = first + (i + 1) % RING; if (up) index.push(a, b, mid); else index.push(b, a, mid); }
+            for (let i = 0; i < RING; i++) { const a = first + i, b = first + (i + 1) % RING; if (up) index.push(b, a, mid); else index.push(a, b, mid); }
         }
         const g = new THREE.BufferGeometry();
         g.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
