@@ -421,7 +421,8 @@ function lightSheet(density: Float32Array, at: { x: number; z: number }[], sky: 
  * Reads the light grid smoothly, and so that two chunks agree where they meet. A chunk knows nothing of the sky over
  * its neighbour: a pit across a border was bright on one side and black on the other, with a straight line between,
  * like a hole in the wall. On the border itself the light therefore comes only from the columns that stand on it,
- * which both chunks hold; within half a cell it passes over into the chunk's own.
+ * which both chunks hold; within half a cell it passes over into the chunk's own. Lamps (glowing plants) are added to it
+ * as this chunk has them: it does not know its neighbour's, so their light may still differ a little across a border.
  */
 export function lightSampler(grid: Uint8Array, density: Float32Array, sky: SkyLightConfig): LightSampler {
   const N = LIGHT_GRID_SIZE_XZ, Y = LIGHT_GRID_SIZE_Y, C = LIGHT_CELL_SIZE, size = N * C, M = N + 2;
@@ -430,9 +431,15 @@ export function lightSampler(grid: Uint8Array, density: Float32Array, sky: SkyLi
   const own = [sky.r, sky.g, sky.b], out = new Float32Array(M * Y * M * 3);
   // How much a knot has a say: what lies in solid ground says little, or every wall would be darkened by the rock behind it.
   const say = new Float32Array(M * Y * M);
+  // Sky light is never greener than red; lamps are. Without lamps there is nothing to add.
+  let lamps = false;
+  for (let i = 0; i < grid.length && !lamps; i += 4) lamps = grid[i + 1] > grid[i];
+  const skyOnly = lamps ? generateLightGrid(density, [], sky) : null;
+  const inner = (i: number) => Math.max(0, Math.min(N - 1, i - 1));
   const put = (i: number, y: number, k: number, v: number, occ: number) => {
     say[i + y * M + k * M * Y] = 1.02 - occ;
-    for (let c = 0; c < 3; c++) { const l = v * own[c]; out[(i + y * M + k * M * Y) * 3 + c] = Math.min(1, (l / (1 + l)) * 2); }
+    const cell = (inner(i) + y * N + inner(k) * N * Y) * 4;
+    for (let c = 0; c < 3; c++) { const l = v * own[c], lamp = skyOnly ? Math.max(0, grid[cell + c] - skyOnly[cell + c]) / 255 : 0; out[(i + y * M + k * M * Y) * 3 + c] = Math.min(1, (l / (1 + l)) * 2 + lamp); }
   };
   for (let k = 0; k < N; k++) for (let y = 0; y < Y; y++) for (let i = 0; i < N; i++) {
     const o = i + 1 + y * M + (k + 1) * M * Y;

@@ -137,6 +137,17 @@ describe('digging', () => {
     expect(lb(8, 34, 16)[0]).toBeLessThan(0.3);
   });
 
+  it('a glowing plant by a chunk border lights the ground right up to it', () => {
+    const { density } = TerrainService.generateChunk(0, 0), sky = getSkyLightConfig(0.5), X = 36, Y = density.length / X / X;
+    for (let i = 0; i < density.length; i++) { const y = Math.floor(i / X) % Y; density[i] = y > 30 && y < 38 ? 0 : 1; }
+    for (const [x, z, bx, bz] of [[29, 16, 32, 16], [3, 16, 0, 16], [16, 29, 16, 32], [29, 29, 32, 32]]) {
+      const lamp = { x, y: 34 - 35, z, r: 0, g: 0.9, b: 1, intensity: 0.8, radius: 12 };
+      const light = lightSampler(generateLightGrid(density, [lamp], sky), density, sky);
+      expect(light(x, 32, z)[2]).toBeGreaterThan(0.4);
+      for (let t = 0; t <= 1; t += 0.1) expect(light(x + (bx - x) * t, 32, z + (bz - z) * t)[2]).toBeGreaterThan(light(x, 32, z)[2] * 0.6);
+    }
+  });
+
   // name, frames a second, frames until the ground follows, share of blows that set rock down, tool
   it.each([['calm', 60, 1, 0, 1], ['slow', 18, 6, 0, 1], ['strong tool', 60, 10, 0, 2.3], ['filling too', 60, 10, 0.4, 1], ['filling, slow', 15, 4, 0.4, 1]] as const)(
     'nobody and nothing is lost in the rock: %s', (_name, fps, lag, fill, power) => {

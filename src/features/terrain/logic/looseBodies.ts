@@ -137,10 +137,14 @@ export class LooseBodies {
     a.buried = around.known(t.x, t.z) && isSunk(t, around.density) ? a.buried + dt : 0;
     if (a.buried > 0.1) {
       const open = nearestOpen(t, around.density);
-      if (open) body.setTranslation(open, true);
-      body.setLinvel(ZERO, true); body.setAngvel(ZERO, true);
-      a.buried = a.still = 0;
-      return;
+      // Nothing open anywhere near: left to the physics, and looked at again later.
+      a.buried = open ? 0 : -5;
+      if (open) {
+        body.setTranslation(open, true);
+        body.setLinvel(ZERO, true); body.setAngvel(ZERO, true);
+        a.still = 0;
+        return;
+      }
     }
 
     const asleep = body.isSleeping();

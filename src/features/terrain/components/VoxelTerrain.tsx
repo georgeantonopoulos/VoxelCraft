@@ -1331,8 +1331,10 @@ export const VoxelTerrain: React.FC<VoxelTerrainProps> = React.memo(({
         const batch = payload.materialOnly ? undefined : remeshBatches.current.get(payload.key);
         // The answer to an earlier blow never stands in for this one's, but it is shown: on a slow
         // computer the next blow always came first, and the ground stood still for as long as one dug.
-        if (!batch || (payload.version ?? 0) < (batch.versions.get(payload.key) ?? 0)) applyRemesh(payload);
-        else batch.replies.set(payload.key, payload);
+        const version = payload.version ?? 0;
+        const meant = !batch || version >= (batch.versions.get(payload.key) ?? 0) ? batch
+          : [...remeshBatches.current.values()].find((b) => b.versions.get(payload.key) === version);
+        if (meant) meant.replies.set(payload.key, payload); else applyRemesh(payload);
       }
     }
     // What was dug in one blow shows, and turns solid, in one frame on both sides of a chunk's edge.
@@ -1509,7 +1511,7 @@ export const VoxelTerrain: React.FC<VoxelTerrainProps> = React.memo(({
         if (chunkDataRef.current.has(key) && metadataDB.getChunk(key)) { batch.keys.push(key); batch.versions.set(key, chunkDataManager.getChunk(key)?.terrainVersion ?? 0); remeshBatches.current.set(key, batch); }
         remeshQueue.current.delete(key);
         materialRemeshQueue.current.delete(key); // a shape remesh covers it
-        sentShape.current.set(key, chunkDataManager.getChunk(key)?.terrainVersion ?? 0);
+        if (chunkDataRef.current.has(key) && metadataDB.getChunk(key)) sentShape.current.set(key, chunkDataManager.getChunk(key)?.terrainVersion ?? 0);
         dispatchRemesh(key, false);
       }
     } else if (materialRemeshQueue.current.size > 0) {
