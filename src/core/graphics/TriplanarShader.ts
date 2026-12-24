@@ -233,6 +233,32 @@ export const triplanarFragmentShader = `
     rough = mix(rough, 0.42, thread);
   }
 
+  // Loose sand the wind can move.
+  float isSand(int c) { return c == 5 || c == 10 ? 1.0 : 0.0; }
+
+  // Wind ripples: long low waves, small ones riding on them, steep on the lee side. They wander, fork and die out.
+  // Returns height 0..1 and slope along the wind.
+  vec2 rippleAt(float phase) {
+    float s = sin(phase), c = cos(phase);
+    // A second wave in step with the first leans the crest forward.
+    return vec2(0.5 + 0.38 * s + 0.12 * sin(2.0 * phase + 0.9), 0.38 * c + 0.24 * cos(2.0 * phase + 0.9));
+  }
+  void sandRipples(vec3 p, float up, float amount, inout vec3 n, inout vec3 col, inout float ao) {
+    vec2 wind = normalize(vec2(0.92, 0.38));
+    float bend = texture(uNoiseTexture, vec3(p.xz * 0.035, 0.37)).r - 0.5, wander = texture(uNoiseTexture, vec3(p.xz * 0.16, 0.71)).g - 0.5;
+    float patchy = smoothstep(0.34, 0.60, texture(uNoiseTexture, vec3(p.xz * 0.021, 0.13)).b);
+    amount *= patchy * smoothstep(0.86, 0.96, up);
+    if (amount < 0.01) return;
+    float along = dot(p.xz, wind);
+    float fine = along * 52.0 + bend * 60.0 + wander * 13.0, broad = along * 7.4 + bend * 21.0 + wander * 2.6;
+    float a = amount * (1.0 - smoothstep(0.7, 2.2, fwidth(fine))), b = amount * 0.55 * (1.0 - smoothstep(0.5, 1.8, fwidth(broad)));
+    vec2 small = rippleAt(fine), big = rippleAt(broad);
+    n = normalize(n - vec3(wind.x, 0.0, wind.y) * (small.y * 0.42 * a + big.y * 0.22 * b));
+    // Coarse dark grains gather in the hollows.
+    col *= 1.0 + (small.x - 0.5) * 0.26 * a + (big.x - 0.5) * 0.12 * b;
+    ao *= 1.0 - (1.0 - small.x) * 0.22 * a;
+  }
+
   // Rock that carries copper (COPPER_ROCK in copperVeins.ts).
   float isOre(int c) { return c == 2 || c == 9 || c == 11 ? 1.0 : 0.0; }
 
@@ -346,6 +372,7 @@ export const triplanarFragmentShader = `
     float wSum = w0 + w1;
     float turf = isTurf(c0); // share of the surface that is turf
     float ore = isOre(c0);
+    float sand = isSand(c0);
     float rock = isRock(c0);
     float kLayer1 = 0.0; // share of the second layer in the final blend (for anti-tiling)
     if (w1 > 0.02 && !(distSq > 6400.0 && w1 < 0.25 * wSum)) {
@@ -380,6 +407,7 @@ export const triplanarFragmentShader = `
       kLayer1 = k1;
       turf = isTurf(c0) * k0 + isTurf(c1) * k1;
       ore = isOre(c0) * k0 + isOre(c1) * k1;
+      sand = isSand(c0) * k0 + isSand(c1) * k1;
       rock = isRock(c0) * k0 + isRock(c1) * k1;
       albedoH = A0 * k0 + A1 * k1;
       Nm = normalize(N0 * k0 + N1 * k1);
@@ -413,6 +441,10 @@ export const triplanarFragmentShader = `
       Nm = normalize(mix(Nm, rn, rock));
       ao = mix(ao, ra, rock);
     }
+
+    // Above the reach of the waves.
+    float dune = sand * smoothstep(1.5, 5.0, P.y - uWaterLevel) * smoothstep(0.35, 0.7, DAYLIGHT);
+    if (dune > 0.01 && distSq < 4900.0) sandRipples(P, N.y, dune, Nm, albedoH.rgb, ao);
 
     if (vBaked.w > 0.02 && ore > 0.02) {
       vec3 cc = albedoH.rgb; float cr = rough;

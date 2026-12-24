@@ -61,6 +61,7 @@ import { WorldSelectionScreen } from '@ui/WorldSelectionScreen';
 import { recordWorldEntered } from '@state/savedWorlds';
 import { FrameLimiter } from '@core/graphics/FrameLimiter';
 import { gpuEngine } from '@core/gpu/gpu';
+import { RopeLayer } from '@features/rope/RopeLayer';
 import { bindInventoryToWorld } from '@state/inventoryPersistence';
 import { CHUNK_SIZE_XZ, GEN_VERSION } from '@/constants';
 import { bindPlace, loadPlace } from '@state/placePersistence';
@@ -680,6 +681,7 @@ const App: React.FC = () => {
             <Physics gravity={[0, -20, 0]}>
               <StaticBuilder />
               {gameStarted && spawnPos && collidersReady && <Player position={spawnPos} yaw={spawnYaw} />}
+              {gameStarted && spawnPos && collidersReady && worldType && <RopeLayer seed={worldSeed} worldType={worldType} />}
               {!gameStarted && <CinematicCamera spawnPos={spawnPos} />}
               <AmbientLife enabled={gameStarted} />
               {gameStarted && terrainLoaded && <WildlifeManager enabled />}

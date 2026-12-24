@@ -4,6 +4,7 @@ import { useFrame } from '@react-three/fiber';
 import { DRAW_ORDER } from '@core/render/drawOrder';
 import { litMaterial } from '@core/render/materials';
 import { sharedUniforms } from '@core/graphics/SharedUniforms';
+import { AIR_BLOCK_GLSL } from '@core/render/airBlock';
 import { BURN_GLSL, burnUniform } from '@core/graphics/burns';
 import { getMeadowMap } from '@features/terrain/logic/meadowMap';
 import { swardWear, WEAR_GLSL } from '@features/terrain/logic/swardWear';
@@ -25,6 +26,7 @@ const VARIANTS = 2;
 
 const VERTEX = /* glsl */ `
   #define SWAYS
+  ${AIR_BLOCK_GLSL}
   ${BURN_GLSL}
   ${WEAR_GLSL}
   attribute vec3 aShut;
@@ -54,7 +56,7 @@ const VERTEX = /* glsl */ `
 
   void main() {
     float own = aLook.y;
-    float dist = length(aAt.xz - cameraPosition.xz);
+    float dist = length(aAt.xz - airEye.xz); // the player's eye, also while the sun's picture of the land is drawn
     float grow = aLook.z * (1.0 - smoothstep(${(FAR - 12).toFixed(1)}, ${FAR.toFixed(1)}, dist + own * 6.0));
     grow *= 1.0 - burnAt(aAt.xyz, own - 0.5);
     vec4 worn = wearAt(aAt.xz);
@@ -69,9 +71,9 @@ const VERTEX = /* glsl */ `
     float c = cos(aLook.x), s = sin(aLook.x);
     mat3 turn = mat3(c, 0.0, -s, 0.0, 1.0, 0.0, s, 0.0, c);
 
-    vec2 away = aAt.xz - cameraPosition.xz;
+    vec2 away = aAt.xz - airEye.xz;
     float ad = max(length(away), 0.02);
-    vec2 pushed = away / ad * (1.0 - smoothstep(0.15, 0.7, ad)) * step(abs(cameraPosition.y - aAt.y - 1.2), 1.6) * 1.4 + worn.zw * worn.y * 1.1;
+    vec2 pushed = away / ad * (1.0 - smoothstep(0.15, 0.7, ad)) * step(abs(airEye.y - aAt.y - 1.2), 1.6) * 1.4 + worn.zw * worn.y * 1.1;
     vec3 foot = aAt.xyz + turn * local;
     vec3 p = foot + stemAt(bendAt(own, uTime) + pushed, aPart.x, tall);
 
@@ -122,7 +124,8 @@ function createBed(kind: FlowerKind, variant: number, detail: number, material: 
   const mesh = new THREE.Mesh(geometry, material);
   mesh.userData.cost = 'flowers';
   mesh.renderOrder = DRAW_ORDER.grassNear;
-  mesh.frustumCulled = false; mesh.receiveShadow = true; mesh.castShadow = false;
+  mesh.frustumCulled = false; mesh.receiveShadow = true;
+  mesh.castShadow = !!kind.bare && detail < 2; // on open sand a plant without a shadow floats
   return { geometry, mesh, at, look, room };
 }
 

@@ -182,7 +182,7 @@ export const LogsLayer: React.FC = () => {
     return () => { unsubscribe(); window.clearInterval(timer); window.removeEventListener('beforeunload', save); save(); };
   }, [seed]);
 
-  // The builder's pouch (copper, hinges) belongs to the same world.
+  // The builder's pouch belongs to the same world.
   useEffect(() => {
     if (seed == null) return;
     freshProspect();
@@ -192,8 +192,8 @@ export const LogsLayer: React.FC = () => {
       useMaterialsStore.getState().load(raw ? JSON.parse(raw) : null);
     } catch { useMaterialsStore.getState().load(null); }
     const save = () => {
-      const { copper, hinges } = useMaterialsStore.getState();
-      try { window.localStorage.setItem(key, JSON.stringify({ copper, hinges })); } catch { /* ignore */ }
+      const { copper, hinges, fibre } = useMaterialsStore.getState();
+      try { window.localStorage.setItem(key, JSON.stringify({ copper, hinges, fibre })); } catch { /* ignore */ }
     };
     const unsubscribe = useMaterialsStore.subscribe(save);
     return () => { unsubscribe(); save(); };

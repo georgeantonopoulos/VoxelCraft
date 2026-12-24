@@ -20,7 +20,14 @@ export const makeMover = (world: World, rapier: Pick<Rapier, 'Ray' | 'QueryFilte
   walk.setCharacterMass(PUSH_MASS);
   const want = { x: 0, y: 0, z: 0 };
   const feel = new rapier.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 });
-  const move: Mover = (dx, dy, dz, stick) => {
+  let steepest = WALKABLE_NORMAL_Y;
+  const move: Mover = (dx, dy, dz, stick, steep = false) => {
+    const least = steep ? 0 : WALKABLE_NORMAL_Y;
+    if (least !== steepest) {
+      walk.setMaxSlopeClimbAngle(Math.acos(least));
+      walk.setMinSlopeSlideAngle(Math.acos(least));
+      steepest = least;
+    }
     if (stick) walk.enableSnapToGround(STEP_DOWN); else walk.disableSnapToGround();
     want.x = dx; want.y = dy; want.z = dz;
     const { body: self, shape } = own();
@@ -29,10 +36,10 @@ export const makeMover = (world: World, rapier: Pick<Rapier, 'Ray' | 'QueryFilte
       const { at } = walker;
       feel.origin.x = at.x + dx; feel.origin.y = at.y; feel.origin.z = at.z + dz;
       const hit = world.castRayAndGetNormal(feel, 2, true, rapier.QueryFilterFlags.EXCLUDE_SENSORS, undefined, undefined, self);
-      if (hit && hit.normal.y > WALKABLE_NORMAL_Y) {
+      if (hit && hit.normal.y > (steep ? 0.2 : WALKABLE_NORMAL_Y)) {
         const climb = -(hit.normal.x * dx + hit.normal.z * dz) / hit.normal.y;
         // Uphill is a little slower than downhill.
-        const slow = 1 - 0.3 * Math.max(0, climb / Math.max(1e-6, Math.hypot(dx, dz)));
+        const rise = climb / Math.max(1e-6, Math.hypot(dx, dz)), slow = steep ? 1 / Math.hypot(1, rise) : 1 - 0.3 * Math.max(0, rise);
         want.x = dx * slow; want.z = dz * slow; want.y = climb * slow - 0.002;
       }
     }

@@ -16,6 +16,7 @@ import { sharedUniforms } from '@core/graphics/SharedUniforms';
 import { ITEM_COLORS } from '@core/items/ItemGeometry';
 import { useEnvironmentStore } from '@state/EnvironmentStore';
 import { CARRY_CAPACITY, useLogStore } from '@/state/LogStore';
+import { useRopeHands } from '@features/rope/ropes';
 import { useShallow } from 'zustand/react/shallow';
 import { PieceMesh } from '@features/building/components/PieceMeshes';
 import { isPointerCaptured } from '@core/input/pointerCapture';
@@ -81,7 +82,8 @@ export const FirstPersonTools: React.FC = () => {
     // What the right hand is actually showing. Switching items lowers the old
     // one out of view, swaps it there, and raises the new one (it used to pop
     // from one model to the next in place).
-    const wantedRight = (selectedItem && selectedItem !== ItemType.TORCH && !carriedLog) ? selectedItem : null;
+    const onRope = useRopeHands((s) => s.hands !== 'none');
+    const wantedRight = (selectedItem && selectedItem !== ItemType.TORCH && !carriedLog && !onRope) ? selectedItem : null;
     const [shownRight, setShownRight] = useState<typeof wantedRight>(wantedRight);
     const swapPending = useRef(false);
     const shownTool = typeof shownRight === 'string' && customTools[shownRight] ? customTools[shownRight] : null;
@@ -549,7 +551,8 @@ export const FirstPersonTools: React.FC = () => {
                         })
                     : (shownTool
                         ? (RIGHT_HAND_HELD_ITEM_POSES[shownTool.baseType] ?? RIGHT_HAND_HELD_ITEM_POSES.stick)
-                        : RIGHT_HAND_HELD_ITEM_POSES[shownRight as ItemType]))
+                        // A rope in its coil is held like a stone.
+                        : RIGHT_HAND_HELD_ITEM_POSES[shownRight === ItemType.ROPE ? ItemType.STONE : shownRight as ItemType]))
                 : null;
             if (pose) {
                 const animOffsetY = positionY - (debugPos.current.y + swayY);

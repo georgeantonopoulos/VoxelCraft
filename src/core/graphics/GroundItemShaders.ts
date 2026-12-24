@@ -549,14 +549,29 @@ export const CORD_SHADER = {
         float hair = texture(uNoiseTexture, vec3(m.x * 0.9, m.y * 0.16, 0.3)).g;
         float broad = texture(uNoiseTexture, vOwn * 9.0).r;
         float seen = 1.0 - smoothstep(0.4, 1.0, fwidth(m.x));
-        vec3 col = uTint * mix(0.8, mix(0.22, 1.15, full), seen) * mix(0.65, 1.35, hair) * mix(0.75, 1.2, broad);
+        // Each strand is itself twisted, the other way, from a few yarns, and each yarn from single hairs.
+        float yarns = m.x * 5.0 - vTube.x * uTwists * 7.0 + (hair - 0.5) * 0.7, y = fract(yarns) * 2.0 - 1.0;
+        float close = 1.0 - smoothstep(0.25, 0.8, fwidth(yarns)), yarn = sqrt(max(1.0 - y * y, 0.0));
+        float strayAt = texture(uNoiseTexture, vec3(yarns * 0.55, m.y * 0.35, 0.8)).b;
+        vec3 col = uTint * mix(0.8, mix(0.14, 1.15, full), seen) * mix(0.65, 1.35, hair) * mix(0.75, 1.2, broad);
+        col *= mix(1.0, mix(0.42, 1.12, yarn) * mix(0.6, 1.4, strayAt), close);
+        // Dry grass is not one colour: straw and grey among the brown.
+        col = mix(col, col * vec3(1.18, 1.10, 0.86), smoothstep(0.5, 0.75, strayAt) * close);
         col *= mix(1.0, 0.6, uRain * 0.8);
         csm_DiffuseColor = vec4(col, 1.0);
         csm_Roughness = 0.93;
-        vec3 N = normalize(normalize(vFacing) + tilt(m, vec2(s * 0.95 + (hair - 0.5) * 0.7, 0.0)) * seen);
+        vec3 N = normalize(normalize(vFacing) + tilt(m, vec2(s * 0.95 + (hair - 0.5) * 0.7 + y * 0.45 * close, 0.0)) * seen);
         csm_FragNormal = normalize((viewMatrix * vec4(N, 0.0)).xyz);
     }
   `
+};
+
+/** A rope out in the world: its points are moved by hand, so it says where each was a frame ago. */
+export const ROPE_SHADER = {
+  vertex: CORD_SHADER.vertex
+    .replace('varying vec2 vTube;', 'varying vec2 vTube;\n    attribute vec3 aLast;')
+    .replace('csm_Position = position;', 'csm_Position = position;\n        csm_LocalLast = aLast;'),
+  fragment: CORD_SHADER.fragment,
 };
 
 /**

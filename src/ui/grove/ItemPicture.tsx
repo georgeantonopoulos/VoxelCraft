@@ -14,6 +14,9 @@ import spear from '@assets/items/spear.webp';
 import maul from '@assets/items/maul.webp';
 import lamp from '@assets/items/lamp.webp';
 import staff from '@assets/items/staff.webp';
+import rope from '@assets/items/rope.webp';
+import hook from '@assets/items/hook.webp';
+import { isHook } from '@features/rope/rope';
 
 /**
  * What lies in a hotbar place: a photograph of the game's own item, taken by
@@ -26,6 +29,7 @@ const pictureOf = (tool: CustomTool): string => {
   const parts = Object.values(tool.attachments);
   const has = (t: ItemType) => parts.includes(t);
   const can = getToolCapabilities(tool);
+  if (isHook(tool)) return hook;
   if (can.canSaw && !can.canDig && !can.canChop) return saw;
   if (can.canDig) return pickaxe;
   if (can.canChop) return axe;
@@ -36,7 +40,7 @@ const pictureOf = (tool: CustomTool): string => {
 
 const PLAIN: Partial<Record<string, string>> = {
   [ItemType.STICK]: stick, [ItemType.STONE]: stone, [ItemType.SHARD]: shard, [ItemType.FLORA]: flora,
-  [ItemType.TORCH]: torch, [ItemType.PICKAXE]: pickaxe, [ItemType.AXE]: axe,
+  [ItemType.TORCH]: torch, [ItemType.PICKAXE]: pickaxe, [ItemType.AXE]: axe, [ItemType.ROPE]: rope,
 };
 
 export const ItemPicture: React.FC<{ item: ItemType | string; className?: string }> = ({ item, className = '' }) => {

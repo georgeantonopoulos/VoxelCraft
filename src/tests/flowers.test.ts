@@ -36,7 +36,18 @@ describe('meadow flowers', () => {
     expect(Math.max(...squares)).toBeGreaterThan(10);
     expect(squares.filter((n) => n <= 1).length).toBeGreaterThan(40);
     expect(land(ground({ cover: new Uint8Array(N) })).meadow.near(0, 0, 50)).toHaveLength(0);
-    expect(land(ground({ biome: new Uint8Array(N).fill(BIOME_IDS.DESERT) })).meadow.near(0, 0, 50)).toHaveLength(0);
+    // Desert: bushes and dry tufts, and room between them.
+    const dry = land(ground({ biome: new Uint8Array(N).fill(BIOME_IDS.DESERT), cover: new Uint8Array(N) })).meadow.near(0, 0, 50);
+    expect(dry.length).toBeGreaterThan(60);
+    const red = { biome: new Uint8Array(N).fill(BIOME_IDS.RED_DESERT), cover: new Uint8Array(N) };
+    expect(land(ground({ ...red, height: new Float32Array(N).fill(3) })).meadow.near(0, 0, 50)).toHaveLength(0); // the bed of a river
+    expect(land(ground({ ...red, cover: new Uint8Array(N).fill(1) })).meadow.near(0, 0, 50)).toHaveLength(0); // dead ground round a hollow
+    // Dug out, they are gone, and nowhere else.
+    const dug = land(ground({ ...red, height: new Float32Array(N).fill(12).fill(10, 0, N / 2) })), pit = new MeadowFlowers(dug.atlas, () => 12).near(0, 0, 50);
+    expect(pit.length).toBeGreaterThan(20);
+    for (const f of pit) expect(f.y).toBeGreaterThan(11.4);
+    expect(dry.length).toBeLessThan(2500);
+    expect(dry.every((f) => (FLOWERS[f.kind] as FlowerKind).bare)).toBe(true);
   });
 
   it('new ground brings its flowers, and leaves the rest as they were', () => {
@@ -120,7 +131,7 @@ describe('meadow flowers', () => {
       for (let i = 0; i < open.length / 3; i++) if (part[i * 4 + 3] === 1 && part[i * 4] === 1) { wide = Math.max(wide, Math.hypot(open[i * 3], open[i * 3 + 2])); narrow = Math.max(narrow, Math.hypot(shut[i * 3], shut[i * 3 + 2])); }
       const kind: FlowerKind = FLOWERS[id];
       if (!kind.form) expect(narrow, id).toBeLessThan(wide); // bells hang open, a fern has none
-      expect(g.getIndex()!.count / 3, id).toBeLessThan(kind.form === 'fern' ? (fine ? 5400 : 900) : fine ? 2600 : kind.form ? 420 : 260);
+      expect(g.getIndex()!.count / 3, id).toBeLessThan(kind.form === 'fern' || kind.form === 'bush' ? (fine ? 6000 : 1300) : fine ? 2600 : kind.form ? 420 : 260);
     }
   });
 

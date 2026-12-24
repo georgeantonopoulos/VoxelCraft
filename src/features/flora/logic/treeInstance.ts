@@ -9,7 +9,7 @@ import { TreeType } from '@features/terrain/logic/VegetationConfig';
  */
 /** How many individuals of each kind are grown (by TreeType; default 1). */
 export const TREE_VARIANTS: Record<number, number> = {
-  [TreeType.OAK]: 4, [TreeType.PINE]: 3, [TreeType.PALM]: 2, [TreeType.JUNGLE]: 4, [TreeType.ACACIA]: 2, [TreeType.CACTUS]: 2,
+  [TreeType.OAK]: 4, [TreeType.PINE]: 3, [TreeType.PALM]: 2, [TreeType.JUNGLE]: 4, [TreeType.ACACIA]: 2, [TreeType.CACTUS]: 4,
 };
 
 export const treeSeed = (localX: number, localZ: number): number => localX * 12.9898 + localZ * 78.233;

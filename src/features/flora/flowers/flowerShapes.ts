@@ -65,9 +65,75 @@ function buildFern(kind: FlowerKind, seed: number, detail: number): THREE.Buffer
   return finish(m);
 }
 
+/**
+ * A bush of the dry lands: a dome of small felted leaves on bare grey wood. `detail` 0 at your feet .. 2 far off.
+ * Its yellow heads are put on by buildFlower.
+ */
+function bushLeaves(m: Mesh, kind: FlowerKind, seed: number, detail: number): void {
+  const rand = rng(seed * 6151 + 41), { leaf } = kind, wide = 0.36;
+  const dead = [0.105, 0.085, 0.062], felt = [0.265, 0.262, 0.150], light = [0.430, 0.425, 0.290];
+  const shoots = detail === 0 ? leaf.count : detail === 1 ? 46 : 26;
+  for (let k = 0; k < shoots; k++) {
+    // Evenly over a dome, the lowest shoots nearly lying down.
+    const up = 1 - ((k + 0.5) / shoots) * 0.93, a = k * 2.39996 + rand() * 0.5, out = Math.sqrt(1 - up * up);
+    const reach = 0.82 + rand() * 0.26, ca = Math.cos(a), sa = Math.sin(a);
+    const tip = { x: ca * out * wide * reach, z: sa * out * wide * reach, t: Math.max(0.05, up * 0.9 * reach) };
+    if (detail < 2) {
+      const w = 0.0022, row = (v: number) => [-1, 1].map((s) => { const at: V3 = [tip.x * v - sa * w * s, 0, tip.z * v + ca * w * s]; return m.vertex(at, at, [tip.t * v ** 1.3, s, v, 0], dead); });
+      const low = row(0.02), high = row(0.8);
+      m.quad(low[0], low[1], high[0], high[1]);
+    }
+    const leaves = detail === 0 ? 12 : detail === 1 ? 7 : 3, big = detail === 0 ? 1.1 : detail === 1 ? 1.85 : 3.6;
+    for (let l = 0; l < leaves; l++) {
+      const b = a + l * 2.4 + rand(), v = 0.62 + 0.4 * (l / leaves), long = leaf.length * big * (0.7 + rand() * 0.5), half = leaf.width * big * 0.5;
+      const cb = Math.cos(b), sb = Math.sin(b), lift = 0.35 + rand() * 0.7, shade = lerp(felt, light, rand() * 0.7 + (l / leaves) * 0.3);
+      const point = (u: number, across: number) => {
+        const r = Math.cos(lift) * long * u, at: V3 = [tip.x * v + cb * r - sb * half * across, Math.sin(lift) * long * u - u * u * long * 0.25, tip.z * v + sb * r + cb * half * across];
+        return m.vertex(at, at, [tip.t * v, across, 0.3 + u * 0.7, 0], shade);
+      };
+      const root = point(0, 0), end = point(1, 0);
+      if (detail > 0) { m.quad(root, point(0.55, 1), point(0.55, -1), end); continue; }
+      const [a1, b1, a2, b2] = [point(0.28, -0.8), point(0.28, 0.8), point(0.68, -0.86), point(0.68, 0.86)];
+      m.i.push(root, b1, a1); m.quad(a1, b1, a2, b2); m.i.push(a2, b2, end);
+    }
+  }
+}
+
+/** A tussock of dry grass: stiff blades leaning out from one foot. */
+function buildTussock(kind: FlowerKind, seed: number, detail: number): THREE.BufferGeometry {
+  const m = new Mesh(), rand = rng(seed * 4357 + 17), { leaf, petals } = kind;
+  const blades = detail === 0 ? leaf.count : detail === 1 ? 44 : 14, thick = leaf.width * (detail === 0 ? 1 : detail === 1 ? 1.7 : 4.5), rows = detail === 0 ? 4 : detail === 1 ? 2 : 1;
+  for (let k = 0; k < blades; k++) {
+    const a = k * 2.39996 + rand(), ca = Math.cos(a), sa = Math.sin(a), foot = 0.035 * Math.sqrt(rand());
+    const tall = 0.5 + rand() * 0.5, out = leaf.length * (0.25 + rand() * 0.75) * (1.25 - tall * 0.5), turn = rand() * Math.PI, dry = rand();
+    let last: number[] = [];
+    for (let r = 0; r <= rows; r++) {
+      const v = r / rows, reach = foot + out * v * v, half = thick * 0.5 * (r === rows ? 0.12 : 1 - v * 0.45);
+      const row = [-1, 1].map((s) => {
+        const at: V3 = [ca * reach + Math.cos(turn) * half * s, 0, sa * reach + Math.sin(turn) * half * s];
+        return m.vertex(at, at, [tall * (v - 0.22 * v * v * v * (out / leaf.length)), s, v, 0], lerp(lerp(petals.base, [0.36, 0.30, 0.12], dry * 0.4), petals.tip, v * (0.6 + dry * 0.4)));
+      });
+      if (last.length) m.quad(last[0], last[1], row[0], row[1]);
+      last = row;
+    }
+  }
+  return finish(m);
+}
+
 /** The plant from across the meadow: a stalk and a coloured head with its eye. */
 export function buildSpeck(kind: FlowerKind): THREE.BufferGeometry {
   if (kind.form === 'fern') return buildFern(kind, 1, 2);
+  if (kind.form === 'tussock') return buildTussock(kind, 1, 2);
+  if (kind.form === 'bush') {
+    const m = new Mesh(), rand = rng(77);
+    bushLeaves(m, kind, 1, 2);
+    for (let k = 0; k < 7; k++) {
+      const a = k * 2.4, r = 0.3 * Math.sqrt(rand()), x = Math.cos(a) * r, z = Math.sin(a) * r, w = 0.018;
+      const v = (dx: number, dz: number) => { const at: V3 = [x + dx * w, -dz * w * 0.4, z + dz * w]; return m.vertex(at, at, [1 - r * r * 1.2, 0, 0.6, 1], kind.petals.tip); };
+      m.quad(v(-1, 1), v(1, 1), v(-1, -1), v(1, -1));
+    }
+    return finish(m);
+  }
   const m = new Mesh(), { petals, disc } = kind, sides = 6;
   const ring = (reach: (angle: number) => [number, number], part: number, colour: number[]) => Array.from({ length: sides }, (_, k) => {
     const a = (k / sides) * Math.PI * 2;
@@ -93,6 +159,7 @@ export function buildSpeck(kind: FlowerKind): THREE.BufferGeometry {
 /** `fine` is the plant at your feet; the other is the same plant from a few steps away. */
 export function buildFlower(kind: FlowerKind, seed: number, fine: boolean): THREE.BufferGeometry {
   if (kind.form === 'fern') return buildFern(kind, seed, fine ? 0 : 1);
+  if (kind.form === 'tussock') return buildTussock(kind, seed, fine ? 0 : 1);
   const m = new Mesh(), rand = rng(seed * 7919 + 13);
   const { petals, disc, leaf } = kind;
   const heads = kind.heads[0] + Math.round(rand() * (kind.heads[1] - kind.heads[0]));
@@ -208,6 +275,15 @@ export function buildFlower(kind: FlowerKind, seed: number, fine: boolean): THRE
       last = row;
     }
     for (let h = 0; h < heads; h++) { const up = h / (heads - 1), t = 0.6 + 0.4 * up; bell(nod(t), 0, t, (h % 2 ? 0.75 : -0.75) * (1 - up * 0.6) + (rand() - 0.5) * 0.5, 1.12 - up * 0.42, up > 0.85 ? 0.15 : 1); }
+  } else if (kind.form === 'bush') {
+    // Heads on bare stalks, well clear of the leaves.
+    bushLeaves(m, kind, seed, fine ? 0 : 1);
+    for (let h = 0; h < heads; h++) {
+      const a = h * 2.39996 + rand() * 0.8, r = h === 0 ? 0 : 0.34 * Math.sqrt(rand()), x = Math.cos(a) * r, z = Math.sin(a) * r, t = h === 0 ? 1 : 1 - r * r * 1.6 + rand() * 0.06;
+      tube([x * 0.7, 0, z * 0.7], t * 0.6, [x, 0, z], t, 0.0016, 0.001, fine ? 4 : 1, sides);
+      head(x, z, t, 0.95 + rand() * 0.35);
+    }
+    return finish(m);
   } else {
     tube([0, 0, 0], 0, [0, 0, 0], 1, 0.0022, 0.0013, fine ? 8 : 3, sides);
     head(0, 0, 1, 1);

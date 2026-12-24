@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { TreeType } from '@features/terrain/logic/VegetationConfig';
+import { growCactus } from './cactusGrowth';
 import { footRadius, footRings, footTop, type TrunkFootSpec } from './trunkFoot';
 
 /**
@@ -196,6 +197,7 @@ export function growTree(type: TreeType, variant = 0, lod: Lod = 'high', stage?:
   const rr = (a: number, b: number) => a + (b - a) * rand();
   const branches: Branch[] = [];
   const low = lod === 'low';
+  if (type === TreeType.CACTUS && !young) return growCactus(rand, variant, low);
 
   // --- Skeleton ---------------------------------------------------------------
   const tmp = new THREE.Vector3();

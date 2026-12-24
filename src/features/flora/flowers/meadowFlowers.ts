@@ -5,6 +5,8 @@ import { SHADED_HEIGHT, woodShade } from '@features/terrain/logic/woodShade';
 import { BIOME_IDS } from '@features/terrain/logic/farLand';
 import { groundAtlas, type GroundAtlas } from '@features/terrain/logic/groundAtlas';
 import { gustAt, swardHeight } from '@features/terrain/logic/meadowMap';
+import { TerrainService } from '@features/terrain/logic/terrainService';
+import { WATER_LEVEL } from '@/constants';
 import { FLOWERS, FLOWER_IDS, type FlowerId, type FlowerKind } from './flowerKinds';
 import { sownFlowers, type Sown } from './sownFlowers';
 
@@ -56,8 +58,9 @@ function hills(x: number, z: number, size: number, salt: number): number {
 
 /** How thickly a kind stands here, 0..1: broad drifts with ragged edges, and a few strays anywhere. */
 export function drift(kind: number, x: number, z: number): number {
-  const wood = (FLOWERS[FLOWER_IDS[kind]] as FlowerKind).woodland;
+  const { woodland: wood, bare } = FLOWERS[FLOWER_IDS[kind]] as FlowerKind;
   const v = hills(x, z, 27, kind * 3) * 0.62 + hills(x, z, 9, kind * 3 + 1) * 0.38;
+  if (bare) return ease(0.42, 0.72, v) * 0.75 + 0.05; // room between them, nowhere none
   return wood ? ease(0.42, 0.68, v) * 0.6 + 0.03 : ease(0.6, 0.76, v) * 0.9 + 0.006;
 }
 
@@ -86,10 +89,20 @@ export function groundUnder(atlas: GroundAtlas, x: number, z: number) {
   return { y: mix(0), cover: Math.min(g[a + 1], g[b + 1], g[c + 1], g[d + 1]), biome: atlas.biome(a), light: mix(3), slope };
 }
 
-function plant(atlas: GroundAtlas, kind: FlowerId, x: number, z: number, seed: number, age: number): Flower | null {
+/** The land as it was made, before anyone dug in it. */
+type AsMade = (x: number, z: number) => number;
+/** What grows on bare ground is gone where that was dug away or buried by more than this (m): no turf tells of it there. */
+const DISTURBED = 0.6;
+
+/** Dry ground that nobody touched, sand or rock: where desert plants stand. */
+const untouched = (atlas: GroundAtlas, g: { y: number; slope: number }, x: number, z: number, asMade?: AsMade): boolean =>
+  g.slope <= 0.6 && g.y > WATER_LEVEL + 0.7 && !atlas.earth(x, z) && (!asMade || Math.abs(asMade(x, z) - g.y) < DISTURBED);
+
+function plant(atlas: GroundAtlas, asMade: AsMade | undefined, kind: FlowerId, x: number, z: number, seed: number, age: number): Flower | null {
   const g = groundUnder(atlas, x, z);
-  if (!g || g.cover < 0.4 || g.slope > 0.9) return null;
-  const { above, tall }: FlowerKind = FLOWERS[kind];
+  if (!g || g.slope > 0.9) return null;
+  const { above, tall, bare }: FlowerKind = FLOWERS[kind];
+  if (bare ? !untouched(atlas, g, x, z, asMade) : g.cover < 0.4) return null;
   const grass = swardHeight(x, z, g.biome) * (1 - (1 - SHADED_HEIGHT) * woodShade.at(x, z));
   return { x, y: g.y, z, kind, seed, light: g.light, age, tall: tall ? tall[0] + (tall[1] - tall[0]) * seed : grass * 1.12 + above[0] + (above[1] - above[0]) * seed };
 }
@@ -103,7 +116,7 @@ export class MeadowFlowers {
   private seen = -1;
   /** The sown flowers when they were last sorted into squares. */
   private had: readonly Sown[] = [];
-  constructor(private readonly atlas: GroundAtlas = groundAtlas) {}
+  constructor(private readonly atlas: GroundAtlas = groundAtlas, private readonly asMade?: AsMade) {}
 
   /** The flowers of one CELL x CELL square. */
   cell(cx: number, cz: number): readonly Flower[] {
@@ -137,13 +150,13 @@ export class MeadowFlowers {
       let roll = h(2), kind = -1;
       for (let k = 0; k < here.length && kind < 0; k++) if (here[k] > 0) { const p = here[k] * bloom * inShade(FLOWERS[FLOWER_IDS[k]], shade) * drift(k, x, z); if (roll < p) kind = k; else roll -= p; }
       if (kind < 0) continue;
-      const f = plant(this.atlas, FLOWER_IDS[kind], x, z, h(3), 1);
+      const f = plant(this.atlas, this.asMade, FLOWER_IDS[kind], x, z, h(3), 1);
       if (f) list.push(f);
     }
     let growing = false;
     for (const s of this.sown.get(key) ?? []) {
       if (inShade(FLOWERS[s.kind], woodShade.at(s.x, s.z)) < 0.25) continue; // the wood closed over it, or opened
-      const f = plant(this.atlas, s.kind, s.x, s.z, hash01(s.x, 0, s.z, SALT + 3), sownFlowers.age(s));
+      const f = plant(this.atlas, this.asMade, s.kind, s.x, s.z, hash01(s.x, 0, s.z, SALT + 3), sownFlowers.age(s));
       if (f) { list.push(f); growing ||= f.age < 1; }
     }
     if (this.cells.size > 6000) this.cells.clear();
@@ -194,7 +207,7 @@ export class MeadowFlowers {
     const a = rand() * Math.PI * 2, r = 0.3 + rand() * rand() * 3.2, x = f.x + Math.cos(a) * r, z = f.z + Math.sin(a) * r;
     const near = this.near(x, z, 1);
     if (near.length >= SEEDS.crowded || near.some((o) => Math.hypot(o.x - x, o.z - z) < 0.12)) return false;
-    const seedling = plant(this.atlas, f.kind as FlowerId, x, z, 0, 0);
+    const seedling = plant(this.atlas, this.asMade, f.kind as FlowerId, x, z, 0, 0);
     if (!seedling || burntAt(x, seedling.y, z) || inShade(FLOWERS[f.kind as FlowerId], woodShade.at(x, z)) < 0.5) return false;
     sownFlowers.sow({ x: Math.round(x * 100) / 100, z: Math.round(z * 100) / 100, kind: f.kind as FlowerId, born: now });
     return true;
@@ -204,5 +217,5 @@ export class MeadowFlowers {
 /** Not every visit makes a flower, and none where they already stand close (plants within 1 m). */
 export const SEEDS = { chance: 0.3, crowded: 14 };
 
-export const meadowFlowers = new MeadowFlowers();
+export const meadowFlowers = new MeadowFlowers(groundAtlas, (x, z) => TerrainService.getHeightAt(x, z));
 if (typeof window !== 'undefined') (window as unknown as { __flowers?: unknown }).__flowers = { meadow: meadowFlowers, sown: sownFlowers };

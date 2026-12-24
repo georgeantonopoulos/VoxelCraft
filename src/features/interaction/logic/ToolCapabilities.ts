@@ -1,5 +1,6 @@
 import { ItemType, CustomTool } from '@/types';
 import { SAW_EDGE_SLOTS } from '@features/crafting/CraftingData';
+import { isHook } from '@features/rope/rope';
 
 export const getToolCapabilities = (item: ItemType | CustomTool | null | undefined) => {
     if (!item) {
@@ -77,6 +78,7 @@ export const toolDisplayName = (tool: CustomTool | null | undefined): string => 
     const parts = Object.values(tool.attachments);
     const shards = parts.filter(t => t === ItemType.SHARD).length;
     const lumina = (caps.luminaCount ?? 0) > 0;
+    if (isHook(tool)) return lumina ? 'Lumina climbing hook' : 'Climbing hook';
     let base: string;
     if (caps.canSaw && !caps.canDig && !caps.canChop) base = 'saw';
     else if (caps.canDig && caps.canChop) base = 'pick-axe';

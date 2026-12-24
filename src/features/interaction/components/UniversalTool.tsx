@@ -13,7 +13,7 @@ import { STICK_SHADER, ROCK_SHADER, SHARD_SHADER, FLORA_SHADER, CORD_SHADER } fr
 import { cordUniforms, flintUniforms, stoneUniforms, woodUniforms } from '@core/graphics/scans';
 import { getNoiseTexture } from '@core/memory/sharedResources';
 import { ItemType, CustomTool } from '@/types';
-import { STICK_SLOTS } from '../../crafting/CraftingData';
+import { STICK_SLOTS, slotTurn } from '../../crafting/CraftingData';
 import { TorchModel } from './TorchModel';
 import {
     createStickGeometry,
@@ -21,6 +21,7 @@ import {
     createStoneGeometry,
     createShardGeometry,
     createLashingGeometry,
+    createRopeCoilGeometry,
     createLuminaPlantGeometry,
     STONE_MATERIALS,
     SHARD_MATERIALS,
@@ -312,6 +313,19 @@ export const LashingMesh: React.FC<LashingMeshProps> = ({ slotId, attachmentType
     );
 };
 
+/** A rope made up to carry, hanging from its middle. */
+export const RopeCoilMesh: React.FC<{ isThumbnail?: boolean }> = ({ isThumbnail = false }) => {
+    const geometry = useMemo(() => createRopeCoilGeometry(isThumbnail), [isThumbnail]);
+    const uniforms = useMemo(() => cordUniforms(ITEM_COLORS.rope, 62), []);
+    return (
+        <mesh geometry={geometry} castShadow={!isThumbnail} receiveShadow={!isThumbnail}>
+            {isThumbnail ? <meshStandardMaterial color={ITEM_COLORS.rope} roughness={0.9} metalness={0} /> : (
+                <LitMaterial baseMaterial={THREE.MeshStandardMaterial} vertexShader={CORD_SHADER.vertex} fragmentShader={CORD_SHADER.fragment} uniforms={uniforms} metalness={0} />
+            )}
+        </mesh>
+    );
+};
+
 // ============================================================================
 // UNIVERSAL TOOL - Main dispatcher component
 // ============================================================================
@@ -322,9 +336,11 @@ export const PLAIN_AXE: CustomTool = { id: 'plain-axe', baseType: ItemType.STICK
 interface UniversalToolProps {
     item: ItemType | string | CustomTool | null;
     isThumbnail?: boolean;
+    /** Its rope is paid out: only the binding shows. */
+    ropeOut?: boolean;
 }
 
-export const UniversalTool: React.FC<UniversalToolProps> = ({ item, isThumbnail = false }) => {
+export const UniversalTool: React.FC<UniversalToolProps> = ({ item, isThumbnail = false, ropeOut = false }) => {
     const thumbScale = isThumbnail ? 1.2 : 1.0;
 
     // Resolve tool object
@@ -347,6 +363,8 @@ export const UniversalTool: React.FC<UniversalToolProps> = ({ item, isThumbnail 
                 return <StoneMesh isThumbnail={isThumbnail} />;
             case ItemType.SHARD:
                 return <ShardMesh isThumbnail={isThumbnail} />;
+            case ItemType.ROPE:
+                return <group position={[0, 0.135, 0]}><RopeCoilMesh isThumbnail={isThumbnail} /></group>;
             case ItemType.PICKAXE:
                 return <UniversalTool item={PLAIN_PICKAXE} isThumbnail={isThumbnail} />;
             case ItemType.AXE:
@@ -392,7 +410,8 @@ export const UniversalTool: React.FC<UniversalToolProps> = ({ item, isThumbnail 
                 if (!slot) return null;
 
                 return (
-                    <group key={slotId} position={slot.position} rotation={slot.rotation} scale={slot.scale ?? 1}>
+                    <group key={slotId} position={slot.position} rotation={slotTurn(slot, tool.attachments)} scale={slot.scale ?? 1}>
+                        {attachmentType === ItemType.ROPE && !ropeOut && <group position={[0, 0, 0.045]}><RopeCoilMesh isThumbnail={isThumbnail} /></group>}
                         {attachmentType === ItemType.SHARD && <ShardMesh scale={1.2} isThumbnail={isThumbnail} />}
                         {attachmentType === ItemType.STONE && <StoneMesh scale={0.5} isThumbnail={isThumbnail} />}
                         {attachmentType === ItemType.STICK && <StickMesh scale={0.4} height={0.5} isThumbnail={isThumbnail} />}

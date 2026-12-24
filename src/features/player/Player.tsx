@@ -12,6 +12,7 @@ import { strideMultiplier } from '@features/grove/questLine';
 import { makeMover } from './mover';
 import { climbOut } from './climbOut';
 import { Eye, Walker, type Mover } from './walker';
+import { ropes } from '@features/rope/ropes';
 import { hand } from '@features/interaction/logic/pickup';
 import { amongLeaves, paceThroughLeaves } from '@features/flora/logic/foliage';
 import { underLoad } from '@features/interaction/logic/heldLoad';
@@ -344,7 +345,8 @@ export const Player = ({ position = [16, 32, 16], yaw = null }: { position?: [nu
       t.y += lower;
       eye.shift(lower + (next ? EYE_HEIGHT_CROUCHED - EYE_HEIGHT : EYE_HEIGHT - EYE_HEIGHT_CROUCHED)); // the view goes down with the knees
     };
-    if (crouch !== isCrouching.current && !isFlying && !inWater) setCrouched(crouch);
+    const low = crouch && !ropes.climber.hanging;
+    if (low !== isCrouching.current && !isFlying && !inWater) setCrouched(low);
     // Reset crouch when flying or in water
     if ((isFlying || inWater) && isCrouching.current) setCrouched(false);
 
@@ -441,7 +443,14 @@ export const Player = ({ position = [16, 32, 16], yaw = null }: { position?: [nu
     // A stall (a tab left alone) is not walked through in one go.
     const dt = Math.min(delta, 0.1);
     if (spawnSettled) {
-      walker.step(dt, { x: scratchMoveDir.x, z: scratchMoveDir.z, speed: baseSpeed * drag, jump: leap, lift, heft }, mover.current);
+      const walk = { x: scratchMoveDir.x, z: scratchMoveDir.z, speed: baseSpeed * drag, jump: leap, lift, heft };
+      const { climber } = ropes;
+      // A rope in the hands: it takes the weight wherever the ground does not.
+      const wish = climber.line && ropes.around && !isFlying ? climber.wish(dt, walker.at, walker.grounded || inWater, {
+        on: -move.z, side: move.x, leap, sideX: -scratchSide.x, sideZ: -scratchSide.z, aheadX: scratchForward.x, aheadZ: scratchForward.z,
+      }, walk, ropes.around) : walk;
+      walker.step(dt, wish, mover.current);
+      ropes.body.copy(walker.at);
       body.current.setTranslation(walker.at, true);
       eye.shift(walker.stepped);
       if (walker.landed) eye.land(walker.landed, heft);

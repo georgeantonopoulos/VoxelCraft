@@ -21,6 +21,7 @@ import { LuminaPlant } from '@features/flora/components/LuminaFlora';
 import { LuminaTree } from '@features/flora/components/LuminaTree';
 import { gpuEngine } from '@core/gpu/gpu';
 import type { Picture } from '@core/render/picture';
+import { RopeSample } from '@features/rope/RopeLayer';
 import { ItemType } from '@/types';
 
 /**
@@ -66,6 +67,8 @@ const Prototypes: React.FC = React.memo(() => (
     <PostMesh length={1} halfSide={0.12} />
     <RoofBoardMesh length={1} halfWidth={0.12} />
     <DoorMesh height={1.85} halfWidth={0.46} />
+    <RopeSample />
+    <UniversalTool item={ItemType.ROPE} />
     <WorkbenchMesh bark="#5b4a38" />
     {[ItemType.STICK, ItemType.STONE, ItemType.SHARD, ItemType.FLORA].map((t) => <UniversalTool key={t} item={t} />)}
     <TreeLayer data={ONE_OF_EACH_TREE} collidersEnabled={false} chunkKey="warmup" />

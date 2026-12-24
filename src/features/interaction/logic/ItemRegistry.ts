@@ -38,6 +38,12 @@ export const ITEM_REGISTRY: Record<ItemType, ItemMetadata> = {
         stateKey: 'shardCount',
         // Shard currently uses no icon (renders CSS shape)
     },
+    [ItemType.ROPE]: {
+        name: 'Rope',
+        color: '#b59a68',
+        isStackable: true,
+        stateKey: 'ropeCount',
+    },
     [ItemType.PICKAXE]: {
         name: 'Pickaxe',
         color: '#666666',

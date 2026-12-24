@@ -61,6 +61,7 @@ export const InventoryBar: React.FC = React.memo(() => {
     const stickCount = useInventoryStore(state => state.stickCount);
     const stoneCount = useInventoryStore(state => state.stoneCount);
     const shardCount = useInventoryStore(state => state.shardCount);
+    const ropeCount = useInventoryStore(state => state.ropeCount);
 
     const setDraggedItem = useCraftingStore(state => state.setDraggedItem);
     const isCraftingOpen = useCraftingStore(state => state.isOpen);
@@ -75,6 +76,7 @@ export const InventoryBar: React.FC = React.memo(() => {
         if (item === ItemType.STICK) return stickCount;
         if (item === ItemType.STONE) return stoneCount;
         if (item === ItemType.SHARD) return shardCount;
+        if (item === ItemType.ROPE) return ropeCount;
         return 0;
     };
 

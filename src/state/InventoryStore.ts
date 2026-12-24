@@ -17,7 +17,7 @@ export type AnyNonNullInventoryItemId = Exclude<InventoryItemId, null>;
 // 6: sticks (if stickCount > 0)
 // 7: stones (if stoneCount > 0)
 // 8: shards (if shardCount > 0)
-// 9+: Custom Tools
+// 9+: Custom Tools, then rope (if ropeCount > 0)
 const FIXED_SLOT_COUNT = 8;
 const PICKAXE_SLOT_INDEX = 1;
 const AXE_SLOT_INDEX = 2;
@@ -43,6 +43,7 @@ const computeSlots = (state: {
   stickCount: number;
   stoneCount: number;
   shardCount: number;
+  ropeCount: number;
   hasPickaxe: boolean;
   hasAxe: boolean;
   customToolIds: string[];
@@ -57,8 +58,8 @@ const computeSlots = (state: {
   if (state.shardCount > 0) slots[SHARD_SLOT_INDEX] = ItemType.SHARD;
 
   // Keep every documented hotkey stable even while its item is unavailable.
-  // Custom tools always start at slot 9, so gathering cannot silently move them.
-  return [...slots, ...state.customToolIds];
+  // Custom tools always start at slot 9, so gathering cannot silently move them; rope comes after them.
+  return [...slots, ...state.customToolIds, ...(state.ropeCount > 0 ? [ItemType.ROPE] : [])];
 };
 
 const isSlotSelectable = (index: number, item: InventoryItemId | undefined): boolean => {
@@ -86,6 +87,7 @@ interface GameState {
   stickCount: number;
   stoneCount: number;
   shardCount: number;
+  ropeCount: number;
   luminousFloraCount: number;
   hasPickaxe: boolean;
   hasAxe: boolean;
@@ -126,6 +128,7 @@ export interface SavedInventory {
   stickCount: number;
   stoneCount: number;
   shardCount: number;
+  ropeCount: number;
   luminousFloraCount: number;
   hasPickaxe: boolean;
   hasAxe: boolean;
@@ -139,6 +142,7 @@ const EMPTY_INVENTORY: SavedInventory = {
   stickCount: 0,
   stoneCount: 0,
   shardCount: 0,
+  ropeCount: 0,
   luminousFloraCount: 0,
   hasPickaxe: false,
   hasAxe: false,
@@ -152,6 +156,7 @@ export const useInventoryStore = create<GameState>((set, get) => ({
   stickCount: 0,
   stoneCount: 0,
   shardCount: 0,
+  ropeCount: 0,
   luminousFloraCount: 0,
   hasPickaxe: false,
   hasAxe: false,
@@ -166,6 +171,7 @@ export const useInventoryStore = create<GameState>((set, get) => ({
     stickCount: 0,
     stoneCount: 0,
     shardCount: 0,
+    ropeCount: 0,
     hasPickaxe: false,
     hasAxe: false,
     customToolIds: []
@@ -192,16 +198,12 @@ export const useInventoryStore = create<GameState>((set, get) => ({
       stickCount: state.stickCount,
       stoneCount: state.stoneCount,
       shardCount: state.shardCount,
+      ropeCount: state.ropeCount,
     };
 
     (nextCounts as any)[metadata.stateKey] += amt;
 
-    const inventorySlots = computeSlots({
-      ...nextCounts,
-      hasPickaxe: state.hasPickaxe,
-      hasAxe: state.hasAxe,
-      customToolIds: state.customToolIds
-    });
+    const inventorySlots = computeSlots({ ...state, ...nextCounts });
     const selectedSlotIndex = preserveSelectedItem(state.inventorySlots, state.selectedSlotIndex, inventorySlots);
     return { ...nextCounts, inventorySlots, selectedSlotIndex };
   }),
@@ -219,16 +221,12 @@ export const useInventoryStore = create<GameState>((set, get) => ({
       stickCount: state.stickCount,
       stoneCount: state.stoneCount,
       shardCount: state.shardCount,
+      ropeCount: state.ropeCount,
     };
 
     (nextCounts as any)[metadata.stateKey] = Math.max(0, (nextCounts as any)[metadata.stateKey] - amt);
 
-    const inventorySlots = computeSlots({
-      ...nextCounts,
-      hasPickaxe: state.hasPickaxe,
-      hasAxe: state.hasAxe,
-      customToolIds: state.customToolIds
-    });
+    const inventorySlots = computeSlots({ ...state, ...nextCounts });
 
     const selectedSlotIndex = preserveSelectedItem(state.inventorySlots, state.selectedSlotIndex, inventorySlots);
 
@@ -238,16 +236,7 @@ export const useInventoryStore = create<GameState>((set, get) => ({
   addCustomTool: (tool: CustomTool) => set((state) => {
     const customTools = { ...state.customTools, [tool.id]: tool };
     const customToolIds = [...state.customToolIds, tool.id];
-    const inventorySlots = computeSlots({
-      inventoryCount: state.inventoryCount,
-      torchCount: state.torchCount,
-      stickCount: state.stickCount,
-      stoneCount: state.stoneCount,
-      shardCount: state.shardCount,
-      hasPickaxe: state.hasPickaxe,
-      hasAxe: state.hasAxe,
-      customToolIds
-    });
+    const inventorySlots = computeSlots({ ...state, customToolIds });
     const selectedSlotIndex = inventorySlots.findIndex(s => s === tool.id);
     return { customTools, customToolIds, inventorySlots, selectedSlotIndex: selectedSlotIndex !== -1 ? selectedSlotIndex : state.selectedSlotIndex };
   }),
@@ -264,16 +253,7 @@ export const useInventoryStore = create<GameState>((set, get) => ({
   removeCustomTool: (id: string) => set((state) => {
     const { [id]: _, ...customTools } = state.customTools;
     const customToolIds = state.customToolIds.filter(cid => cid !== id);
-    const inventorySlots = computeSlots({
-      inventoryCount: state.inventoryCount,
-      torchCount: state.torchCount,
-      stickCount: state.stickCount,
-      stoneCount: state.stoneCount,
-      shardCount: state.shardCount,
-      hasPickaxe: state.hasPickaxe,
-      hasAxe: state.hasAxe,
-      customToolIds
-    });
+    const inventorySlots = computeSlots({ ...state, customToolIds });
 
     const selectedSlotIndex = preserveSelectedItem(state.inventorySlots, state.selectedSlotIndex, inventorySlots);
 
@@ -290,6 +270,7 @@ export const useInventoryStore = create<GameState>((set, get) => ({
     if (item === ItemType.SHARD) return state.shardCount;
     if (item === ItemType.FLORA) return state.inventoryCount;
     if (item === ItemType.TORCH) return state.torchCount;
+    if (item === ItemType.ROPE) return state.ropeCount;
 
     return 0;
   },
@@ -300,32 +281,14 @@ export const useInventoryStore = create<GameState>((set, get) => ({
   harvestFlora: () => get().addItem(ItemType.FLORA, 1),
 
   setHasPickaxe: (has: boolean) => set((state) => {
-    const inventorySlots = computeSlots({
-      inventoryCount: state.inventoryCount,
-      torchCount: state.torchCount,
-      stickCount: state.stickCount,
-      stoneCount: state.stoneCount,
-      shardCount: state.shardCount,
-      hasPickaxe: has,
-      hasAxe: state.hasAxe,
-      customToolIds: state.customToolIds
-    });
+    const inventorySlots = computeSlots({ ...state, hasPickaxe: has });
     const selectedSlotIndex = preserveSelectedItem(state.inventorySlots, state.selectedSlotIndex, inventorySlots);
     return { hasPickaxe: has, inventorySlots, selectedSlotIndex };
   }),
 
   setHasAxe: (has: boolean) => set((state) => {
     const nextTool = !has && state.currentTool === ItemType.AXE ? ItemType.PICKAXE : state.currentTool;
-    const inventorySlots = computeSlots({
-      inventoryCount: state.inventoryCount,
-      torchCount: state.torchCount,
-      stickCount: state.stickCount,
-      stoneCount: state.stoneCount,
-      shardCount: state.shardCount,
-      hasPickaxe: state.hasPickaxe,
-      hasAxe: has,
-      customToolIds: state.customToolIds
-    });
+    const inventorySlots = computeSlots({ ...state, hasAxe: has });
     const selectedSlotIndex = preserveSelectedItem(state.inventorySlots, state.selectedSlotIndex, inventorySlots);
     return { hasAxe: has, currentTool: nextTool, inventorySlots, selectedSlotIndex };
   }),

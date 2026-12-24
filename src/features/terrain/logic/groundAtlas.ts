@@ -82,6 +82,12 @@ export class GroundAtlas {
     return this.data[o] !== NO_GROUND && Math.floor(this.data[o + 2] / IDS) === repeatOf(x, z) ? o : -1;
   }
 
+  /** Whether the ground here is earth or turf, the drained kind round a hollow too, and not sand or rock. */
+  earth(x: number, z: number): boolean {
+    const cx = Math.floor(x / CHUNK), cz = Math.floor(z / CHUNK), src = this.standing.get(`${cx},${cz}`)?.src;
+    return !!src && src.cover[Math.floor(x) - cx * CHUNK + (Math.floor(z) - cz * CHUNK) * CHUNK] > 0;
+  }
+
   /** Biome of a texel (`at`), and how much life came back to it. */
   biome(o: number): number { return Math.floor(this.data[o + 2]) % IDS; }
   life(o: number): number { return (this.data[o + 2] % 1) / LIFE; }
