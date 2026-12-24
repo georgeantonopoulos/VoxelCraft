@@ -1,3 +1,5 @@
+import { roomFor } from '@features/creatures/body/creatureBody';
+import { SPECIES } from '@features/creatures/body/species';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { readCreature } from '@features/creatures/body/creatureFile';
@@ -11,6 +13,7 @@ const load = (name: string) => {
 const CLIPS: Record<string, string[]> = {
   doe: ['idle', 'look', 'graze', 'run', 'stand', 'walk', 'trot'], stag: ['idle', 'look', 'graze', 'run', 'stand', 'walk', 'trot'],
   hare: ['idle', 'look', 'run', 'hop'], boar: ['stand', 'walk', 'trot', 'run'], butterfly: ['fly', 'open', 'shut'], bird: ['fly', 'glide', 'land', 'stand', 'look', 'peck', 'hop'], fish: ['swim'],
+  fox: ['stand', 'walk', 'trot', 'run'], rootling: ['stand', 'walk', 'trot', 'run'],
 };
 
 describe('creature bodies', () => {
@@ -32,6 +35,26 @@ describe('creature bodies', () => {
       }
     });
   }
+
+  it('no animal moves a bone or plays a clip it does not have', () => {
+    for (const [name, species] of Object.entries(SPECIES)) {
+      const file = load(name.replace(/^butterfly.*/, 'butterfly')), pose = new Pose(file), bones = new Set(file.bones.map((b) => b.name));
+      const turn = pose.turn.bind(pose), play = pose.play.bind(pose);
+      let turned = 0;
+      pose.turn = (bone, ...rest) => { turned++; expect(bones.has(bone), `${name}: bone ${bone}`).toBe(true); turn(bone, ...rest); };
+      pose.play = (clip, ...rest) => { expect(file.clips[clip], `${name}: clip ${clip}`).toBeDefined(); play(clip, ...rest); };
+      const agent = makeAgent(0, 0, 0, 0, () => 0.4);
+      for (const state of ['graze', 'alert', 'flee', 'drink', 'rest', 'stalk', 'hunt', 'pounce', 'wait', 'lead', 'arrive', 'burrow', 'fly', 'ground', 'swim']) for (const speed of [0, 0.5, 2, 4, 9]) for (let i = 0; i < 4; i++) {
+        species.move(pose, { agent, state, dt: 1 / 30, time: i * 1.7, speed, watch: { distance: 6, angle: 0.4, up: 0.2 } });
+      }
+      expect(pose.now.every(Number.isFinite), name).toBe(true);
+      if (name === 'fox' || name === 'rootling') expect(turned).toBeGreaterThan(0);
+    }
+  });
+
+  it('the nearest animal always has room for its whole coat', () => {
+    for (const { capacity } of Object.values(SPECIES)) expect(roomFor(capacity)).toBeGreaterThanOrEqual(capacity + 22);
+  });
 
   it('at rest every bone leaves the skin where it was drawn', () => {
     const file = load('doe'), pose = new Pose(file), out = new Float32Array(file.bones.length * 12);

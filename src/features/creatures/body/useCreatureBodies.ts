@@ -54,6 +54,7 @@ export const useCreatureBodies = () => {
       s.rise += (rise - s.rise) * k;
       s.lean += (lean - s.lean) * k;
       s.y += (y - s.y) * Math.min(1, k * 2);
+      if (s.y < y - 0.02) s.y = y - 0.02; // running uphill, never into the ground
       return s;
     };
 

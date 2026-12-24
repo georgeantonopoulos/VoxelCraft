@@ -22,6 +22,8 @@ export interface CreatureLook {
 }
 
 const LAYERS = [{ within: 4, count: 22 }, { within: 8, count: 14 }, { within: 16, count: 8 }, { within: 30, count: 4 }];
+/** Room for the skins, and always a whole coat for the nearest two. */
+export const roomFor = (capacity: number): number => Math.max(capacity * 9, capacity + Math.min(capacity, 2) * LAYERS[0].count);
 const layersAt = (distance: number): number => LAYERS.find((l) => distance < l.within)?.count ?? 0;
 
 const VERTEX = /* glsl */ `
@@ -156,7 +158,7 @@ export class CreatureBody {
     plain('aSkin', 'skin'); plain('aCoat', 'coat'); plain('aJoint', 'joint', true); plain('aWeight', 'weight', true);
     g.setIndex(new THREE.BufferAttribute(arrays.index.data as Uint16Array, 1));
     const coat = !look.cutout;
-    this.ones = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 4 * (coat ? 9 : 1)), 4).setUsage(THREE.DynamicDrawUsage) as THREE.InstancedBufferAttribute;
+    this.ones = new THREE.InstancedBufferAttribute(new Float32Array(4 * (coat ? roomFor(capacity) : capacity)), 4).setUsage(THREE.DynamicDrawUsage) as THREE.InstancedBufferAttribute;
     g.setAttribute('aOne', this.ones);
     g.instanceCount = 0;
 

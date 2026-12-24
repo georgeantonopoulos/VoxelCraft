@@ -324,6 +324,7 @@ export function updateDeer(g: Group, dt: number, player: PlayerInfo, world: Wild
     g.timer = 6 + Math.hypot(to.x - cx, to.z - cz) / T.walk * 1.4;
   } else if (g.state === 'walk' && (g.timer <= 0 || Math.hypot(g.tx - cx, g.tz - cz) < 3)) {
     const there = g.timer > 0;
+    if (!there && needs.aim === 'drink') needs.search = undefined; // no way through to that bank: look again
     g.state = there && needs.aim === 'drink' ? 'drink' : there && needs.aim === 'shelter' ? 'rest' : 'graze';
     g.timer = g.state === 'drink' ? 14 + rand() * 10 : 10 + rand() * 18;
   } else if ((g.state === 'drink' || g.state === 'rest') && g.timer <= 0) {

@@ -32,7 +32,7 @@ import { groundAtlas } from '@features/terrain/logic/groundAtlas';
  * player there (reward: essence via the `creaturesGuided` stat).
  *
  * Rendering: animals have skinned bodies and coats (`../body/`); the rootling is
- * still a small instanced mesh animated in its vertex shader (wildlifeMeshes.ts).
+ * drawn the same way.
  */
 
 const SPAWN_MIN = 35, SPAWN_MAX = 80, DESPAWN = 130;
