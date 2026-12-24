@@ -71,8 +71,8 @@ export const FieldNotes: React.FC<{ seed: number; worldType: string }> = ({ seed
     for (const f of meadowFlowers.near(eye.x + dir.x * 1.2, eye.z + dir.z * 1.2, 1.6)) {
       if (f.age < 0.9 || journal.met(f.kind)) continue;
       const at = f.kind === 'fern' ? { x: f.x, y: f.y + 0.3, z: f.z } : headOf(f, sharedUniforms.uTime.value, sharedUniforms.uRain.value);
-      if (!inView(eye, dir, at, reach, 0.95) || !meadowFlowers.stands(f)) continue;
-      if (steady(f.kind)) meet(f.kind, PAGES[f.kind].name, true);
+      if (!inView(eye, dir, at, reach, 0.98) || !meadowFlowers.stands(f)) continue;
+      if (steady(f.kind)) { meet(f.kind, PAGES[f.kind].name, true); wait.current = 3; } // time to read the line
       return;
     }
     looks.current.n = 0;
