@@ -28,15 +28,18 @@ const got = (at: THREE.Vector3, kind: 'leaf' | 'wood'): void => {
   if (mats.fibre + 1 === ROPE.fibre) tellOfRope('twist', `Enough for a rope. Take a stick in hand and ${byTouch() ? 'tap Craft' : 'press C'} to twist it`);
 };
 
-/** Long grass that can still be cut stands here. */
-export const longGrass = (x: number, z: number): boolean => {
+/** How far (m) from the ground's height a blow still meets the grass on it: below that it lands in a cave under the meadow. */
+const NEAR_GROUND = 1.5;
+
+/** Long grass that can still be cut stands here; `y` is where the ground is met. */
+export const longGrass = (x: number, y: number, z: number): boolean => {
   const o = groundAtlas.at(x, z);
-  return o >= 0 && groundAtlas.data[o + 1] > LONG && swardWear.at(x, z).eaten < SHORT;
+  return o >= 0 && Math.abs(groundAtlas.data[o] - y) < NEAR_GROUND && groundAtlas.data[o + 1] > LONG && swardWear.at(x, z).eaten < SHORT;
 };
 
 /** The flint comes down on the ground here. */
 export const cutGrass = (at: THREE.Vector3): boolean => {
-  if (!longGrass(at.x, at.z)) return false;
+  if (!longGrass(at.x, at.y, at.z)) return false;
   swardWear.graze(at.x, at.z, 0.4, 0.85);
   got(at.clone().add(new THREE.Vector3(0, 0.15, 0)), 'leaf');
   return true;

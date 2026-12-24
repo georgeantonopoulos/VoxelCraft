@@ -9,7 +9,6 @@ import { ITEM_COLORS } from '@core/items/ItemGeometry';
 import { MaterialType, ItemType } from '@/types';
 import { CHUNK_SIZE_XZ } from '@/constants';
 import { standsSolid } from '@core/physics/staticBodies';
-import { playerState } from '@core/player/PlayerState';
 import { useInventoryStore } from '@/state/InventoryStore';
 import { useLogStore } from '@/state/LogStore';
 import { useCommandStore } from '@/state/CommandStore';
@@ -190,7 +189,7 @@ export const RopeLayer: React.FC<{ seed: number; worldType: string }> = ({ seed,
     if ((wait.current += delta) < 1.5) return;
     wait.current = 0;
     const inv = useInventoryStore.getState(), item = inv.inventorySlots[inv.selectedSlotIndex];
-    if (item === ItemType.SHARD && longGrass(playerState.x, playerState.z)) tellOfRope('fibre', `A flint cuts long grass and bark: ${ROPE.fibre} handfuls twist into a rope`);
+    if (item === ItemType.SHARD && longGrass(ropes.body.x, ropes.body.y - 0.95, ropes.body.z)) tellOfRope('fibre', `A flint cuts long grass and bark: ${ROPE.fibre} handfuls twist into a rope`);
     else if (item && isHook(inv.customTools[item])) tellOfRope('throw', `${byTouch() ? 'Throw' : 'Right click'} sends the hook up. Aim just over the edge you want to climb`);
   });
 
