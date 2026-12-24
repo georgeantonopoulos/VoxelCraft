@@ -90,6 +90,7 @@ export const SettingsMenu: React.FC<SettingsMenuProps> = ({ onRestartWorld }) =>
   const setResolutionScale = useSettingsStore(s => s.setResolutionScale);
   const qualityPreset = useSettingsStore(s => s.qualityPreset);
   const setQualityPreset = useSettingsStore(s => s.setQualityPreset);
+  const qualityBy = useSettingsStore(s => s.qualityBy);
   const viewDistance = useSettingsStore(s => s.viewDistance);
   const setViewDistance = useSettingsStore(s => s.setViewDistance);
 
@@ -170,6 +171,7 @@ export const SettingsMenu: React.FC<SettingsMenuProps> = ({ onRestartWorld }) =>
 
         <Section title="Picture">
           <Choice label="Quality" options={PRESETS} value={qualityPreset} onChange={setQualityPreset} />
+          {qualityBy === 'game' && <p className="paper-note">Chosen for this computer on the first start. Pick another and it stays as you set it.</p>}
           <Slider label="Sharpness" value={resolutionScale} min={0.5} max={2} step={0.25} display={`${resolutionScale}×`} onChange={setResolutionScale} />
           <Slider label="View distance" value={viewDistance} min={0.5} max={1.5} step={0.05} display={viewDistance < 0.8 ? 'near' : viewDistance > 1.2 ? 'far' : 'medium'} onChange={setViewDistance} />
           <div className="paper-ticks">
