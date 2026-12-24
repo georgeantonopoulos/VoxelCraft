@@ -193,9 +193,11 @@ export const FloraPlacer: React.FC = () => {
                     const id = Math.random().toString(36).substr(2, 9);
 
                     if (wantsTorch) {
-                        // Torch base sits on the surface; torch axis points away from the surface.
+                        // Its foot sits on the surface and it points away from it; on a wall it leans up.
+                        const axis = worldNormal.clone();
+                        if (Math.abs(axis.y) < 0.6) axis.add(new Vector3(0, 1, 0)).normalize();
                         const pos = terrainHit.point.clone().add(worldNormal.clone().multiplyScalar(0.02));
-                        const rotation = new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), worldNormal);
+                        const rotation = new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), axis);
 
                         addEntity({
                             id,

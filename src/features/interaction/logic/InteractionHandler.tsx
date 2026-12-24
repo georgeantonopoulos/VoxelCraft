@@ -290,7 +290,7 @@ export const InteractionHandler: React.FC<InteractionHandlerProps> = () => {
                 // FIX: Only proceed with fire logic if there are enough sticks nearby
                 // If not enough sticks, fall through to normal SMASH behavior
                 const kindlingId = `kindling-${targetItem.id}`;
-                if (nearbySticks.length > 0 && terrainRuntime.depthOfEye(livePosition.x, livePosition.y + 0.4, livePosition.z) > 0) {
+                if (nearbySticks.length > 0 && terrainRuntime.depthOfEye(livePosition.x, livePosition.y + 0.2, livePosition.z) > 0) {
                   swing();
                   window.dispatchEvent(new CustomEvent('vc-hud-note', { detail: { text: 'Nothing burns in the water. Lay the stone and sticks on dry ground' } }));
                   return;
