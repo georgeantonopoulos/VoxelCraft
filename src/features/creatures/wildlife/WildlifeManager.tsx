@@ -1,3 +1,4 @@
+import { FLOWERS } from '@features/flora/flowers/flowerKinds';
 import { headOf, meadowFlowers } from '@features/flora/flowers/meadowFlowers';
 import React, { useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
@@ -320,7 +321,7 @@ export const WildlifeManager: React.FC<{ enabled: boolean }> = ({ enabled }) => 
         const ang = rand() * Math.PI * 2, r = nearest + rand() * (furthest - nearest);
         const x = player.x + Math.cos(ang) * r, z = player.z + Math.sin(ang) * r;
         if (rand() > world.habitat(kind, x, z)) continue;
-        if (kind === 'butterfly' && rand() > 0.15 && meadowFlowers.near(x, z, 5).length < 4) continue; // they go where the flowers are
+        if (kind === 'butterfly' && rand() > 0.15 && meadowFlowers.near(x, z, 5).filter((f) => FLOWERS[f.kind].heads[1] > 0).length < 4) continue; // they go where the flowers are
         const n = k.together[0] + Math.floor(rand() * (k.together[1] - k.together[0] + 1));
         if (members(kind) + n > k.most) continue;
         const g: Group = { kind, state: k.begins, timer: 2 + rand() * 6, tx: x, ty: world.groundAt(x, z) + 15, tz: z, members: [] };

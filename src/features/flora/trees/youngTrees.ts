@@ -120,8 +120,8 @@ export class YoungTrees {
 
   get all(): readonly YoungTree[] { return this.kept.all; }
 
-  /** Those still growing up, or grown but not yet among the trees of their chunk. */
-  private young(now: number): YoungTree[] { return this.kept.all.filter((t) => !t.felled && (growth(t, now) < 1 || !this.world.trees(t.x, t.z, 0.1).length)); }
+  /** Those not yet grown. A grown one is a tree, also before its chunk has it: nothing here may take it away. */
+  private young(now: number): YoungTree[] { return this.kept.all.filter((t) => !t.felled && growth(t, now) < 1); }
 
   /** Dry ground a tree can stand on. Pines root in thin soil, the rest want ground that carries grass. */
   private holds(type: TreeType, g: { y: number; cover: number; slope: number }): boolean {
@@ -153,9 +153,9 @@ export class YoungTrees {
   }
 
   /** A tree has come down: if it was one of these its stump is remembered, and its crown throws seed. */
-  felled(type: number, x: number, z: number, rand: () => number = Math.random, now = Date.now()): void {
+  felled(type: number, x: number, z: number, rand: () => number = Math.random, now = Date.now(), size?: number): void {
     const mine = this.kept.all.find((t) => !t.felled && Math.hypot(t.x - x, t.z - z) < 0.1);
-    if (mine) this.kept.set(this.kept.all.map((t) => (t === mine ? { ...t, felled: treeSize(t, now) || YOUNG.first } : t)));
+    if (mine) this.kept.set(this.kept.all.map((t) => (t === mine ? { ...t, felled: size ?? (treeSize(t, now) || YOUNG.first) } : t)));
     let took = 0;
     for (let i = 0; i < 8 && took < 2; i++) {
       const a = rand() * Math.PI * 2, r = 3 + rand() * 6;

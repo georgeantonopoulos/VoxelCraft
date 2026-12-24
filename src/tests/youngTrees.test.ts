@@ -70,7 +70,7 @@ describe('young trees', () => {
   });
 
   it('make way for what the player builds, but a grown tree stays', () => {
-    const w = new YoungTrees(open({ built: () => true, trees: (x) => (x === 9 ? [0] : []) }));
+    const w = new YoungTrees(open({ built: () => true })); // its chunk has only just come in and does not know it yet
     w.kept.set([tree(), tree({ x: 9, born: NOW - 300 * MIN })]);
     w.tend(NOW);
     expect(w.all.map((t) => t.x)).toEqual([9]);

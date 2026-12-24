@@ -65,11 +65,13 @@ export const YoungTreeField: React.FC<{ seed: number; worldType: string; showChu
 
   /** Grown ones join the trees of their chunk: from then on they are felled, sat in and stood under like any other. */
   const hand = (x: number, z: number, now: number) => {
+    const waiting = new Set<string>();
     const byChunk = new Map<string, { trees: number[][]; stumps: number[] }>();
     for (const t of youngTrees.all) {
       const size = t.felled ?? treeSize(t, now), far = Math.hypot(t.x - x, t.z - z);
-      if (size === 0 || t.gen !== GEN_VERSION) continue;
+      if (size === 0) continue;
       const cx = Math.floor(t.x / CHUNK_SIZE_XZ), cz = Math.floor(t.z / CHUNK_SIZE_XZ), key = `${cx},${cz}`;
+      if (t.gen !== GEN_VERSION) { if (fresh.current.has(key)) waiting.add(key); continue; } // its new ground is not known yet
       const there = byChunk.get(key) ?? { trees: [], stumps: [] };
       byChunk.set(key, there);
       const row = [t.x - cx * CHUNK_SIZE_XZ, t.y - SUNK, t.z - cz * CHUNK_SIZE_XZ, t.type, Math.round(size / STEP) * STEP];
@@ -95,7 +97,7 @@ export const YoungTreeField: React.FC<{ seed: number; worldType: string; showChu
       if (!changed && felledStumps === chunk.felledStumps) continue;
       showChunk(key, { ...chunk, felledStumps, visualVersion: chunk.visualVersion + 1, ...(changed ? { treePositions: new Float32Array(list), treeInstanceBatches: undefined } : {}) });
     }
-    fresh.current.clear();
+    fresh.current = waiting;
     // Until the land has come in around the player, all of it is new.
     if (byChunk.size === 0 || chunkDataManager.getChunk(`${Math.floor(x / CHUNK_SIZE_XZ)},${Math.floor(z / CHUNK_SIZE_XZ)}`)) arrived.current = false;
   };

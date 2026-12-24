@@ -6,6 +6,8 @@ import { FLOWERS, FLOWER_IDS, type FlowerKind } from '@features/flora/flowers/fl
 import { buildFlower } from '@features/flora/flowers/flowerShapes';
 import { headOf, inShade, MeadowFlowers } from '@features/flora/flowers/meadowFlowers';
 import { SOWN, sownFlowers } from '@features/flora/flowers/sownFlowers';
+import { woodShade } from '@features/terrain/logic/woodShade';
+import { TreeType } from '@features/terrain/logic/VegetationConfig';
 import { BIOME_IDS } from '@features/terrain/logic/farLand';
 import { makeAgent, updateButterflies, type Group, type WildlifeWorld } from '@features/creatures/wildlife/wildlifeSim';
 import { mulberry32 } from './random';
@@ -129,6 +131,23 @@ describe('meadow flowers', () => {
       expect(inShade(kind, 1), id).toBeCloseTo(kind.woodland ? 1 : 0.03);
     }
     expect(land().meadow.setSeed({ x: 0, z: 0, kind: 'fern' }, () => 0)).toBe(false);
+  });
+
+  it('follow the trees: a wood brings its own flowers, and they do not walk out of it', () => {
+    const { meadow } = land(), kinds = () => { const f = meadow.near(0, 0, 14); return { all: f.length, wood: f.filter((o) => (FLOWERS[o.kind] as FlowerKind).woodland).length }; };
+    const trees = Array.from({ length: 25 }, (_, i) => [(i % 5) * 6.4 + 3.2, 0, Math.floor(i / 5) * 6.4 + 3.2, TreeType.OAK, 1]).flat();
+    const shade = (list: number[]) => { for (let i = 0; i < 400; i++) woodShade.update(0, 0, 0, () => list); };
+    const seeds = (kind: string) => { const r = mulberry32(2); let n = 0; for (let i = 0; i < 100; i++) if (meadow.setSeed({ x: i % 10, z: Math.floor(i / 10), kind }, () => r() * 0.3)) n++; sownFlowers.load(null); return n; };
+    try {
+      expect(kinds().wood).toBe(0);
+      expect(seeds('bluebell')).toBe(0);
+      shade(trees);
+      const now = kinds();
+      expect(now.wood).toBeGreaterThan(now.all * 0.8);
+      expect(seeds('bluebell')).toBeGreaterThan(5); expect(seeds('daisy')).toBe(0);
+      shade([]);
+      expect(kinds().wood).toBe(0);
+    } finally { woodShade.clear(); }
   });
 
   it('butterflies feed on them, and pollinated ones set seed that grows', () => {

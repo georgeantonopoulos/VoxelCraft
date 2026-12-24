@@ -15,6 +15,7 @@ import { GrassField } from './GrassField';
 import { FlowerField } from '@features/flora/flowers/FlowerField';
 import { SwardWearDirector } from './SwardWearDirector';
 import { YoungTreeField } from './YoungTreeField';
+import { woodShade } from '../logic/woodShade';
 import { youngTrees } from '@features/flora/trees/youngTrees';
 import { emitGroveEvent } from '@features/grove/groveEvents';
 import { RootHollow } from '@features/flora/components/RootHollow';
@@ -492,7 +493,8 @@ export const VoxelTerrain: React.FC<VoxelTerrainProps> = React.memo(({
     }, FALLING_TREE_LIFETIME_MS);
     fallingTreeTimers.current.add(timer);
     emitGroveEvent({ type: 'tree-felled' });
-    youngTrees.felled(tree.type, tree.position.x, tree.position.z);
+    youngTrees.felled(tree.type, tree.position.x, tree.position.z, undefined, undefined, tree.scale);
+    woodShade.witness(tree.position.x, tree.position.z);
   }, []);
 
   /** Puts a changed copy of a chunk in the place of the one shown. */

@@ -30,6 +30,7 @@ describe('shade of the wood', () => {
     const s = new WoodShade(), tree = land({ '0,0': [16, 0, 16, TreeType.OAK, 1] });
     run(s, tree);
     const before = s.at(16, 16), stamp = s.stamp(16, 16, 17, 17), open = land({ '0,0': [] });
+    s.witness(16, 16);
     run(s, open, 200, 0);
     expect(s.at(16, 16)).toBeCloseTo(before, 1);
     run(s, open, SHADE.follow / 2, 1);
@@ -45,6 +46,15 @@ describe('shade of the wood', () => {
     expect(s.at(31, 16)).toBe(0);
     run(s, land(trees));
     expect(s.at(31, 16)).toBeGreaterThan(0.75);
+  });
+
+  it('trees added or taken away while the land comes in are right at once', () => {
+    const s = new WoodShade();
+    run(s, land({}));
+    run(s, land({ '0,0': [16, 0, 16, TreeType.OAK, 1] }), 200);
+    expect(s.at(16, 16)).toBeGreaterThan(0.85);
+    run(s, land({}), 200);
+    expect(s.at(16, 16)).toBe(0);
   });
 
   it('land taken over by a place 256 m away carries nothing across', () => {

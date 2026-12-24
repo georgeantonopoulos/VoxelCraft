@@ -139,6 +139,7 @@ export class MeadowFlowers {
     }
     let growing = false;
     for (const s of this.sown.get(key) ?? []) {
+      if (inShade(FLOWERS[s.kind], woodShade.at(s.x, s.z)) < 0.25) continue; // the wood closed over it, or opened
       const f = plant(this.atlas, s.kind, s.x, s.z, hash01(s.x, 0, s.z, SALT + 3), sownFlowers.age(s));
       if (f) { list.push(f); growing ||= f.age < 1; }
     }
@@ -191,7 +192,7 @@ export class MeadowFlowers {
     const near = this.near(x, z, 1);
     if (near.length >= SEEDS.crowded || near.some((o) => Math.hypot(o.x - x, o.z - z) < 0.12)) return false;
     const seedling = plant(this.atlas, f.kind as FlowerId, x, z, 0, 0);
-    if (!seedling || burntAt(x, seedling.y, z)) return false;
+    if (!seedling || burntAt(x, seedling.y, z) || inShade(FLOWERS[f.kind as FlowerId], woodShade.at(x, z)) < 0.5) return false;
     sownFlowers.sow({ x: Math.round(x * 100) / 100, z: Math.round(z * 100) / 100, kind: f.kind as FlowerId, born: now });
     return true;
   }

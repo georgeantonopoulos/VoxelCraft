@@ -8,8 +8,9 @@ import { TreeType } from './VegetationConfig';
  * number is how near a trunk is, for the moss at its foot.
  *
  * A map of 256 m that wraps, a metre a texel, worked out from the trees of each
- * chunk and its neighbours. When a tree falls or grows up the light changes over
- * a few minutes, and what grows there with it.
+ * chunk and its neighbours. When a tree falls before the player's eyes (`witness`)
+ * the light changes over a few minutes, and what grows there with it; whatever
+ * else changes is land still coming in, and is right at once.
  */
 export const SHADE = {
   /** Seconds the ground takes to follow a change in the wood above it. */
@@ -41,6 +42,9 @@ export class WoodShade {
   private readonly changed = new Uint32Array(SLOTS * SLOTS);
   private since = 0;
   private turn = 0;
+  /** Chunks whose next change is watched happening, and until when (seconds of `clock`). */
+  private readonly watched = new Map<string, number>();
+  private clock = 0;
   /** Grows whenever the shade of some piece changed enough for plants to mind. */
   version = 0;
 
@@ -64,6 +68,11 @@ export class WoodShade {
     return (o(0, 0) * (1 - fu) + o(1, 0) * fu) * (1 - fv) + (o(0, 1) * (1 - fu) + o(1, 1) * fu) * fv;
   }
 
+  /** A tree has just come down here. */
+  witness(x: number, z: number): void {
+    for (let cz = Math.floor((z - REACH) / CHUNK); cz <= Math.floor((z + REACH) / CHUNK); cz++) for (let cx = Math.floor((x - REACH) / CHUNK); cx <= Math.floor((x + REACH) / CHUNK); cx++) this.watched.set(`${cx},${cz}`, this.clock + 10);
+  }
+
   /** Once a frame: looks at one piece of the land around the player, and lets the light follow the trees. */
   update(x: number, z: number, dt: number, trees: TreesOf): void {
     const pcx = Math.floor(x / CHUNK), pcz = Math.floor(z / CHUNK), half = SLOTS / 2;
@@ -72,14 +81,14 @@ export class WoodShade {
       this.turn = (this.turn + 1) % (SLOTS * SLOTS);
       if (this.look(pcx - half + (this.turn % SLOTS), pcz - half + Math.floor(this.turn / SLOTS), trees)) break;
     }
-    this.since += dt;
+    this.since += dt; this.clock += dt;
     if (this.since < 1) return;
     for (const [i, slot] of this.slots) if (slot.moving) this.move(i, slot, this.since / SHADE.follow);
     this.since = 0;
   }
 
   clear(): void {
-    this.slots.clear(); this.aim.fill(0); this.now.fill(0); this.bytes.fill(0);
+    this.slots.clear(); this.watched.clear(); this.aim.fill(0); this.now.fill(0); this.bytes.fill(0);
     this.changed.fill(++this.version); this.texture.needsUpdate = true;
   }
 
@@ -92,8 +101,8 @@ export class WoodShade {
     const from: Slot['from'] = [];
     for (let j = -1; j <= 1; j++) for (let k = -1; k <= 1; k++) from.push(trees(cx + k, cz + j));
     if (was?.key === key && from.every((t, n) => t === was.from[n])) return false;
-    // Neighbours still on their way in complete the picture; only a change to trees that were known is watched happening.
-    const slow = was?.key === key && from.every((t, n) => was.from[n] || !t);
+    const slow = was?.key === key && (was.moving || (this.watched.get(key) ?? -1) >= this.clock);
+    this.watched.delete(key);
     this.work(cx, cz, from);
     const slot: Slot = { key, from, moving: slow, shown: 0 };
     this.slots.set(i, slot);
