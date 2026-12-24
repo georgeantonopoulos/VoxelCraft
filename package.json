@@ -13,24 +13,21 @@
     "scene": "node scripts/scene.mjs"
   },
   "dependencies": {
-    "@react-three/drei": "^10.7.7",
-    "@react-three/fiber": "^9.4.0",
-    "@react-three/postprocessing": "^3.0.4",
+    "@react-three/drei": "^10.7.9",
+    "@react-three/fiber": "^9.8.2",
     "@react-three/rapier": "^2.2.0",
     "dexie": "^4.2.1",
     "fast-simplex-noise": "^4.0.0",
     "leva": "^0.10.1",
-    "n8ao": "^1.10.1",
-    "postprocessing": "^6.38.1",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
-    "three": "^0.181.2",
-    "three-custom-shader-material": "^6.4.0",
+    "three": "^0.187.0",
     "zustand": "^5.0.3"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4.1.18",
     "@types/node": "^22.14.0",
+    "@types/three": "^0.187.0",
     "@vitejs/plugin-react": "^5.0.0",
     "autoprefixer": "^10.4.22",
     "playwright-core": "^1.63.0",

@@ -10,10 +10,11 @@ export const DebugHandles: React.FC = () => {
   const scene = useThree((s) => s.scene);
   const camera = useThree((s) => s.camera);
   const gl = useThree((s) => s.gl);
+  const clock = useThree((s) => s.clock);
   useEffect(() => {
     const w = window as unknown as { __three?: unknown };
-    w.__three = { scene, camera, gl, THREE };
+    w.__three = { scene, camera, gl, THREE, clock };
     return () => { delete w.__three; };
-  }, [scene, camera, gl]);
+  }, [scene, camera, gl, clock]);
   return null;
 };

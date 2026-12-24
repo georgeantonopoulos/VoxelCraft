@@ -9,6 +9,8 @@ import * as THREE from 'three';
  */
 export const sharedUniforms = {
     uTime: { value: 0 },
+    /** uTime of the frame before: where things in the wind were (csm_PositionLast). */
+    uTimeLast: { value: 0 },
     uSunDir: { value: new THREE.Vector3(0, 1, 0) },
     uSunDirection: { value: new THREE.Vector3(0, 1, 0) }, // Unified name
     uFogColor: { value: new THREE.Color('#87CEEB') },
@@ -54,14 +56,16 @@ export const sharedUniforms = {
     // Sky dome gradient (SkyDomeRefLink), so water can reflect the real sky.
     uSkyTop: { value: new THREE.Color('#87CEEB') },
     uSkyBottom: { value: new THREE.Color('#bcd4de') },
+    /** Light of the sun (or moon) on a surface facing it, clouds included (AtmosphereManager). */
+    uKeyLight: { value: new THREE.Color(1, 1, 1) },
     // Last tree struck (TreeLayer shudders the tree whose base is here).
     uTreeHitPos: { value: new THREE.Vector3(0, -9999, 0) },
     uTreeHitTime: { value: -100 },
+    // The player's body among the leaves (BrushDirector): its middle, and w how much it stirs them; and a frame ago.
+    uBrush: { value: new THREE.Vector4(0, -9999, 0, 0) },
+    uBrushLast: { value: new THREE.Vector4(0, -9999, 0, 0) },
     uPlayerGlow: { value: 0.0 },
     uPlayerGlowColor: { value: new THREE.Color('#d8e6cf') },
-
-    // NOTE: Humidity spreading now uses vertex attributes (aBaseHumidity, aTreeHumidityBoost)
-    // computed during mesh generation. No runtime uniforms needed - it's baked into vertices!
 };
 
 export interface SharedUniformUpdateParams {
@@ -94,13 +98,13 @@ export interface SharedUniformUpdateParams {
     giIntensity?: number;
     // Color grading
     terrainSaturation?: number;
-    // NOTE: Humidity spreading now uses vertex attributes - no uniform params needed
 }
 
 /**
  * Update these uniforms once per frame from a central location (e.g. VoxelTerrain.tsx)
  */
 export const updateSharedUniforms = (state: { clock: THREE.Clock }, params?: SharedUniformUpdateParams) => {
+    sharedUniforms.uTimeLast.value = sharedUniforms.uTime.value;
     sharedUniforms.uTime.value = state.clock.getElapsedTime();
     if (!params) return;
 
@@ -141,7 +145,6 @@ export const updateSharedUniforms = (state: { clock: THREE.Clock }, params?: Sha
     // Color grading
     if (params.terrainSaturation !== undefined) sharedUniforms.uTerrainSaturation.value = params.terrainSaturation;
 
-    // NOTE: Humidity spreading now uses vertex attributes - no uniform updates needed
 };
 
 /**

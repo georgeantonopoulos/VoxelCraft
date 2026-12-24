@@ -1,7 +1,7 @@
 import React, { useLayoutEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
-import { getHollowStumpGeometry } from '@features/flora/trees/hollowStump';
-import { getHollowBarkMaterial } from '@features/terrain/components/TreeLayer';
+import { getHollowStumpGeometry, hollowPose } from '@features/flora/trees/hollowStump';
+import { getHollowBarkMaterial } from '@features/flora/trees/treeMaterials';
 
 interface StumpLayerProps {
     positions: Float32Array; // Stride 6: x, y, z, nx, ny, nz
@@ -40,17 +40,12 @@ export const StumpLayer = React.memo(({ positions }: StumpLayerProps) => {
         const meshes = [barkRef.current, innerRef.current, floorRef.current];
         if (meshes.some((m) => !m) || count === 0) return;
         const dummy = new THREE.Object3D();
-        const up = new THREE.Vector3(0, 1, 0);
         for (let i = 0; i < count; i++) {
             const x = positions[i * 6], y = positions[i * 6 + 1], z = positions[i * 6 + 2];
-            const n = new THREE.Vector3(positions[i * 6 + 3], positions[i * 6 + 4], positions[i * 6 + 5]).normalize();
+            const pose = hollowPose(x, z, new THREE.Vector3(positions[i * 6 + 3], positions[i * 6 + 4], positions[i * 6 + 5]));
             dummy.position.set(x, y - EMBED_OFFSET, z);
-            // Mostly upright, leaning a little with the slope.
-            const target = n.lerp(up, 0.7).normalize();
-            dummy.quaternion.setFromUnitVectors(up, target);
-            const hash = Math.abs(Math.sin(x * 12.9898 + z * 78.233) * 43758.5453) % 1;
-            dummy.quaternion.multiply(new THREE.Quaternion().setFromAxisAngle(up, hash * Math.PI * 2));
-            dummy.scale.setScalar(0.94 + 0.14 * ((hash * 7.13) % 1));
+            dummy.quaternion.copy(pose.quaternion);
+            dummy.scale.setScalar(pose.scale);
             dummy.updateMatrix();
             for (const m of meshes) m!.setMatrixAt(i, dummy.matrix);
         }

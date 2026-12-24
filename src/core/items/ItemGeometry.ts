@@ -22,14 +22,14 @@ import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 export const ITEM_COLORS = {
     // Stick colors by biome
     stick: {
-        default: '#7a654d',    // Weathered deadwood (grey-brown)
+        default: '#94744c',    // Honey-coloured handle wood deadwood (grey-brown)
         jungle: '#54432f',     // Damp, darker jungle wood
         dry: '#8f7b62',        // Sun-bleached desert wood
     },
 
     // Stone/Rock variants - unified from both UniversalTool and GroundItemsLayer
     stone: {
-        default: '#888c8d',    // uColorStone - standard gray
+        default: '#8a857b',    // Field stone, warm grey
         mountain: '#86847d',   // Mountain variant (warm grey granite)
         cave: '#55555a',       // Cave variant (dark)
         beach: '#b89f7c',      // Beach/sandstone variant
@@ -42,14 +42,14 @@ export const ITEM_COLORS = {
 
     // Shard (blade) colors - typically darker/more metallic
     shard: {
-        default: '#5c5850',    // Flint: what a grey field stone knaps into
-        flint: '#4d4a44',      // Flint grey-brown
+        default: '#34353a',    // Flint: what a grey field stone knaps into
+        flint: '#3a3733',      // Flint grey-brown
         volcanic: '#2e2222',   // Dark red-black
     },
 
     // Lashing/binding colors
     lashing: {
-        leather: '#5e4e3c',    // Rawhide sinew, weathered (not orange)
+        leather: '#8a6c45',    // Twisted plant fibre
         fiber: '#4a6b2f',      // uColorMoss - plant fiber
     },
 
@@ -109,8 +109,8 @@ export const STICK_MATERIALS: Record<StickVariant, MaterialProps> = {
 
 export const ITEM_DIMENSIONS = {
     stick: {
-        radiusTop: 0.045,
-        radiusBottom: 0.04,
+        radiusTop: 0.032,
+        radiusBottom: 0.035,
         height: 0.95,
         radialSegments: 8,
         heightSegments: 8,
@@ -142,11 +142,11 @@ export const ITEM_DIMENSIONS = {
     lashing: {
         // Tight turns hugging the stick (a loose 3-turn helix read as a spring).
         wraps: 7,
-        radius: 0.049,       // stick radius + the cord
+        radius: 0.037,       // stick radius + the cord
         heightSpan: 0.09,
         tubeRadius: 0.0055,
-        tubularSegments: 112,
-        radialSegments: 6,
+        tubularSegments: 190,
+        radialSegments: 8,
         tubularSegmentsThumbnail: 16,
         radialSegmentsThumbnail: 4,
     },
@@ -219,21 +219,24 @@ export function buildRockGeometry(radius: number, variant: number, detail = 3, f
     const stretchZ = 1.0 + (hash3(s, 4, 5, 6) - 0.5) * 0.35;
     // Fracture planes: normal and offset (a cut removes everything beyond it).
     const cuts: Array<{ n: THREE.Vector3; d: number }> = [];
-    const cutCount = 2 + Math.floor(hash3(s, 7, 8, 9) * 3);
+    const cutCount = 6 + Math.floor(hash3(s, 7, 8, 9) * 5);
     for (let i = 0; i < cutCount; i++) {
         const n = new THREE.Vector3(hash3(s, i, 1, 10) - 0.5, (hash3(s, i, 2, 11) - 0.5) * 1.4, hash3(s, i, 3, 12) - 0.5).normalize();
-        cuts.push({ n, d: 0.62 + hash3(s, i, 4, 13) * 0.25 });
+        cuts.push({ n, d: 0.60 + hash3(s, i, 4, 13) * 0.24 });
     }
     const v = new THREE.Vector3();
     for (let i = 0; i < pos.count; i++) {
         v.fromBufferAttribute(pos, i);
         const n = fbm3(v.x * 1.6, v.y * 1.6, v.z * 1.6, s, 4);
         const bump = fbm3(v.x * 5.5, v.y * 5.5, v.z * 5.5, s + 3.3, 2);
-        v.multiplyScalar(0.78 + n * 0.42 + (bump - 0.5) * 0.06);
+        const grit = fbm3(v.x * 13, v.y * 13, v.z * 13, s + 8.1, 2);
+        v.multiplyScalar(0.80 + n * 0.40 + (bump - 0.5) * 0.05);
+        // Broken faces: nearly flat, their edges worn a little round, uneven like a break.
         for (const c of cuts) {
-            const over = v.dot(c.n) - c.d;
-            if (over > 0) v.addScaledVector(c.n, -over * 0.92);
+            const over = v.dot(c.n) - c.d - (bump - 0.5) * 0.05;
+            if (over > 0) v.addScaledVector(c.n, -over + Math.min(over, 0.05) * 0.3);
         }
+        v.multiplyScalar(1 + (grit - 0.5) * 0.035);
         v.set(v.x * stretchX, v.y * flatten, v.z * stretchZ);
         // Flatter underside so it sits on the ground.
         if (v.y < -0.35 * flatten) v.y = -0.35 * flatten + (v.y + 0.35 * flatten) * 0.35;
@@ -256,8 +259,8 @@ export function createStickGeometry(isThumbnail = false): THREE.BufferGeometry {
     return getCachedGeometry(key, () => {
         const g = new THREE.CylinderGeometry(
             d.radiusTop, d.radiusBottom, d.height,
-            isThumbnail ? d.radialSegmentsThumbnail : 9,
-            isThumbnail ? d.heightSegmentsThumbnail : 14,
+            isThumbnail ? d.radialSegmentsThumbnail : 18,
+            isThumbnail ? d.heightSegmentsThumbnail : 40,
         );
         const pos = g.attributes.position as THREE.BufferAttribute;
         for (let i = 0; i < pos.count; i++) {
@@ -266,7 +269,13 @@ export function createStickGeometry(isThumbnail = false): THREE.BufferGeometry {
             if (r < 1e-5) continue;
             const a = Math.atan2(z, x);
             const t = y / d.height + 0.5;
-            const k = 1 + (fbm3(Math.cos(a) * 1.5, t * 6, Math.sin(a) * 1.5, 5.1, 3) - 0.5) * 0.35 - t * 0.12;
+            // Stumps of side twigs, cut close: a swelling, higher on one side.
+            let knot = 0;
+            for (const [kt, ka, ks] of [[0.31, 0.6, 1], [0.62, 3.4, 0.8], [0.78, 5.2, 0.6]]) {
+                const away = Math.abs(Math.atan2(Math.sin(a - ka), Math.cos(a - ka)));
+                knot += ks * Math.exp(-Math.pow((t - kt) / 0.022, 2)) * Math.exp(-Math.pow(away / 0.75, 2));
+            }
+            const k = 1 + (fbm3(Math.cos(a) * 1.5, t * 6, Math.sin(a) * 1.5, 5.1, 3) - 0.5) * 0.30 - t * 0.12 + knot * 0.24;
             pos.setX(i, x * k); pos.setZ(i, z * k);
         }
         g.computeVertexNormals();
@@ -279,40 +288,64 @@ export function createStickGeometry(isThumbnail = false): THREE.BufferGeometry {
  * radius, y by length). Tapered, slightly bent, with a broken side twig, so
  * sticks no longer read as identical straight dowels.
  */
-export function createGroundStickGeometry(): THREE.BufferGeometry {
-    return getCachedGeometry('stick-ground', () => {
-        const main = new THREE.CatmullRomCurve3([
-            new THREE.Vector3(0.0, -0.5, 0),
-            new THREE.Vector3(0.35, -0.2, 0.1),
-            new THREE.Vector3(0.2, 0.15, -0.1),
-            new THREE.Vector3(-0.35, 0.5, 0.05),
-        ]);
-        const tube = (curve: THREE.Curve<THREE.Vector3>, segs: number, r0: number, r1: number, rad: number) => {
-            const g = new THREE.TubeGeometry(curve, segs, 1, rad, false);
-            const pos = g.attributes.position as THREE.BufferAttribute;
-            const p = new THREE.Vector3();
-            // Rescale each ring around its centre to taper r0 -> r1.
+export function createGroundStickGeometry(fine = false): THREE.BufferGeometry {
+    return getCachedGeometry(`stick-ground-${fine}`, () => {
+        // Shaped in metres, then brought to radius and length units: a branch
+        // bent in those units had its rings sheared flat.
+        const R = ITEM_DIMENSIONS.stick.radiusTop, L = ITEM_DIMENSIONS.stick.height;
+        const limb = (points: number[][], r0: number, r1: number, segs: number, sides: number, seed: number) => {
+            const curve = new THREE.CatmullRomCurve3(points.map(([x, y, z]) => new THREE.Vector3(x, y, z)));
+            const frames = curve.computeFrenetFrames(segs, false);
+            const pos: number[] = [], index: number[] = [];
+            const c = new THREE.Vector3(), out = new THREE.Vector3();
             for (let i = 0; i <= segs; i++) {
                 const t = i / segs;
-                const c = curve.getPointAt(t);
-                const r = THREE.MathUtils.lerp(r0, r1, t) * (0.9 + 0.2 * valueNoise(t * 9, 0.5, 0.5, 2.2));
-                for (let j = 0; j <= rad; j++) {
-                    const idx = i * (rad + 1) + j;
-                    p.fromBufferAttribute(pos, idx).sub(c).multiplyScalar(r).add(c);
-                    pos.setXYZ(idx, p.x, p.y, p.z);
+                curve.getPointAt(t, c);
+                for (let k = 0; k <= sides; k++) {
+                    const a = (k % sides) / sides * Math.PI * 2, ca = Math.cos(a), sa = Math.sin(a);
+                    let r = THREE.MathUtils.lerp(r0, r1, t) * (0.82 + 0.36 * fbm3(ca * 1.2 + seed, t * 7, sa * 1.2, 2.2, 3));
+                    // Buds and healed scars: a swelling on one side.
+                    for (const [bt, ba] of [[0.24, 1.0], [0.47, 4.2], [0.71, 2.4]]) {
+                        const away = Math.abs(Math.atan2(Math.sin(a - ba), Math.cos(a - ba)));
+                        r *= 1 + 0.35 * Math.exp(-Math.pow((t - bt) / 0.025, 2) - away * away * 1.6);
+                    }
+                    out.copy(frames.normals[i]).multiplyScalar(ca).addScaledVector(frames.binormals[i], sa);
+                    // Broken, not sawn: the ends are splintered.
+                    const end = i === 0 || i === segs ? (hash3(k % sides, i, seed, 6.6) - 0.35) * r * 1.6 * (i ? 1 : -1) : 0;
+                    pos.push(c.x + out.x * r + frames.tangents[i].x * end, c.y + out.y * r + frames.tangents[i].y * end, c.z + out.z * r + frames.tangents[i].z * end);
                 }
             }
+            const ring = sides + 1;
+            for (let i = 0; i < segs; i++) for (let k = 0; k < sides; k++) {
+                const a = i * ring + k, b = a + 1, d = a + ring, e = d + 1;
+                index.push(a, b, d, b, e, d);
+            }
+            for (const i of [0, segs]) {
+                curve.getPointAt(i / segs, c);
+                const mid = pos.length / 3;
+                pos.push(c.x, c.y, c.z);
+                for (let k = 0; k < sides; k++) index.push(mid, i * ring + k + (i ? 0 : 1), i * ring + k + (i ? 1 : 0));
+            }
+            for (let i = 0; i < pos.length; i += 3) { pos[i] /= R; pos[i + 1] /= L; pos[i + 2] /= R; }
+            const g = new THREE.BufferGeometry();
+            g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+            g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array((pos.length / 3) * 2), 2));
+            g.setIndex(index);
             g.computeVertexNormals();
+            // The seam is one line: both of its ends take the same normal.
+            const n = g.attributes.normal as THREE.BufferAttribute, va = new THREE.Vector3(), vb = new THREE.Vector3();
+            for (let i = 0; i <= segs; i++) {
+                va.fromBufferAttribute(n, i * ring).add(vb.fromBufferAttribute(n, i * ring + sides)).normalize();
+                n.setXYZ(i * ring, va.x, va.y, va.z); n.setXYZ(i * ring + sides, va.x, va.y, va.z);
+            }
             return g;
         };
-        const branch = tube(main, 14, 1.0, 0.65, 7);
-        const twigCurve = new THREE.CatmullRomCurve3([
-            new THREE.Vector3(0.3, -0.12, 0.05),
-            new THREE.Vector3(1.6, 0.0, 0.4),
-            new THREE.Vector3(3.2, 0.1, 0.9),
+        const [segs, sides] = fine ? [56, 18] : [16, 7];
+        const merged = mergeGeometriesSimple([
+            limb([[0, -L / 2, 0], [0.014, -0.2, 0.006], [0.004, 0.02, -0.008], [0.012, 0.2, 0.004], [-0.018, L / 2, 0.006]], R, R * 0.6, segs, sides, 1),
+            limb([[0.012, -0.13, 0.004], [0.055, -0.07, 0.014], [0.10, 0.03, 0.03], [0.15, 0.09, 0.034]], R * 0.42, R * 0.2, Math.round(segs / 3), Math.max(5, sides - 6), 5),
+            limb([[-0.004, 0.13, -0.004], [-0.03, 0.17, -0.012], [-0.044, 0.215, -0.02]], R * 0.36, R * 0.26, Math.max(3, Math.round(segs / 8)), Math.max(5, sides - 8), 9),
         ]);
-        const twig = tube(twigCurve, 5, 0.5, 0.25, 5);
-        const merged = mergeGeometriesSimple([branch, twig]);
         merged.computeBoundingSphere();
         return merged;
     });
@@ -334,93 +367,97 @@ function mergeGeometriesSimple(parts: THREE.BufferGeometry[]): THREE.BufferGeome
 }
 
 /** Hand-sized stone (held, thrown, crafting). */
-export function createStoneGeometry(isThumbnail = false, variant = 0): THREE.BufferGeometry {
+/** `lying`: the simpler one strewn over the land by the hundred. */
+export function createStoneGeometry(isThumbnail = false, variant = 0, lying = false): THREE.BufferGeometry {
     const d = ITEM_DIMENSIONS.stone;
-    const key = `stone-${isThumbnail ? 'thumb' : 'world'}-${variant}`;
-    return getCachedGeometry(key, () => buildRockGeometry(d.radius, variant, isThumbnail ? 2 : 3));
+    const key = `stone-${isThumbnail ? 'thumb' : lying ? 'lying' : 'world'}-${variant}`;
+    return getCachedGeometry(key, () => buildRockGeometry(d.radius, variant, isThumbnail ? 3 : lying ? 5 : 9));
 }
 
 /**
- * Knapped stone flake: a pointed, leaf-shaped blade that is thick along a
- * central ridge and thin at the edges, with flat facets (flake scars) on both
- * faces. Tip at +Y, blade in the XY plane (as the crafting slots expect).
+ * A knapped flake: a leaf-shaped blade with a thin edge, its two faces made by
+ * the scars of the chips struck off it. Each scar is a shallow bowl that starts
+ * at the edge; where two bowls meet they leave the sharp ridges flint has. Tip
+ * at +Y, blade in the XY plane (as the crafting slots expect). `variant` picks
+ * another stone from the same hand.
  */
-export function createShardGeometry(isThumbnail = false): THREE.BufferGeometry {
-    const key = `shard-${isThumbnail ? 'thumb' : 'world'}`;
+export function createShardGeometry(isThumbnail = false, variant = 0): THREE.BufferGeometry {
+    const key = `shard-${isThumbnail ? 'thumb' : 'world'}-${variant}`;
     return getCachedGeometry(key, () => {
         // A hand-sized flake (~22 cm): the size a fist stone actually yields.
-        const L = 0.22, W = 0.05, T = 0.018, edge = 0.003;
-        const N = 12; // outline points per side
-        const outline: Array<[number, number]> = [];
-        // Right side from tip down to the butt, then left side back up.
-        for (let i = 0; i <= N; i++) {
-            const t = i / N; // 0 tip, 1 butt
-            const y = L / 2 - t * L;
-            const w = W * Math.pow(Math.sin(Math.min(1, t * 1.15) * Math.PI * 0.5), 0.8) * (t > 0.85 ? 1 - (t - 0.85) * 2.5 : 1);
-            const jag = (hash3(i, 1, 0, 3.3) - 0.5) * 0.007 * (t > 0.08 ? 1 : 0);
-            outline.push([w + jag, y]);
-        }
-        for (let i = N - 1; i >= 1; i--) {
-            const [x, y] = outline[i];
-            outline.push([-x + (hash3(i, 2, 0, 4.4) - 0.5) * 0.007, y]);
-        }
-        const ridge = (y: number) => {
-            const t = (L / 2 - y) / L;
-            return T * Math.sin(Math.min(1, t * 1.3) * Math.PI * 0.5) * (t > 0.9 ? 1 - (t - 0.9) * 4 : 1);
+        const L = 0.22, W = 0.05, T = 0.019, EDGE = 0.0006;
+        const ROWS = isThumbnail ? 24 : 72, COLS = isThumbnail ? 10 : 30;
+        const roll = (i: number, k: number) => hash3(i, k, variant, 3.3);
+        /** Half width at t (0 tip .. 1 butt), nibbled by the smaller chips along the edge. */
+        const half = (t: number, side: number) => {
+            const leaf = Math.pow(Math.sin(Math.min(1, t * 1.12) * Math.PI * 0.5), 0.8) * (t > 0.8 ? 1 - Math.pow((t - 0.8) / 0.2, 2) * 0.55 : 1);
+            const bite = Math.abs(Math.sin(t * 23 + side * 2.1 + roll(1, side + 2) * 6)) * 0.0011 + valueNoise(t * 13, side, variant, 2.4) * 0.0022;
+            return Math.max(0.0008, W * leaf - bite * Math.min(1, t * 8));
         };
-        const verts: number[] = [];
-        // Emit a triangle facing `want` (flip the winding if it does not).
-        const e1 = new THREE.Vector3(), e2 = new THREE.Vector3(), nrm = new THREE.Vector3();
-        const tri = (a: number[], b: number[], c: number[], want: THREE.Vector3) => {
-            e1.set(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
-            e2.set(c[0] - a[0], c[1] - a[1], c[2] - a[2]);
-            nrm.crossVectors(e1, e2);
-            if (nrm.dot(want) < 0) verts.push(...a, ...c, ...b); else verts.push(...a, ...b, ...c);
-        };
-        const M = outline.length;
-        const up = new THREE.Vector3(0, 0, 1), down = new THREE.Vector3(0, 0, -1);
-        for (const side of [1, -1]) {
-            const want = side > 0 ? up : down;
-            // One ridge point per outline segment, slightly jittered: the faces
-            // between them are the flat flake scars.
-            const ridgePts = outline.map(([x0, y0], i) => {
-                const [x1, y1] = outline[(i + 1) % M];
-                const my = (y0 + y1) / 2;
-                const rx = (x0 + x1) * 0.12 + (hash3(i, side, 5, 6.6) - 0.5) * 0.007;
-                return [rx, my, side * ridge(my)];
-            });
-            for (let i = 0; i < M; i++) {
-                const a = [outline[i][0], outline[i][1], side * edge];
-                const b = [outline[(i + 1) % M][0], outline[(i + 1) % M][1], side * edge];
-                const r0 = ridgePts[i], r1 = ridgePts[(i + 1) % M];
-                tri(a, r0, b, want);
-                tri(b, r0, r1, want); // closes the gap between neighbouring scars
+        interface Scar { x: number; y: number; r: number; rise: number; floor: number }
+        const scarsOf = (face: number): Scar[] => {
+            const list: Scar[] = [];
+            for (const side of [-1, 1]) for (let i = 0; i < 6; i++) {
+                const t = (i + 0.35 + roll(i + face * 10, side + 5) * 0.5) / 6;
+                const r = 0.034 + roll(i + face * 10, side + 9) * 0.026;
+                list.push({ x: side * half(t, side) * 1.02, y: L / 2 - t * L, r, rise: 0.0125 + roll(i, side + face + 12) * 0.006, floor: 0.0008 });
             }
-            // Fill the thin ridge polygon from a centre point on the crest.
-            const centre = [0, 0, side * ridge(0) * 1.04];
-            for (let i = 0; i < M; i++) tri(centre, ridgePts[i], ridgePts[(i + 1) % M], want);
+            // One long flake down the middle: the flat back of the blade.
+            list.push({ x: (roll(3, face) - 0.5) * 0.02, y: L * 0.1, r: 0.16, rise: 0.012, floor: T * (0.60 + roll(4, face) * 0.2) });
+            return list;
+        };
+        const position: number[] = [], index: number[] = [];
+        const push = (x: number, y: number, z: number) => { position.push(x, y, z); return position.length / 3 - 1; };
+        for (const face of [1, -1]) {
+            const scars = scarsOf(face);
+            const first = position.length / 3;
+            for (let j = 0; j <= ROWS; j++) {
+                const t = j / ROWS, y = L / 2 - t * L;
+                const left = -half(t, -1), right = half(t, 1);
+                for (let i = 0; i <= COLS; i++) {
+                    // More points near the edges, where it curves most.
+                    const u = 0.5 - 0.5 * Math.cos((i / COLS) * Math.PI);
+                    const x = left + (right - left) * u;
+                    const rim = Math.min(u, 1 - u) * 2;
+                    let z = T * Math.pow(Math.min(1, rim * 1.6), 0.75) * Math.min(1, t * 5 + 0.05) * (t > 0.92 ? 1 - (t - 0.92) * 5 : 1);
+                    for (const s of scars) {
+                        const d = Math.hypot(x - s.x, (y - s.y) * 0.85) / s.r;
+                        // Ripples run out from the blow, fading.
+                        const bowl = s.floor + s.rise * d * d + Math.sin(d * 34) * 0.00016 * Math.max(0, 1 - d);
+                        if (bowl < z) z = bowl;
+                    }
+                    push(x, y, face * Math.max(EDGE, i === 0 || i === COLS || j === 0 ? EDGE : z));
+                }
+            }
+            const ring = COLS + 1;
+            for (let j = 0; j < ROWS; j++) for (let i = 0; i < COLS; i++) {
+                const a = first + j * ring + i, b = a + 1, c = a + ring, d = c + 1;
+                if (face > 0) index.push(a, c, b, b, c, d); else index.push(a, b, c, b, d, c);
+            }
         }
-        // Thin edge band between the faces, facing outward.
-        const out = new THREE.Vector3();
-        for (let i = 0; i < M; i++) {
-            const [x0, y0] = outline[i];
-            const [x1, y1] = outline[(i + 1) % M];
-            out.set((x0 + x1) / 2, (y0 + y1) / 2, 0);
-            tri([x0, y0, edge], [x1, y1, edge], [x1, y1, -edge], out);
-            tri([x0, y0, edge], [x1, y1, -edge], [x0, y0, -edge], out);
+        // Close the rim: both faces end on the same line, a hair apart.
+        const ring = COLS + 1, back = (ROWS + 1) * ring;
+        for (let j = 0; j < ROWS; j++) for (const i of [0, COLS]) {
+            const a = j * ring + i, c = a + ring;
+            if (i === 0) index.push(a, a + back, c, c, a + back, c + back); else index.push(a, c, a + back, c, c + back, a + back);
+        }
+        for (let i = 0; i < COLS; i++) {
+            const a = ROWS * ring + i;
+            index.push(a, a + back, a + 1, a + 1, a + back, a + 1 + back);
         }
         const g = new THREE.BufferGeometry();
-        g.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
-        g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array((verts.length / 3) * 2), 2));
-        g.computeVertexNormals(); // non-indexed: flat facets
+        g.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
+        g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array((position.length / 3) * 2), 2));
+        g.setIndex(index);
+        g.computeVertexNormals();
         g.computeBoundingSphere();
         return g;
     });
 }
 
-/** Boulder (unit radius; scaled per instance). */
-export function createLargeRockGeometry(): THREE.BufferGeometry {
-    return getCachedGeometry('large-rock', () => buildRockGeometry(1.0, 7, 3, 0.72));
+/** Boulder (unit radius; scaled per instance). `variant`: one of several shapes; `coarse`: for collision. */
+export function createLargeRockGeometry(variant = 0, coarse = false): THREE.BufferGeometry {
+    return getCachedGeometry(`large-rock-${variant}-${coarse}`, () => buildRockGeometry(1.0, 7 + variant * 5, coarse ? 2 : 11, 0.72));
 }
 
 /**
@@ -505,11 +542,9 @@ export function getFloraGeometryConfig(isThumbnail = false) {
  */
 export function createLashingGeometry(slotId: string, isThumbnail = false): THREE.TubeGeometry {
     const d = ITEM_DIMENSIONS.lashing;
-    const key = `lashing-${slotId}-${isThumbnail ? 'thumb' : 'world'}`;
-
-    // Don't cache lashing geometry as it depends on slotId
     const points: THREE.Vector3[] = [];
     const segments = (isThumbnail ? 6 : 16) * d.wraps;
+    const uneven = (t: number) => (valueNoise(t * 11, 1.5, 2.5, slotId.length) - 0.5) * 0.004;
 
     // Direction alternates based on slot
     const direction = slotId === 'side_right' ? -1 : 1;
@@ -517,10 +552,16 @@ export function createLashingGeometry(slotId: string, isThumbnail = false): THRE
     for (let i = 0; i <= segments; i++) {
         const t = i / segments;
         const angle = t * Math.PI * 2 * d.wraps * direction;
-        const y = (t - 0.5) * d.heightSpan;
-        const x = Math.cos(angle) * d.radius;
-        const z = Math.sin(angle) * d.radius;
-        points.push(new THREE.Vector3(x, y, z));
+        const y = (t - 0.5) * d.heightSpan + uneven(t);
+        const r = d.radius + uneven(t + 3) * 0.6;
+        points.push(new THREE.Vector3(Math.cos(angle) * r, y, Math.sin(angle) * r));
+    }
+    if (!isThumbnail) {
+        // The end comes back over the turns, goes under the last of them and hangs loose.
+        const over = d.radius + d.tubeRadius * 1.7, top = d.heightSpan / 2;
+        for (const [a, y, r] of [[0.5, top * 0.7, over], [0.75, 0, over], [0.95, -top * 0.8, over], [1.1, -top - 0.012, over * 0.98], [1.2, -top - 0.036, over * 1.06]]) {
+            points.push(new THREE.Vector3(Math.cos(a * direction) * r, y, Math.sin(a * direction) * r));
+        }
     }
 
     const curve = new THREE.CatmullRomCurve3(points);

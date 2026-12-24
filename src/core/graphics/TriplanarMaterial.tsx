@@ -1,15 +1,20 @@
 import * as THREE from 'three';
+import { getMeadowMap } from '@features/terrain/logic/meadowMap';
+import { swardWear } from '@features/terrain/logic/swardWear';
+import { woodShade } from '@features/terrain/logic/woodShade';
+import { groundAtlas } from '@features/terrain/logic/groundAtlas';
 import React, { useMemo } from 'react';
 import { useFrame } from '@react-three/fiber';
-import CustomShaderMaterial from 'three-custom-shader-material/vanilla';
+import { litMaterial, type UniformMaterial } from '@core/render/materials';
 import { getNoiseTexture } from '@core/memory/sharedResources';
 import { sharedUniforms } from './SharedUniforms';
+import { burnUniform } from './burns';
 import { getTerrainTextureArrays } from './pbr/TerrainTextureArrays';
 
 import { triplanarVertexShader as vertexShader, triplanarFragmentShader as fragmentShader } from './TriplanarShader';
 
 // Shared material instance to avoid redundant shader compilation/patching per chunk.
-let sharedTerrainMaterial: THREE.MeshStandardMaterial | null = null;
+let sharedTerrainMaterial: (UniformMaterial & Partial<Pick<THREE.MeshStandardMaterial, 'fog' | 'wireframe'>>) | null = null;
 let noiseTextureInitialized = false;
 
 const PLACEHOLDER_NOISE_3D = (() => {
@@ -41,6 +46,10 @@ const getSharedTerrainMaterial = () => {
     uPbrB: { value: pbr.normalRoughAO },
     uPbrScale: { value: pbr.scales },
     uNoiseTexture: { value: PLACEHOLDER_NOISE_3D },
+    uGround: { value: groundAtlas.texture },
+    uMeadowMap: { value: getMeadowMap() },
+    uWear: { value: swardWear.texture },
+    uShade: { value: woodShade.texture },
     uColorStone: { value: new THREE.Color('#888c8d') },
     uColorGrass: { value: new THREE.Color('#41a024') },
     uColorDirt: { value: new THREE.Color('#755339') },
@@ -61,7 +70,6 @@ const getSharedTerrainMaterial = () => {
     uCavityStrength: { value: 1.0 },
     uWindDirXZ: { value: new THREE.Vector2(0.85, 0.25) },
     uNormalStrength: { value: 1.0 },
-    uFogDensity: { value: 0.01 },
     uWaterLevel: { value: 4.5 },
     // Note: GI uniforms (uGIEnabled, uGIIntensity) come from sharedUniforms
     // and are updated via updateSharedUniforms() in VoxelTerrain
@@ -70,10 +78,11 @@ const getSharedTerrainMaterial = () => {
   // Merge with sharedUniforms - these are updated by VoxelTerrain each frame
   const uniforms = {
     ...sharedUniforms,
+    uBurns: burnUniform,
     ...materialUniforms,
   };
 
-  sharedTerrainMaterial = new (CustomShaderMaterial as any)({
+  sharedTerrainMaterial = litMaterial({
     baseMaterial: THREE.MeshStandardMaterial,
     roughness: 0.9,
     metalness: 0.0,
@@ -83,7 +92,8 @@ const getSharedTerrainMaterial = () => {
     vertexShader: vertexShader,
     fragmentShader: fragmentShader,
     uniforms: uniforms,
-  }) as THREE.MeshStandardMaterial;
+    shadow: {}, // the text does not move the ground
+  });
 
   return sharedTerrainMaterial;
 };

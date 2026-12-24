@@ -85,6 +85,35 @@ describe('Keeper quest line', () => {
   });
 });
 
+describe('The story of the Grove', () => {
+  it('has one verse per hollow up to the Heart, and hollows never ask for less than before', async () => {
+    const { HOLLOWS_FOR_HEART, VERSES, offeringFor, verseFor } = await import('@features/grove/story');
+    expect(VERSES).toHaveLength(HOLLOWS_FOR_HEART);
+    expect(offeringFor(0)).toBe(1);
+    for (let n = 1; n < 30; n++) expect(offeringFor(n)).toBeGreaterThanOrEqual(offeringFor(n - 1));
+    expect(verseFor(0)).toBeNull();
+    expect(verseFor(1)).toBe(VERSES[0]);
+    expect(verseFor(HOLLOWS_FOR_HEART + 1)).toBeNull();
+  });
+
+  it('counts offerings per hollow, wakes it when it has enough, and gives its verse', async () => {
+    const { useGroveStore } = await import('@state/GroveStore');
+    const { VERSES } = await import('@features/grove/story');
+    const s = () => useGroveStore.getState();
+    s().resetWorld();
+    expect(s().offerTo('a')).toBe(true); // the first asks for one
+    s().markHollowRestored('a');
+    expect(s().offerings.a).toBeUndefined();
+    expect(s().toasts.some((t) => t.notice.kind === 'verse' && t.notice.title === VERSES[0].title)).toBe(true);
+    // The second asks for three, and another hollow's gifts do not count.
+    expect(s().offerTo('b')).toBe(false);
+    expect(s().offerTo('c')).toBe(false);
+    expect(s().offerTo('b')).toBe(false);
+    expect(s().offerTo('b')).toBe(true);
+    s().resetWorld();
+  });
+});
+
 describe('World vitality', () => {
   it('starts at the base value and grows monotonically with restored hollows', () => {
     expect(computeVitality(EMPTY_STATS)).toBeCloseTo(BASE_VITALITY);

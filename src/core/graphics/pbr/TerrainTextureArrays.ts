@@ -2,9 +2,9 @@ import * as THREE from 'three';
 import {
   PBR_LAYER_COUNT,
   PBR_SYNTH_VERSION,
-  PBR_TEXTURE_SIZE,
   PBR_TILE_METERS,
 } from './textureSynth';
+import { GROUND_TEXTURE_SIZE, SCANNED_TILE_METERS, isScanned } from './scannedLayers';
 
 /**
  * Terrain PBR texture arrays (one layer per material channel).
@@ -13,11 +13,11 @@ import {
  * - `normalRoughAO`: tangent normal XY, roughness, ambient occlusion (linear).
  *
  * Both start as flat palette colours so the terrain renders immediately. Layers
- * are synthesised in workers (terrainTextures.worker.ts), cached in IndexedDB
+ * arrive from workers (terrainTextures.worker.ts): photo scans, or synthesised and cached in IndexedDB
  * by PBR_SYNTH_VERSION, and uploaded one layer at a time as they arrive.
  */
 
-const SIZE = PBR_TEXTURE_SIZE;
+const SIZE = GROUND_TEXTURE_SIZE;
 const LAYER_BYTES = SIZE * SIZE * 4;
 const DB_NAME = 'vc-terrain-textures';
 const STORE = 'layers';
@@ -119,7 +119,7 @@ export function getTerrainTextureArrays(): TerrainTextureArrays {
   fillPlaceholders(dataA, dataB);
   const albedoHeight = makeArray(dataA, true);
   const normalRoughAO = makeArray(dataB, false);
-  const scales = PBR_TILE_METERS.map((m) => 1 / m);
+  const scales = PBR_TILE_METERS.map((m, i) => 1 / (SCANNED_TILE_METERS[i] ?? m));
 
   const upload = (layer: number, a: Uint8Array, b: Uint8Array) => {
     dataA.set(a, layer * LAYER_BYTES);
@@ -135,7 +135,7 @@ export function getTerrainTextureArrays(): TerrainTextureArrays {
     const db = await openDb();
     const missing: number[] = [];
     for (let layer = 0; layer < PBR_LAYER_COUNT; layer++) {
-      const cached = db ? await readCached(db, layer) : null;
+      const cached = db && !isScanned(layer) ? await readCached(db, layer) : null;
       if (cached) upload(layer, cached.a, cached.b);
       else missing.push(layer);
     }
@@ -147,18 +147,18 @@ export function getTerrainTextureArrays(): TerrainTextureArrays {
     missing.forEach((layer, i) => buckets[i % workerCount].push(layer));
     await Promise.all(buckets.map((layers) => new Promise<void>((resolve) => {
       const worker = new Worker(new URL('./terrainTextures.worker.ts', import.meta.url), { type: 'module' });
-      worker.onmessage = (e: MessageEvent<{ type: string; layer?: number; a?: Uint8Array; b?: Uint8Array }>) => {
+      worker.onmessage = (e: MessageEvent<{ type: string; layer?: number; a?: Uint8Array; b?: Uint8Array; scanned?: boolean }>) => {
         const msg = e.data;
         if (msg.type === 'LAYER' && msg.layer !== undefined && msg.a && msg.b) {
           upload(msg.layer, msg.a, msg.b);
-          if (db) writeCached(db, msg.layer, msg.a, msg.b);
+          if (db && !isScanned(msg.layer)) writeCached(db, msg.layer, msg.a, msg.b);
         } else if (msg.type === 'DONE') {
           worker.terminate();
           resolve();
         }
       };
       worker.onerror = () => { worker.terminate(); resolve(); };
-      worker.postMessage({ layers, size: SIZE });
+      worker.postMessage({ layers, size: SIZE, base: new URL(import.meta.env.BASE_URL, window.location.href).href });
     })));
   })();
 

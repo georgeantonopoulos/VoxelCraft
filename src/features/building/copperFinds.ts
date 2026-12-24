@@ -21,7 +21,7 @@ export const revealCopper = (find: CopperFind, at: THREE.Vector3, dir: THREE.Vec
   const first = mats.copper === 0 && mats.hinges === 0;
   mats.add('copper', 1);
   if (first) {
-    useGroveStore.getState().announce({ kind: 'discovery', title: 'Copper', detail: 'Soft metal in the rock · hinge pins for a door' });
+    useGroveStore.getState().announce({ kind: 'discovery', title: 'Copper', detail: 'Soft metal in the rock, for the hinges of a door' });
   }
-  window.dispatchEvent(new CustomEvent('vc-hud-note', { detail: { text: `Copper nugget · ${useMaterialsStore.getState().copper} in your pouch` } }));
+  window.dispatchEvent(new CustomEvent('vc-hud-note', { detail: { text: `A copper nugget, ${useMaterialsStore.getState().copper} in your pouch` } }));
 };

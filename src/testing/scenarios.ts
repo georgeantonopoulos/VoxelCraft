@@ -1,16 +1,21 @@
 import * as THREE from 'three';
 import { BiomeManager, WorldType } from '@features/terrain/logic/BiomeManager';
 import { TerrainService } from '@features/terrain/logic/terrainService';
-import { columnInfo, riverSignedAt, RIVER_WIDTH } from '@features/terrain/logic/terrainShape';
+import { columnInfo } from '@features/terrain/logic/terrainShape';
+import { rollTreeCell, TREE_CELL } from '@features/terrain/logic/treePlacement';
 import { findNearestGroveCenter } from '@features/grove/hollowSense';
 import { chunkDataManager } from '@core/terrain/ChunkDataManager';
 import { terrainRuntime } from '@features/terrain/logic/TerrainRuntime';
 import { CHUNK_SIZE_XZ, WATER_LEVEL } from '@/constants';
 import { useLogStore, type LogData } from '@/state/LogStore';
+import { usePhysicsItemStore } from '@/state/PhysicsItemStore';
+import { ItemType } from '@/types';
 import { lyingQuat, uprightQuat } from '@features/building/logic/pieceFrame';
 import type { WeatherPhase } from '@/state/WeatherStore';
 import type { VcTestApi } from './TestHarness';
 import { buildLogHut } from './buildHut';
+import { logBodies } from '@features/building/components/Log';
+import { physicsItemBodies } from '@/state/physicsItemBodies';
 
 /**
  * Named starting situations for test mode (`?test=<name>`). A scenario picks
@@ -76,7 +81,8 @@ const DIRS = Array.from({ length: 16 }, (_, i) => (i / 16) * Math.PI * 2);
 
 /** Dry land a little above the water line with open water ahead. */
 const shoreSpot = (riverOnly: boolean): SpawnSpot | null =>
-  searchOut(1200, 6, (x, z) => {
+  searchOut(riverOnly ? 1200 : 3600, riverOnly ? 6 : 12, (x, z) => {
+    if (!riverOnly && BiomeManager.getClimate(x, z).continent > 0.2) return null; // inland: only rivers here
     const h = TerrainService.getHeightAt(x, z);
     if (h < WATER_LEVEL + 0.6 || h > WATER_LEVEL + 3) return null;
     for (const a of DIRS) {
@@ -84,11 +90,25 @@ const shoreSpot = (riverOnly: boolean): SpawnSpot | null =>
       const wx = x + dx * 12, wz = z + dz * 12;
       if (TerrainService.getHeightAt(wx, wz) > WATER_LEVEL - 1.2) continue;
       if (TerrainService.getHeightAt(x + dx * 24, z + dz * 24) > WATER_LEVEL - 0.5) continue;
-      if (riverOnly && Math.abs(riverSignedAt(wx, wz, columnInfo(wx, wz).warp)) > RIVER_WIDTH * 0.4) continue;
+      const there = columnInfo(wx, wz);
+      if (riverOnly ? Math.abs(there.river) > there.riverHalf : Math.abs(there.river) < 90 || columnInfo(x + dx * 140, z + dz * 140).height > WATER_LEVEL - 3) continue;
       return { x, z, yaw: yawToward(x, z, wx, wz), pitch: -0.18 };
     }
     return null;
   });
+
+/** Open ground at (x, z) from which (tx, tz) can be seen: no tree within a few metres, no rise in between. */
+const sees = (x: number, z: number, tx: number, tz: number, eye = 2): boolean => {
+  const y0 = columnInfo(x, z).height + eye, y1 = columnInfo(tx, tz).height + 1;
+  for (let i = 1; i < 12; i++) {
+    const t = i / 12;
+    if (columnInfo(x + (tx - x) * t, z + (tz - z) * t).height > y0 + (y1 - y0) * t) return false;
+  }
+  for (let i = -3; i <= 3; i++) for (let j = -3; j <= 3; j++) {
+    if (rollTreeCell(Math.floor(x / TREE_CELL + i) * TREE_CELL - 2, Math.floor(z / TREE_CELL + j) * TREE_CELL - 2)) return false;
+  }
+  return true;
+};
 
 /** Loaded-chunk hollow nearest to (x, z): world position (Y is the stump base). */
 const nearestLoadedHollow = (x: number, z: number): THREE.Vector3 | null => {
@@ -169,6 +189,24 @@ const frameAt = (t: VcTestApi) => {
   return { fwd, right, at };
 };
 
+/** One animal in front of the camera: metres ahead and to the right, turned by `turn` radians from facing away. */
+interface Cast { who: string; /** Metres per second, straight ahead. */ speed?: number; ahead: number; right?: number; turn?: number; state?: string; up?: number; pose?: object }
+type Hold = (list: { kind: string; x: number; z: number; yaw: number; state?: string; pose: object }[]) => void;
+
+/** Stand animals still in front of the camera (steps: `__animals([{ who: 'stag', ahead: 3 }])`). */
+const placeAnimals = (t: VcTestApi, cast: Cast[]): void => {
+  const { at, fwd } = frameAt(t);
+  const life = (window as unknown as { __wildlife?: { hold: Hold; groups: { members: { y: number }[] }[] } }).__wildlife;
+  if (!life) throw new Error('no wildlife in this scene');
+  life.hold(cast.map(({ who, speed = 0, ahead, right = 0, turn = 1.9, state = 'alert', pose = {} }) => {
+    const p = at(ahead, right);
+    const kind = who === 'doe' || who === 'stag' ? 'deer' : who.replace(/^butterfly.*/, 'butterfly');
+    const yaw = Math.atan2(fwd.x, fwd.z) + turn;
+    return { kind, x: p.x, z: p.z, yaw, state, pose: { amp: 0, head: 0, species: who, vx: Math.sin(yaw) * speed, vz: Math.cos(yaw) * speed, ...pose } };
+  }));
+  cast.forEach((c, i) => { if (c.up !== undefined) life.groups[i].members[0].y = t.player().y + c.up; });
+};
+
 const q4 = (q: THREE.Quaternion): [number, number, number, number] => [q.x, q.y, q.z, q.w];
 
 export const SCENARIOS: Record<string, Scenario> = {
@@ -183,7 +221,7 @@ export const SCENARIOS: Record<string, Scenario> = {
       let best: SpawnSpot | null = null, bestCover = 0;
       searchOut(700, 16, (x, z) => {
         if (TerrainService.getHeightAt(x, z) < WATER_LEVEL + 2) return null;
-        const c = BiomeManager.getClimate(x, z);
+        const c = BiomeManager.getGround(x, z).climate;
         const cover = BiomeManager.getTreeCover(c.temp, c.humid, c.erosion, BiomeManager.getBiomeAt(x, z));
         if (cover > bestCover) { bestCover = cover; best = { x, z }; }
         return null;
@@ -196,6 +234,23 @@ export const SCENARIOS: Record<string, Scenario> = {
       if (spot && Math.hypot(spot.x - p.x, spot.z - p.z) > 3) await t.goto(spot.x, spot.z);
     },
   },
+  animals: {
+    description: 'Open level ground with a stag, two does and a hare standing in front (`__animals([...])` places others).',
+    spawn: () => searchOut(900, 8, (x, z) => {
+      const h = TerrainService.getHeightAt(x, z);
+      if (h < WATER_LEVEL + 2 || BiomeManager.getBiomeAt(x, z) === 'BEACH') return null;
+      const c = BiomeManager.getGround(x, z).climate;
+      if (BiomeManager.getTreeCover(c.temp, c.humid, c.erosion, BiomeManager.getBiomeAt(x, z)) > 0.25) return null;
+      for (const a of DIRS) for (const d of [3, 6, 9]) if (Math.abs(TerrainService.getHeightAt(x + Math.cos(a) * d, z + Math.sin(a) * d) - h) > 0.09 * d + 0.15) return null;
+      return { x, z, yaw: openViewYaw(x, z) };
+    }),
+    setup: async (t) => {
+      (window as unknown as { __animals: (cast: Cast[]) => void }).__animals = (cast) => placeAnimals(t, cast);
+      await t.wait(1200); // their files
+      placeAnimals(t, [{ who: 'stag', ahead: 5.5, right: -1.2, turn: 1.8 }, { who: 'doe', ahead: 6.5, right: 2, turn: -2.1, state: 'graze' }, { who: 'doe', ahead: 9, right: 0.6, turn: 1.2 }, { who: 'hare', ahead: 2.6, right: 0.9, turn: 2.2 }]);
+      await t.wait(800);
+    },
+  },
   shore: {
     description: 'On a low shore looking out over open water.',
     spawn: () => shoreSpot(false),
@@ -203,6 +258,92 @@ export const SCENARIOS: Record<string, Scenario> = {
   river: {
     description: 'On a river bank looking across the water (current, ripples).',
     spawn: () => shoreSpot(true),
+  },
+  afloat: {
+    description: 'On a river bank; logs, boards, sticks, an axe head and stones have just been dropped in. `__afloat()` tells where each is now.',
+    // At the water's edge: down the bank from the river scene.
+    spawn: () => {
+      const s = shoreSpot(true);
+      if (!s) return null;
+      const dx = -Math.sin(s.yaw ?? 0), dz = -Math.cos(s.yaw ?? 0);
+      let { x, z } = s;
+      for (let i = 0; i < 40 && TerrainService.getHeightAt(x + dx * 0.4, z + dz * 0.4) > WATER_LEVEL + 0.25; i++) { x += dx * 0.4; z += dz * 0.4; }
+      return { ...s, x, z, pitch: -0.3 };
+    },
+    setup: (t) => {
+      const { fwd, right, at } = frameAt(t), bark = '#5b4a38', y = WATER_LEVEL + 1.6;
+      const piece = (id: string, kind: LogData['kind'], length: number, radius: number, d: number, side: number, rotation: LogData['rotation']): LogData => {
+        const p = at(d, side);
+        return { id, kind, state: 'loose', length, radius, bark, position: [p.x, y, p.z], rotation };
+      };
+      useLogStore.getState().addLogs([
+        piece('afloat-log', 'log', 3, 0.2, 5, 0, q4(lyingQuat(fwd))),
+        piece('afloat-upright', 'log', 2.4, 0.16, 7, 2.5, q4(uprightQuat(fwd))),
+        piece('afloat-plank', 'plank', 1.8, 0.13, 4.4, -2.2, q4(lyingQuat(right))),
+      ]);
+      const things = usePhysicsItemStore.getState();
+      ([[ItemType.STICK, 3.4, 1.4], [ItemType.STICK, 4, 2.4], [ItemType.STONE, 3, 0.6], [ItemType.AXE, 4, -0.9], [ItemType.FLORA, 3.2, -0.6]] as const)
+        .forEach(([type, d, side], i) => { const p = at(d, side); things.spawnItem(type, [p.x, y, p.z], [0, 0, 0], undefined, `afloat-${type}-${i}`); });
+      (window as unknown as { __afloat?: () => Record<string, number[]> }).__afloat = () => {
+        const out: Record<string, number[]> = {};
+        const tell = (id: string, b: { isValid(): boolean; translation(): { x: number; y: number; z: number } } | null | undefined) => { if (id.startsWith('afloat') && b?.isValid()) { const v = b.translation(); out[id] = [v.x, v.y - WATER_LEVEL, v.z].map((n) => Math.round(n * 100) / 100); } };
+        logBodies.forEach((b, id) => tell(id, b));
+        physicsItemBodies.forEach((get, id) => tell(id, get()));
+        return out;
+      };
+      const mid = at(5, 0);
+      t.lookAt(mid.x, WATER_LEVEL, mid.z);
+    },
+  },
+  valley: {
+    description: 'High on a valley side, looking down to the river and along it.',
+    spawn: () => searchOut(2400, 14, (x, z) => {
+      const c = columnInfo(x, z);
+      if (c.height < 26 || c.height > 48 || Math.abs(c.river) > 170 || c.climate.continent < 0.08) return null;
+      for (const a of DIRS) {
+        const tx = x + Math.cos(a) * 130, tz = z + Math.sin(a) * 130;
+        const there = columnInfo(tx, tz);
+        if (Math.abs(there.river) < there.riverHalf && there.climate.continent > 0.02 && sees(x, z, tx, tz)) return { x, z, yaw: yawToward(x, z, tx, tz), pitch: -0.12 };
+      }
+      return null;
+    }),
+  },
+  mountain: {
+    description: 'On an open shoulder, looking across at a summit.',
+    spawn: () => searchOut(3000, 24, (x, z) => {
+      const c = columnInfo(x, z);
+      if (c.height > 50 || c.height < 20 || c.climate.continent < 0) return null;
+      if (Math.hypot(columnInfo(x + 2, z).height - c.height, columnInfo(x, z + 2).height - c.height) > 0.8) return null; // somewhere to stand
+      for (const a of DIRS) for (const d of [90, 120, 150]) {
+        const tx = x + Math.cos(a) * d, tz = z + Math.sin(a) * d;
+        if (columnInfo(tx, tz).height < Math.max(58, c.height + 18) || !sees(x, z, tx, tz, 4)) continue;
+        // The way across is open: no trees over the first stretch.
+        const open = [10, 18, 26, 34, 42, 52].every((e) => !rollTreeCell(
+          Math.floor((x + Math.cos(a) * e) / TREE_CELL) * TREE_CELL - 2,
+          Math.floor((z + Math.sin(a) * e) / TREE_CELL) * TREE_CELL - 2));
+        if (open) return { x, z, yaw: yawToward(x, z, tx, tz), pitch: 0.06 };
+      }
+      return null;
+    }),
+  },
+  headland: {
+    description: 'On the coast, looking across the water at a cliff.',
+    spawn: () => searchOut(3000, 12, (x, z) => {
+      const h = columnInfo(x, z).height;
+      if (h < WATER_LEVEL + 0.8 || h > WATER_LEVEL + 14) return null;
+      for (const a of DIRS) {
+        const dx = Math.cos(a), dz = Math.sin(a);
+        if (columnInfo(x + dx * 60, z + dz * 60).height > WATER_LEVEL - 1) continue;
+        for (let d = 80; d < 150; d += 6) {
+          if (columnInfo(x + dx * d, z + dz * d).height > WATER_LEVEL) {
+            const tx = x + dx * (d + 14), tz = z + dz * (d + 14);
+            if (columnInfo(tx, tz).height > WATER_LEVEL + 17 && sees(x, z, x + dx * d, z + dz * d)) return { x, z, yaw: yawToward(x, z, tx, tz), pitch: -0.02 };
+            break;
+          }
+        }
+      }
+      return null;
+    }),
   },
   hollow: {
     description: 'A dormant Root Hollow a few metres ahead.',
@@ -235,6 +376,25 @@ export const SCENARIOS: Record<string, Scenario> = {
     description: 'The usual spawn at night with a torch.',
     time: 23,
     give: ['torch:3'],
+  },
+  fire: {
+    description: 'A campfire two steps ahead at dusk, a torch in hand.',
+    time: 20.2,
+    give: ['torch:3'],
+    spawn: () => searchOut(160, 4, (x, z) => {
+      const h = TerrainService.getHeightAt(x, z);
+      if (h < WATER_LEVEL + 2.5) return null;
+      for (let i = 0; i < 8; i++) if (Math.abs(TerrainService.getHeightAt(x + Math.cos(i * 0.785) * 3, z + Math.sin(i * 0.785) * 3) - h) > 0.35) return null;
+      return { x, z, yaw: openViewYaw(x, z) };
+    }),
+    setup: async (t) => {
+      const { at } = frameAt(t);
+      const c = at(2.0, 0.1), y = t.groundAt(c.x, c.z);
+      usePhysicsItemStore.getState().spawnItem(ItemType.FIRE, [c.x, y + 0.05, c.z], [0, 0, 0]);
+      t.lookAt(c.x, y + 0.25, c.z);
+      t.select(4); // the torch
+      await t.wait(1200);
+    },
   },
   rain: {
     description: 'The usual spawn in steady rain.',

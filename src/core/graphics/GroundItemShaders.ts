@@ -1,365 +1,356 @@
-// GroundItemShaders.ts - Shared procedural logic for sticks and stones
-// Supports both instanced rendering (for terrain clutter) and standard mesh rendering (for held/thrown items).
+/**
+ * How everything that is picked up, carried or built with looks: wood, stone,
+ * flint and cord, on photo scans (their values come from scans.ts). One text
+ * per material for every place it is seen: in the hand, lying about, thrown,
+ * nailed to a wall.
+ */
+
+/** Values every scanned surface hands on, and the tilt its relief gives the light. */
+const SURFACE_VARYINGS = /* glsl */ `
+  varying vec3 vAt;      // place in the world
+  varying vec3 vFacing;  // which way it faces there
+  varying vec3 vOwn;     // place on the thing itself, in metres
+  varying vec3 vCut;     // which way it faces on the thing itself
+  varying float vSeed;
+`;
+
+const SURFACE_FRAGMENT = /* glsl */ `
+  precision highp sampler3D;
+  uniform sampler3D uNoiseTexture;
+  uniform float uRain;
+  ${SURFACE_VARYINGS}
+  // A slope read off a flat picture laid over the surface by the mapping m, turned into the world.
+  vec3 tilt(vec2 m, vec2 slope) {
+    vec2 gx = dFdx(m), gy = dFdy(m);
+    vec3 p1 = dFdx(vAt), p2 = dFdy(vAt);
+    vec3 T = p1 * gy.y - p2 * gx.y;
+    vec3 B = p2 * gx.x - p1 * gy.x;
+    float det = gx.x * gy.y - gx.y * gy.x;
+    float most = max(dot(T, T), dot(B, B));
+    vec3 lean = vec3(0.0);
+    if (most > 1e-20 && abs(det) > 1e-14) lean = (T * slope.x + B * slope.y) * inversesqrt(most) * sign(det);
+    return lean;
+  }
+`;
+
+const SCAN_UNIFORMS = /* glsl */ `
+  uniform sampler2D uScanColor;
+  uniform sampler2D uScanSurface;
+  uniform vec2 uScanSize;
+  uniform float uRelief;
+  uniform vec3 uTint;
+`;
+
+/** Moves a thing lying on the ground to its place: up is the ground's own way up. */
+const LAY_GLSL = /* glsl */ `
+  mat3 groundFrame(vec3 n) {
+    vec3 up = normalize(n);
+    vec3 helper = abs(up.y) > 0.999 ? vec3(0.0, 0.0, 1.0) : vec3(0.0, 1.0, 0.0);
+    vec3 tangent = normalize(cross(helper, up));
+    // tangent x up keeps the basis right-handed. cross(up, tangent)
+    // mirrored every instance: inside-out stones that read as dark holes.
+    return mat3(tangent, up, cross(tangent, up));
+  }
+  mat3 turnY(float a) {
+    float c = cos(a);
+    float s = sin(a);
+    return mat3(c, 0.0, s, 0.0, 1.0, 0.0, -s, 0.0, c);
+  }
+  mat4 placing() {
+    #ifdef USE_INSTANCING
+      return modelMatrix * instanceMatrix;
+    #else
+      return modelMatrix;
+    #endif
+  }
+  // How large the thing is drawn: lengths on it, times this, are metres.
+  vec3 drawnSize() { mat4 m = placing(); return vec3(length(m[0].xyz), length(m[1].xyz), length(m[2].xyz)); }
+  // Which way it faces in the world, also when it is drawn longer than wide.
+  vec3 facing(vec3 n) { vec3 s = drawnSize(); return normalize(mat3(placing()) * (n / max(s * s, vec3(1e-8)))); }
+  float chance(float seed, float k) { return fract(sin(seed * k + k) * 43758.5453); }
+`;
 
 export const STICK_SHADER = {
-  vertex: `
+  vertex: /* glsl */ `
     attribute vec3 aInstancePos;
     attribute vec3 aInstanceNormal;
     attribute float aSeed;
-
     uniform float uSeed;
-    uniform float uHeight;
     uniform bool uInstancing;
     // 1 = turn each piece a random amount about its length (round sticks and
     // logs); 0 = keep it square (planks: a turned board left its bark edge
     // and collider behind).
     uniform float uSpin;
-    varying vec2 vUv;
-    varying vec3 vWorldPos;
-    varying vec3 vLocalPos;
-    varying float vSeed;
-
+    ${SURFACE_VARYINGS}
+    ${LAY_GLSL}
     void main() {
-        vUv = uv;
-        vec3 pos = position;
         float seed = uInstancing ? aSeed : uSeed;
         vSeed = seed;
-        vLocalPos = position;
-
-        float randRot = uSpin * fract(sin(seed * 12.9898 + 78.233) * 43758.5453) * 6.28318;
-        float cRot = cos(randRot);
-        float sRot = sin(randRot);
-        mat3 rotY = mat3(cRot, 0.0, sRot, 0.0, 1.0, 0.0, -sRot, 0.0, cRot);
-
+        mat3 turn = turnY(uSpin * fract(sin(seed * 12.9898 + 78.233) * 43758.5453) * 6.28318);
+        vec3 pos = position;
+        vec3 n = normal;
         if (uInstancing) {
-            vec3 up = normalize(aInstanceNormal);
-            vec3 helper = abs(up.y) > 0.999 ? vec3(0.0, 0.0, 1.0) : vec3(0.0, 1.0, 0.0);
-            vec3 tangent = normalize(cross(helper, up));
-            // tangent x up keeps the basis right-handed. cross(up, tangent)
-            // mirrored every instance: inside-out stones that read as dark holes.
-            vec3 bitangent = cross(tangent, up);
-            mat3 alignMat = mat3(tangent, up, bitangent);
-
-            mat3 rotX90 = mat3(1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, -1.0, 0.0);
-            float length = 0.80 + fract(seed * 43.1) * 0.40;
+            mat3 lie = mat3(1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, -1.0, 0.0);
+            float len = 0.80 + fract(seed * 43.1) * 0.40;
             float radius = 0.035 + fract(seed * 31.7) * 0.020;
-            pos *= vec3(radius, length, radius);
-            pos = alignMat * (rotY * (rotX90 * pos));
-
-            // Rest on the ground (lifted by about its radius, not 10 cm).
-            vec3 finalPos = aInstancePos + (alignMat * vec3(0.0, radius * 0.7, 0.0)) + pos;
-            csm_Position = finalPos;
-            vWorldPos = aInstancePos;
-            // Normals follow the same scale and rotations as the positions
-            // (they were left in unit-cylinder space and lit wrongly).
-            vec3 n = normal / vec3(radius, length, radius);
-            csm_Normal = normalize(alignMat * (rotY * (rotX90 * n)));
+            vec3 size = vec3(radius, len, radius);
+            vOwn = position * size;
+            mat3 frame = groundFrame(aInstanceNormal);
+            // Rest on the ground (lifted by about its radius).
+            pos = aInstancePos + frame * vec3(0.0, radius * 0.7, 0.0) + frame * (turn * (lie * vOwn));
+            vCut = normalize(normal / size);
+            n = frame * (turn * (lie * vCut));
         } else {
-            // Position and normal get the same transform (only the normal was
-            // rotated before, so held sticks were lit from the wrong side).
-            pos = rotY * pos;
-            csm_Position = pos;
-            csm_Normal = rotY * normal;
-            vWorldPos = (modelMatrix * vec4(pos, 1.0)).xyz;
+            vOwn = position * drawnSize();
+            vCut = normalize(normal / max(drawnSize(), vec3(1e-6)));
+            pos = turn * position;
+            n = turn * normal;
         }
+        csm_Position = pos;
+        csm_Normal = normalize(n);
+        vAt = (placing() * vec4(pos, 1.0)).xyz;
+        vFacing = facing(csm_Normal);
     }
   `,
-  fragment: `
-    precision highp sampler3D;
-    uniform sampler3D uNoiseTexture;
-    uniform vec3 uColor;
-    varying vec2 vUv;
-    varying vec3 vWorldPos;
-    varying vec3 vLocalPos;
-    varying float vSeed;
-
+  fragment: /* glsl */ `
+    ${SURFACE_FRAGMENT}
+    ${SCAN_UNIFORMS}
+    uniform float uWorn;
+    uniform vec3 uBurnt;
+    uniform float uTime;
+    uniform vec2 uPith;
+    // Each strip of the picture from another place along the board.
+    vec2 strip(vec2 m) { return vec2(m.x, m.y + fract(sin(floor(m.x) * 41.3 + vSeed * 3.7) * 143.7) * 2.0); }
+    // 1 at the edges of a strip, 0 in its middle.
+    float seamAt(float x) { return smoothstep(0.22, 0.42, abs(fract(x) - 0.5)); }
     void main() {
-        // Cylindrical UV for bark pattern
-        float angle = ((abs(vLocalPos.x) + abs(vLocalPos.z)) < 1e-6 ? 0.0 : atan(vLocalPos.x, vLocalPos.z));
-        vec2 barkUV = vec2(angle * 2.0, vLocalPos.y * 8.0);
+        vec3 geo = normalize(vFacing) * (gl_FrontFacing ? 1.0 : -1.0);
+        vec3 cut = normalize(vCut);
+        // The grain runs along y. Two pictures, one for each side a board has; round wood melts them together.
+        vec2 shift = vec2(fract(vSeed * 0.731), fract(vSeed * 0.317));
+        vec2 ma = vOwn.zy / uScanSize + shift;
+        vec2 mb = vOwn.xy / uScanSize + shift.yx;
+        float wa = pow(abs(cut.x) + 1e-4, 5.0);
+        float wb = pow(abs(cut.z) + 1e-4, 5.0);
+        float sum = wa + wb;
+        wa /= sum;
+        wb /= sum;
+        // The scanned board is a hand wide. Across a wider one, strips from
+        // elsewhere along it melt into each other (mirrored side by side, every
+        // knot was a pair). Bark is wide enough: it keeps to the first picture.
+        float strips = step(uScanSize.x, 0.2);
+        vec2 na = strip(ma + vec2(0.5, 0.41)), nb = strip(mb + vec2(0.5, 0.41));
+        float ka = strips * seamAt(ma.x), kb = strips * seamAt(mb.x);
+        ma = mix(ma, strip(ma), strips);
+        mb = mix(mb, strip(mb), strips);
+        vec3 col = (mix(texture(uScanColor, ma).rgb, texture(uScanColor, na).rgb, ka) * wa + mix(texture(uScanColor, mb).rgb, texture(uScanColor, nb).rgb, kb) * wb) * uTint;
+        vec3 sa = mix(texture(uScanSurface, ma).rgb, texture(uScanSurface, na).rgb, ka);
+        vec3 sb = mix(texture(uScanSurface, mb).rgb, texture(uScanSurface, nb).rgb, kb);
+        float rough = sa.b * wa + sb.b * wb;
+        vec3 lean = tilt(ma, sa.xy * 2.0 - 1.0) * wa + tilt(mb, sb.xy * 2.0 - 1.0) * wb;
+        float broad = texture(uNoiseTexture, vOwn * 1.7 + vSeed * 0.13).r;
+        float fine = texture(uNoiseTexture, vOwn * 14.0 + vSeed * 0.29).g;
+        col *= mix(0.78, 1.2, broad);
 
-        // Multi-scale noise sampling
-        vec3 noiseCoord = vLocalPos * 5.0 + vec3(vSeed * 0.1);
-        float nBark = texture(uNoiseTexture, vec3(barkUV.x, barkUV.y, 0.0) * 0.3).r;
-        float nFine = texture(uNoiseTexture, noiseCoord * 0.6).g;
-        float nMicro = texture(uNoiseTexture, noiseCoord * 1.5).b;
+        // Sawn across: growth rings about the heart, a few cracks running out from it.
+        float across = smoothstep(0.72, 0.86, abs(cut.y));
+        vec2 q = vOwn.xz - uPith;
+        float r = length(q) + (broad - 0.5) * 0.012;
+        float ring = fract(r * 260.0 + fine * 0.35);
+        float seen = 1.0 - smoothstep(0.35, 0.9, fwidth(r) * 260.0);
+        float late = mix(0.4, smoothstep(0.35, 0.95, ring) * (1.0 - smoothstep(0.95, 1.0, ring)), seen);
+        float spoke = atan(q.y, q.x + 1e-5);
+        float crack = smoothstep(0.93, 1.0, sin(spoke * 3.0 + vSeed + fine * 1.4)) * smoothstep(0.004, 0.02, r);
+        vec3 face = mix(vec3(0.175, 0.125, 0.078), vec3(0.085, 0.055, 0.031), late) * mix(0.82, 1.1, fine) * (1.0 - crack * 0.55);
+        col = mix(col, face, across);
+        rough = mix(rough, 0.92, across);
 
-        // Wood grain runs along the stick (it varies around it, not along it:
-        // the old pattern drew rings).
-        float grainPattern = sin(angle * 7.0 + nFine * 4.0 + vLocalPos.y * 2.0);
-        float grain = smoothstep(0.6, 0.9, grainPattern);
+        // Where hands have held it: darker, smoother.
+        float held = uWorn * smoothstep(-0.50, -0.38, vOwn.y) * (1.0 - smoothstep(-0.06, 0.10, vOwn.y));
+        col *= mix(1.0, 0.66, held * mix(0.6, 1.0, broad));
+        rough = mix(rough, rough * 0.68, held);
 
-        // Bark ridges
-        float ridges = smoothstep(0.35, 0.65, nBark);
+        // Burnt: black, cracked into small blocks, grey ash on some of them, fire still in the cracks.
+        float burnt = smoothstep(uBurnt.x, uBurnt.y, vOwn.y + (broad - 0.5) * 0.05 + (fine - 0.5) * 0.03);
+        float block = texture(uNoiseTexture, vOwn * vec3(9.0, 5.0, 9.0) + vSeed).b;
+        col = mix(col, mix(vec3(0.010, 0.009, 0.008), vec3(0.15, 0.145, 0.14), smoothstep(0.60, 0.74, block) * 0.7) * mix(0.7, 1.3, fine), burnt);
+        rough = mix(rough, 0.85, burnt);
+        float glow = burnt * uBurnt.z * (1.0 - smoothstep(0.0, 0.035, abs(block - 0.46))) * smoothstep(0.35, 0.7, broad) * (0.65 + 0.35 * sin(uTime * 2.3 + broad * 30.0));
+        csm_Emissive = vec3(1.0, 0.20, 0.025) * glow * 0.9;
 
-        // Knots and imperfections
-        float knots = smoothstep(0.75, 0.8, nFine) * smoothstep(0.6, 0.65, nMicro);
-
-        // Base wood color with variation
-        vec3 col = uColor;
-        col *= 0.85 + nBark * 0.3;
-
-        // Darken grain lines
-        col *= 0.92 + grain * 0.1;
-
-        // Ridge highlights
-        col += vec3(0.03, 0.025, 0.015) * ridges;
-
-        // Knot darkening
-        col *= 1.0 - knots * 0.4;
-
-        // Weathering at ends
-        float endWeather = smoothstep(0.4, 0.5, abs(vLocalPos.y));
-        col *= 0.95 + endWeather * 0.1;
-        col = mix(col, col * vec3(0.9, 0.88, 0.82), endWeather * 0.3);
-
-        // Micro fiber detail
-        float fibers = sin(angle * 23.0 + nMicro * 10.0) * 0.5 + 0.5;
-        col += vec3(0.015) * fibers * (1.0 - knots);
-
+        col *= mix(1.0, 0.62, uRain * 0.8);
         csm_DiffuseColor = vec4(col, 1.0);
-
-        // Variable roughness
-        float rough = 0.88 + ridges * 0.08 - grain * 0.05 + knots * 0.04;
-        csm_Roughness = clamp(rough, 0.8, 0.98);
+        csm_Roughness = clamp(mix(rough, 0.42, uRain * 0.6), 0.3, 1.0);
+        vec3 N = normalize(geo + lean * uRelief * (1.0 - across) * mix(1.0, 0.55, held));
+        csm_FragNormal = normalize((viewMatrix * vec4(N, 0.0)).xyz);
     }
   `
 };
 
-/**
- * SHARD_SHADER - For sharp blade-like stone fragments
- * Uses noise displacement to create faceted, chipped edges on cone geometry.
- * The displacement is asymmetric to emphasize the blade-like quality.
- */
+/** A knapped flake. The scars are in its shape (ItemGeometry createShardGeometry); this is the glassy stone. */
 export const SHARD_SHADER = {
-  vertex: `
-    attribute vec3 aInstancePos;
-    attribute vec3 aInstanceNormal;
-    attribute float aSeed;
-
+  vertex: /* glsl */ `
     uniform float uSeed;
-    uniform bool uInstancing;
-    uniform sampler3D uNoiseTexture;
-    uniform float uDisplacementStrength;
-    varying vec3 vWorldPos;
-    varying vec3 vLocalPos;
-    varying float vEdgeFactor;
-    varying float vSeed;
-
+    ${SURFACE_VARYINGS}
+    ${LAY_GLSL}
     void main() {
-        vec3 pos = position;
-        float seed = uInstancing ? aSeed : uSeed;
-        vSeed = seed;
-        vLocalPos = position;
-
-        float randRot = fract(sin(seed * 12.9898 + 78.233) * 43758.5453) * 6.28318;
-        float cRot = cos(randRot);
-        float sRot = sin(randRot);
-        mat3 rotY = mat3(cRot, 0.0, sRot, 0.0, 1.0, 0.0, -sRot, 0.0, cRot);
-
-        float randScale = 0.9 + fract(sin(seed + 1.0) * 43758.5453) * 0.3;
-
-        // Flake geometry already carries its facets (ItemGeometry). Edge factor:
-        // distance from the ridge, for sharper, brighter edges.
-        vEdgeFactor = clamp(1.0 - abs(position.z) / 0.03, 0.0, 1.0);
-
-        if (uInstancing) {
-            vec3 up = normalize(aInstanceNormal);
-            vec3 helper = abs(up.y) > 0.999 ? vec3(0.0, 0.0, 1.0) : vec3(0.0, 1.0, 0.0);
-            vec3 tangent = normalize(cross(helper, up));
-            // tangent x up keeps the basis right-handed. cross(up, tangent)
-            // mirrored every instance: inside-out stones that read as dark holes.
-            vec3 bitangent = cross(tangent, up);
-            mat3 alignMat = mat3(tangent, up, bitangent);
-
-            pos *= randScale;
-            pos = alignMat * (rotY * pos);
-            csm_Position = aInstancePos + pos;
-            vWorldPos = aInstancePos;
-            csm_Normal = normalize(alignMat * (rotY * normal));
-        } else {
-            pos *= randScale;
-            pos = rotY * pos;
-            csm_Position = pos;
-            csm_Normal = rotY * normal;
-            vWorldPos = (modelMatrix * vec4(pos, 1.0)).xyz;
-        }
+        vSeed = uSeed;
+        vOwn = position * drawnSize();
+        vCut = normal;
+        csm_Position = position;
+        csm_Normal = normal;
+        vAt = (modelMatrix * vec4(position, 1.0)).xyz;
+        vFacing = facing(normal);
     }
   `,
-  fragment: `
-    precision highp sampler3D;
-    uniform sampler3D uNoiseTexture;
-    uniform vec3 uColor;
-    varying vec3 vWorldPos;
-    varying vec3 vLocalPos;
-    varying float vEdgeFactor;
-    varying float vSeed;
-
+  fragment: /* glsl */ `
+    ${SURFACE_FRAGMENT}
+    ${SCAN_UNIFORMS}
     void main() {
-        // Multi-scale noise for obsidian/flint detail
-        vec3 noiseCoord = vLocalPos * 8.0 + vec3(vSeed * 0.1);
-        float nBase = texture(uNoiseTexture, noiseCoord * 0.2).r;
-        float nFine = texture(uNoiseTexture, noiseCoord * 0.5).g;
-
-        // Conchoidal ripples: faint concentric rings spreading from the point
-        // of percussion near the butt (what knapped flint actually shows).
-        float ringR = length(vLocalPos.xy - vec2(0.0, -0.2)) * 110.0 + nFine * 2.5;
-        float conchoidal = smoothstep(0.55, 1.0, sin(ringR) * 0.5 + 0.5);
-        float edgeShine = smoothstep(0.7, 1.0, vEdgeFactor);
-
-        vec3 col = uColor * (0.92 + nBase * 0.16);
-        // Ripple crests catch a little light.
-        col *= 0.94 + conchoidal * 0.1;
-        // Thin edges are slightly translucent-bright (glass/flint edges).
-        col += uColor * 0.35 * edgeShine;
-        float scratches = 0.0;
+        vec3 geo = normalize(vFacing);
+        vec2 m = vOwn.xy / uScanSize + vec2(fract(vSeed * 0.731), fract(vSeed * 0.317));
+        vec3 s = texture(uScanSurface, m).rgb;
+        float broad = texture(uNoiseTexture, vOwn * 5.0 + vSeed * 0.13).r;
+        float fine = texture(uNoiseTexture, vOwn * 34.0).g;
+        vec3 col = texture(uScanColor, m).rgb * uTint * mix(0.62, 1.4, broad);
+        // Paler flecks and bands, as flint grows them.
+        col = mix(col, col * 1.7 + 0.006, smoothstep(0.60, 0.72, texture(uNoiseTexture, vOwn * vec3(9.0, 22.0, 9.0) + 2.0).b) * 0.45);
+        // Light comes through where it is thin.
+        float thin = 1.0 - smoothstep(0.0008, 0.0026, abs(vOwn.z));
+        col += vec3(0.050, 0.036, 0.022) * thin;
+        // The chalky rind it had in the ground, left on the butt.
+        float rind = smoothstep(0.0, 0.012, -vOwn.y - 0.094 + (broad - 0.5) * 0.05);
+        col = mix(col, vec3(0.20, 0.18, 0.145) * mix(0.75, 1.1, fine), rind);
+        col *= mix(1.0, 0.75, uRain * 0.7);
         csm_DiffuseColor = vec4(col, 1.0);
-
-        // Glassy roughness - very smooth on edges, slightly rougher on flat faces
-        float rough = 0.14 + (1.0 - edgeShine) * 0.12 + scratches;
-        rough -= conchoidal * 0.04;
-        csm_Roughness = clamp(rough, 0.12, 0.45);
-
-        // Glass and flint are dielectrics (metal with no environment map read black).
+        csm_Roughness = clamp(mix(mix(0.22, 0.36, fine), 0.95, rind), 0.2, 1.0);
         csm_Metalness = 0.0;
+        vec3 N = normalize(geo + tilt(m, s.xy * 2.0 - 1.0) * mix(uRelief, 1.0, rind));
+        csm_FragNormal = normalize((viewMatrix * vec4(N, 0.0)).xyz);
     }
   `
 };
 
 export const ROCK_SHADER = {
-  vertex: `
+  vertex: /* glsl */ `
     attribute vec3 aInstancePos;
     attribute vec3 aInstanceNormal;
     attribute float aSeed;
-
     uniform float uSeed;
     uniform bool uInstancing;
-    uniform sampler3D uNoiseTexture;
-    uniform float uDisplacementStrength; // Controls fracture intensity (default 0.15)
-    varying vec3 vWorldPos;
-    varying vec3 vLocalPos;
-    varying vec3 vWorldNormal;
-    varying float vSeed;
-
+    uniform float uVary; // 1: every stone its own size, proportions and turn
+    varying float vFoot; // height over its own underside, in stones
+    ${SURFACE_VARYINGS}
+    ${LAY_GLSL}
     void main() {
-        vec3 pos = position;
         float seed = uInstancing ? aSeed : uSeed;
+        #ifdef USE_INSTANCING
+          // A boulder: every one shows another part of the stone.
+          if (!uInstancing) seed = fract(dot(instanceMatrix[3].xz, vec2(0.0731, 0.0531))) * 60.0;
+        #endif
         vSeed = seed;
-        vLocalPos = position;
-
-        float randRot = fract(sin(seed * 12.9898 + 78.233) * 43758.5453) * 6.28318;
-        float cRot = cos(randRot);
-        float sRot = sin(randRot);
-        mat3 rotY = mat3(cRot, 0.0, sRot, 0.0, 1.0, 0.0, -sRot, 0.0, cRot);
-
-        // The geometry is already a chipped, flattened stone (ItemGeometry
-        // buildRockGeometry). Per instance: size and proportions from the seed,
-        // so one mesh reads as many different stones, and a slight sink into
-        // the ground so they rest rather than balance.
-        float h1 = fract(sin(seed * 3.17 + 1.0) * 43758.5453);
-        float h2 = fract(sin(seed * 5.31 + 2.0) * 43758.5453);
-        float h3 = fract(sin(seed * 7.73 + 3.0) * 43758.5453);
-        float randScale = 0.7 + h1 * 0.6;
-        vec3 shape = vec3(0.85 + h2 * 0.35, 0.8 + h3 * 0.4, 0.85 + (1.0 - h2) * 0.35);
-        pos *= randScale * shape;
-        vec3 vertNormal = normalize(normal / shape);
-        if (uInstancing) pos.y -= 0.06 * randScale * shape.y;
-
+        mat3 turn = turnY(uVary * fract(sin(seed * 12.9898 + 78.233) * 43758.5453) * 6.28318);
+        // Size and proportions from the seed, so one shape reads as many different
+        // stones, and a slight sink into the ground so they rest rather than balance.
+        float h2 = chance(seed, 5.31);
+        float size = 0.7 + chance(seed, 3.17) * 0.6;
+        vec3 shape = vec3(0.85 + h2 * 0.35, 0.8 + chance(seed, 7.73) * 0.4, 0.85 + (1.0 - h2) * 0.35) * size;
+        shape = mix(vec3(1.0), shape, uVary);
+        vec3 pos = position * shape;
+        vCut = normalize(normal / shape);
+        vFoot = pos.y;
+        vec3 n = vCut;
         if (uInstancing) {
-            vec3 up = normalize(aInstanceNormal);
-            vec3 helper = abs(up.y) > 0.999 ? vec3(0.0, 0.0, 1.0) : vec3(0.0, 1.0, 0.0);
-            vec3 tangent = normalize(cross(helper, up));
-            // tangent x up keeps the basis right-handed. cross(up, tangent)
-            // mirrored every instance: inside-out stones that read as dark holes.
-            vec3 bitangent = cross(tangent, up);
-            mat3 alignMat = mat3(tangent, up, bitangent);
-
-            pos = alignMat * (rotY * pos);
-            vec3 finalPos = aInstancePos + pos;
-            csm_Position = finalPos;
-            vWorldPos = aInstancePos;
-            csm_Normal = normalize(alignMat * (rotY * vertNormal));
-            vWorldNormal = csm_Normal;
+            vOwn = pos;
+            pos.y -= 0.06 * shape.y;
+            mat3 frame = groundFrame(aInstanceNormal);
+            pos = aInstancePos + frame * (turn * pos);
+            n = frame * (turn * n);
         } else {
-            pos = rotY * pos;
-            csm_Position = pos;
-            csm_Normal = rotY * vertNormal;
-            vWorldNormal = csm_Normal;
-            vWorldPos = (modelMatrix * vec4(pos, 1.0)).xyz;
+            vOwn = pos * drawnSize();
+            pos = turn * pos;
+            n = turn * n;
         }
+        csm_Position = pos;
+        csm_Normal = normalize(n);
+        vAt = (placing() * vec4(pos, 1.0)).xyz;
+        vFacing = facing(csm_Normal);
     }
   `,
-  fragment: `
-    precision highp sampler3D;
-    uniform sampler3D uNoiseTexture;
-    uniform vec3 uColor;
-    varying vec3 vWorldPos;
-    varying vec3 vLocalPos;
-    varying vec3 vWorldNormal;
-    varying float vSeed;
-
+  fragment: /* glsl */ `
+    ${SURFACE_FRAGMENT}
+    ${SCAN_UNIFORMS}
+    uniform float uMoss;
+    uniform float uEarthed;
+    varying float vFoot;
     void main() {
-        // Multi-scale noise for stone detail
-        vec3 noiseCoord = vLocalPos * 4.0 + vec3(vSeed * 0.1);
-        float nBase = texture(uNoiseTexture, noiseCoord * 0.25).r;
-        float nFine = texture(uNoiseTexture, noiseCoord * 0.6).g;
-        float nMicro = texture(uNoiseTexture, noiseCoord * 1.5).b;
+        vec3 geo = normalize(vFacing) * (gl_FrontFacing ? 1.0 : -1.0);
+        vec3 w = pow(abs(normalize(vCut)) + 1e-4, vec3(6.0));
+        w /= w.x + w.y + w.z;
+        vec3 off = vec3(fract(vSeed * 0.731), fract(vSeed * 0.317), fract(vSeed * 0.193));
+        vec2 mx = vOwn.zy / uScanSize + off.xy;
+        vec2 my = vOwn.xz / uScanSize + off.yz;
+        vec2 mz = vOwn.xy / uScanSize + off.zx;
+        vec3 col = (texture(uScanColor, mx).rgb * w.x + texture(uScanColor, my).rgb * w.y + texture(uScanColor, mz).rgb * w.z) * uTint;
+        vec3 sx = texture(uScanSurface, mx).rgb;
+        vec3 sy = texture(uScanSurface, my).rgb;
+        vec3 sz = texture(uScanSurface, mz).rgb;
+        float rough = sx.b * w.x + sy.b * w.y + sz.b * w.z;
+        vec3 lean = tilt(mx, sx.xy * 2.0 - 1.0) * w.x + tilt(my, sy.xy * 2.0 - 1.0) * w.y + tilt(mz, sz.xy * 2.0 - 1.0) * w.z;
+        float broad = texture(uNoiseTexture, vOwn * 1.1 + off).r;
+        float fine = texture(uNoiseTexture, vOwn * 9.0 + off).g;
+        col *= mix(0.8, 1.2, broad);
+        float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));
 
-        // Mineral crystal sparkle
-        float crystals = smoothstep(0.72, 0.78, nMicro);
-        float mica = smoothstep(0.8, 0.85, nFine) * smoothstep(0.6, 0.65, nMicro);
+        // Moss on its back, thickest in the hollows; soil on its foot.
+        float moss = smoothstep(0.50, 0.80, smoothstep(0.1, 0.9, geo.y) * 0.55 + broad * 0.45 + (0.18 - lum) * 0.6 + (fine - 0.5) * 0.3) * uMoss;
+        col = mix(col, mix(vec3(0.026, 0.030, 0.010), vec3(0.078, 0.082, 0.026), fine), moss * 0.9);
+        float soil = uEarthed * (1.0 - smoothstep(-0.055, 0.035, vFoot + (fine - 0.5) * 0.04));
+        col = mix(col, vec3(0.060, 0.046, 0.032), soil * 0.75);
 
-        // Veins/cracks pattern
-        float veinPattern = sin(vLocalPos.x * 12.0 + nBase * 4.0 + vLocalPos.y * 8.0);
-        float veins = smoothstep(0.85, 0.95, veinPattern);
-
-        // Iron staining (rusty patches)
-        float ironStain = smoothstep(0.6, 0.7, nBase) * smoothstep(0.5, 0.55, nFine);
-
-        // Base stone color with variation
-        vec3 col = uColor;
-        col *= 0.85 + nBase * 0.3;
-
-        // Color temperature variation
-        col.r *= 1.0 + (nFine - 0.5) * 0.08;
-        col.b *= 1.0 - (nFine - 0.5) * 0.06;
-
-        // Vein coloring (slightly lighter)
-        col = mix(col, col * 1.15, veins * 0.5);
-
-        // Iron staining (orange-brown tint)
-        vec3 rustColor = vec3(0.6, 0.35, 0.2);
-        col = mix(col, rustColor, ironStain * 0.06);
-
-        // Crystal sparkle (bright spots)
-        col += vec3(0.025) * crystals;
-
-        // Mica shimmer (subtle iridescent)
-        vec3 micaColor = vec3(0.9, 0.85, 0.7);
-        col = mix(col, micaColor, mica * 0.12);
-
-        // Moss on top surfaces
-        float upFactor = dot(normalize(vWorldNormal), vec3(0.0, 1.0, 0.0));
-        float mossNoise = texture(uNoiseTexture, vLocalPos * 1.5 + vec3(3.0)).g;
-        if (upFactor > 0.3 && mossNoise > 0.55) {
-            vec3 mossCol = vec3(0.15, 0.2, 0.1);
-            float mossMix = smoothstep(0.6, 0.85, mossNoise) * smoothstep(0.5, 0.95, upFactor) * 0.55;
-            col = mix(col, mossCol, mossMix * 0.6);
-        }
-
-        // Micro grain
-        float grain = nMicro * 2.0 - 1.0;
-        col *= 1.0 + grain * 0.06;
-
+        col *= mix(1.0, 0.55, uRain * 0.8);
         csm_DiffuseColor = vec4(col, 1.0);
+        csm_Roughness = clamp(mix(mix(rough, 0.96, moss), 0.32, uRain * 0.65), 0.25, 1.0);
+        vec3 N = normalize(geo + lean * uRelief * (1.0 - moss * 0.6));
+        csm_FragNormal = normalize((viewMatrix * vec4(N, 0.0)).xyz);
+    }
+  `
+};
 
-        // Variable roughness
-        float rough = 0.88;
-        rough -= crystals * 0.2;  // Crystals are shiny
-        rough -= mica * 0.25;     // Mica is very shiny
-        rough += veins * 0.05;    // Veins slightly rougher
-        rough += ironStain * 0.08; // Rust is rougher
-        csm_Roughness = clamp(rough, 0.55, 0.98);
+/** Twisted cord: three strands about each other, on a tube whose uv.x runs along it. */
+export const CORD_SHADER = {
+  vertex: /* glsl */ `
+    varying vec2 vTube;
+    ${SURFACE_VARYINGS}
+    void main() {
+        vTube = uv;
+        vSeed = 0.0;
+        vOwn = position;
+        vCut = normal;
+        csm_Position = position;
+        csm_Normal = normal;
+        vAt = (modelMatrix * vec4(position, 1.0)).xyz;
+        vFacing = normalize(mat3(modelMatrix) * normal);
+    }
+  `,
+  fragment: /* glsl */ `
+    ${SURFACE_FRAGMENT}
+    uniform vec3 uTint;
+    uniform float uTwists;
+    varying vec2 vTube;
+    void main() {
+        vec2 m = vec2(vTube.y * 3.0 + vTube.x * uTwists * 3.0, vTube.x * uTwists);
+        float s = fract(m.x) * 2.0 - 1.0; // across one strand, -1 .. 1
+        float full = sqrt(max(1.0 - s * s, 0.0));
+        float hair = texture(uNoiseTexture, vec3(m.x * 0.9, m.y * 0.16, 0.3)).g;
+        float broad = texture(uNoiseTexture, vOwn * 9.0).r;
+        float seen = 1.0 - smoothstep(0.4, 1.0, fwidth(m.x));
+        vec3 col = uTint * mix(0.8, mix(0.22, 1.15, full), seen) * mix(0.65, 1.35, hair) * mix(0.75, 1.2, broad);
+        col *= mix(1.0, 0.6, uRain * 0.8);
+        csm_DiffuseColor = vec4(col, 1.0);
+        csm_Roughness = 0.93;
+        vec3 N = normalize(normalize(vFacing) + tilt(m, vec2(s * 0.95 + (hair - 0.5) * 0.7, 0.0)) * seen);
+        csm_FragNormal = normalize((viewMatrix * vec4(N, 0.0)).xyz);
     }
   `
 };

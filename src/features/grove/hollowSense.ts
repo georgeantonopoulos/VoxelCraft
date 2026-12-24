@@ -1,4 +1,5 @@
-import { BiomeManager } from '@features/terrain/logic/BiomeManager';
+import { BiomeManager, WorldType } from '@features/terrain/logic/BiomeManager';
+import { WATER_LEVEL } from '@/constants';
 import { hollowIdAt } from './groveEvents';
 
 /**
@@ -70,6 +71,8 @@ export const findNearestGroveCenter = (
         const z = gz + j * step;
         const info = BiomeManager.getSacredGroveInfo(x, z);
         if (!info.isCenter) continue;
+        // No hollow grows this close to the water (terrainService 3.65).
+        if (BiomeManager.getWorldType() !== WorldType.SKY_ISLANDS && BiomeManager.getGround(x, z).height <= WATER_LEVEL + 1.6) continue;
         if (exclude && exclude(x, z)) continue;
         const dx = x - px;
         const dz = z - pz;

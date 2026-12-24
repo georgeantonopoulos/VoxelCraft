@@ -39,7 +39,8 @@ export const LOD_DISTANCE_VEGETATION = 1; // Start fading small vegetation beyon
 export const LOD_DISTANCE_PHYSICS = 1;    // >1: No colliders on valid entities
 export const LOD_DISTANCE_SIMPLIFIED = 1; // >1: Trees use simplified geometry (opaque/low-poly)
 export const LOD_DISTANCE_VEGETATION_ANY = 2; // >2: No vegetation at all
-export const LOD_DISTANCE_TREES_ANY = 3;  // >3: No trees at all
+export const LOD_DISTANCE_TREES_REAL = 1; // >1: trees are cards (ChunkTreeCards); airEye.w + swap band must stay under 48 m
+export const LOD_DISTANCE_TREES_ANY = 3;  // >3: no stumps of felled trees
 export const WATER_LEVEL = 4.5;
 
 /**
@@ -47,11 +48,13 @@ export const WATER_LEVEL = 4.5;
  * modifications, so a generator change never stamps old edits onto new terrain.
  * Bump whenever generateChunk output changes near the surface.
  */
-export const GEN_VERSION = 13;
+export const GEN_VERSION = 16;
 
 // Physics
 export const GRAVITY = -15.0;
-export const PLAYER_SPEED = 6;
+export const PLAYER_SPEED = 5;
+/** Holding Shift while going forward. */
+export const PLAYER_RUN_SPEED = 8;
 export const JUMP_FORCE = 9;
 
 // Tool Settings

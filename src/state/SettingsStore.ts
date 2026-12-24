@@ -13,9 +13,7 @@ interface SettingsState {
   bloom: boolean;
   viewDistance: number; // multiplier for fog far
   godRays: boolean; // screen-space sun shafts
-  antialias: boolean; // SMAA post-process anti-aliasing
   dynamicResolution: boolean; // scale DPR down under load, back up with headroom
-  aoQuality: 'performance' | 'high';
   grassDensity: number; // multiplier on blade grass instance counts (0.35..1.3)
 
   // Audio (0..1)
@@ -36,7 +34,6 @@ interface SettingsState {
   setAo: (enabled: boolean) => void;
   setBloom: (enabled: boolean) => void;
   setGodRays: (enabled: boolean) => void;
-  setAntialias: (enabled: boolean) => void;
   setDynamicResolution: (enabled: boolean) => void;
   setInputMode: (mode: InputMode) => void;
   setMasterVolume: (v: number) => void;
@@ -48,6 +45,16 @@ interface SettingsState {
   // Apply a preset (sets individual flags)
   applyPreset: (preset: QualityPreset) => void;
 }
+
+type Look = Pick<SettingsState, 'shadows' | 'ao' | 'bloom' | 'godRays' | 'grassDensity' | 'viewDistance'>;
+
+/** What each quality level switches on. Edges are always smoothed and the picture always built up over time. */
+const PRESETS: Record<Exclude<QualityPreset, 'custom'>, Look> = {
+  low: { shadows: false, ao: false, bloom: false, godRays: false, grassDensity: 0.35, viewDistance: 0.6 },
+  medium: { shadows: true, ao: true, bloom: true, godRays: true, grassDensity: 0.6, viewDistance: 0.8 },
+  high: { shadows: true, ao: true, bloom: true, godRays: true, grassDensity: 1.0, viewDistance: 1.0 },
+  ultra: { shadows: true, ao: true, bloom: true, godRays: true, grassDensity: 1.3, viewDistance: 1.25 },
+};
 
 // Detect initial input mode
 const getInitialInputMode = (): InputMode => {
@@ -67,15 +74,8 @@ export const useSettingsStore = create<SettingsState>()(
       resolutionScale: 1.0, // DPR 1.0 = CSS pixel resolution (good balance for most displays)
       // Medium by default: laptops (M1 MacBooks) ran hot on High/Ultra.
       qualityPreset: 'medium',
-      shadows: true,
-      ao: false,
-      bloom: true,
-      viewDistance: 0.8,
-      godRays: false,
-      antialias: true,
+      ...PRESETS.medium,
       dynamicResolution: true,
-      aoQuality: 'performance',
-      grassDensity: 0.6,
       masterVolume: 0.8,
       ambienceVolume: 1.0,
       musicVolume: 0.6,
@@ -97,7 +97,6 @@ export const useSettingsStore = create<SettingsState>()(
       setAo: (enabled) => set({ ao: enabled, qualityPreset: 'custom' }),
       setBloom: (enabled) => set({ bloom: enabled, qualityPreset: 'custom' }),
       setGodRays: (enabled) => set({ godRays: enabled, qualityPreset: 'custom' }),
-      setAntialias: (enabled) => set({ antialias: enabled, qualityPreset: 'custom' }),
       // Not a visual-quality knob, so it does not flip the preset to custom.
       setDynamicResolution: (enabled) => set({ dynamicResolution: enabled }),
 
@@ -105,80 +104,18 @@ export const useSettingsStore = create<SettingsState>()(
 
       toggleSettings: () => set((state) => ({ isSettingsOpen: !state.isSettingsOpen })),
 
-      applyPreset: (preset) => {
-        switch (preset) {
-          case 'low':
-            set({
-              shadows: false,
-              ao: false,
-              bloom: false,
-              godRays: false,
-              antialias: false,
-              aoQuality: 'performance',
-              grassDensity: 0.35,
-              viewDistance: 0.6,
-            });
-            break;
-          case 'medium':
-            set({
-              shadows: true,
-              ao: false,
-              bloom: true,
-              godRays: false,
-              antialias: true,
-              aoQuality: 'performance',
-              grassDensity: 0.6,
-              viewDistance: 0.8,
-            });
-            break;
-          case 'high':
-            set({
-              shadows: true,
-              ao: false, // AO is expensive - keep off by default even on high
-              bloom: true,
-              godRays: true,
-              antialias: true,
-              aoQuality: 'performance',
-              grassDensity: 1.0,
-              viewDistance: 1.0,
-            });
-            break;
-          case 'ultra':
-            // Full cinematic stack; dynamic resolution keeps it smooth under load.
-            set({
-              shadows: true,
-              ao: true,
-              bloom: true,
-              godRays: true,
-              antialias: true,
-              aoQuality: 'high',
-              grassDensity: 1.3,
-              viewDistance: 1.25,
-            });
-            break;
-          case 'custom':
-            // Do nothing, keep current values
-            break;
-        }
-      },
+      applyPreset: (preset) => { if (preset !== 'custom') set(PRESETS[preset]); },
     }),
     {
       name: 'voxel-settings-storage', // name of the item in the storage (must be unique)
-      // v1: one-time step down to Medium (Ultra/High ran M1 laptops hot). The
-      // player can raise it again in Settings; later choices are kept.
-      version: 1,
+      // v1: one-time step down to Medium (Ultra/High ran M1 laptops hot). v2: the presets
+      // mean something else on the new renderer, so a chosen preset is applied again.
+      version: 2,
       migrate: (persisted, version) => {
         const s = (persisted ?? {}) as Partial<SettingsState>;
-        if (version < 1 && (s.qualityPreset === 'high' || s.qualityPreset === 'ultra' || s.qualityPreset === 'custom')) {
-          return {
-            ...s,
-            qualityPreset: 'medium',
-            shadows: true, ao: false, bloom: true, godRays: false, antialias: true,
-            aoQuality: 'performance', grassDensity: 0.6, viewDistance: 0.8,
-            resolutionScale: Math.min(s.resolutionScale ?? 1, 1),
-          } as SettingsState;
-        }
-        return s as SettingsState;
+        const chosen = version < 1 && s.qualityPreset !== 'low' ? 'medium' : s.qualityPreset ?? 'medium';
+        const scale = version < 1 ? Math.min(s.resolutionScale ?? 1, 1) : s.resolutionScale;
+        return { ...s, resolutionScale: scale ?? 1, qualityPreset: chosen, ...(chosen === 'custom' ? {} : PRESETS[chosen]) } as SettingsState;
       },
       partialize: (state) => ({
         // Persist these fields
@@ -189,9 +126,7 @@ export const useSettingsStore = create<SettingsState>()(
         bloom: state.bloom,
         viewDistance: state.viewDistance,
         godRays: state.godRays,
-        antialias: state.antialias,
         dynamicResolution: state.dynamicResolution,
-        aoQuality: state.aoQuality,
         grassDensity: state.grassDensity,
         inputMode: state.inputMode,
         masterVolume: state.masterVolume,
@@ -201,3 +136,5 @@ export const useSettingsStore = create<SettingsState>()(
     }
   )
 );
+
+if (typeof window !== 'undefined') (window as unknown as { __settings?: typeof useSettingsStore }).__settings = useSettingsStore;

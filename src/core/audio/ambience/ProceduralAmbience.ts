@@ -61,7 +61,7 @@ export interface LeafSource {
 
 export type FootstepSurface = 'grass' | 'dirt' | 'sand' | 'stone' | 'snow' | 'water';
 /** Woodworking sounds: a saw stroke, a trunk sawn through, an axe biting a log, a log splitting open. */
-export type WoodworkSound = 'saw' | 'sawDone' | 'split' | 'splitDone';
+export type WoodworkSound = 'saw' | 'sawDone' | 'split' | 'splitDone' | 'fell' | 'crash' | 'leaves';
 
 interface StepVoice {
   filter: BiquadFilterType;
@@ -648,6 +648,42 @@ export class ProceduralAmbience {
   }
 
   /** Woodworking: rasping saw strokes, the creak of a trunk parting, the crack of a log splitting. */
+  /** Something is taken up: grass and soil let go, the thing itself is heard, then a dull pat as it lands in the hand. */
+  gather(what: string, fromGround: boolean): void {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== 'running' || !this.stepNoise) return;
+    const t = ctx.currentTime + 0.005;
+    // A short burst; a high `q` rings like the thing itself.
+    const touch = (at: number, dur: number, type: BiquadFilterType, freq: number, q: number, gain: number) => {
+      const src = ctx.createBufferSource();
+      src.buffer = this.stepNoise;
+      const f = ctx.createBiquadFilter();
+      f.type = type; f.frequency.value = freq * (0.9 + this.rand() * 0.2); f.Q.value = q;
+      const env = ctx.createGain();
+      env.gain.setValueAtTime(0, at);
+      env.gain.linearRampToValueAtTime(gain * (0.8 + this.rand() * 0.4), at + Math.min(0.012, dur * 0.3));
+      env.gain.exponentialRampToValueAtTime(0.0001, at + dur);
+      src.connect(f).connect(env).connect(this.muffle);
+      src.start(at, this.rand() * 0.4);
+      src.stop(at + dur + 0.05);
+    };
+    if (fromGround || what === 'flora') touch(t, 0.16, 'bandpass', 2400, 0.7, 0.05);
+    let lands = t + 0.42;
+    if (what === 'stone') {
+      for (let i = 0; i < 4; i++) touch(t + 0.02 + this.rand() * 0.12, 0.035, 'bandpass', 1300 + this.rand() * 1500, 2, 0.05);
+      lands += 0.06;
+      touch(lands, 0.07, 'bandpass', 620, 9, 0.22);
+    } else if (what === 'shard') {
+      touch(t + 0.03, 0.09, 'bandpass', 4300, 34, 0.3);
+      touch(t + 0.055, 0.07, 'bandpass', 6100, 34, 0.16);
+    } else if (what !== 'flora') {
+      // Wood.
+      touch(t + 0.03, 0.06, 'bandpass', 780, 12, 0.24);
+      touch(t + 0.09, 0.05, 'bandpass', 1240, 12, 0.13);
+    }
+    touch(lands, 0.09, 'lowpass', 420, 0.8, 0.1);
+  }
+
   woodwork(kind: WoodworkSound, loudness = 1): void {
     const ctx = this.ctx;
     if (!ctx || ctx.state !== 'running' || !this.stepNoise) return;
@@ -713,6 +749,26 @@ export class ProceduralAmbience {
       // The axe bites: a dry crack over the blow.
       noise(t, 0.035, 'highpass', 1800 * j(), 1500, 0.7, 0.08 * L);
       creak(t + 0.02, 240 * j(), 190, 0.09, 0.02 * L);
+    } else if (kind === 'fell') {
+      // The last fibres go: a groan that drops as the trunk leans, with cracks closing up.
+      creak(t, 88 * j(), 60, 0.8, 0.05 * L);
+      creak(t + 0.6, 104 * j(), 44, 1.3, 0.07 * L);
+      for (const at of [0, 0.42, 0.86, 1.1, 1.32, 1.46, 1.6]) noise(t + at * j(), 0.045, 'highpass', 1500 * j(), 1100, 0.7, (0.04 + at * 0.035) * L);
+      // Air through the crown, rising as it gathers speed.
+      noise(t + 0.9, 1.5, 'bandpass', 700, 2400, 0.6, 0.09 * L);
+    } else if (kind === 'leaves') {
+      // Brushing through a crown: a soft wash with a few leaves ticking in it, now and then a twig.
+      noise(t, 0.34 * j(), 'bandpass', 2600 * j(), 4200 * j(), 0.7, 0.05 * L);
+      noise(t + 0.08, 0.3, 'highpass', 5200 * j(), 3800, 0.5, 0.022 * L);
+      for (let i = 0; i < 4; i++) noise(t + this.rand() * 0.34, 0.03, 'bandpass', 3000 + this.rand() * 3200, 2600, 2.5, 0.035 * L * j());
+      if (this.rand() < 0.16 * L) noise(t + 0.1 + this.rand() * 0.15, 0.022, 'bandpass', 1500 * j(), 1100, 3, 0.07 * L);
+    } else if (kind === 'crash') {
+      // The trunk lands, limbs snap under it, the leaves wash down after.
+      thump(t, 92, 30, 0.7, 0.5 * L);
+      thump(t + 0.16, 120, 48, 0.3, 0.2 * L);
+      noise(t, 0.3, 'lowpass', 900, 260, 0.7, 0.3 * L);
+      for (const at of [0.01, 0.07, 0.13, 0.24, 0.39]) noise(t + at * j(), 0.05, 'highpass', 1300 * j(), 900, 0.7, (0.16 - at * 0.28) * L);
+      noise(t + 0.05, 1.5, 'bandpass', 2600, 1100, 0.5, 0.12 * L);
     } else {
       // The log splits open: a sharp crack, a fibrous tear, two boards falling apart.
       noise(t, 0.04, 'highpass', 1600, 1300, 0.7, 0.09 * L);

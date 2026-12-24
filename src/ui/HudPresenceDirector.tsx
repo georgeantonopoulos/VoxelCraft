@@ -21,7 +21,8 @@ export const HudPresenceDirector: React.FC<{ mouseMode: boolean }> = ({ mouseMod
     });
     const onPickup = () => wake(4000);
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Tab') { e.preventDefault(); if (!e.repeat) hold('tab', true); }
+      // While paused, Tab walks the menus.
+      if (e.key === 'Tab' && isPointerCaptured()) { e.preventDefault(); if (!e.repeat) hold('tab', true); }
     };
     const onKeyUp = (e: KeyboardEvent) => { if (e.key === 'Tab') hold('tab', false); };
     const onBlur = () => hold('tab', false);

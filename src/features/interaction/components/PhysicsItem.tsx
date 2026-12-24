@@ -1,7 +1,7 @@
-import React, { useRef, useEffect, Suspense } from 'react';
-import { useFrame, useThree } from '@react-three/fiber';
+import React, { useRef, useEffect, useMemo, Suspense } from 'react';
+import { useFrame } from '@react-three/fiber';
 import { physicsItemBodies } from '@/state/physicsItemBodies';
-import { RigidBody, RapierRigidBody, CapsuleCollider, CuboidCollider, useRapier } from '@react-three/rapier';
+import { RigidBody, RapierRigidBody, CapsuleCollider, ConvexHullCollider, CuboidCollider, useRapier } from '@react-three/rapier';
 import { PositionalAudio } from '@react-three/drei';
 import * as THREE from 'three';
 import { usePhysicsItemStore } from '@state/PhysicsItemStore';
@@ -9,10 +9,14 @@ import { useInventoryStore } from '@state/InventoryStore';
 import { MESH_Y_OFFSET } from '@/constants';
 import { ItemType, ActivePhysicsItem, MaterialType } from '@/types';
 import { terrainRuntime } from '@features/terrain/logic/TerrainRuntime';
-import { getItemMetadata } from '../logic/ItemRegistry';
-import { UniversalTool } from './UniversalTool';
+import { PLAIN_AXE, PLAIN_PICKAXE, UniversalTool } from './UniversalTool';
+import { createStoneGeometry } from '@core/items/ItemGeometry';
+import { STONE_WEIGHT } from '@features/terrain/logic/buoyancy';
+import { STICK_SLOTS } from '@features/crafting/CraftingData';
+import { setBurn, updateBurns } from '@core/graphics/burns';
+
+const FIRE_HALF_HEIGHT = 0.2;
 import { emitImpact } from './ImpactFX';
-import { addWaterRipple } from '@core/graphics/waterRipples';
 import { Campfire } from './Campfire';
 import { emitSpark } from './SparkSystem';
 import { useEntityHistoryStore } from '@/state/EntityHistoryStore';
@@ -49,6 +53,7 @@ const shatteredItemIds = new Set<string>();
 
 export const PhysicsItem: React.FC<PhysicsItemProps> = ({ item }) => {
   const rigidBody = useRef<RapierRigidBody>(null);
+  const onHandle = item.type === ItemType.STICK || item.type === ItemType.AXE || item.type === ItemType.PICKAXE;
   const removeItem = usePhysicsItemStore((state) => state.removeItem);
   const spawnItem = usePhysicsItemStore((state) => state.spawnItem);
   const updateItem = usePhysicsItemStore((state) => state.updateItem);
@@ -58,8 +63,7 @@ export const PhysicsItem: React.FC<PhysicsItemProps> = ({ item }) => {
 
 
   const lastVel = useRef(new THREE.Vector3());
-  // Above the water last frame (null: unknown), to catch the moment it goes in.
-  const wasAboveWater = useRef<boolean | null>(null);
+  const fireSettled = useRef(false);
 
   // Register a getter so the world save can record where the item came to
   // rest: it reads the currently mounted body (planting remounts it).
@@ -68,6 +72,33 @@ export const PhysicsItem: React.FC<PhysicsItemProps> = ({ item }) => {
     physicsItemBodies.set(item.id, get);
     return () => { if (physicsItemBodies.get(item.id) === get) physicsItemBodies.delete(item.id); };
   }, [item.id]);
+
+  // A fire sits where it was made: on its patch of ground, leaning with it. It
+  // used to roll away down slopes. Dig the ground out and it follows.
+  const isFire = item.type === ItemType.FIRE;
+  const fireTimer = useRef(10);
+  useEffect(() => () => { if (isFire) setBurn(item.id, null); }, [isFire, item.id]);
+  useFrame((state, delta) => {
+    if (!isFire || (fireTimer.current += delta) < 0.5) return;
+    fireTimer.current = 0;
+    updateBurns(state.camera.position);
+    const rb = rigidBody.current;
+    if (!rb) return;
+    const t = rb.translation();
+    const hit = world.castRayAndGetNormal(new rapier.Ray({ x: t.x, y: t.y + 0.6, z: t.z }, { x: 0, y: -1, z: 0 }), 12, true, undefined, undefined, undefined, rb,
+      (c) => ['terrain', 'log'].includes((c.parent()?.userData as { type?: string } | undefined)?.type ?? ''));
+    if (!hit) return; // the ground there is not solid yet
+    const y = t.y + 0.6 - hit.timeOfImpact;
+    const up = new THREE.Vector3(hit.normal.x, hit.normal.y, hit.normal.z).lerp(new THREE.Vector3(0, 1, 0), 0.15).normalize();
+    const seat = new THREE.Vector3(t.x, y, t.z).addScaledVector(up, FIRE_HALF_HEIGHT);
+    if (Math.abs(seat.y - t.y) < 0.02 && fireSettled.current) return;
+    fireSettled.current = true;
+    const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), up);
+    rb.setTranslation({ x: t.x, y: seat.y, z: t.z }, true);
+    rb.setRotation(q, true);
+    setBurn(item.id, new THREE.Vector4(t.x, y, t.z, 0.72));
+    updateBurns(state.camera.position);
+  });
 
   // Lifecycle guard (throttled): items used to live forever. Far from the player
   // their chunk collider may unload, so freeze them in place; anything that
@@ -96,31 +127,14 @@ export const PhysicsItem: React.FC<PhysicsItemProps> = ({ item }) => {
       const v = rigidBody.current.linvel();
       lastVel.current.set(v.x, v.y, v.z);
 
-      // Entering water: rings and a splash sized by the speed it hits at.
-      if (v.y < -1) {
-        const t = rigidBody.current.translation();
-        const surface = terrainRuntime.getSeaSurfaceYAtWorld(t.x, t.z);
-        if (surface != null) {
-          const above = t.y > surface;
-          if (wasAboveWater.current && !above) {
-            const strength = Math.min(1.6, -v.y / 7);
-            addWaterRipple(t.x, t.z, 0.6 + strength);
-            emitImpact({ position: new THREE.Vector3(t.x, surface, t.z), kind: 'water', color: '#d6e4e2', strength, floorY: surface });
-          }
-          wasAboveWater.current = above;
-        } else {
-          wasAboveWater.current = null;
-        }
-      } else if (wasAboveWater.current !== null) {
-        wasAboveWater.current = null;
-      }
-
       // OPTIMIZATION: Removed per-frame store sync of item.position.
       // The store position is now only updated when the item is planted or removed.
     }
   });
 
   const onCollisionEnter = (e: any) => {
+    // Grass and earth hold back what rolls: round things ran on down the gentlest slope.
+    rigidBody.current?.setAngularDamping(onHandle ? 12 : 1.6);
     const impactSpeed = lastVel.current.length();
     const other = e.other.rigidBodyObject;
     const isTerrain = other?.userData?.type === 'terrain';
@@ -148,7 +162,7 @@ export const PhysicsItem: React.FC<PhysicsItemProps> = ({ item }) => {
       emitImpact({ position: at, kind: 'stone', color: '#8a867c', strength: targetType === ItemType.STONE ? 2 : 1, floorY: position.y - 0.1 });
       emitSpark(at);
 
-      // Play shatter sound (NEW: using stone_hit.mp3)
+      // Play shatter sound
       playSound('rock_hit', { pitch: 1.2, volume: 0.5 });
 
       // Remove the shattered rock
@@ -172,7 +186,7 @@ export const PhysicsItem: React.FC<PhysicsItemProps> = ({ item }) => {
           // Target shattered!
           shatterRock(targetPos, otherId, otherType);
         } else {
-          // Impact sound (NEW: using stone_hit.mp3)
+          // Impact sound
           const volume = Math.min(1.0, impactSpeed / 15);
           playSound('rock_hit', { pitch: 0.9 + Math.random() * 0.2, volume });
         }
@@ -209,7 +223,7 @@ export const PhysicsItem: React.FC<PhysicsItemProps> = ({ item }) => {
           const t = rigidBody.current!.translation();
           shatterRock(t, item.id);
         } else {
-          // Just a clunk (NEW: using stone_hit.mp3)
+          // Just a clunk
           const volume = Math.min(1.0, impactSpeed / 20);
           playSound('rock_hit', { volume });
         }
@@ -257,6 +271,31 @@ export const PhysicsItem: React.FC<PhysicsItemProps> = ({ item }) => {
     }
   };
 
+  const heads = useMemo(() => {
+    const tool = item.customToolData ?? (item.type === ItemType.AXE ? PLAIN_AXE : item.type === ItemType.PICKAXE ? PLAIN_PICKAXE : null);
+    return tool ? STICK_SLOTS.filter((slot) => tool.attachments[slot.id] && !slot.id.startsWith('edge')).map((slot) => slot.position) : [];
+  }, [item.customToolData, item.type]);
+
+  // Thrown, it turns over in the air: end over end, the way it flies; a stone a little askew.
+  const spin = useMemo((): [number, number, number] => {
+    const [x, , z] = item.velocity, speed = Math.hypot(...item.velocity);
+    if (speed < 6 || item.isPlanted) return [0, 0, 0];
+    const rate = onHandle ? 11 : 7, flat = Math.hypot(x, z) || 1;
+    return [(z / flat) * rate, onHandle ? 0 : 3 * (Math.random() - 0.5), (-x / flat) * rate];
+  }, [item.velocity, item.isPlanted, onHandle]);
+
+  // Thrown once, by hand. As props the speed came back whenever the body's options were read
+  // again: any change to the list of items sent every loose stone flying a second time.
+  const throwOf = useRef({ velocity: item.velocity, spin });
+  throwOf.current = { velocity: item.velocity, spin };
+  useEffect(() => {
+    const rb = rigidBody.current, { velocity, spin: turn } = throwOf.current;
+    if (!rb || !rb.isDynamic()) return;
+    rb.setLinvel({ x: velocity[0], y: velocity[1], z: velocity[2] }, true);
+    rb.setAngvel({ x: turn[0], y: turn[1], z: turn[2] }, true);
+  }, [item.id, item.isPlanted]);
+  const userData = useMemo(() => ({ type: item.type, id: item.id }), [item.type, item.id]);
+
   // Visuals
   return (
     <RigidBody
@@ -264,11 +303,10 @@ export const PhysicsItem: React.FC<PhysicsItemProps> = ({ item }) => {
       ref={rigidBody}
       position={item.position}
       rotation={item.isPlanted ? [0, 0, 0] : undefined}
-      linearVelocity={item.velocity as any}
       colliders={false}
-      type={(item.isPlanted || item.isAnchored) ? "fixed" : "dynamic"}
+      type={(item.isPlanted || item.isAnchored || isFire) ? "fixed" : "dynamic"}
       ccd={!(item.isPlanted || item.isAnchored)}
-      userData={{ type: item.type, id: item.id }}
+      userData={userData}
       onCollisionEnter={onCollisionEnter}
       friction={0.8}
       restitution={0.2}
@@ -276,16 +314,14 @@ export const PhysicsItem: React.FC<PhysicsItemProps> = ({ item }) => {
       {/* Dynamic Visual Rendering */}
       {item.type !== ItemType.FIRE && (
         <>
-          {item.type === ItemType.STONE && <CuboidCollider args={[0.22, 0.22, 0.22]} />}
+          {item.type === ItemType.STONE && <ConvexHullCollider args={[createStoneGeometry(true).getAttribute('position').array]} density={STONE_WEIGHT} />}
           {/* 95 cm stick: capsule half-height + radius = half its length. */}
-          {item.type === ItemType.STICK && <CapsuleCollider args={[0.43, 0.045]} />}
+          {onHandle && <CapsuleCollider args={[0.43, 0.045]} />}
+          {/* What is lashed to it keeps a tool from rolling, and it lies on its side. */}
+          {heads.map((at, i) => <CuboidCollider key={i} args={[0.09, 0.07, 0.035]} density={STONE_WEIGHT} position={at} />)}
           {/* Matches the flake (22 x 10 x 4 cm), so it lies flat instead of half-sunk. */}
-          {item.type === ItemType.SHARD && <CuboidCollider args={[0.045, 0.11, 0.02]} />}
+          {item.type === ItemType.SHARD && <CuboidCollider args={[0.045, 0.11, 0.02]} density={STONE_WEIGHT} />}
           {item.type === ItemType.FLORA && <CuboidCollider args={[0.2, 0.2, 0.2]} />}
-          {item.type === ItemType.PICKAXE && <CuboidCollider args={[0.3, 0.3, 0.3]} />}
-          {item.type === ItemType.AXE && <CuboidCollider args={[0.3, 0.3, 0.3]} />}
-
-          {/* Custom stick-based tools use the STICK capsule above (a second copy doubled their mass). */}
 
           <UniversalTool item={item.customToolData || item.type} />
         </>
@@ -293,9 +329,9 @@ export const PhysicsItem: React.FC<PhysicsItemProps> = ({ item }) => {
 
       {item.type === ItemType.FIRE && (
         <>
-          <CuboidCollider args={[0.4, 0.2, 0.4]} />
+          <CuboidCollider args={[0.4, FIRE_HALF_HEIGHT, 0.4]} />
           <Campfire
-            intensity={getItemMetadata(ItemType.FIRE)?.emissiveIntensity || 2.5}
+            intensity={1.15}
             color="#ff9a4a" // amber firelight (the registry's #ff5500 turned grey stone pink)
           />
           <FireSound />

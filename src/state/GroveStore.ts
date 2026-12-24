@@ -7,6 +7,7 @@ import {
   GroveStatKey,
   ProgressionState,
 } from '@features/grove/questLine';
+import { offeringFor, verseFor } from '@features/grove/story';
 
 /**
  * GroveStore — Keeper progression for the current world.
@@ -36,15 +37,21 @@ interface PersistedGrove {
   version: 1;
   progression: ProgressionState;
   restoredHollows: string[];
+  /** When each woke (Date.now()); missing for those woken before this was kept. */
+  wokenAt?: Record<string, number>;
   foundHollows: string[];
   discoveredBiomes: string[];
+  /** Flora given so far to hollows that still sleep. */
+  offerings?: Record<string, number>;
 }
 
 interface GroveState {
   seed: number | null;
   progression: ProgressionState;
   restoredHollows: Record<string, true>;
+  wokenAt: Record<string, number>;
   foundHollows: Record<string, true>;
+  offerings: Record<string, number>;
   discoveredBiomes: string[];
   vitality: number;
   toasts: GroveToast[];
@@ -55,6 +62,8 @@ interface GroveState {
   bindWorld: (seed: number) => void;
   record: (stat: GroveStatKey, amount?: number) => void;
   markHollowFound: (id: string) => void;
+  /** Give one flora to a sleeping hollow; true when it has all it asked for. */
+  offerTo: (id: string) => boolean;
   markHollowRestored: (id: string) => void;
   discoverBiome: (biome: string) => void;
   setCompass: (target: CompassTarget | null) => void;
@@ -86,26 +95,32 @@ export const peekGroveProgress = (seed: number): { essence: number; hollowsResto
 };
 
 let saveHandle: ReturnType<typeof setTimeout> | null = null;
+/** Writes down what is waiting to be saved, if anything is. */
+const persistNow = (get: () => GroveState) => {
+  if (!saveHandle) return;
+  clearTimeout(saveHandle);
+  saveHandle = null;
+  const s = get();
+  if (s.seed == null) return;
+  const payload: PersistedGrove = {
+    version: 1,
+    progression: s.progression,
+    restoredHollows: Object.keys(s.restoredHollows),
+    wokenAt: s.wokenAt,
+    foundHollows: Object.keys(s.foundHollows),
+    discoveredBiomes: s.discoveredBiomes,
+    offerings: s.offerings,
+  };
+  try {
+    window.localStorage.setItem(STORAGE_PREFIX + s.seed, JSON.stringify(payload));
+  } catch {
+    // Storage full or blocked (private mode) - progression stays in memory.
+  }
+};
 const schedulePersist = (get: () => GroveState) => {
   if (typeof window === 'undefined') return;
   if (saveHandle) clearTimeout(saveHandle);
-  saveHandle = setTimeout(() => {
-    saveHandle = null;
-    const s = get();
-    if (s.seed == null) return;
-    const payload: PersistedGrove = {
-      version: 1,
-      progression: s.progression,
-      restoredHollows: Object.keys(s.restoredHollows),
-      foundHollows: Object.keys(s.foundHollows),
-      discoveredBiomes: s.discoveredBiomes,
-    };
-    try {
-      window.localStorage.setItem(STORAGE_PREFIX + s.seed, JSON.stringify(payload));
-    } catch {
-      // Storage full or blocked (private mode) - progression stays in memory.
-    }
-  }, 500);
+  saveHandle = setTimeout(() => persistNow(get), 500);
 };
 
 const toSet = (ids: string[]): Record<string, true> => {
@@ -114,7 +129,7 @@ const toSet = (ids: string[]): Record<string, true> => {
   return out;
 };
 
-const MAX_TOASTS = 4;
+const MAX_TOASTS = 6;
 
 export const useGroveStore = create<GroveState>((set, get) => {
   const pushNotices = (notices: GroveNotice[]): GroveToast[] => {
@@ -138,7 +153,9 @@ export const useGroveStore = create<GroveState>((set, get) => {
     seed: null,
     progression: initialProgression(),
     restoredHollows: {},
+    wokenAt: {},
     foundHollows: {},
+    offerings: {},
     discoveredBiomes: [],
     vitality: computeVitality(initialProgression().stats),
     toasts: [],
@@ -157,13 +174,17 @@ export const useGroveStore = create<GroveState>((set, get) => {
         seed,
         progression,
         restoredHollows: toSet(saved?.restoredHollows ?? []),
+        wokenAt: saved?.wokenAt ?? {},
         foundHollows: toSet(saved?.foundHollows ?? []),
+        offerings: saved?.offerings ?? {},
         discoveredBiomes: saved?.discoveredBiomes ?? [],
         vitality: computeVitality(progression.stats),
         toasts: [],
         compass: null,
         lastRestoreAt: -Infinity,
       });
+      // Left in the seconds between the last plant given and the waking: it woke while nobody was there.
+      for (const [id, given] of Object.entries(get().offerings)) if (given >= offeringFor(get().progression.stats.hollowsRestored)) get().markHollowRestored(id);
     },
 
     record: (stat, amount = 1) => apply(stat, amount),
@@ -174,13 +195,28 @@ export const useGroveStore = create<GroveState>((set, get) => {
       apply('hollowsFound', 1);
     },
 
+    offerTo: (id) => {
+      const s = get();
+      const given = (s.offerings[id] ?? 0) + 1;
+      const left = offeringFor(s.progression.stats.hollowsRestored) - given;
+      set({ offerings: { ...s.offerings, [id]: given }, ...(left > 0 ? { toasts: pushNotices([{ kind: 'offering', left }]) } : {}) });
+      schedulePersist(get);
+      return left <= 0;
+    },
+
     markHollowRestored: (id) => {
       if (get().restoredHollows[id]) return;
+      const { [id]: _given, ...offerings } = get().offerings;
       set({
+        offerings,
         restoredHollows: { ...get().restoredHollows, [id]: true },
+        wokenAt: { ...get().wokenAt, [id]: Date.now() },
         foundHollows: { ...get().foundHollows, [id]: true },
         lastRestoreAt: typeof performance !== 'undefined' ? performance.now() : 0,
       });
+      // The verse comes first, then whatever it completes.
+      const verse = verseFor(get().progression.stats.hollowsRestored + 1);
+      if (verse) set({ toasts: pushNotices([{ kind: 'verse', title: verse.title }]) });
       apply('hollowsRestored', 1);
     },
 
@@ -205,13 +241,15 @@ export const useGroveStore = create<GroveState>((set, get) => {
     dismissToast: (id) => set({ toasts: get().toasts.filter((t) => t.id !== id) }),
 
     resetWorld: () => {
-      if (saveHandle) { clearTimeout(saveHandle); saveHandle = null; }
+      persistNow(get);
       const progression = initialProgression();
       set({
         seed: null,
         progression,
         restoredHollows: {},
+        wokenAt: {},
         foundHollows: {},
+        offerings: {},
         discoveredBiomes: [],
         vitality: computeVitality(progression.stats),
         toasts: [],

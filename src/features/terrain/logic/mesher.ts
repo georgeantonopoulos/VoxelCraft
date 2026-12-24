@@ -2,47 +2,6 @@ import { TOTAL_SIZE_XZ, TOTAL_SIZE_Y, CHUNK_SIZE_XZ, CHUNK_SIZE_Y, PAD, ISO_LEVE
 import { MeshData, MaterialType } from '@/types';
 import { BiomeManager } from './BiomeManager';
 
-/**
- * Configuration for tree-based humidity boost (Sacred Grove spreading)
- */
-export interface HumidityConfig {
-  grownTrees: Array<{ worldX: number; worldZ: number; ageMs: number }>;
-  currentTime: number;
-  spreadRate: number;  // voxels per second (default: 2.0)
-  maxRadius: number;   // max influence radius (default: 64)
-}
-
-/**
- * Calculate humidity boost from nearby Sacred Grove trees at a vertex position.
- * Uses quadratic falloff from tree centers based on tree age and spread rate.
- */
-function calculateTreeHumidityBoost(
-  worldX: number,
-  worldZ: number,
-  config: HumidityConfig | null
-): number {
-  if (!config || config.grownTrees.length === 0) return 0;
-
-  let maxBoost = 0;
-  for (const tree of config.grownTrees) {
-    const age = (config.currentTime - tree.ageMs) / 1000;
-    const radius = Math.min(age * config.spreadRate, config.maxRadius);
-    if (radius <= 0) continue;
-
-    const dx = worldX - tree.worldX;
-    const dz = worldZ - tree.worldZ;
-    const distSq = dx * dx + dz * dz;
-    const radiusSq = radius * radius;
-
-    if (distSq < radiusSq) {
-      // Quadratic falloff: 1.0 at center, 0.0 at edge
-      const t = Math.sqrt(distSq) / radius;
-      maxBoost = Math.max(maxBoost, 1.0 - t * t);
-    }
-  }
-  return maxBoost;
-}
-
 const SIZE_X = TOTAL_SIZE_XZ;
 const SIZE_Y = TOTAL_SIZE_Y;
 const SIZE_Z = TOTAL_SIZE_XZ;
@@ -539,7 +498,6 @@ export function generateMesh(
   wetness?: Uint8Array,
   mossiness?: Uint8Array,
   lightGrid?: Uint8Array,
-  humidityConfig?: HumidityConfig | null,
   chunkWorldX: number = 0,
   chunkWorldZ: number = 0,
   /** Skip collider generation (material-only remesh: the shape is unchanged). */
@@ -561,7 +519,6 @@ export function generateMesh(
   const tCavity: number[] = [];
   const tLightColors: number[] = []; // Per-vertex GI light
   const tBaseHumidity: number[] = [];  // Per-vertex base humidity (biome + water proximity)
-  const tTreeBoost: number[] = [];     // Per-vertex humidity boost from Sacred Grove trees
 
   const tVertIdx = new Int32Array(SIZE_X * SIZE_Y * SIZE_Z).fill(-1);
 
@@ -833,10 +790,6 @@ export function generateMesh(
             const baseHumidity = Math.min(1, biomeHumidity * 0.6 + waterProximity * 0.4);
             tBaseHumidity.push(baseHumidity);
 
-            // Sample tree boost (Sacred Grove spreading)
-            const treeBoost = calculateTreeHumidityBoost(worldX, worldZ, humidityConfig ?? null);
-            tTreeBoost.push(treeBoost);
-
             tVertIdx[bufIdx(x, y, z)] = (tVerts.length / 3) - 1;
           }
         }
@@ -1000,7 +953,6 @@ export function generateMesh(
     cavity: new Float32Array(tCavity),
     lightColors: new Float32Array(tLightColors),
     baseHumidity: new Float32Array(tBaseHumidity),
-    treeHumidityBoost: new Float32Array(tTreeBoost),
     waterPositions: water.positions,
     waterIndices: water.indices,
     waterNormals: water.normals,

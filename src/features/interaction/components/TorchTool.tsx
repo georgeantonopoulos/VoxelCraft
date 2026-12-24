@@ -186,7 +186,7 @@ export const TorchTool: React.FC<TorchToolProps> = ({ active }) => {
 
       // Soft fade and slight growth.
       const life01 = THREE.MathUtils.clamp(lifetimes.current[i] / 1.1, 0, 1);
-      const scale = THREE.MathUtils.lerp(0.004, 0.009, life01); // tiny sparks, shrinking as they rise
+      const scale = THREE.MathUtils.lerp(0.0012, 0.0032, life01); // tiny sparks, shrinking as they rise
       dummy.scale.setScalar(scale);
       dummy.updateMatrix();
       mesh.setMatrixAt(i, dummy.matrix);

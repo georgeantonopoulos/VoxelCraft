@@ -1,3 +1,4 @@
+import { GEN_VERSION } from '@/constants';
 import { Quaternion, Vector3 } from 'three';
 import { ItemType, type ActivePhysicsItem } from '@/types';
 import { usePhysicsItemStore } from './PhysicsItemStore';
@@ -13,7 +14,8 @@ import { physicsItemBodies } from './physicsItemBodies';
 const PREFIX = 'vc-objects-v1-';
 
 interface SavedEntity { id: string; type: ItemType.TORCH | ItemType.FLORA; p: [number, number, number]; q?: [number, number, number, number] }
-interface SavedWorldObjects { items: ActivePhysicsItem[]; entities: SavedEntity[] }
+/** `gen`: the land they stand on (see resettle.ts). */
+export interface SavedWorldObjects { gen?: number; items: ActivePhysicsItem[]; entities: SavedEntity[] }
 
 export const worldObjectsKey = (type: string, seed: number) => `${PREFIX}${seed}:${type}`;
 
@@ -47,7 +49,7 @@ const snapshot = (): SavedWorldObjects => {
       entities.push({ id: e.id, type: ItemType.FLORA, p });
     }
   }
-  return { items, entities };
+  return { gen: GEN_VERSION, items, entities };
 };
 
 let flushCurrent: (() => void) | null = null;

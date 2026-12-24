@@ -30,10 +30,15 @@ export async function placeVia(t: VcTestApi, piece: Partial<LogData>, mode: Plac
   store.addLogs([{ id, kind: 'log', length: LEN, radius: R, bark: BARK, state: 'loose', position: [0, -500, 0], rotation: [0, 0, 0, 1], ...piece } as LogData]);
   useLogStore.getState().pickUp(id);
   useBuildModeStore.setState({ modes: { ...useBuildModeStore.getState().modes, [piece.kind ?? 'log']: mode } });
-  t.lookAt(aim.x, aim.y, aim.z);
-  await t.frames(4);
-  window.dispatchEvent(new CustomEvent('vc-log-place-request'));
-  await t.frames(3);
+  // In a stall the look, the ghost and the last piece's body can lag behind: look again, longer, before giving up.
+  for (let tries = 1; tries <= 4; tries++) {
+    if (tries > 1) useLogStore.getState().pickUp(id);
+    t.lookAt(aim.x, aim.y, aim.z);
+    await t.frames(4 * tries);
+    window.dispatchEvent(new CustomEvent('vc-log-place-request'));
+    await t.frames(3 * tries);
+    if (useLogStore.getState().logs[id]?.state === 'placed') break;
+  }
   return id;
 }
 

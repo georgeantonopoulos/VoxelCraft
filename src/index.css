@@ -3,13 +3,13 @@
 /*
  * The Grove design language.
  * Taken from the key art: a night forest, driftwood and moss, pink cap
- * mushrooms and firefly light. Serif display type (Cormorant Garamond) for
+ * mushrooms and firefly light. Serif display type (Alegreya) for
  * names and titles, a humanist sans (Alegreya Sans) for everything read at
  * small sizes. Chrome stays thin: ink-dark veils instead of boxes, hairline
  * lichen borders, light used only for what is alive (Lumina, fireflies).
  */
 @theme {
-  --font-display: "Cormorant Garamond", "Iowan Old Style", Georgia, serif;
+  --font-display: "Alegreya", "Iowan Old Style", Georgia, serif;
   --font-body: "Alegreya Sans", "Avenir Next", "Segoe UI", system-ui, sans-serif;
 
   --color-night: #070b0a;
@@ -37,40 +37,21 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
-/* --- Panels --- */
-
-.grove-panel {
-  /* No position here: unlayered CSS beats Tailwind's layered utilities, so a
-     position rule would override absolute on panels that use it. */
-  background:
-    var(--g-grain),
-    linear-gradient(180deg, rgba(24, 27, 20, 0.74), rgba(9, 13, 11, 0.68));
-  border: 1px solid var(--g-hairline);
-  border-radius: 10px;
-  box-shadow:
-    0 10px 30px rgba(0, 0, 0, 0.38),
-    inset 0 1px 0 rgba(157, 189, 98, 0.14);
-  backdrop-filter: blur(10px) saturate(0.85);
-  -webkit-backdrop-filter: blur(10px) saturate(0.85);
-}
-
 /* Floating text: no backing shape, legibility comes from the text shadow. */
 .grove-veil {
   position: relative;
 }
 
 .grove-text-shadow {
-  /* Tight dark rim + soft halo: legible over bright sky and sand without a box. */
-  text-shadow: 0 0 1px rgba(0, 0, 0, 0.95), 0 0 2px rgba(0, 0, 0, 0.75), 0 1px 3px rgba(0, 0, 0, 0.7), 0 0 12px rgba(0, 0, 0, 0.45), 0 0 26px rgba(0, 0, 0, 0.25);
+  text-shadow: 0 1px 2px rgba(4, 8, 7, 0.95), 0 0 5px rgba(4, 8, 7, 0.75), 0 0 16px rgba(4, 8, 7, 0.5);
 }
 
 .grove-eyebrow {
-  font-family: var(--font-body);
-  font-size: 10.5px;
-  font-weight: 700;
-  letter-spacing: 0.28em;
-  text-transform: uppercase;
-  color: rgba(215, 220, 182, 0.85);
+  font-family: var(--font-display);
+  font-size: 15px;
+  font-style: italic;
+  line-height: 1.2;
+  color: rgba(225, 222, 190, 0.9);
 }
 
 .grove-num {
@@ -97,53 +78,11 @@ body {
   color: var(--color-parchment);
   vertical-align: 0.08em;
 }
-
-/* --- Buttons --- */
-
-.grove-button {
-  position: relative;
-  font-family: var(--font-display);
-  font-weight: 600;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: var(--color-parchment);
-  background:
-    radial-gradient(ellipse at 50% 120%, rgba(164, 242, 228, 0.22), rgba(164, 242, 228, 0) 70%),
-    linear-gradient(180deg, rgba(58, 74, 38, 0.85), rgba(26, 36, 20, 0.9));
-  border: 1px solid rgba(157, 189, 98, 0.45);
-  border-radius: 999px;
-  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.4), 0 10px 30px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(241, 234, 211, 0.18);
-  transition: box-shadow 300ms ease, transform 300ms ease, border-color 300ms ease, letter-spacing 300ms ease;
-}
-.grove-button:hover {
-  border-color: rgba(164, 242, 228, 0.7);
-  letter-spacing: 0.18em;
-  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.4), 0 0 28px rgba(164, 242, 228, 0.28), 0 10px 30px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(241, 234, 211, 0.25);
-}
-.grove-button:active { transform: scale(0.98); }
-.grove-button:focus { outline: none; }
-.grove-button:focus-visible, .grove-button-quiet:focus-visible, .grove-choice:focus-visible {
+.grove-choice:focus-visible {
   outline: 1px solid rgba(164, 242, 228, 0.6);
   outline-offset: 3px;
 }
-.grove-button-quiet:focus, .grove-choice:focus { outline: none; }
-.grove-button:disabled { opacity: 0.45; pointer-events: none; }
-
-.grove-button-quiet {
-  font-family: var(--font-body);
-  font-weight: 500;
-  letter-spacing: 0.08em;
-  color: rgba(241, 234, 211, 0.82);
-  background: rgba(241, 234, 211, 0.05);
-  border: 1px solid var(--g-hairline);
-  border-radius: 999px;
-  transition: background 200ms ease, border-color 200ms ease, color 200ms ease;
-}
-.grove-button-quiet:hover {
-  background: rgba(241, 234, 211, 0.1);
-  border-color: var(--g-hairline-strong);
-  color: var(--color-parchment);
-}
+.grove-choice:focus { outline: none; }
 
 /* Segmented choice (quality presets, input mode). */
 .grove-choice {
@@ -158,33 +97,6 @@ body {
   background: linear-gradient(180deg, #c8dc93, #93b25a);
   border-color: rgba(200, 220, 147, 0.9);
   box-shadow: 0 0 16px rgba(157, 189, 98, 0.3);
-}
-
-.grove-range {
-  -webkit-appearance: none;
-  appearance: none;
-  height: 4px;
-  border-radius: 999px;
-  background: linear-gradient(90deg, rgba(157, 189, 98, 0.8), rgba(164, 242, 228, 0.7));
-  outline: none;
-}
-.grove-range::-webkit-slider-thumb {
-  -webkit-appearance: none;
-  width: 16px;
-  height: 16px;
-  border-radius: 50%;
-  background: radial-gradient(circle at 35% 35%, #fffbe8, #f2cf7c 60%, #b88a2e);
-  box-shadow: 0 0 10px rgba(242, 207, 124, 0.7);
-  cursor: pointer;
-}
-.grove-range::-moz-range-thumb {
-  width: 16px;
-  height: 16px;
-  border: none;
-  border-radius: 50%;
-  background: radial-gradient(circle at 35% 35%, #fffbe8, #f2cf7c 60%, #b88a2e);
-  box-shadow: 0 0 10px rgba(242, 207, 124, 0.7);
-  cursor: pointer;
 }
 
 .grove-input {
@@ -298,42 +210,29 @@ body {
   0%, 100% { opacity: 0.55; }
   50% { opacity: 1; }
 }
-.grove-breathe { animation: grove-breathe 2.8s ease-in-out infinite; }
 
 /* Slot selection glow on the hotbar. */
 /* Hotbar: hollows on a vine thread, no tray. Each held item sits in a soft
    pool of shade (legible over bright sand or snow) inside a hairline ring;
    empty slots are only a seed dot on the thread. */
-.grove-thread {
-  background: linear-gradient(90deg, rgba(215, 220, 182, 0), rgba(215, 220, 182, 0.28) 12%, rgba(157, 189, 98, 0.3) 50%, rgba(215, 220, 182, 0.28) 88%, rgba(215, 220, 182, 0));
-}
-.grove-slot {
-  border-radius: 9999px;
-  transition: transform 220ms ease;
-}
-.grove-slot::before {
-  content: '';
-  position: absolute;
-  inset: 3px;
-  border-radius: 9999px;
-  background: radial-gradient(circle, rgba(7, 11, 10, 0.62) 0%, rgba(7, 11, 10, 0.46) 52%, rgba(7, 11, 10, 0) 72%);
-  box-shadow: inset 0 0 0 1px rgba(215, 220, 182, 0.13);
-  transition: box-shadow 220ms ease, background 220ms ease;
-}
-.grove-slot[data-empty="true"]::before {
-  inset: 18px;
-  background: rgba(7, 11, 10, 0.35);
-  box-shadow: inset 0 0 0 1px rgba(215, 220, 182, 0.1);
-}
-.grove-slot-glyph { filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, 0.75)); }
-.grove-slot[data-selected="true"] { transform: translateY(-3px); }
-.grove-slot[data-selected="true"]::before {
-  inset: 1px;
-  background:
-    radial-gradient(circle at 50% 85%, rgba(242, 207, 124, 0.26), rgba(242, 207, 124, 0) 62%),
-    radial-gradient(circle, rgba(7, 11, 10, 0.66) 0%, rgba(7, 11, 10, 0.5) 55%, rgba(7, 11, 10, 0) 74%);
-  box-shadow: inset 0 0 0 1px rgba(242, 207, 124, 0.7), 0 0 16px rgba(242, 207, 124, 0.22);
-}
+.grove-rack { position: relative; display: flex; --slot: 66px; }
+.grove-rack::before, .grove-rack::after { content: ''; position: absolute; top: 0; width: calc(var(--slot) * 0.174); height: 100%; background: url("./assets/ui/rack-left.webp") center / 100% 100% no-repeat; transition: opacity 600ms ease; }
+.grove-rack::before { right: 100%; }
+.grove-rack::after { left: 100%; background-image: url("./assets/ui/rack-right.webp"); }
+.grove-slot { position: relative; width: var(--slot); aspect-ratio: 92 / 94; display: grid; place-items: center; transition: transform 240ms cubic-bezier(0.3, 1.5, 0.5, 1); }
+.grove-slot::before { content: ''; position: absolute; inset: 0; background: url("./assets/ui/rack.webp") center / 100% 100% no-repeat; transition: opacity 600ms ease, filter 240ms ease; }
+.grove-slot-item { position: relative; width: 74%; aspect-ratio: 1; object-fit: contain; filter: drop-shadow(0 3px 2px rgba(0, 0, 0, 0.75)); transition: opacity 600ms ease, transform 240ms cubic-bezier(0.3, 1.5, 0.5, 1); }
+.grove-slot-item[data-lit="true"] { filter: drop-shadow(0 0 6px rgba(98, 230, 216, 0.75)) drop-shadow(0 3px 2px rgba(0, 0, 0, 0.75)); }
+.grove-slot-count { position: absolute; right: 15%; bottom: 13%; font-size: 14px; line-height: 1; font-weight: 700; color: #f3e6c3; text-shadow: 0 1px 2px #000, 0 0 5px #000; transition: opacity 600ms ease; }
+.grove-slot[data-selected="true"] { transform: translateY(-5px) scale(1.09); z-index: 1; }
+.grove-slot[data-selected="true"]::before { filter: brightness(1.7) sepia(0.45) saturate(1.7) drop-shadow(0 0 9px rgba(255, 178, 84, 0.5)); }
+.grove-slot[data-selected="true"]::after { content: ''; position: absolute; inset: 15%; pointer-events: none; mix-blend-mode: soft-light; background: radial-gradient(circle at 50% 40%, rgba(255, 206, 128, 0.95), rgba(255, 160, 60, 0.25) 75%); transition: opacity 600ms ease; }
+.grove-rack[data-awake="false"]::before, .grove-rack[data-awake="false"]::after,
+.grove-rack[data-awake="false"] .grove-slot::before, .grove-rack[data-awake="false"] .grove-slot::after,
+.grove-rack[data-awake="false"] .grove-slot-count { opacity: 0; }
+.grove-rack[data-awake="false"] .grove-slot-item { opacity: 0.4; }
+.grove-rack[data-awake="false"] .grove-slot[data-selected="true"] .grove-slot-item { opacity: 0.85; }
+@media (max-width: 720px) { .grove-rack { --slot: min(66px, 9.6vw); } }
 /* Touch action buttons: the same hollows, larger, labelled in the display face. */
 .grove-touch {
   display: flex;
@@ -368,19 +267,6 @@ body {
 .grove-hollow:hover { box-shadow: inset 0 0 0 1px rgba(242, 207, 124, 0.55), 0 0 12px rgba(242, 207, 124, 0.18); }
 
 /* A small leaf under the chosen hollow. */
-.grove-slot[data-selected="true"]::after {
-  content: '';
-  position: absolute;
-  bottom: -5px;
-  left: 50%;
-  width: 7px;
-  height: 7px;
-  transform: translateX(-50%) rotate(45deg);
-  border-radius: 0 70% 0 70%;
-  background: #f2cf7c;
-  box-shadow: 0 0 6px rgba(242, 207, 124, 0.7);
-}
-
 @media (prefers-reduced-motion: reduce) {
   .lumina-marker, .grove-breathe { animation: none; }
   .grove-toast, .grove-rise, .grove-fade-in, .pickup-feedback { animation-duration: 1ms; }

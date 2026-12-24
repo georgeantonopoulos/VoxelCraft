@@ -1,89 +1,145 @@
-import React, { useEffect, useState } from 'react';
+import React, { Suspense, useEffect, useRef } from 'react';
+import * as THREE from 'three';
+import { useThree } from '@react-three/fiber';
 import { Campfire } from '@features/interaction/components/Campfire';
 import { TorchModel } from '@features/interaction/components/TorchModel';
 import { UniversalTool } from '@features/interaction/components/UniversalTool';
 import { LogMesh, PlankMesh, PostMesh, RoofBoardMesh, DoorMesh } from '@features/building/components/PieceMeshes';
+import { TreeLayer } from '@features/terrain/components/TreeLayer';
+import { FelledStumpLayer } from '@features/terrain/components/FelledStumpLayer';
+import { StumpLayer } from '@features/terrain/components/StumpLayer';
+import { LuminaLayer } from '@features/terrain/components/LuminaLayer';
+import { GroundItemsLayer } from '@features/terrain/components/GroundItemsLayer';
+import { ChunkTreeCards } from '@features/terrain/components/ChunkTreeCards';
+import { WaterMaterial } from '@features/terrain/materials/WaterMaterial';
+import { RockVariant } from '@features/terrain/logic/GroundItemKinds';
+import { TreeType } from '@features/terrain/logic/VegetationConfig';
+import { HollowFireflies } from '@features/flora/components/HollowFireflies';
+import { LumaSwarm } from '@features/flora/components/LumaSwarm';
+import { LuminaTree } from '@features/flora/components/LuminaTree';
+import type { Picture } from '@core/render/picture';
 import { ItemType } from '@/types';
-import { useThree } from '@react-three/fiber';
 
 /**
- * SceneWarmup: precompiles every material in the scene once the world has
- * loaded, so the first spark, swarm or torch effect doesn't stall a frame on
- * shader compilation.
+ * Everything that can first appear in the middle of play is drawn once while
+ * the world loads, far below it, so its shaders exist before they are needed.
+ * A felled tree used to stop the game for two seconds while they were built.
  *
- * compileAsync uses KHR_parallel_shader_compile where available, so the
- * programs build off the main thread. It covers everything mounted at that
- * point, including pooled effects with zero live instances. The light count
- * must stay constant for the cached programs to remain valid: see
- * PointLightPool and TorchTool.
+ * Three rules, each learned from a freeze:
+ * - They are built for the picture's own target (`Picture.compile`). Built for
+ *   the bare screen they are different programs, and help nobody.
+ * - They are never taken away: three.js throws a program out with the last
+ *   object using it, and the next one starts from nothing.
+ * - They skip culling while warming, or the camera never asks for them; and
+ *   they are really drawn for a while, which builds their shadow half too.
  *
- * (The previous version rendered hand-copied shaders inside an invisible group.
- * three.js never draws invisible objects, and program caching is keyed on the
- * exact shader text, so it warmed nothing.)
+ * Anything new that is not there from the start belongs in <Prototypes>.
+ * Check with `__vcTest.hitches(...)`: `built` must stay empty.
  */
-const WARMUP_DELAY_MS = 1500;
+const DRAWN_MS = 700;
+/** A computer that builds shaders this slowly may start anyway. */
+const LONGEST_MS = 25000;
 
-export const SceneWarmup: React.FC<{ ready: boolean }> = ({ ready }) => {
-    const gl = useThree((s) => s.gl);
-    const scene = useThree((s) => s.scene);
-    const camera = useThree((s) => s.camera);
-    // Things that first appear mid-play (a campfire, a log, a torch, an item
-    // in flight) are mounted far below the world during the warm-up so their
-    // programs compile now, not with a stall the first time they appear.
-    const [prototypes, setPrototypes] = useState(true);
+const TREES = [TreeType.OAK, TreeType.PINE, TreeType.PALM, TreeType.JUNGLE, TreeType.ACACIA, TreeType.CACTUS];
+const ONE_OF_EACH_TREE = new Float32Array(TREES.flatMap((type, i) => [i * 8, 0, 0, type, 1]));
+const ONE_HOLLOW = new Float32Array([0, 0, 0, 0, 1, 0]);
+const ONE_FLOWER = new Float32Array([0, 0, 0, 0]);
+const ONE_LYING = new Float32Array([0, 0, 0, 0, 1, 0, 0.5]); // x, y, z, normal, seed
+const ROCKS = [RockVariant.MOUNTAIN, RockVariant.CAVE, RockVariant.BEACH, RockVariant.MOSSY];
+const ONE_OF_EACH_STONE = Object.fromEntries(ROCKS.map((v) => [v, ONE_LYING]));
+const ONE_OF_EACH_BOULDER = new Float32Array(ROCKS.flatMap((v) => [v * 8, 0, 0, 1, v, 0.5]));
+const SEABED = new Float32Array(32 * 32);
+/** Same attributes as a chunk's water sheet: a spare one (uv) would make it another program. */
+const ONE_POOL = new THREE.PlaneGeometry(1, 1).deleteAttribute('uv');
 
-    useEffect(() => {
-        if (!ready) return;
-        let cancelled = false;
-        // Let the first streamed chunks and effects mount before compiling.
-        const id = window.setTimeout(() => {
-            if (cancelled) return;
-            const done = () => {
-                if (cancelled) return;
-                window.setTimeout(() => {
-                    setPrototypes(false);
-                    // Test mode waits for this before calling the scene ready.
-                    window.dispatchEvent(new Event('vc-warmup-done'));
-                }, 1000);
-            };
-            // Without the parallel-compile extension compileAsync only warns and
-            // compiles synchronously anyway; do that directly (once, at load).
-            if (gl.extensions.has('KHR_parallel_shader_compile')) {
-                // Same as gl.compileAsync, but tolerant of a material being
-                // disposed while it waits (terrain layers swap materials during
-                // load; three's version then throws on the missing program and
-                // never resolves).
-                const materials = gl.compile(scene, camera);
-                const poll = () => {
-                    if (cancelled) return;
-                    materials.forEach((m) => {
-                        const program = (gl.properties.get(m) as { currentProgram?: { isReady: () => boolean } }).currentProgram;
-                        if (!program || program.isReady()) materials.delete(m);
-                    });
-                    if (materials.size === 0) done();
-                    else window.setTimeout(poll, 10);
-                };
-                poll();
-            } else {
-                gl.compile(scene, camera);
-                done();
-            }
-        }, WARMUP_DELAY_MS);
-        return () => { cancelled = true; window.clearTimeout(id); };
-    }, [ready, gl, scene, camera]);
+const Prototypes: React.FC = React.memo(() => (
+  <>
+    <Campfire />
+    <TorchModel length={0.5} />
+    <LogMesh length={1} radius={0.15} bark="#5b4a38" />
+    <LogMesh length={1} radius={0.15} bark="#5b4a38" notches="both" />
+    <PlankMesh length={1} halfWidth={0.14} bark="#5b4a38" />
+    <PostMesh length={1} halfSide={0.12} />
+    <RoofBoardMesh length={1} halfWidth={0.12} />
+    <DoorMesh height={1.85} halfWidth={0.46} />
+    {[ItemType.STICK, ItemType.STONE, ItemType.SHARD, ItemType.FLORA].map((t) => <UniversalTool key={t} item={t} />)}
+    <TreeLayer data={ONE_OF_EACH_TREE} collidersEnabled={false} chunkKey="warmup" />
+    <FelledStumpLayer data={ONE_OF_EACH_TREE} collidersEnabled={false} />
+    <StumpLayer positions={ONE_HOLLOW} chunkKey="warmup" />
+    <LuminaLayer data={ONE_FLOWER} cx={0} cz={0} collidersEnabled={false} />
+    <GroundItemsLayer drySticks={ONE_LYING} jungleSticks={ONE_LYING} rockDataBuckets={ONE_OF_EACH_STONE} largeRockData={ONE_OF_EACH_BOULDER} chunkKey="0,0" collidersEnabled={false} />
+    <ChunkTreeCards cx={0} cz={0} trees={ONE_OF_EACH_TREE} />
+    <HollowFireflies />
+    <Suspense fallback={null}><LumaSwarm dissipating={false} /></Suspense>
+    <LuminaTree seed={1} grown />
+    <mesh geometry={ONE_POOL}><WaterMaterial seabedHeights={SEABED} cx={0} cz={0} /></mesh>
+  </>
+));
 
-    if (!prototypes) return null;
-    return (
-        <group position={[0, -4000, 0]}>
-            <Campfire />
-            <TorchModel length={0.5} />
-            <LogMesh length={1} radius={0.15} bark="#5b4a38" />
-            <LogMesh length={1} radius={0.15} bark="#5b4a38" notches="both" />
-            <PlankMesh length={1} halfWidth={0.14} bark="#5b4a38" />
-            <PostMesh length={1} halfSide={0.12} />
-            <RoofBoardMesh length={1} halfWidth={0.12} />
-            <DoorMesh height={1.85} halfWidth={0.46} />
-            {[ItemType.STICK, ItemType.STONE, ItemType.SHARD, ItemType.FLORA].map((t) => <UniversalTool key={t} item={t} />)}
-        </group>
-    );
+/**
+ * Builds what the scene holds, also what it does not show yet: animals wait at
+ * a count of none, rain is hidden. They are only shown while the list is taken,
+ * which happens before `compile` returns, so nothing flashes up.
+ */
+const compileAll = (gl: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera): Promise<unknown> => {
+  const back: (() => void)[] = [];
+  scene.traverse((o) => {
+    const mesh = o as THREE.InstancedMesh, form = mesh.geometry as THREE.InstancedBufferGeometry | undefined;
+    if (!mesh.isMesh) return;
+    const { visible, frustumCulled, count } = mesh, instances = form?.instanceCount;
+    back.push(() => {
+      mesh.visible = visible; mesh.frustumCulled = frustumCulled;
+      if (mesh.isInstancedMesh) mesh.count = count;
+      if (form?.isInstancedBufferGeometry) form.instanceCount = instances!;
+    });
+    mesh.visible = true; mesh.frustumCulled = false;
+    if (mesh.isInstancedMesh && !count) mesh.count = 1;
+    if (form?.isInstancedBufferGeometry && !instances) form.instanceCount = 1;
+  });
+  const built = picture()?.compile(gl, scene, camera).catch(() => undefined);
+  back.forEach((f) => f());
+  return Promise.race([built, wait(LONGEST_MS)]);
+};
+
+const picture = () => (window as unknown as { __picture?: Picture }).__picture;
+const wait = (ms: number) => new Promise<void>((r) => window.setTimeout(r, ms));
+
+/** `playing`: the player is in the world. `onWarm` fires once, as soon as nothing is left to build. */
+export const SceneWarmup: React.FC<{ playing: boolean; onWarm: () => void }> = ({ playing, onWarm }) => {
+  const gl = useThree((s) => s.gl);
+  const scene = useThree((s) => s.scene);
+  const camera = useThree((s) => s.camera);
+  const group = useRef<THREE.Group>(null);
+  const warm = useRef<Promise<void> | null>(null);
+  const report = useRef(onWarm);
+  report.current = onWarm;
+
+  useEffect(() => {
+    warm.current ??= (async () => {
+      await wait(50); // the picture and its lights are up
+      const culled: THREE.Object3D[] = [];
+      group.current?.traverse((o) => { if (o.frustumCulled) { culled.push(o); o.frustumCulled = false; } });
+      await compileAll(gl, scene, camera);
+      await wait(DRAWN_MS);
+      culled.forEach((o) => { o.frustumCulled = true; });
+      report.current();
+    })();
+  }, [gl, scene, camera]);
+
+  // Entering brings the last few things (animals, rain, the hands); then test mode may call the scene ready.
+  useEffect(() => {
+    if (!playing) return;
+    let gone = false;
+    void (async () => {
+      await warm.current;
+      await wait(1000);
+      if (gone) return;
+      await compileAll(gl, scene, camera);
+      await wait(500);
+      if (!gone) window.dispatchEvent(new Event('vc-warmup-done'));
+    })();
+    return () => { gone = true; };
+  }, [playing, gl, scene, camera]);
+
+  return <group ref={group} position={[0, -4000, 0]}><Prototypes /></group>;
 };

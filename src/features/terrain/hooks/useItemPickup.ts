@@ -19,20 +19,24 @@ import {
   rayHitsGeneratedGroundPickup,
   rayHitsGeneratedLuminaFlora,
   rayHitsTorch,
+  getMaterialColor,
+  sampleMaterialAtWorldPoint,
 } from '@features/terrain/logic/raycastUtils';
-import { ChunkState, ItemType, CustomTool } from '@/types';
+import { ChunkState, ItemType, CustomTool, MaterialType } from '@/types';
 import { useLogStore, pieceHalfDepth } from '@/state/LogStore';
 import { lyingQuat } from '@features/building/logic/pieceFrame';
 import { loadSummary } from '@features/building/buildModeStore';
 import { collapseUnsupportedNear } from '@features/building/collapse';
 import { makeGroundProbe } from '@features/building/groundProbe';
 import { isPointerCaptured } from '@core/input/pointerCapture';
+import { hand, lyingOnGround, weightOf, type Lying } from '@features/interaction/logic/pickup';
+import { emitImpact } from '@features/interaction/components/ImpactFX';
 import { toolDisplayName } from '@features/interaction/logic/ToolCapabilities';
 
 export interface PickupEffect {
   id: string;
-  start: THREE.Vector3;
-  color?: string;
+  /** How it lay before it was taken. */
+  from: Lying;
   item?: ItemType;
   /** A picked-up crafted tool flies as itself. */
   tool?: CustomTool;
@@ -43,6 +47,8 @@ interface UseItemPickupArgs {
   queueVersionIncrement: (key: string) => void;
   setPickupEffects: Dispatch<SetStateAction<PickupEffect[]>>;
 }
+
+const standing = (position: THREE.Vector3, quaternion = new THREE.Quaternion()): Lying => ({ position, quaternion, scale: new THREE.Vector3(1, 1, 1) });
 
 /**
  * Owns the complete Q-pickup transaction: targeting, world mutation,
@@ -97,7 +103,7 @@ export function useItemPickup({
             window.dispatchEvent(new CustomEvent('vc-hud-note', { detail: { text: `Carrying ${loadSummary(st.carried.map((c) => st.logs[c]))}` } }));
           }
         } else {
-          window.dispatchEvent(new CustomEvent('vc-hud-note', { detail: { text: 'Your arms are full · Q at open ground sets the load down' } }));
+          window.dispatchEvent(new CustomEvent('vc-hud-note', { detail: { text: 'Your arms are full. Q at open ground sets the load down' } }));
         }
         return;
       }
@@ -134,7 +140,7 @@ export function useItemPickup({
 
       // Physics Item Hit (Pickaxe, Shard, Stick, Stone)
       const physicsHit = world.castRay(new rapier.Ray(origin, dir), maxDist, true, undefined, undefined, undefined, undefined, isPhysicsItemCollider);
-      let physicsItemHit: { id: string; type: ItemType; position: THREE.Vector3; t: number } | null = null;
+      let physicsItemHit: { id: string; type: ItemType; from: Lying; t: number } | null = null;
 
       if (physicsHit && physicsHit.collider) {
         const parent = physicsHit.collider.parent();
@@ -147,8 +153,8 @@ export function useItemPickup({
           usePhysicsItemStore.getState().items.some(i => i.id === userData.id);
         if (userData && userData.id && userData.type && isPhysicsStoreItem) {
           const t = physicsHit.timeOfImpact;
-          const point = new rapier.Ray(origin, dir).pointAt(t);
-          physicsItemHit = { id: userData.id, type: userData.type, position: new THREE.Vector3(point.x, point.y, point.z), t };
+          const p = parent!.translation(), r = parent!.rotation();
+          physicsItemHit = { id: userData.id, type: userData.type, from: standing(new THREE.Vector3(p.x, p.y, p.z), new THREE.Quaternion(r.x, r.y, r.z, r.w)), t };
         }
       }
 
@@ -239,16 +245,34 @@ export function useItemPickup({
         saveGroundPickup(chunk.cx, chunk.cz, itemType, hit.index);
       };
 
-      const emitPickupFeedback = (name: string, color: string) => {
-        window.dispatchEvent(new CustomEvent('vc-audio-play', {
-          detail: { soundId: 'pickup_item', options: { volume: 0.24, pitch: 1.15 } }
-        }));
-        window.dispatchEvent(new CustomEvent('vc-item-picked-up', {
-          detail: { name, color, amount: 1 }
-        }));
+      const before = useInventoryStore.getState();
+      const heldBefore = before.inventorySlots[before.selectedSlotIndex] ?? null;
+
+      /** Everything that follows once the thing is taken: into an empty hand, else into the pack. */
+      const take = (from: Lying, item: ItemType | CustomTool, name: string, color: string, fromGround = false) => {
+        const id = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+        const slotItem = typeof item === 'object' ? item.id : item;
+        const st = useInventoryStore.getState();
+        if (!heldBefore) {
+          const slot = st.inventorySlots.findIndex((s) => s === slotItem);
+          if (slot !== -1) st.setSelectedSlotIndex(slot);
+        }
+        const after = useInventoryStore.getState();
+        // The torch rises in the other hand by itself.
+        if (item !== ItemType.TORCH && heldBefore !== slotItem && after.inventorySlots[after.selectedSlotIndex] === slotItem) hand.incoming = id;
+        hand.stoop = THREE.MathUtils.clamp((origin.y - from.position.y - 0.4) / 1.4, 0, 1) * (0.6 + 0.4 * weightOf(item));
+        if (fromGround && item === ItemType.STONE) {
+          // It sat in the soil: a few crumbs come up with it.
+          const soil = sampleMaterialAtWorldPoint(chunkDataRef.current, from.position.clone().add(new THREE.Vector3(0, -0.4, 0)));
+          emitImpact({ position: from.position.clone(), kind: 'earth', color: getMaterialColor(soil === MaterialType.GRASS ? MaterialType.DIRT : soil), strength: 0.2, dust: false, floorY: from.position.y - 0.03 });
+        }
+        setPickupEffects((prev) => [...prev, typeof item === 'object' ? { id, from, tool: item } : { id, from, item }]);
+        window.dispatchEvent(new CustomEvent('vc-audio-gather', { detail: { what: typeof item === 'object' ? 'tool' : item, fromGround } }));
+        window.dispatchEvent(new CustomEvent('vc-item-picked-up', { detail: { name, color, amount: 1 } }));
       };
 
-      let pickedStart: THREE.Vector3 | null = null;
+      let fromGround = false;
+      let picked: Lying | null = null;
       let pickedItem: ItemType | null = null;
 
       // Determine closest along ray (torch vs flora vs lumina).
@@ -264,7 +288,7 @@ export function useItemPickup({
 
       if (tPhysics <= tTorch && tPhysics <= tPlaced && tPhysics <= tLumina && tPhysics <= tGround && physicsItemHit) {
         // Physics Item Pickup
-        pickedStart = physicsItemHit.position;
+        picked = physicsItemHit.from;
         const physicsStore = usePhysicsItemStore.getState();
         const itemData = physicsStore.items.find(i => i.id === physicsItemHit!.id);
 
@@ -272,18 +296,12 @@ export function useItemPickup({
 
         if (itemData?.customToolData) {
           useInventoryStore.getState().addCustomTool(itemData.customToolData);
-          const effectId = `${Date.now()}-${Math.random()}`;
-          const color = getItemColor(itemData.customToolData.baseType);
-          setPickupEffects((prev) => [...prev, { id: effectId, start: pickedStart!, color, tool: itemData.customToolData }]);
-          emitPickupFeedback(toolDisplayName(itemData.customToolData), color);
+          take(picked, itemData.customToolData, toolDisplayName(itemData.customToolData), getItemColor(itemData.customToolData.baseType));
           return;
         } else if (physicsItemHit.type === ItemType.PICKAXE) {
           useInventoryStore.getState().setHasPickaxe(true);
-          const effectId = `${Date.now()}-${Math.random()}`;
           const metadata = getItemMetadata(ItemType.PICKAXE);
-          const color = metadata?.color ?? '#aaaaaa';
-          setPickupEffects((prev) => [...prev, { id: effectId, start: pickedStart!, color, item: ItemType.PICKAXE }]);
-          emitPickupFeedback(metadata?.name ?? 'Pickaxe', color);
+          take(picked, ItemType.PICKAXE, metadata?.name ?? 'Pickaxe', metadata?.color ?? '#aaaaaa');
           return;
         } else {
           pickedItem = physicsItemHit.type;
@@ -291,26 +309,31 @@ export function useItemPickup({
       }
       else if (tTorch <= tPlaced && tTorch <= tLumina && tTorch <= tGround && torchHit) {
         pickedItem = ItemType.TORCH;
-        pickedStart = torchHit.position;
+        picked = standing(torchHit.position);
         useWorldStore.getState().removeEntity(torchHit.id);
       } else if (tGround <= tPlaced && tGround <= tLumina && groundHit) {
-        pickedStart = groundHit.position;
-        pickedItem = groundHit.array === 'stickPositions' ? ItemType.STICK : ItemType.STONE;
+        const data = chunkDataManager.getChunk(groundHit.key)?.[groundHit.array];
+        const item = groundHit.array === 'stickPositions' ? ItemType.STICK : ItemType.STONE, i = groundHit.index;
+        picked = data
+          ? lyingOnGround(item, groundHit.position, new THREE.Vector3(data[i + 3], data[i + 4], data[i + 5]), data[i + 7])
+          : standing(groundHit.position);
+        pickedItem = item;
+        fromGround = true;
         removeGround(groundHit);
       } else if (placedId && luminaHit) {
         if (placedPos) {
           if (tPlaced <= luminaHit.t) {
-            pickedStart = placedPos;
+            picked = standing(placedPos);
             pickedItem = ItemType.FLORA;
             useWorldStore.getState().removeEntity(placedId);
           } else {
-            pickedStart = luminaHit.position;
+            picked = standing(luminaHit.position);
             pickedItem = ItemType.FLORA;
             removeLumina(luminaHit);
           }
         } else {
           // Fallback: treat as lumina if we can't read the placed entity position.
-          pickedStart = luminaHit.position;
+          picked = standing(luminaHit.position);
           pickedItem = ItemType.FLORA;
           removeLumina(luminaHit);
         }
@@ -318,24 +341,20 @@ export function useItemPickup({
         const ent = useWorldStore.getState().entities.get(placedId);
         const p = ent?.bodyRef?.current ? ent.bodyRef.current.translation() : ent?.position;
         if (p) {
-          pickedStart = new THREE.Vector3(p.x, p.y, p.z);
+          picked = standing(new THREE.Vector3(p.x, p.y, p.z));
         }
         pickedItem = ItemType.FLORA;
         useWorldStore.getState().removeEntity(placedId);
       } else if (luminaHit) {
-        pickedStart = luminaHit.position;
+        picked = standing(luminaHit.position);
         pickedItem = ItemType.FLORA;
         removeLumina(luminaHit);
       }
 
-      if (pickedStart && pickedItem) {
-        // Add item to inventory and play a fly-to-player pickup effect.
+      if (picked && pickedItem) {
         useInventoryStore.getState().addItem(pickedItem, 1);
         const metadata = getItemMetadata(pickedItem);
-        emitPickupFeedback(metadata?.name ?? 'Item', metadata?.color ?? '#ffffff');
-        const effectId = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
-        const color = getItemColor(pickedItem);
-        setPickupEffects((prev) => [...prev, { id: effectId, start: pickedStart, color, item: pickedItem }]);
+        take(picked, pickedItem, metadata?.name ?? 'Item', metadata?.color ?? '#ffffff', fromGround);
       }
     };
 

@@ -57,6 +57,9 @@ export class TerrainRuntime {
     this.chunks.clear();
   }
 
+  /** Whether the land at a place is loaded *here*. (ChunkDataManager keeps unloaded chunks for a while: it says yes too long.) */
+  knows(wx: number, wz: number): boolean { return this.getChunkAtWorld(wx, wz) !== null; }
+
   private getChunkAtWorld(wx: number, wz: number): RuntimeChunkData | null {
     const cx = Math.floor(wx / CHUNK_SIZE_XZ);
     const cz = Math.floor(wz / CHUNK_SIZE_XZ);
@@ -90,13 +93,30 @@ export class TerrainRuntime {
     return chunk.material[idx] as MaterialType;
   }
 
-  /** Solid ground at a world position (nearest voxel), or null if the chunk isn't loaded. */
+  /** Solid ground at a world position, or null if the chunk isn't loaded. */
   isSolidAtWorld(wx: number, wy: number, wz: number): boolean | null {
+    const density = this.densityAtWorld(wx, wy, wz);
+    return density === null ? null : density > ISO_LEVEL;
+  }
+
+  /**
+   * How dense the land is at a world position (solid over ISO_LEVEL), or null if the chunk isn't loaded. Densities stand on
+   * the corners of the grid, so this blends the eight around the point, like the mesh does:
+   * taking the nearest lower corner called open air beside a slope solid.
+   */
+  densityAtWorld(wx: number, wy: number, wz: number): number | null {
     const chunk = this.getChunkAtWorld(wx, wz);
     if (!chunk) return null;
-    const idx = this.getIndexInChunk(chunk, wx, wy, wz);
-    if (idx == null) return null;
-    return chunk.density[idx] > ISO_LEVEL;
+    const first = this.getIndexInChunk(chunk, wx, wy, wz);
+    if (first == null || wy - MESH_Y_OFFSET + PAD >= TOTAL_SIZE_Y - 1) return null;
+    const fx = wx - Math.floor(wx), fy = wy - Math.floor(wy), fz = wz - Math.floor(wz);
+    let density = 0;
+    for (let corner = 0; corner < 8; corner++) {
+      const x = corner & 1, y = (corner >> 1) & 1, z = corner >> 2;
+      density += (x ? fx : 1 - fx) * (y ? fy : 1 - fy) * (z ? fz : 1 - fz)
+        * chunk.density[first + x + y * TOTAL_SIZE_XZ + z * TOTAL_SIZE_XZ * TOTAL_SIZE_Y];
+    }
+    return density;
   }
 
   /**

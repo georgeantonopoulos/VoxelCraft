@@ -1,0 +1,140 @@
+import * as THREE from 'three';
+import { underLoad } from '@features/interaction/logic/heldLoad';
+
+/**
+ * How the player's body moves: pure rules, no engine. It is stepped once per
+ * drawn frame with that frame's own time, so the view advances by exactly what
+ * the frame shows. (Driven from the 60 Hz physics steps it stood still in some
+ * frames and jumped two steps in others, which read as stutter.)
+ */
+
+/** Tries to move the body; says how far it got and what it stands on. */
+export type Mover = (dx: number, dy: number, dz: number, stick: boolean) => { x: number; y: number; z: number; grounded: boolean };
+
+export interface Wish {
+  /** Wanted direction over the ground (length up to 1) and speed (m/s). */
+  x: number; z: number; speed: number;
+  jump: boolean;
+  /** Swimming or flying: the vertical speed wanted, instead of gravity. */
+  lift?: number;
+  /** Share of all the arms can take that is in them (0..1). */
+  heft?: number;
+}
+
+export const GRAVITY = 20;
+const FALL_LIMIT = 45;
+/** Seconds to get most of the way (1 - 1/e) to the wanted speed. */
+const EASE = { start: 0.075, stop: 0.055, air: 0.32, glide: 1.6, float: 0.16 };
+/** A jump still counts this long after walking off an edge, and this long before landing. */
+const COYOTE = 0.1, EARLY = 0.13;
+/** Longer frames are walked in parts, so a hitch can't skip over a ridge. */
+const LONGEST = 1 / 30;
+
+export class Walker {
+  readonly at = new THREE.Vector3();
+  readonly velocity = new THREE.Vector3();
+  grounded = false;
+  /** Falling speed of a landing in the last step (0: none). */
+  landed = 0;
+  /** How far the ground lifted or lowered the feet in the last step. */
+  stepped = 0;
+  private sinceGround = 1;
+  private sinceJump = 1;
+
+  constructor(private readonly jumpSpeed: number) {}
+
+  place(x: number, y: number, z: number): void {
+    this.at.set(x, y, z);
+    this.velocity.set(0, 0, 0);
+    this.grounded = false;
+    this.landed = this.stepped = 0;
+    this.sinceGround = this.sinceJump = 1;
+  }
+
+  /** `jump` in the wish is the moment of the press, not the key being held. */
+  step(dt: number, wish: Wish, move: Mover): void {
+    this.landed = this.stepped = 0;
+    if (wish.jump) this.sinceJump = 0;
+    const parts = Math.max(1, Math.ceil(dt / LONGEST));
+    for (let i = 0; i < parts; i++) this.part(dt / parts, wish, move);
+  }
+
+  private part(dt: number, wish: Wish, move: Mover): void {
+    const v = this.velocity, free = wish.lift !== undefined;
+    const tx = wish.x * wish.speed, tz = wish.z * wish.speed, idle = tx * tx + tz * tz < 1e-4;
+    const ease = free ? EASE.float : this.grounded ? (idle ? EASE.stop : EASE.start) : idle ? EASE.glide : EASE.air;
+    const heft = wish.heft ?? 0;
+    const k = 1 - Math.exp(-dt / (this.grounded ? ease * underLoad.inertia(heft) : ease));
+    v.x += (tx - v.x) * k;
+    v.z += (tz - v.z) * k;
+    if (this.grounded && idle && v.x * v.x + v.z * v.z < 0.0025) v.x = v.z = 0;
+
+    this.sinceGround = this.grounded ? 0 : this.sinceGround + dt;
+    let fall: number;
+    if (free) {
+      v.y += (wish.lift! - v.y) * k;
+      fall = v.y * dt;
+      this.sinceJump = 1;
+    } else {
+      if (this.sinceJump < EARLY && this.sinceGround < COYOTE) {
+        v.y = this.jumpSpeed * underLoad.jump(heft);
+        this.sinceJump = this.sinceGround = 1;
+        this.grounded = false;
+      }
+      this.sinceJump += dt;
+      // The exact arc, whatever the frame rate.
+      fall = v.y * dt - 0.5 * GRAVITY * dt * dt;
+      v.y = Math.max(-FALL_LIMIT, v.y - GRAVITY * dt);
+    }
+
+    const rising = v.y > 0.01, was = this.grounded;
+    const wantX = v.x * dt, wantZ = v.z * dt;
+    const got = move(wantX, fall, wantZ, was && !rising && !free);
+    this.at.x += got.x; this.at.y += got.y; this.at.z += got.z;
+    this.grounded = got.grounded && !rising && !free;
+    if (this.grounded) {
+      if (!was) this.landed = Math.max(this.landed, -v.y);
+      else this.stepped += got.y;
+      v.y = 0;
+    } else if (rising && got.y < fall * 0.5) v.y = 0; // a ceiling
+    // Walking into a wall leaves no speed stored up behind it.
+    const want = Math.hypot(wantX, wantZ), went = Math.hypot(got.x, got.z);
+    if (want > 1e-5 && went < want * 0.5) { v.x = got.x / dt; v.z = got.z / dt; }
+  }
+}
+
+/** Takes the edges off what the eye does: steps in the ground, crouching, the weight of a landing, the walk itself. */
+export class Eye {
+  /** Where the eye still is, relative to where the body has already gone. */
+  private lag = 0;
+  private dip = 0;
+  private dipSpeed = 0;
+  private stride = 0;
+  private walk = 0;
+  readonly offset = new THREE.Vector3();
+
+  /** The body moved by `dy` without the eye having had time to follow. */
+  shift(dy: number): void { this.lag = THREE.MathUtils.clamp(this.lag - dy, -0.6, 0.6); }
+
+  /** `heft`: the load in the arms (0..1); the knees give more under it. */
+  land(speed: number, heft = 0): void { if (speed > 3) this.dipSpeed -= Math.min(2.2, speed * 0.13) * (1 + 0.5 * heft); }
+
+  /** Bending a little for something low (0..1). */
+  stoop(depth: number): void { this.dipSpeed -= depth * 1.5; }
+
+  /** `phase` counts strides: the eye is lowest as each foot comes down (whole numbers). */
+  step(dt: number, speed: number, grounded: boolean, phase: number, sideX: number, sideZ: number, heft = 0): THREE.Vector3 {
+    this.lag *= Math.exp(-dt / 0.065);
+    // A stiff, well damped spring, solved in small parts.
+    for (let left = dt; left > 0; left -= 0.008) {
+      const h = Math.min(left, 0.008);
+      this.dipSpeed += (-190 * this.dip - 24 * this.dipSpeed) * h;
+      this.dip += this.dipSpeed * h;
+    }
+    this.walk += ((grounded ? Math.min(1, speed / 5) * underLoad.tread(heft) : 0) - this.walk) * (1 - Math.exp(-dt / 0.14));
+    this.stride = phase;
+    const up = -0.017 * Math.cos(this.stride * Math.PI * 2) * this.walk;
+    const side = 0.011 * Math.sin(this.stride * Math.PI) * this.walk;
+    return this.offset.set(sideX * side, this.lag + this.dip + up, sideZ * side);
+  }
+}

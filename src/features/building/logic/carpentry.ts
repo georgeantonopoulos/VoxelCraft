@@ -52,9 +52,9 @@ const FORMATIONS: CutChoice<NotchFormation>[] = [
 
 const lengthChoices = (length: number, max = 3): CutChoice<'1' | '2' | '3'>[] => {
   const all: CutChoice<'1' | '2' | '3'>[] = [
-    { id: '1', label: `Whole · ${length.toFixed(1)} m` },
-    { id: '2', label: `Halves · 2 × ${(length / 2 - KERF).toFixed(1)} m` },
-    { id: '3', label: `Thirds · 3 × ${(length / 3 - KERF).toFixed(1)} m` },
+    { id: '1', label: `Whole, ${length.toFixed(1)} m` },
+    { id: '2', label: `Halves, 2 × ${(length / 2 - KERF).toFixed(1)} m` },
+    { id: '3', label: `Thirds, 3 × ${(length / 3 - KERF).toFixed(1)} m` },
   ];
   return all.filter((c) => Number(c.id) <= max && (c.id === '1' || length / Number(c.id) - KERF >= MIN_PIECE));
 };

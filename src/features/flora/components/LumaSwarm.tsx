@@ -1,7 +1,7 @@
 import React, { useMemo, useRef, useEffect } from 'react';
 import * as THREE from 'three';
 import { useFrame, useLoader } from '@react-three/fiber';
-import CustomShaderMaterial from 'three-custom-shader-material';
+import { LitMaterial } from '@core/render/LitMaterial';
 import lumaShapeUrl from '@assets/images/luma_shape.png';
 import { PooledPointLight, type VirtualPointLight } from '@core/graphics/PointLightPool';
 
@@ -315,7 +315,7 @@ export const LumaSwarm: React.FC<LumaSwarmProps> = ({ dissipating }) => {
                         toneMapped={false}
                     />
                 ) : (
-                    <CustomShaderMaterial
+                    <LitMaterial
                         ref={materialRef}
                         baseMaterial={THREE.MeshStandardMaterial}
                         transparent

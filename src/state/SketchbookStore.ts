@@ -1,17 +1,21 @@
 import { create } from 'zustand';
 
-/** The Keeper's worn building sketches (J, or the pause screen). */
+/** Which papers the Keeper is reading: the building sketches (J) or the Book of the Grove (B). */
+export type Paper = 'sketches' | 'verses';
+
 interface SketchbookState {
   open: boolean;
+  paper: Paper;
   page: number;
-  setOpen: (open: boolean) => void;
+  setOpen: (open: boolean, paper?: Paper) => void;
   setPage: (page: number) => void;
 }
 
 export const useSketchbookStore = create<SketchbookState>((set) => ({
   open: false,
+  paper: 'sketches',
   page: 0,
-  setOpen: (open) => set({ open }),
+  setOpen: (open, paper = 'sketches') => set(open ? { open, paper } : { open }),
   setPage: (page) => set({ page }),
 }));
 

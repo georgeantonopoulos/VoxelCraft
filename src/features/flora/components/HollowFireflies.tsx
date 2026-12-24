@@ -1,5 +1,7 @@
-import React, { useMemo, useRef } from 'react';
+import React, { useMemo } from 'react';
 import * as THREE from 'three';
+import { spriteCloud } from '@core/render/sprites';
+import { shaderMaterial } from '@core/render/materials';
 import { useFrame } from '@react-three/fiber';
 
 interface HollowFirefliesProps {
@@ -54,8 +56,6 @@ export const HollowFireflies: React.FC<HollowFirefliesProps> = ({
     heightRange = [0.5, 2.0],
     seed = 42
 }) => {
-    const pointsRef = useRef<THREE.Points>(null);
-
     const anchors = useMemo(() => {
         const hash = (n: number) => {
             const x = Math.sin(n) * 43758.5453;
@@ -73,14 +73,7 @@ export const HollowFireflies: React.FC<HollowFirefliesProps> = ({
         });
     }, [count, radius, heightRange, seed]);
 
-    const geometry = useMemo(() => {
-        const g = new THREE.BufferGeometry();
-        g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(count * 3), 3));
-        g.setAttribute('aPhase', new THREE.BufferAttribute(Float32Array.from(anchors.map((a) => a.phase)), 1));
-        return g;
-    }, [count, anchors]);
-
-    const material = useMemo(() => new THREE.ShaderMaterial({
+    const material = useMemo(() => shaderMaterial({
         vertexShader: VERT,
         fragmentShader: FRAG,
         uniforms: {
@@ -94,10 +87,15 @@ export const HollowFireflies: React.FC<HollowFirefliesProps> = ({
         fog: false,
     }), []);
 
+    const cloud = useMemo(() => spriteCloud({
+        position: new THREE.BufferAttribute(new Float32Array(count * 3), 3),
+        aPhase: new THREE.BufferAttribute(Float32Array.from(anchors.map((a) => a.phase)), 1),
+    }, material), [count, anchors, material]);
+
     useFrame((state) => {
         const time = state.clock.elapsedTime;
         material.uniforms.uTime.value = time;
-        const pos = geometry.attributes.position as THREE.BufferAttribute;
+        const pos = cloud.geometry.attributes.position as THREE.BufferAttribute;
         for (let i = 0; i < count; i++) {
             const a = anchors[i];
             // Lazy drift around each anchor.
@@ -111,5 +109,5 @@ export const HollowFireflies: React.FC<HollowFirefliesProps> = ({
         pos.needsUpdate = true;
     });
 
-    return <points ref={pointsRef} geometry={geometry} material={material} frustumCulled={false} />;
+    return <primitive object={cloud} />;
 };

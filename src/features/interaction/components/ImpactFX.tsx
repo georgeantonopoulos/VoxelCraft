@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
-import CustomShaderMaterial from 'three-custom-shader-material/vanilla';
+import { spriteCloud } from '@core/render/sprites';
+import { litMaterial, shaderMaterial } from '@core/render/materials';
 
 /**
  * ImpactFX: what flies off when a tool meets the world.
@@ -27,6 +28,8 @@ export interface ImpactOptions {
   color: string;
   /** 0.5 = a light tap, 1 = a normal strike, 2 = something breaking. */
   strength?: number;
+  /** False: chips only (something lifted out, not struck). */
+  dust?: boolean;
   /** Ground height chips settle on (defaults to a little below the impact). */
   floorY?: number;
 }
@@ -174,7 +177,7 @@ export const ImpactFX: React.FC = () => {
     geo.setAttribute('position', base.getAttribute('position'));
     geo.setAttribute('normal', base.getAttribute('normal'));
     geo.instanceCount = MAX_CHIPS;
-    const attr = (n: number) => new THREE.InstancedBufferAttribute(new Float32Array(MAX_CHIPS * n), n).setUsage(THREE.DynamicDrawUsage);
+    const attr = (n: number) => new THREE.InstancedBufferAttribute(new Float32Array(MAX_CHIPS * n), n);
     geo.setAttribute('aOrigin', attr(4));
     geo.setAttribute('aVel', attr(4));
     geo.setAttribute('aParams', attr(4));
@@ -183,7 +186,7 @@ export const ImpactFX: React.FC = () => {
     // Start every slot expired.
     const vel = geo.getAttribute('aVel') as THREE.InstancedBufferAttribute;
     for (let i = 0; i < MAX_CHIPS; i++) vel.setW(i, -1000);
-    const mat = new CustomShaderMaterial({
+    const mat = litMaterial({
       baseMaterial: THREE.MeshStandardMaterial,
       vertexShader: CHIP_VERT,
       fragmentShader: CHIP_FRAG,
@@ -198,24 +201,17 @@ export const ImpactFX: React.FC = () => {
   }, []);
 
   const dust = useMemo(() => {
-    const geo = new THREE.BufferGeometry();
-    const attr = (n: number) => new THREE.BufferAttribute(new Float32Array(MAX_DUST * n), n).setUsage(THREE.DynamicDrawUsage);
-    geo.setAttribute('position', attr(3));
-    geo.setAttribute('aVel', attr(4));
-    geo.setAttribute('aParams', attr(3));
-    geo.setAttribute('aColor', attr(3));
-    const vel = geo.getAttribute('aVel') as THREE.BufferAttribute;
-    for (let i = 0; i < MAX_DUST; i++) vel.setW(i, -1000);
-    const mat = new THREE.ShaderMaterial({
+    const attr = (n: number) => new THREE.BufferAttribute(new Float32Array(MAX_DUST * n), n);
+    const aVel = attr(4);
+    for (let i = 0; i < MAX_DUST; i++) aVel.setW(i, -1000);
+    const mat = shaderMaterial({
       vertexShader: DUST_VERT,
       fragmentShader: DUST_FRAG,
       uniforms: { uTime: { value: 0 }, uViewScale: { value: 1 } },
       transparent: true,
       depthWrite: false,
     });
-    const points = new THREE.Points(geo, mat);
-    points.frustumCulled = false;
-    return points;
+    return spriteCloud({ position: attr(3), aVel, aParams: attr(3), aColor: attr(3) }, mat);
   }, []);
 
   useEffect(() => () => {
@@ -276,7 +272,7 @@ export const ImpactFX: React.FC = () => {
       for (const a of [aOrigin, aVel, aParams, aShape, aColor]) a.needsUpdate = true;
 
       // Dust
-      const puffs = Math.round(prof.dust * (strength > 1.5 ? 3 : 1.5));
+      const puffs = o.dust === false ? 0 : Math.round(prof.dust * (strength > 1.5 ? 3 : 1.5));
       if (puffs > 0) {
         const dg = dust.geometry;
         const dPos = dg.getAttribute('position') as THREE.BufferAttribute;
@@ -303,7 +299,7 @@ export const ImpactFX: React.FC = () => {
   useFrame((state) => {
     clock.current = state.clock.getElapsedTime();
     (chips.material as unknown as { uniforms: Record<string, { value: number }> }).uniforms.uTime.value = clock.current;
-    const dm = dust.material as THREE.ShaderMaterial;
+    const dm = dust.material;
     dm.uniforms.uTime.value = clock.current;
     // Point size in world units: pixels per metre at distance 1.
     const persp = camera as THREE.PerspectiveCamera;

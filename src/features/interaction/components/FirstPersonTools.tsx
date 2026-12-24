@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useMemo, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useMemo, useState } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import { useControls, button } from 'leva';
 import * as THREE from 'three';
@@ -7,11 +7,13 @@ import { TorchTool } from './TorchTool';
 import { RIGHT_HAND_HELD_ITEM_POSES, PICKAXE_POSE, TORCH_POSE } from '@features/interaction/logic/HeldItemPoses';
 import { ItemType } from '@/types';
 import { UniversalTool } from './UniversalTool';
+import { hand } from '../logic/pickup';
+import { HeldLoad } from '../logic/heldLoad';
 import { getToolCapabilities } from '@features/interaction/logic/ToolCapabilities';
 import { frameProfiler } from '@core/utils/FrameProfiler';
 import { useInputStore } from '@/state/InputStore';
 import { sharedUniforms } from '@core/graphics/SharedUniforms';
-import { useLogStore } from '@/state/LogStore';
+import { CARRY_CAPACITY, useLogStore } from '@/state/LogStore';
 import { useShallow } from 'zustand/react/shallow';
 import { PieceMesh } from '@features/building/components/PieceMeshes';
 import { isPointerCaptured } from '@core/input/pointerCapture';
@@ -21,6 +23,9 @@ import { STRIKE_CONTACT_MS } from '@features/terrain/hooks/useTerrainInteraction
 const SWING_CONTACT = STRIKE_CONTACT_MS / 1000;
 const SWING_WINDUP = SWING_CONTACT * 0.6;
 const SWING_DURATION = SWING_CONTACT + 0.24;
+
+/** Where a load is held, in the view. */
+const LOAD_HOLD = new THREE.Vector3(0.05, -0.42, -1.1);
 
 export const FirstPersonTools: React.FC = () => {
     const { camera, scene, size } = useThree(); // Needed for parenting and responsive logic
@@ -41,6 +46,22 @@ export const FirstPersonTools: React.FC = () => {
             return { piece, drop: at };
         });
     }, [loadBelow, carriedLog]);
+    // The load rides on a spring of its own (heldLoad.ts), about the place it is held at.
+    const loadRef = useRef<THREE.Group>(null);
+    const held = useMemo(() => new HeldLoad(), []);
+    const weight = useMemo(() => ({ heft: 0, length: 0 }), []);
+    const pieces = useRef(0);
+    const inArms = useLogStore((st) => st.carried.length);
+    useLayoutEffect(() => {
+        const st = useLogStore.getState();
+        weight.heft = Math.min(1, st.carryLoad() / CARRY_CAPACITY);
+        weight.length = Math.max(0, ...st.carried.map((id) => st.logs[id]?.length ?? 0));
+        if (inArms > pieces.current) {
+            held.take(pieces.current > 0);
+            if (pieces.current === 0) loadRef.current?.position.setY(LOAD_HOLD.y - 1);
+        }
+        pieces.current = inArms;
+    }, [inArms, held, weight]);
     // Body motion carried into the hands: stride bob, look lag, landing dip.
     const motion = useMemo(() => ({
         lastCam: new THREE.Vector3(), primed: false, speed: 0, phase: 0, lastVy: 0, dip: 0,
@@ -330,10 +351,22 @@ export const FirstPersonTools: React.FC = () => {
             if (m.lastVy < -4 && vy > -1) m.dip = Math.min(0.07, -m.lastVy * 0.008);
             m.lastVy = vy;
             m.dip *= Math.exp(-dt * 7);
+            // A weight just taken in: the hand gives under it and comes back.
+            if (hand.give > 0) { m.dip = Math.max(m.dip, hand.give * 0.06); hand.give = 0; }
             // Look lag: the hands trail a turn a little, then catch up.
             let dYaw = m.euler.y - m.lastYaw;
             if (dYaw > Math.PI) dYaw -= Math.PI * 2; else if (dYaw < -Math.PI) dYaw += Math.PI * 2;
             const dPitch = m.euler.x - m.lastPitch;
+            if (pieces.current && loadRef.current) {
+                const sin = Math.sin(m.euler.y), cos = Math.cos(m.euler.y), there = spd > 0 || Math.hypot(dx, dz) < 0.01;
+                const o = held.step(Math.min(dt, 0.1), weight, {
+                    yaw: dYaw, pitch: dPitch, step: hand.footfall,
+                    right: there ? (dx * cos - dz * sin) / dt : 0, up: there ? vy : 0, forward: there ? (-dx * sin - dz * cos) / dt : 0,
+                });
+                loadRef.current.position.set(LOAD_HOLD.x + o.x, LOAD_HOLD.y + o.y, LOAD_HOLD.z + o.z);
+                loadRef.current.rotation.set(o.pitch, o.yaw, o.roll);
+            }
+            hand.footfall = 0;
             m.lastYaw = m.euler.y; m.lastPitch = m.euler.x;
             const tYaw = THREE.MathUtils.clamp(-dYaw / dt * 0.02, -0.07, 0.07);
             const tPitch = THREE.MathUtils.clamp(-dPitch / dt * 0.02, -0.05, 0.05);
@@ -479,6 +512,9 @@ export const FirstPersonTools: React.FC = () => {
             setShownRight(wantedRight);
         }
         if (!switching) swapPending.current = false;
+        // On its way up from the ground: the hold is ready, the flight fills it.
+        const awaited = rightHandShown && hand.incoming !== null;
+        if (awaited) rightItemProgress.current = 1;
         if (rightItemRef.current) {
             const rease = rightItemProgress.current * rightItemProgress.current * (3 - 2 * rightItemProgress.current);
             const pose = shownRight
@@ -537,7 +573,12 @@ export const FirstPersonTools: React.FC = () => {
                 rightItemRef.current.quaternion.copy(sw.qFinal);
 
                 rightItemRef.current.scale.setScalar(pose.scale);
-                rightItemRef.current.visible = rease > 0.01;
+                rightItemRef.current.visible = rease > 0.01 && !awaited;
+                if (awaited && groupRef.current) {
+                    groupRef.current.updateMatrix();
+                    rightItemRef.current.updateMatrix();
+                    hand.hold.multiplyMatrices(groupRef.current.matrix, rightItemRef.current.matrix);
+                }
             } else {
                 rightItemRef.current.visible = false;
             }
@@ -586,19 +627,21 @@ export const FirstPersonTools: React.FC = () => {
             </group>
             {/* Fire sound for held torch - conditionally rendered so mount/unmount controls playback */}
             {selectedItem === ItemType.TORCH && <TorchSound />}
-            {carriedLog && (
-                <group position={[0.05, -0.42, -1.1]} rotation={[0.1, 0.12, Math.PI / 2 - 0.08]}>
-                    {carriedLog.kind === 'door'
-                        ? <group position={[0, -0.25, 0.25]} rotation={[0, 0, -Math.PI / 2 + 0.08]}><PieceMesh piece={carriedLog} /></group>
-                        : <group rotation={[0, carriedLog.kind === 'plank' || carriedLog.kind === 'roof' ? 1.2 : 0, 0]}><PieceMesh piece={carriedLog} /></group>}
-                </group>
-            )}
-            {/* The rest of the load, stacked under the piece in hand. */}
-            {carriedLog && carriedLog.kind !== 'door' && underLoad.map(({ piece, drop }) => (
-                <group key={piece.id} position={[0.05, -0.42 - drop, -1.1]} rotation={[0.1, 0.12, Math.PI / 2 - 0.08]}>
-                    <group rotation={[0, piece.kind === 'plank' || piece.kind === 'roof' || piece.kind === 'door' ? 1.2 : 0, 0]}><PieceMesh piece={piece} /></group>
-                </group>
-            ))}
+            <group ref={loadRef} position={LOAD_HOLD}>
+                {carriedLog && (
+                    <group rotation={[0.1, 0.12, Math.PI / 2 - 0.08]}>
+                        {carriedLog.kind === 'door'
+                            ? <group position={[0, -0.25, 0.25]} rotation={[0, 0, -Math.PI / 2 + 0.08]}><PieceMesh piece={carriedLog} /></group>
+                            : <group rotation={[0, carriedLog.kind === 'plank' || carriedLog.kind === 'roof' ? 1.2 : 0, 0]}><PieceMesh piece={carriedLog} /></group>}
+                    </group>
+                )}
+                {/* The rest of the load, stacked under the piece in hand. */}
+                {carriedLog && carriedLog.kind !== 'door' && underLoad.map(({ piece, drop }) => (
+                    <group key={piece.id} position={[0, -drop, 0]} rotation={[0.1, 0.12, Math.PI / 2 - 0.08]}>
+                        <group rotation={[0, piece.kind === 'plank' || piece.kind === 'roof' || piece.kind === 'door' ? 1.2 : 0, 0]}><PieceMesh piece={piece} /></group>
+                    </group>
+                ))}
+            </group>
             <group ref={rightItemRef}>
                 {/* 
                   Prevent UniversalTool from rendering the torch (and its extra PointLight) 

@@ -1,0 +1,79 @@
+import * as THREE from 'three/webgpu';
+import { GPU_FORCE_WEBGL } from './gpu';
+import { getNoiseTexture } from '@core/memory/sharedResources';
+import { localVars } from './localVars';
+import { uploadVolume } from './volumeMips';
+import { WorldMaterial } from './litMaterial';
+import { TextMaterial, type TextOptions } from './textMaterial';
+
+export const createText = (options: TextOptions): TextMaterial => new TextMaterial(options);
+
+export { createLit, setShadowText } from './litMaterial';
+export { createSun, createAir } from './sunShadow';
+export { beginMotion, sceneMaps } from './motion';
+
+/** Turns a drawn sky into light for rough and smooth surfaces. */
+export const createSkyLight = (renderer: unknown): THREE.PMREMGenerator => new THREE.PMREMGenerator(renderer as THREE.Renderer);
+
+interface Fallback {
+  gl?: WebGL2RenderingContext;
+  parallel?: { COMPLETION_STATUS_KHR: number } | null;
+  get(o: object): { programGPU?: WebGLProgram };
+  _completeCompile(renderObject: unknown, pipeline: object): void;
+  createProgram(program: { code: string }): void;
+}
+
+/**
+ * WebGL 2 fallback: three.js asks once a frame whether a program is ready. When
+ * its material goes away meanwhile (terrain layers do while loading), it would
+ * ask a deleted program for ever, and the game would never start.
+ */
+const keepWaitsShort = (backend: Fallback): void => {
+  const { gl, parallel } = backend;
+  if (!gl || !parallel) return;
+  const ask = gl.getProgramParameter.bind(gl), complete = backend._completeCompile.bind(backend);
+  gl.getProgramParameter = (program, what) => (what === parallel.COMPLETION_STATUS_KHR && !gl.isProgram(program) ? true : ask(program, what));
+  backend._completeCompile = (renderObject, pipeline) => {
+    const { programGPU } = backend.get(pipeline);
+    if (programGPU && gl.isProgram(programGPU)) complete(renderObject, pipeline);
+  };
+};
+
+/** See `localVars`: a meadow frame went from 51 ms to a fraction of it. */
+const keepVarsLocal = (backend: Fallback): void => {
+  if (!backend.gl) return;
+  const create = backend.createProgram.bind(backend);
+  backend.createProgram = (program) => {
+    const { code } = program; // three.js files programs by their text: it must read the same afterwards
+    program.code = localVars(code);
+    create(program);
+    program.code = code;
+  };
+};
+
+/** Everything the game needs from the renderer, in one lazily loaded module. */
+export const createRenderer = async (canvas: HTMLCanvasElement, antialias = false): Promise<THREE.WebGPURenderer> => {
+  const renderer = new THREE.WebGPURenderer({
+    canvas, antialias, powerPreference: 'high-performance', forceWebGL: GPU_FORCE_WEBGL,
+  });
+  await renderer.init();
+  keepWaitsShort(renderer.backend as unknown as Fallback);
+  keepVarsLocal(renderer.backend as unknown as Fallback);
+  uploadVolume(renderer, getNoiseTexture() as unknown as THREE.Data3DTexture);
+  // Plain three.js materials get the same sun, sky shade and air as our own.
+  const library = renderer.library as unknown as { materialNodes: Map<string, unknown> };
+  library.materialNodes.set('MeshStandardMaterial', WorldMaterial);
+  return renderer;
+};
+
+interface Backend {
+  device?: { queue: { onSubmittedWorkDone(): Promise<void> } };
+  gl?: WebGL2RenderingContext;
+}
+
+/** Wait until the graphics chip has finished everything sent so far (timing only). */
+export const finished = async (renderer: THREE.WebGPURenderer): Promise<void> => {
+  const { device, gl } = renderer.backend as unknown as Backend;
+  if (device) await device.queue.onSubmittedWorkDone();
+  else gl?.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+};

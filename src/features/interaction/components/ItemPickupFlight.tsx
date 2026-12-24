@@ -1,80 +1,75 @@
-import React, { useMemo, useRef } from 'react';
+import React, { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { useFrame, useThree } from '@react-three/fiber';
 import { ItemType, CustomTool } from '@/types';
 import { UniversalTool } from './UniversalTool';
+import { LOOSEN, along, drawTime, hand, sag, weightOf, type Lying } from '../logic/pickup';
 
 /**
- * A picked-up item on its way to the hotbar: the real item mesh (the same
- * one the player saw lying there) lifts off the ground, turns, then arcs down
- * toward the bottom of the view and shrinks away, as if tucked into a pouch.
- * Replaces a generic cylinder/octahedron that flew at the camera.
+ * A thing on its way from where it lay into the hand or the pack
+ * (logic/pickup.ts). It is the real item from the first frame to the last:
+ * it neither shrinks nor spins, and in the hold it is swapped for the held
+ * one in the very same place.
  */
-
-const LIFT_S = 0.2;
-const FLY_S = 0.42;
-const LIFT_M = 0.28;
-
-const easeOut = (t: number) => 1 - (1 - t) * (1 - t);
-const easeInOut = (t: number) => t * t * (3 - 2 * t);
-
 export const ItemPickupFlight: React.FC<{
-  start: THREE.Vector3;
+  id: string;
+  from: Lying;
   item: ItemType | CustomTool;
   onDone: () => void;
-}> = ({ start, item, onDone }) => {
+}> = ({ id, from, item, onDone }) => {
   const { camera } = useThree();
   const ref = useRef<THREE.Group>(null);
   const age = useRef(0);
   const done = useRef(false);
-  const s = useMemo(() => ({
-    lifted: start.clone().add(new THREE.Vector3(0, LIFT_M, 0)),
-    target: new THREE.Vector3(),
-    fwd: new THREE.Vector3(),
-    right: new THREE.Vector3(),
-    up: new THREE.Vector3(),
-    mid: new THREE.Vector3(),
-    p: new THREE.Vector3(),
-    spin: Math.random() * Math.PI * 2,
-  }), [start]);
+  const weight = weightOf(item);
+  const s = useMemo(() => {
+    // Into the pack: down past the lower right of the view; long things upright, so that no end stays in sight.
+    const long = typeof item === 'object' || item === ItemType.STICK || item === ItemType.PICKAXE || item === ItemType.AXE || item === ItemType.TORCH;
+    const pack = new THREE.Matrix4().compose(
+      new THREE.Vector3(0.3, long ? -1.15 : -0.66, -0.6),
+      new THREE.Quaternion().setFromEuler(new THREE.Euler(long ? -0.35 : 0.5, 0.5, long ? 0.12 : -0.3)),
+      new THREE.Vector3(1, 1, 1),
+    );
+    return {
+      pack, m: new THREE.Matrix4(), to: new THREE.Vector3(), toQ: new THREE.Quaternion(), toS: new THREE.Vector3(),
+      loose: from.position.clone(), looseQ: from.quaternion.clone(), side: new THREE.Vector3(), tip: new THREE.Quaternion(),
+    };
+  }, [from, item]);
 
-  useFrame((_st, delta) => {
+  // Taken away early (leaving the world): the hand must not wait for it.
+  useEffect(() => () => { if (hand.incoming === id) hand.incoming = null; }, [id]);
+
+  useFrame((_state, delta) => {
     const g = ref.current;
     if (!g || done.current) return;
-    age.current += Math.min(delta, 0.05);
+    // Debug: window.__vcPickupHold = seconds freezes everything on its way there.
+    const still = (window as unknown as { __vcPickupHold?: number }).__vcPickupHold;
+    age.current = still ?? age.current + Math.min(delta, 0.05);
     const a = age.current;
 
-    if (a < LIFT_S) {
-      const u = easeOut(a / LIFT_S);
-      g.position.lerpVectors(start, s.lifted, u);
-      g.rotation.set(0, s.spin + u * 0.8, 0);
-      g.scale.setScalar(1);
-      return;
-    }
+    // Loose: the near end comes up first.
+    const l = Math.min(1, a / LOOSEN), pull = l * l * (3 - 2 * l);
+    s.side.set(1, 0, 0).applyQuaternion(camera.quaternion);
+    s.tip.setFromAxisAngle(s.side, pull * 0.22);
+    s.loose.copy(from.position);
+    s.loose.y += pull * 0.035;
+    s.looseQ.multiplyQuaternions(s.tip, from.quaternion);
 
-    // Aim just under the view, toward the hotbar, a little right of centre.
-    camera.getWorldDirection(s.fwd);
-    s.right.set(1, 0, 0).applyQuaternion(camera.quaternion);
-    s.up.set(0, 1, 0).applyQuaternion(camera.quaternion);
-    s.target.copy(camera.position)
-      .addScaledVector(s.fwd, 0.55)
-      .addScaledVector(s.up, -0.42)
-      .addScaledVector(s.right, 0.08);
-
-    const u = Math.min(1, (a - LIFT_S) / FLY_S);
-    const e = easeInOut(u);
-    // Quadratic arc: up and over before dropping toward the target.
-    s.mid.lerpVectors(s.lifted, s.target, 0.5).y += 0.25;
-    s.p.copy(s.lifted).multiplyScalar((1 - e) * (1 - e))
-      .addScaledVector(s.mid, 2 * e * (1 - e))
-      .addScaledVector(s.target, e * e);
-    g.position.copy(s.p);
-    g.rotation.set(e * 0.6, s.spin + 0.8 + e * 2.4, 0);
-    g.scale.setScalar(1 - 0.7 * e);
+    const held = hand.incoming === id;
+    camera.updateMatrixWorld();
+    s.m.multiplyMatrices(camera.matrixWorld, held ? hand.hold : s.pack).decompose(s.to, s.toQ, s.toS);
+    const u = Math.max(0, a - LOOSEN) / drawTime(weight), e = along(u, weight);
+    g.position.lerpVectors(s.loose, s.to, e);
+    g.position.y += sag(e, weight);
+    // It turns to how it will be held on the way, not at the end.
+    g.quaternion.slerpQuaternions(s.looseQ, s.toQ, Math.min(1, e * 1.15));
+    g.scale.lerpVectors(from.scale, s.toS, e);
 
     if (u >= 1) {
       done.current = true;
       g.visible = false;
+      if (held) hand.incoming = null;
+      hand.give = Math.max(hand.give, weight * (held ? 1 : 0.45));
       onDone();
     }
   });
@@ -86,7 +81,7 @@ export const ItemPickupFlight: React.FC<{
     || (typeof item === 'object' && Object.values(item.attachments).includes(ItemType.FLORA));
 
   return (
-    <group ref={ref} position={start}>
+    <group ref={ref} position={from.position} quaternion={from.quaternion} scale={from.scale}>
       <UniversalTool item={item} isThumbnail={lightFree} />
     </group>
   );

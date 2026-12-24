@@ -2,7 +2,7 @@
  * Shared mutable player state for high-frequency reads.
  *
  * Updated every frame by Player.tsx.
- * Read directly (no subscription) by AmbientLife, FogDeer, etc.
+ * Read directly (no subscription) by AmbientLife and others.
  *
  * This pattern avoids Zustand subscription overhead for 60fps data.
  * Similar to SharedUniforms.ts for material data.
@@ -42,6 +42,13 @@ export const updatePlayerState = (x: number, y: number, z: number, rotation: num
   playerState.z = z;
   playerState.rotation = rotation;
   playerState.version++;
+};
+
+/** Where the player last stood on firm ground (not falling, flying or held over a void). `steps` counts the frames on it. */
+export const lastStood = { x: 0, y: 0, z: 0, rotation: 0, steps: 0 };
+export const markStanding = (): void => {
+  const { x, y, z, rotation } = playerState;
+  Object.assign(lastStood, { x, y, z, rotation, steps: lastStood.steps + 1 });
 };
 
 // --- Throttled Listener System for UI Components ---

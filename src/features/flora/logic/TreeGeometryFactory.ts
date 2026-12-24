@@ -1,15 +1,17 @@
 import * as THREE from 'three';
+import { packAttributes } from '@core/render/packAttributes';
 import { TreeType } from '@features/terrain/logic/VegetationConfig';
-import { growTree } from '@features/flora/trees/treeGrowth';
+import { CrownMap } from './foliage';
+import { growTree, type YoungStage } from '@features/flora/trees/treeGrowth';
 
 /** Cached tree template geometries (one per type, variant and LOD), shared by all instances. */
 export class TreeGeometryFactory {
     // Cache per (type, variant) so we can keep instancing efficient while allowing a few
     // deterministic jungle templates for variation.
     // Cache per (type, variant, simplified)
-    private static cache: Record<number, Record<number, Record<string, { wood: THREE.BufferGeometry, leaves: THREE.BufferGeometry, collisionData: any[] }>>> = {};
+    private static cache: Record<number, Record<number, Record<string, { wood: THREE.BufferGeometry, leaves: THREE.BufferGeometry, collisionData: any[]; perches: Float32Array }>>> = {};
 
-    static getTreeGeometry(type: TreeType, variant = 0, simplified = false): { wood: THREE.BufferGeometry, leaves: THREE.BufferGeometry, collisionData: any[] } {
+    static getTreeGeometry(type: TreeType, variant = 0, simplified = false): { wood: THREE.BufferGeometry, leaves: THREE.BufferGeometry, collisionData: any[]; perches: Float32Array } {
         if (!this.cache[type]) this.cache[type] = {};
         if (!this.cache[type][variant]) this.cache[type][variant] = {};
 
@@ -20,10 +22,37 @@ export class TreeGeometryFactory {
             return this.cache[type][variant][key];
         }
 
-        const { wood, leaves, collisionData } = this.generateTree(type, variant, simplified);
+        const { wood, leaves, collisionData, perches } = this.generateTree(type, variant, simplified);
         this.ensureLeafRandAttribute(leaves, type, variant);
-        this.cache[type][variant][key] = { wood, leaves, collisionData };
-        return { wood, leaves, collisionData };
+        this.cache[type][variant][key] = { wood, leaves, collisionData, perches };
+        return { wood, leaves, collisionData, perches };
+    }
+
+    private static young = new Map<string, { wood: THREE.BufferGeometry; leaves: THREE.BufferGeometry }>();
+
+    /** A tree that is still growing (`youngTrees.ts` says which stage when). */
+    static getYoungGeometry(type: TreeType, variant: number, stage: YoungStage): { wood: THREE.BufferGeometry; leaves: THREE.BufferGeometry } {
+        const key = `${type}:${variant}:${stage}`;
+        let made = this.young.get(key);
+        if (!made) this.young.set(key, made = this.generateTree(type, variant, false, stage));
+        return made;
+    }
+
+    /** Places to sit in a tree that has been drawn (both levels of detail grow the same boughs). */
+    static perches(type: TreeType, variant: number): Float32Array | undefined {
+        return Object.values(this.cache[type]?.[variant] ?? {})[0]?.perches;
+    }
+
+    private static crowns = new Map<string, CrownMap>();
+    /** Where the leaves hang in a tree that has been drawn (null: not drawn yet). */
+    static crown(type: TreeType, variant: number): CrownMap | null {
+        const key = `${type}:${variant}`;
+        let made = this.crowns.get(key);
+        if (made) return made;
+        const cards = Object.values(this.cache[type]?.[variant] ?? {})[0]?.leaves.getAttribute('position');
+        if (!cards) return null;
+        this.crowns.set(key, made = new CrownMap(cards));
+        return made;
     }
 
     private static ensureLeafRandAttribute(leaves: THREE.BufferGeometry, type: TreeType, variant: number) {
@@ -42,9 +71,9 @@ export class TreeGeometryFactory {
         leaves.setAttribute('aLeafRand', new THREE.BufferAttribute(arr, 1));
     }
 
-    private static generateTree(type: TreeType, variant: number, simplified = false) {
+    private static generateTree(type: TreeType, variant: number, simplified = false, stage?: YoungStage) {
         // Geometry comes from the growth model (flora/trees/treeGrowth.ts).
-        const data = growTree(type, variant, simplified ? 'low' : 'high');
+        const data = growTree(type, variant, simplified ? 'low' : 'high', stage);
 
         const wood = new THREE.BufferGeometry();
         wood.setAttribute('position', new THREE.BufferAttribute(data.wood.positions, 3));
@@ -62,11 +91,12 @@ export class TreeGeometryFactory {
             leaves.setAttribute('normal', new THREE.BufferAttribute(data.leaves.normals, 3));
             leaves.setAttribute('uv', new THREE.BufferAttribute(data.leaves.uvs, 2));
             leaves.setAttribute('aLeafRand', new THREE.BufferAttribute(data.leaves.rand, 1));
+            leaves.setAttribute('aLeafAo', new THREE.BufferAttribute(data.leaves.ao, 1));
             leaves.setIndex(new THREE.BufferAttribute(data.leaves.indices, 1));
             leaves.computeBoundingSphere();
         }
 
-        return { wood, leaves, collisionData: data.collision };
+        return { wood: packAttributes(wood), leaves: packAttributes(leaves), collisionData: data.collision, perches: data.perches };
     }
 }
 

@@ -1,12 +1,12 @@
 import { CHUNK_SIZE_XZ } from '@/constants';
-import { columnInfo, riverSignedAt, RIVER_WIDTH } from './terrainShape';
+import { columnInfo } from './terrainShape';
 
 /**
  * River current for one chunk's water: a coarse grid (every 4 m, 9 x 9 over
  * the chunk) of flow direction and strength, sampled by the water shader.
  *
- * Rivers are the n = 0 lines of the signed river noise, so the flow runs along
- * the perpendicular of its gradient: continuous along a river and identical on
+ * Every column knows its signed distance from the middle of its river, so the
+ * flow runs along the perpendicular of that field's gradient: continuous along a river and identical on
  * both sides of a chunk border (pure function of world position). Strength is
  * 1 in the channel and fades toward the valley rim; open sea has none.
  */
@@ -26,7 +26,8 @@ export function computeRiverFlow(cx: number, cz: number): Float32Array {
   for (let j = 0; j < N; j++) {
     for (let i = 0; i < N; i++) {
       const wx = x0 + (i - 1) * FLOW_STEP, wz = z0 + (j - 1) * FLOW_STEP;
-      n[i + j * N] = riverSignedAt(wx, wz, columnInfo(wx, wz).warp);
+      const c = columnInfo(wx, wz);
+      n[i + j * N] = c.river / c.riverHalf;
     }
   }
   const out = new Float32Array(FLOW_GRID * FLOW_GRID * 3);
@@ -40,8 +41,33 @@ export function computeRiverFlow(cx: number, cz: number): Float32Array {
       if (len < 1e-9) continue;
       out[o] = -gz / len;
       out[o + 1] = gx / len;
-      out[o + 2] = 1 - smoothstep(0.5, 1.0, Math.abs(n[c]) / RIVER_WIDTH);
+      out[o + 2] = 1 - smoothstep(0.5, 1.0, Math.abs(n[c]) / 1.8);
     }
   }
   return out;
+}
+
+/** Speed of the water in mid-river (m/s): how fast its ripples run (`currentSlope` in waterShader). */
+export const RIVER_SPEED = 0.8;
+
+/** The current where things float: the same field the water's picture is drawn from, kept per chunk. */
+export class RiverCurrent {
+  private readonly fields = new Map<string, Float32Array>();
+  clear(): void { this.fields.clear(); }
+  at(x: number, z: number, out: { vx: number; vz: number }): void {
+    const cx = Math.floor(x / CHUNK_SIZE_XZ), cz = Math.floor(z / CHUNK_SIZE_XZ), key = `${cx},${cz}`;
+    let f = this.fields.get(key);
+    if (!f) {
+      if (this.fields.size > 80) this.fields.clear();
+      this.fields.set(key, f = computeRiverFlow(cx, cz));
+    }
+    const u = (x - cx * CHUNK_SIZE_XZ) / FLOW_STEP, v = (z - cz * CHUNK_SIZE_XZ) / FLOW_STEP;
+    const i = Math.min(FLOW_GRID - 2, Math.floor(u)), j = Math.min(FLOW_GRID - 2, Math.floor(v)), fu = u - i, fv = v - j;
+    let vx = 0, vz = 0;
+    for (const [a, b, w] of [[0, 0, (1 - fu) * (1 - fv)], [1, 0, fu * (1 - fv)], [0, 1, (1 - fu) * fv], [1, 1, fu * fv]]) {
+      const o = (i + a + (j + b) * FLOW_GRID) * 3;
+      vx += f[o] * f[o + 2] * w; vz += f[o + 1] * f[o + 2] * w;
+    }
+    out.vx = vx * RIVER_SPEED; out.vz = vz * RIVER_SPEED;
+  }
 }

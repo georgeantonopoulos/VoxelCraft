@@ -28,12 +28,13 @@ import { CraftingInterface } from '@features/crafting/components/CraftingInterfa
 import { CarpentryInterface } from '@features/building/components/CarpentryInterface';
 import { useCarpentryStore } from '@state/CarpentryStore';
 import { useSketchbookStore } from '@state/SketchbookStore';
+import { BookOfTheGrove } from '@ui/grove/BookOfTheGrove';
 import { Sketchbook } from '@/ui/grove/Sketchbook';
 import { useCraftingStore } from '@state/CraftingStore';
 
 // Environment Features (Refactored)
 import { AtmosphereManager } from '@features/environment/components/AtmosphereManager';
-import { CinematicComposer } from '@features/environment/components/CinematicComposer';
+import { GrovePicture } from '@features/environment/components/GrovePicture';
 import { PerformanceMonitor } from '@features/environment/components/PerformanceMonitor';
 import { CinematicCamera } from '@features/environment/components/CinematicCamera';
 import { AdaptiveResolution } from '@features/environment/components/AdaptiveResolution';
@@ -48,13 +49,20 @@ import { useEnvironmentStore } from '@state/EnvironmentStore';
 
 // UI
 import { HUD as UI } from '@ui/HUD';
+import { StaticBuilder } from '@core/physics/staticBodies';
 import { SceneWarmup } from '@features/environment/components/SceneWarmup';
 import { KeeperLight } from '@features/environment/components/KeeperLight';
 import { StartupScreen } from '@ui/StartupScreen';
 import { WorldSelectionScreen } from '@ui/WorldSelectionScreen';
 import { recordWorldEntered } from '@state/savedWorlds';
 import { FrameLimiter } from '@core/graphics/FrameLimiter';
+import { gpuEngine } from '@core/gpu/gpu';
 import { bindInventoryToWorld } from '@state/inventoryPersistence';
+import { CHUNK_SIZE_XZ, GEN_VERSION } from '@/constants';
+import { bindPlace, loadPlace } from '@state/placePersistence';
+import { dryGround, findStart, trunksOf } from '@features/player/startSpot';
+import { useLogStore } from '@state/LogStore';
+import { resettleWorld } from '@state/resettle';
 import { bindWorldObjects, flushWorldObjects } from '@state/worldObjectsPersistence';
 import { usePhysicsItemStore } from '@state/PhysicsItemStore';
 import { SettingsMenu } from '@/ui/SettingsMenu';
@@ -88,6 +96,7 @@ import type { SpawnSpot } from '@/testing/scenarios';
 const MapDebug = React.lazy(() => import('@/ui/MapDebug').then((module) => ({ default: module.MapDebug })));
 const BeeDebugScene = React.lazy(() => import('@features/creatures/BeeDebugScene').then((module) => ({ default: module.BeeDebugScene })));
 const BeeManager = React.lazy(() => import('@features/creatures/BeeManager').then((module) => ({ default: module.BeeManager })));
+const ItemPictures = React.lazy(() => import('@/testing/ItemPictures').then((module) => ({ default: module.ItemPictures })));
 const DebugControls = React.lazy(() => import('@/ui/DebugControls').then((module) => ({ default: module.DebugControls })));
 
 // Keyboard Map
@@ -133,11 +142,36 @@ const SpatialAudioListener: React.FC = () => {
 /** Full day/night cycle = 2 * 2PI / speed seconds: 0.0087 gives ~24 min. */
 const SUN_ORBIT_SPEED = 0.0087;
 
+/** The passes after the scene: one set per renderer. */
+
+/** The main thread's own copy of the world's noise (heights, biomes). */
+const setNoise = (type: WorldType, seed: number): void => {
+  WorldSeed.set(seed);
+  BiomeManager.reinitialize(seed);
+  initializeNoise(seed);
+  BiomeManager.setWorldType(type);
+};
+/** Before anything of a world is read: things saved on older land move to the present one. */
+const settleOnPresentLand = (type: WorldType, seed: number): number => {
+  setNoise(type, seed);
+  const moved = resettleWorld(type, seed, (x, z) => TerrainService.getHeightAt(x, z), type === WorldType.SKY_ISLANDS);
+  // Before any land loads: a hollow asks once, as it appears, whether it was woken.
+  useGroveStore.getState().bindWorld(seed);
+  return moved;
+};
+
+
 const App: React.FC = () => {
   const [gameStarted, setGameStarted] = useState(false);
   const [terrainLoaded, setTerrainLoaded] = useState(false);
+  /** Every shader the game can need is built (SceneWarmup): nothing freezes after this. */
+  const [warm, setWarm] = useState(false);
   const [collidersReady, setCollidersReady] = useState(false);
   const [spawnPos, setSpawnPos] = useState<[number, number, number] | null>(null);
+  /** Which way the player looks at first; null keeps the camera's own. */
+  const [spawnYaw, setSpawnYaw] = useState<number | null>(null);
+  /** The start may still move to open ground once the trees around it are known. */
+  const spawnIsFree = useRef(false);
   // The autostart route is a repeatable fast path for profiling and browser smoke tests.
   // Test mode sets the world once its old saves are erased (prepareTestWorld).
   const [worldType, setWorldType] = useState<WorldType | null>(() =>
@@ -160,11 +194,27 @@ const App: React.FC = () => {
     return bindInventoryToWorld(worldType, worldSeed);
   }, [worldType, worldSeed]);
 
+  // How far the player's builds had to move when the land changed under them.
+  const movedBy = useRef(0);
+  // The autostart link skips the menu where this normally happens; the layers below read their saves as they mount.
+  useMemo(() => { if (!TEST && worldType) settleOnPresentLand(worldType, worldSeed); }, []);
+  useEffect(() => {
+    if (!gameStarted || movedBy.current < 5) return;
+    movedBy.current = 0;
+    const id = window.setTimeout(() => window.dispatchEvent(new CustomEvent('vc-hud-note', { detail: { text: 'The land has changed. What you built was under water, and stands on the nearest shore now.' } })), 5000);
+    return () => window.clearTimeout(id);
+  }, [gameStarted]);
+
   // Fires, torches, planted flora and dropped items: restored once the ground
   // is solid (gameStarted), saved while playing.
   useEffect(() => {
     if (!worldType || !gameStarted) return;
     return bindWorldObjects(worldType, worldSeed);
+  }, [worldType, worldSeed, gameStarted]);
+
+  useEffect(() => {
+    if (!worldType || !gameStarted || TEST) return;
+    return bindPlace(worldType, worldSeed);
   }, [worldType, worldSeed, gameStarted]);
 
   // Handler for restarting with a new world (returns to world selection)
@@ -187,6 +237,7 @@ const App: React.FC = () => {
     setGameStarted(false);
     setTerrainLoaded(false);
     setCollidersReady(false);
+    setWarm(false);
     setSpawnPos(null);
     setWorldType(null);
     // Generate a fresh seed for the next world
@@ -284,9 +335,7 @@ const App: React.FC = () => {
   const setBloomEnabled = useSettingsStore(s => s.setBloom);
   const viewDistance = useSettingsStore(s => s.viewDistance);
   const godRaysEnabled = useSettingsStore(s => s.godRays);
-  const antialiasEnabled = useSettingsStore(s => s.antialias);
   const dynamicResolution = useSettingsStore(s => s.dynamicResolution);
-  const aoQuality = useSettingsStore(s => s.aoQuality);
 
   // Crafting State
   const isCraftingOpen = useCraftingStore(s => s.isOpen);
@@ -296,7 +345,7 @@ const App: React.FC = () => {
   // Debug Local State (Leva managed)
   const [triplanarDetail, setTriplanarDetail] = useState(1.0);
   const [postProcessingEnabled, setPostProcessingEnabled] = useState(true);
-  const [aoIntensity, setAoIntensity] = useState(2.0);
+  const [aoIntensity, setAoIntensity] = useState(1.15);
   const [terrainShaderFogEnabled, setTerrainShaderFogEnabled] = useState(true);
   const [terrainShaderFogStrength, setTerrainShaderFogStrength] = useState(0.8);
   const [terrainThreeFogEnabled, setTerrainThreeFogEnabled] = useState(true);
@@ -313,22 +362,22 @@ const App: React.FC = () => {
   const [terrainWireframeEnabled, setTerrainWireframeEnabled] = useState(false);
   const [terrainWeightsView, setTerrainWeightsView] = useState('off');
   const [caOffset, setCaOffset] = useState(0.00001);
-  const [vignetteDarkness, setVignetteDarkness] = useState(0.35);
+  const [vignetteDarkness, setVignetteDarkness] = useState(0.16);
 
   const [fogNear, setFogNear] = useState(30);
   const [fogFar, setFogFar] = useState(96);
   const [atmosphereHaze, setAtmosphereHaze] = useState(0.25);
   const [atmosphereBrightness, setAtmosphereBrightness] = useState(1.0);
-  const [sunIntensityMul, setSunIntensityMul] = useState(4.6);
+  const [sunIntensityMul, setSunIntensityMul] = useState(1.0);
   const [ambientIntensityMul, setAmbientIntensityMul] = useState(1.0);
-  const [moonIntensityMul, setMoonIntensityMul] = useState(1.7);
+  const [moonIntensityMul, setMoonIntensityMul] = useState(1.0);
   const [exposureSurface, setExposureSurface] = useState(1.0);
-  const [exposureCaveMax, setExposureCaveMax] = useState(1.5);
+  const [exposureCaveMax, setExposureCaveMax] = useState(1.0);
   const [exposureUnderwater, setExposureUnderwater] = useState(0.9);
-  const [bloomIntensity, setBloomIntensity] = useState(0.6);
+  const [bloomIntensity, setBloomIntensity] = useState(0.06);
   // 0.95: only real highlights bloom (sun, Lumina, fire). At 0.4 the whole
   // daylight sky bloomed into a milky veil over the scene.
-  const [bloomThreshold, setBloomThreshold] = useState(0.95);
+  const [bloomThreshold, setBloomThreshold] = useState(0.0);
 
   const [heightFogEnabled, setHeightFogEnabled] = useState(true);
   const [heightFogStrength, setHeightFogStrength] = useState(0.16);
@@ -374,6 +423,7 @@ const App: React.FC = () => {
   // Flags from URL
   const skipPost = useMemo(() => new URLSearchParams(window.location.search).has('noPP'), []);
   const debugMode = useMemo(() => new URLSearchParams(window.location.search).has('debug'), []);
+  const itemPictures = useMemo(() => new URLSearchParams(window.location.search).get('debug') === 'items', []);
   const debugBeeMode = useMemo(() => new URLSearchParams(window.location.search).get('debug') === 'bee', []);
   const mapMode = useMemo(() => new URLSearchParams(window.location.search).get('mode') === 'map', []);
   const autoStart = useMemo(() => !!TEST || new URLSearchParams(window.location.search).has('autostart'), []);
@@ -395,11 +445,7 @@ const App: React.FC = () => {
   useEffect(() => {
     if (!worldType) return;
 
-    // Initialize seed for main thread (BiomeManager + Perlin noise)
-    WorldSeed.set(worldSeed);
-    BiomeManager.reinitialize(worldSeed);
-    initializeNoise(worldSeed);
-    BiomeManager.setWorldType(worldType);
+    setNoise(worldType, worldSeed);
 
     // console.log(`[App] World initialized: type=${worldType}, seed=${worldSeed}`);
 
@@ -433,11 +479,43 @@ const App: React.FC = () => {
       }
     }
 
+    // Continue: back to where the player was.
+    const saved = autoStart || requestedBiome ? null : loadPlace(worldType, worldSeed);
+    // Between floating islands there is nothing to stand on.
+    const place = saved && worldType === WorldType.SKY_ISLANDS && TerrainService.skyIslandTop(saved.x, saved.z) == null ? null : saved;
+    // A place saved before the land changed is only a wish: it may be under water now.
+    const kept = place?.gen === GEN_VERSION;
+    spawnIsFree.current = !autoStart && !requestedBiome && !kept;
+    setSpawnYaw(place?.yaw ?? null);
+    if (place) { targetX = place.x; targetZ = place.z; }
+    if (!kept && !testSpot && !requestedBiome && worldType !== WorldType.SKY_ISLANDS) {
+      ({ x: targetX, z: targetZ } = dryGround(targetX, targetZ, (x, z) => TerrainService.getHeightAt(x, z)));
+    }
+
     // Instant surface scan
-    const worldY = TerrainService.getHeightAt(targetX, targetZ);
-    setSpawnPos([targetX, worldY + 2.5, targetZ]);
+    const surface = TerrainService.getHeightAt(targetX, targetZ);
+    // The saved height counts in a cave or on a floor; not in mid-air, nor on ground that has changed since.
+    const onFoot = place && kept && place.y < surface + 12;
+    setSpawnPos([targetX, onFoot ? place.y + 0.15 : surface + 2.5, targetZ]);
     if (autoStart) setGameStarted(true);
   }, [worldType, worldSeed, findSpawnForBiome, autoStart]);
+
+  const handleInitialLoad = useCallback(() => {
+    if (spawnIsFree.current && spawnPos) {
+      spawnIsFree.current = false;
+      const cx = Math.floor(spawnPos[0] / CHUNK_SIZE_XZ), cz = Math.floor(spawnPos[2] / CHUNK_SIZE_XZ);
+      const around = [-1, 0, 1].flatMap((dx) => [-1, 0, 1].map((dz) => chunkDataManager.getChunk(`${cx + dx},${cz + dz}`)));
+      // Between floating islands there is nothing to stand on: far below the water, so never chosen.
+      const islands = worldType === WorldType.SKY_ISLANDS;
+      // Not inside a wall of one's own hut either.
+      const walls = Object.values(useLogStore.getState().logs).map((l): [number, number] => [l.position[0], l.position[2]]);
+      const { x, z, yaw } = findStart(spawnPos[0], spawnPos[2], [...trunksOf(around), ...walls], (px, pz) =>
+        islands ? TerrainService.skyIslandTop(px, pz) ?? -60 : TerrainService.getHeightAt(px, pz));
+      setSpawnPos([x, TerrainService.getHeightAt(x, z) + 2.5, z]);
+      setSpawnYaw(yaw);
+    }
+    setTerrainLoaded(true);
+  }, [spawnPos, worldType]);
 
   // Browser checks: window.__vcSetTimeOffset(radians) shifts the sun/moon orbit (~2.4 = night).
   useEffect(() => {
@@ -456,6 +534,7 @@ const App: React.FC = () => {
   }, []);
 
   if (mapMode) return <Suspense fallback={null}><MapDebug /></Suspense>;
+  if (itemPictures) return <Suspense fallback={null}><ItemPictures /></Suspense>;
   if (debugBeeMode) return <Suspense fallback={null}><BeeDebugScene /></Suspense>;
 
   return (
@@ -543,13 +622,14 @@ const App: React.FC = () => {
       {TEST ? null : !worldType ? (
         <WorldSelectionScreen onSelect={(type, seed) => {
           recordWorldEntered(type, seed);
+          movedBy.current = settleOnPresentLand(type, seed);
           setWorldSeed(seed);
           setWorldType(type);
         }} />
       ) : (
         !gameStarted && (
           <StartupScreen
-            loaded={terrainLoaded}
+            loaded={terrainLoaded && warm}
             onEnter={() => setGameStarted(true)}
           />
         )
@@ -557,26 +637,17 @@ const App: React.FC = () => {
 
       <KeyboardControls map={keyboardMap}>
         <Canvas
-          shadows={debugShadowsEnabled}
+          shadows={debugShadowsEnabled ? 'basic' : false}
           dpr={resolutionScale}
-          gl={{
-            antialias: false,
-            outputColorSpace: THREE.SRGBColorSpace,
-            toneMapping: THREE.NoToneMapping,
-            // Standard depth: fog hides everything past ~100m and near=0.05 still
-            // resolves ~0.012 units there. Log depth made every material write
-            // gl_FragDepth, disabling early-Z (hidden terrain was fully shaded).
-            logarithmicDepthBuffer: false
-          }}
+          gl={async (props) => await gpuEngine().createRenderer(props.canvas as HTMLCanvasElement) as unknown as THREE.WebGLRenderer}
           // near 0.05: the near plane's corners reach ~0.09 m at fov 75, inside
           // Player's 0.15 m camera wall margin (0.1 reached ~0.18 m and clipped walls).
-          camera={{ fov: 75, near: 0.05, far: 2000 }}
+          camera={{ fov: 75, near: 0.05, far: 3600 }}
           // Driven by FrameLimiter (60 fps cap: 120 Hz displays doubled the work).
           frameloop="never"
         >
           <FrameLimiter />
           {TEST && <TestFrameProbe />}
-          <SceneWarmup ready={gameStarted && terrainLoaded} />
           <AdaptiveResolution baseDpr={resolutionScale} enabled={dynamicResolution && gameStarted} />
           {gameStarted && <EnvironmentProbe />}
           {gameStarted && terrainLoaded && <AmbienceDirector />}
@@ -591,23 +662,16 @@ const App: React.FC = () => {
           <AtmosphereManager
             sunDirection={sunDirection}
             sunIntensityMul={sunIntensityMul}
-            sunShadowBias={sunShadowBias}
-            sunShadowNormalBias={sunShadowNormalBias}
-            sunShadowMapSize={sunShadowMapSize}
-            sunShadowCamSize={sunShadowCamSize}
             ambientIntensityMul={ambientIntensityMul}
             moonIntensityMul={moonIntensityMul}
-            fogNear={fogNear}
-            fogFar={fogFar}
             hazeAmount={atmosphereHaze}
-            brightness={atmosphereBrightness}
-            viewDistance={viewDistance}
             orbitConfig={orbitConfig}
           />
 
           <Suspense fallback={null}>
             <Physics gravity={[0, -20, 0]}>
-              {gameStarted && spawnPos && collidersReady && <Player position={spawnPos} />}
+              <StaticBuilder />
+              {gameStarted && spawnPos && collidersReady && <Player position={spawnPos} yaw={spawnYaw} />}
               {!gameStarted && <CinematicCamera spawnPos={spawnPos} />}
               <AmbientLife enabled={gameStarted} />
               {gameStarted && terrainLoaded && <WildlifeManager enabled />}
@@ -616,6 +680,7 @@ const App: React.FC = () => {
                   <BeeManager enabled />
                 </Suspense>
               )}
+              {worldType && <SceneWarmup playing={gameStarted && terrainLoaded} onWarm={() => setWarm(true)} />}
               {worldType && (
                 <VoxelTerrain
                   sunDirection={sunDirection}
@@ -645,7 +710,7 @@ const App: React.FC = () => {
                   giIntensity={giIntensity}
                   terrainSaturation={terrainSaturation}
                   initialSpawnPos={spawnPos}
-                  onInitialLoad={() => setTerrainLoaded(true)}
+                  onInitialLoad={handleInitialLoad}
                   worldType={worldType}
                   seed={worldSeed}
                 />
@@ -660,7 +725,7 @@ const App: React.FC = () => {
             <FirstPersonTools />
           </Suspense>
 
-          <CinematicComposer
+          <GrovePicture
             aoEnabled={aoEnabled}
             aoIntensity={aoIntensity}
             bloomEnabled={bloomEnabled}
@@ -673,8 +738,6 @@ const App: React.FC = () => {
             vignetteDarkness={vignetteDarkness}
             sunDirection={sunDirection}
             godRays={godRaysEnabled}
-            antialias={antialiasEnabled}
-            aoQuality={aoQuality}
             skipPost={skipPost || !postProcessingEnabled}
           />
 
@@ -690,7 +753,7 @@ const App: React.FC = () => {
           <>
             <GroveDirector seed={worldSeed} sunDirection={sunDirection} />
             <InventoryInput enabled={gameStarted} />
-            <UI />
+            <UI onLeave={handleRestartWorld} />
           </>
         )}
       </KeyboardControls>
@@ -698,9 +761,10 @@ const App: React.FC = () => {
       {gameStarted && <CraftingInterface />}
       {gameStarted && <CarpentryInterface />}
       {gameStarted && <Sketchbook />}
+      {gameStarted && <BookOfTheGrove />}
 
-      <TouchControls />
-      <SettingsMenu onRestartWorld={handleRestartWorld} />
+      {gameStarted && <TouchControls />}
+      <SettingsMenu onRestartWorld={worldType ? handleRestartWorld : undefined} />
       {TEST && (
         <TestHarness
           test={TEST}

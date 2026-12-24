@@ -36,10 +36,10 @@ export const STICK_SLOTS: AttachmentSlot[] = [
     rotation: [0, 0, 0],
     allowedItems: [ItemType.SHARD, ItemType.STONE, ItemType.STICK, ItemType.FLORA]
   },
-  // Saw edge: three small flakes set edge-out along one side of the shaft.
-  { id: 'edge_1', position: [-0.075, 0.15, 0], rotation: [0, 0, 0.15], allowedItems: [ItemType.SHARD], scale: 0.7 },
-  { id: 'edge_2', position: [-0.075, 0.01, 0], rotation: [0, 0, 0.15], allowedItems: [ItemType.SHARD], scale: 0.7 },
-  { id: 'edge_3', position: [-0.075, -0.13, 0], rotation: [0, 0, 0.15], allowedItems: [ItemType.SHARD], scale: 0.7 },
+  // Saw edge: three small flakes set point-out along one side of the shaft, like teeth.
+  { id: 'edge_1', position: [-0.07, 0.15, 0], rotation: [0, 0, 1.22], allowedItems: [ItemType.SHARD], scale: 0.55 },
+  { id: 'edge_2', position: [-0.07, 0.01, 0], rotation: [0, 0, 1.22], allowedItems: [ItemType.SHARD], scale: 0.55 },
+  { id: 'edge_3', position: [-0.07, -0.13, 0], rotation: [0, 0, 1.22], allowedItems: [ItemType.SHARD], scale: 0.55 },
 ];
 
 export const SAW_EDGE_SLOTS = ['edge_1', 'edge_2', 'edge_3'] as const;

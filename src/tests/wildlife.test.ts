@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { Group, RootlingState, WildlifeWorld, makeAgent, updateBirds, updateDeer, updateFish, updateRootling, TUNING } from '@features/creatures/wildlife/wildlifeSim';
+import { spreadAlarm } from '@features/creatures/wildlife/needs';
 
 function mulberry32(seed: number) {
   let a = seed >>> 0;
@@ -40,6 +41,57 @@ describe('wildlife behaviour', () => {
     g.members.forEach((a) => { a.x = -15; });
     for (let i = 0; i < 300; i++) updateDeer(g, 1 / 30, { x: 5, y: 10, z: 0 }, world, rand); // flee toward the lake
     g.members.forEach((a) => expect(a.x).toBeGreaterThan(-21));
+  });
+
+  /** Runs a herd until it is in `state`; the player is far away. */
+  const until = (g: Group, state: Group['state'], w: WildlifeWorld, rand: () => number, seconds = 240) => {
+    for (let i = 0; i < seconds * 30 && g.state !== state; i++) updateDeer(g, 1 / 30, { x: 400, y: 10, z: 400 }, w, rand);
+    return g.state === state;
+  };
+
+  it('a thirsty herd walks to the water, drinks at the edge and is content', () => {
+    const rand = mulberry32(5);
+    const g = herd(3, rand);
+    g.timer = 1; g.needs = { thirst: 0.9, aim: 'eat' };
+    expect(until(g, 'drink', world, rand)).toBe(true);
+    let heads = 0;
+    for (let i = 0; i < 30 * 13; i++) { updateDeer(g, 1 / 30, { x: 400, y: 10, z: 400 }, world, rand); heads = Math.max(heads, g.members.filter((a) => a.head > 0.5).length); }
+    expect(heads).toBe(3);
+    for (const a of g.members) { expect(a.x).toBeGreaterThan(-21); expect(a.x).toBeLessThan(-17); }
+    expect(g.needs.thirst).toBeLessThan(0.1);
+    // Side by side, not through each other.
+    const [p, q, r] = g.members.map((d) => d.z).sort((u, v) => u - v);
+    expect(Math.min(q - p, r - q)).toBeGreaterThan(1.2);
+  });
+
+  it('a herd with no thirst does not go to the water', () => {
+    const rand = mulberry32(6), g = herd(3, rand);
+    g.timer = 1; g.needs = { thirst: 0, aim: 'eat' };
+    expect(until(g, 'drink', world, rand, 60)).toBe(false);
+  });
+
+  it('a herd stands under the trees while it rains and leaves when it stops', () => {
+    const rand = mulberry32(7), g = herd(3, rand);
+    const wet: WildlifeWorld = { ...world, cover: () => ({ x: 30, z: 5 }), conditions: { daylight: 1, rain: 1 } };
+    g.timer = 1; g.needs = { thirst: 0, aim: 'eat' };
+    expect(until(g, 'rest', wet, rand)).toBe(true);
+    for (let i = 0; i < 30 * 60; i++) updateDeer(g, 1 / 30, { x: 400, y: 10, z: 400 }, wet, rand);
+    expect(g.state).toBe('rest');
+    expect(Math.hypot(g.members[0].x - 30, g.members[0].z - 5)).toBeLessThan(7);
+    wet.conditions!.rain = 0;
+    expect(until(g, 'graze', wet, rand, 30)).toBe(true);
+  });
+
+  it('one herd running makes the others look up, and birds fly, but only nearby', () => {
+    const rand = mulberry32(8), a = herd(2, rand), b = herd(2, rand), far = herd(2, rand);
+    b.members.forEach((m) => { m.x += 25; }); far.members.forEach((m) => { m.x += 90; });
+    const birds: Group = { kind: 'bird', state: 'ground', timer: 60, tx: 20, ty: 10, tz: 15, members: [makeAgent(20, 10, 15, 0, rand)] };
+    const player = { x: -8, y: 10, z: 0 };
+    updateDeer(a, 1 / 30, player, world, rand);
+    spreadAlarm([a, b, far, birds], rand);
+    updateBirds(birds, 1 / 30, { x: 400, y: 10, z: 0 }, world, rand);
+    expect([a.state, b.state, far.state, birds.state]).toEqual(['flee', 'alert', 'graze', 'takeoff']);
+    expect(birds.alarm).toBeFalsy(); // they do not pass it on
   });
 
   it('feeding birds take off when the player comes close', () => {
@@ -96,5 +148,22 @@ describe('wildlife behaviour', () => {
     expect(minGap).toBeGreaterThan(1.5);
     expect(maxSink).toBeLessThan(0.05);
     expect(r.agent.head).toBeGreaterThan(0.5); // running gait
+  });
+
+  it('the guide climbs out of the soil before it leads, and goes back into it', () => {
+    const rand = mulberry32(9), agent = { ...makeAgent(0, 10, 0, 0, rand), air: -1 };
+    const r: RootlingState = { active: true, agent, mode: 'wait', targetX: 14, targetZ: 0, timer: 0 };
+    const player = { x: -3, y: 10, z: 0 };
+    updateRootling(r, 0.1, player, world);
+    expect(r.mode).toBe('wait');
+    let led = false, arrivals = 0;
+    for (let i = 0; i < 600 && r.active; i++) {
+      if (r.mode === 'lead') { led = true; expect(r.agent.air).toBe(0); }
+      if (updateRootling(r, 1 / 30, player, world)) arrivals++;
+    }
+    expect(led).toBe(true);
+    expect(arrivals).toBe(1);
+    expect(r.active).toBe(false);
+    expect(r.agent.air).toBeLessThan(-0.9);
   });
 });

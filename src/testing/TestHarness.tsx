@@ -1,9 +1,11 @@
+import { gpuEngine } from '@core/gpu/gpu';
 import { useEffect } from 'react';
-import { useFrame } from '@react-three/fiber';
+import { useFrame, useThree, type RootState } from '@react-three/fiber';
 import * as THREE from 'three';
 import { ItemType, type CustomTool } from '@/types';
 import { useInventoryStore } from '@/state/InventoryStore';
 import { useMaterialsStore } from '@/state/MaterialsStore';
+import { useSettingsStore } from '@/state/SettingsStore';
 import { useHudPresence } from '@/state/HudPresenceStore';
 import { useLogStore } from '@/state/LogStore';
 import { useGroveStore } from '@/state/GroveStore';
@@ -57,6 +59,17 @@ export interface VcTestApi {
   frames: (n?: number) => Promise<void>;
   /** Average rendered fps over a few seconds. */
   fps: (seconds?: number) => Promise<number>;
+  /**
+   * What a frame costs, in ms of CPU + GPU, whole and with each part taken away
+   * (meshes grouped by userData.cost), at a fixed resolution. Uncapped.
+   */
+  cost: (frames?: number, tries?: CostTries) => Promise<Record<string, unknown>>;
+  /**
+   * Runs something and says what the player would have felt: the longest gaps
+   * between frames (ms), and which shaders were built on the spot (each one
+   * holds the frame up; built ahead they cost nothing).
+   */
+  hitches: (run: () => unknown, ms?: number) => Promise<Record<string, unknown>>;
   scenarios: () => { name: string; description: string }[];
 }
 
@@ -76,8 +89,135 @@ export interface ReadyReport {
 let frameCount = 0;
 const frameWaiters: { at: number; resolve: () => void }[] = [];
 
+let rootState: (() => RootState) | null = null;
+
+/** Experiments for cost(): each changes the scene and returns how to put it back. Only these are timed then. */
+export type CostTries = Record<string, (scene: THREE.Scene, gl: THREE.WebGLRenderer) => (() => void) | void>;
+
+async function measureCost(frames = 40, tries?: CostTries): Promise<Record<string, unknown>> {
+  if (!rootState) return {};
+  const root = rootState();
+  const engine = gpuEngine();
+  const settings = useSettingsStore.getState();
+  const wasDynamic = settings.dynamicResolution;
+  useSettingsStore.setState({ dynamicResolution: false });
+  await new Promise((r) => setTimeout(r, 300));
+  root.setDpr(1);
+  await new Promise((r) => setTimeout(r, 300));
+  const drawnAll = () => engine.finished(root.gl as unknown as Parameters<typeof engine.finished>[0]);
+  const run = async () => {
+    // Frames go out back to back and are waited for once at the end: waiting after
+    // each one lets the GPU clock down and doubles every number.
+    const batch = async (n: number) => {
+      const t0 = performance.now();
+      for (let i = 0; i < n; i++) root.advance(root.clock.elapsedTime + 1 / 60, true);
+      const cpu = performance.now() - t0;
+      await drawnAll();
+      return { ms: +((performance.now() - t0) / n).toFixed(1), cpu: +(cpu / n).toFixed(1) };
+    };
+    await batch(8);
+    const r = await batch(frames);
+    await new Promise((res) => setTimeout(res, 0));
+    return { width: root.gl.domElement.width, ...r };
+  };
+  const groups = new Map<string, THREE.Object3D[]>();
+  const casters: THREE.Object3D[] = [];
+  root.scene.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if (!mesh.isMesh || !mesh.visible) return;
+    const key = String(mesh.userData.cost ?? mesh.userData.type ?? mesh.parent?.userData.cost ?? 'other');
+    groups.set(key, [...(groups.get(key) ?? []), mesh]);
+    if (mesh.castShadow) casters.push(mesh);
+  });
+  const info = root.gl.info;
+  info.autoReset = false;
+  info.reset();
+  root.advance(root.clock.elapsedTime + 1 / 60, true);
+  const drawn = { calls: (info.render as { drawCalls?: number }).drawCalls ?? info.render.calls, triangles: info.render.triangles };
+  info.autoReset = true;
+  const out: Record<string, unknown> = { whole: await run(), drawn };
+  if (tries) {
+    for (const [name, change] of Object.entries(tries)) {
+      const undo = change(root.scene, root.gl);
+      out[name] = await run();
+      if (undo) undo();
+    }
+    out['whole again'] = await run();
+    useSettingsStore.setState({ dynamicResolution: wasDynamic });
+    return out;
+  }
+  const { ao, bloom, godRays } = settings;
+  const lighter = { 'without ao': { ao: false }, 'with only the grade': { ao: false, bloom: false, godRays: false } };
+  for (const [name, off] of Object.entries(lighter)) {
+    useSettingsStore.setState(off);
+    await new Promise((r) => setTimeout(r, 500));
+    out[name] = await run();
+    useSettingsStore.setState({ ao, bloom, godRays });
+  }
+  await new Promise((r) => setTimeout(r, 500));
+  casters.forEach((m) => { m.castShadow = false; });
+  out['without shadow casters'] = await run();
+  casters.forEach((m) => { m.castShadow = true; });
+  for (const [key, list] of groups) {
+    list.forEach((m) => { m.visible = false; });
+    const tris = list.reduce((sum, o) => {
+      const m = o as THREE.InstancedMesh;
+      const g = m.geometry as THREE.InstancedBufferGeometry;
+      const n = Math.min(g.index?.count ?? g.attributes.position?.count ?? 0, g.drawRange.count) / 3;
+      return sum + n * (m.isInstancedMesh ? m.count : g.isInstancedBufferGeometry ? Math.min(g.instanceCount, 1e6) : 1);
+    }, 0);
+    out[`without ${key} (${list.length} meshes, ${Math.round(tris / 1000)}k triangles in the scene)`] = await run();
+    list.forEach((m) => { m.visible = true; });
+  }
+  root.setDpr(0.5);
+  await new Promise((r) => setTimeout(r, 300));
+  out['at half resolution'] = await run();
+  root.setDpr(1);
+  useSettingsStore.setState({ dynamicResolution: wasDynamic });
+  return out;
+}
+
+type PipelineMaker = (d: { label?: string }) => unknown;
+/** Shaders built while a frame waits, as "when: name ms"; the ones built ahead are only counted. */
+async function measureHitches(run: () => unknown, ms = 2500): Promise<Record<string, unknown>> {
+  const proto = (window as unknown as { GPUDevice?: { prototype: Record<string, PipelineMaker> } }).GPUDevice?.prototype;
+  const built: string[] = [], ahead: string[] = [];
+  const t0 = performance.now(), at = () => Math.round(performance.now() - t0);
+  const own = proto && { now: proto.createRenderPipeline, later: proto.createRenderPipelineAsync };
+  if (proto && own) {
+    proto.createRenderPipeline = function (d) {
+      const a = performance.now(), out = own.now.call(this, d);
+      built.push(`${at()}: ${d.label ?? '?'} ${(performance.now() - a).toFixed(1)} ms`);
+      return out;
+    };
+    proto.createRenderPipelineAsync = function (d) { ahead.push(`${at()}: ${d.label ?? '?'}`); return own.later.call(this, d); };
+  }
+  const names = new Map<string, string>();
+  const nameAll = () => rootState?.().scene.traverse((o) => {
+    const list = [(o as THREE.Mesh).material].flat().filter(Boolean) as THREE.Material[];
+    const path: string[] = [];
+    for (let p: THREE.Object3D | null = o; p && path.length < 4; p = p.parent) path.push(p.name || String(p.userData.cost ?? p.userData.type ?? p.type));
+    list.forEach((m) => { if (!names.has(String(m.id))) names.set(String(m.id), `${path.join(' < ')} [${(o as THREE.Mesh).geometry?.type}]`); });
+  });
+  const gaps: { at: number; ms: number }[] = [];
+  let last = performance.now(), on = true;
+  const tick = () => { const n = performance.now(); gaps.push({ at: Math.round(last - t0), ms: Math.round(n - last) }); last = n; if (on) requestAnimationFrame(tick); };
+  requestAnimationFrame(tick);
+  await run();
+  await new Promise((r) => setTimeout(r, ms));
+  on = false;
+  nameAll();
+  if (proto && own) { proto.createRenderPipeline = own.now; proto.createRenderPipelineAsync = own.later; }
+  return {
+    longest: [...gaps].sort((a, b) => b.ms - a.ms).slice(0, 6).map((g) => `${g.ms} ms at ${g.at}`),
+    over50: gaps.filter((g) => g.ms > 50).length,
+    built: built.map((b) => b.replace(/renderPipeline_\w+?_(\d+) /, (all, id: string) => `${all}= ${names.get(id) ?? '?'} `)), ahead: ahead.length,
+  };
+}
+
 /** Mount inside the Canvas in test mode: counts rendered frames. */
 export const TestFrameProbe: React.FC = () => {
+  rootState = useThree((s) => s.get);
   useFrame(() => {
     frameCount++;
     for (let i = frameWaiters.length - 1; i >= 0; i--) {
@@ -291,6 +431,8 @@ export const TestHarness: React.FC<HarnessProps> = ({ test, spawn, gameStarted, 
         await wait(seconds * 1000);
         return +(((frameCount - f0) * 1000) / (performance.now() - t0)).toFixed(1);
       },
+      cost: measureCost,
+      hitches: measureHitches,
       scenarios: () => Object.entries(SCENARIOS).map(([name, s]) => ({ name, description: s.description })),
     };
 

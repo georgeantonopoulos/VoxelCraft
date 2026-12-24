@@ -1,0 +1,115 @@
+import type { Group, GroupKind, PlayerInfo, WildlifeWorld } from './wildlifeSim';
+
+/**
+ * Why animals go where they go. Each herd gets thirsty and looks for food and
+ * cover; `nextPlace` turns that into the place it walks to next, and
+ * `spreadAlarm` lets one animal's fright warn the others. Pure, like the rest
+ * of the behaviour.
+ */
+
+export type Aim = 'eat' | 'drink' | 'shelter';
+
+export interface Needs {
+  /** 0 has just drunk .. 1 must drink. */
+  thirst: number;
+  aim: Aim;
+  /** Drinking: the wet spot they face. */
+  water?: { x: number; z: number };
+  /** The search for water: from where, how far it has looked, and what it found. */
+  search?: { x: number; z: number; turn: number; r: number; bank: Omit<Place, 'aim'> | null };
+}
+
+export interface Place { x: number; z: number; aim: Aim; water?: { x: number; z: number } }
+
+type Rand = () => number;
+
+export const NEEDS = {
+  /** Seconds from a drink to the next thirst. */
+  thirstEvery: 260,
+  /** They set out for water from here on. */
+  thirsty: 0.6,
+  /** How far they know of water, and of trees to stand under (metres). */
+  waterReach: 90, coverReach: 45,
+  /** Rain that sends them under the trees, and light under which they settle for the night. */
+  rain: 0.3, dusk: 0.12,
+  /** A fright is noticed this far (metres). */
+  alarmReach: 38,
+};
+
+export const newNeeds = (rand: Rand): Needs => ({ thirst: rand(), aim: 'eat' });
+
+/** A way down to the water at this distance: where to stop on the bank, and the wet spot beyond. */
+const bankAt = (x: number, z: number, r: number, turn: number, world: WildlifeWorld): Omit<Place, 'aim'> | null => {
+  const rays = 16;
+  for (let k = 0; k < rays; k++) {
+    const a = turn + (k / rays) * Math.PI * 2, c = Math.cos(a), s = Math.sin(a);
+    if (world.waterAt(x + c * r, z + s * r) === null) continue;
+    // Not down a cliff: the last metres to the water must be a walk.
+    const back = Math.max(0, r - 6);
+    if (world.groundAt(x + c * back, z + s * back) - world.groundAt(x + c * r, z + s * r) > 4) continue;
+    const stop = Math.max(0, r - 3.5);
+    return { x: x + c * stop, z: z + s * stop, water: { x: x + c * (r + 1.5), z: z + s * (r + 1.5) } };
+  }
+  return null;
+};
+
+/**
+ * Look for the nearest water, one ring further out each call (all rings at once
+ * cost a frame). What it finds, or that there is none, holds until they have moved on.
+ */
+export const seekWater = (needs: Needs, x: number, z: number, world: WildlifeWorld, rand: Rand): void => {
+  let s = needs.search;
+  if (!s || Math.hypot(s.x - x, s.z - z) > (s.bank ? 12 : 30)) s = needs.search = { x, z, turn: rand() * Math.PI * 2, r: 0, bank: null };
+  if (s.bank || s.r >= NEEDS.waterReach) return;
+  s.r += 4;
+  s.bank = bankAt(s.x, s.z, s.r, s.turn, world);
+};
+
+/** Should they stay under the trees now? */
+export const wantsCover = (world: WildlifeWorld): boolean => {
+  const c = world.conditions;
+  return !!c && (c.rain > NEEDS.rain || c.daylight < NEEDS.dusk);
+};
+
+/** Where a herd at (x, z) goes next, keeping `berth` metres from the player. */
+export const nextPlace = (kind: GroupKind, needs: Needs, x: number, z: number, berth: number, player: PlayerInfo, world: WildlifeWorld, rand: Rand): Place => {
+  const free = (p: { x: number; z: number }) => Math.hypot(p.x - player.x, p.z - player.z) > berth;
+  if (needs.thirst > NEEDS.thirsty) {
+    const bank = needs.search?.bank;
+    if (bank && free(bank)) return { ...bank, aim: 'drink' };
+  }
+  if (wantsCover(world)) {
+    const tree = world.cover?.(x, z, NEEDS.coverReach);
+    if (tree && free(tree)) return { ...tree, aim: 'shelter' };
+  }
+  // The best of a few places a short walk away: food there, and nobody near.
+  let best: Place = { x, z, aim: 'eat' }, most = -1;
+  for (let i = 0; i < 6; i++) {
+    const a = rand() * Math.PI * 2, r = 10 + rand() * 18, p = { x: x + Math.cos(a) * r, z: z + Math.sin(a) * r };
+    if (world.waterAt(p.x, p.z) !== null) continue;
+    const good = world.habitat(kind, p.x, p.z) * (world.food?.(kind, p.x, p.z) ?? 1) * (free(p) ? 1 : 0.2) + rand() * 0.15;
+    if (good > most) { most = good; best = { ...p, aim: 'eat' }; }
+  }
+  return best;
+};
+
+const LISTENS: Partial<Record<GroupKind, true>> = { bird: true, deer: true, hare: true, boar: true, fox: true };
+
+/** Busy with its prey, a hunter hears nothing else (and may be in mid-leap). */
+const HUNTING: Partial<Record<Group['state'], boolean>> = { stalk: true, hunt: true, pounce: true };
+
+/** One group's fright (`alarm`, set by the behaviour) makes the others near it look up, or fly. */
+export const spreadAlarm = (groups: Group[], rand: Rand): void => {
+  for (const g of groups) {
+    if (!g.alarm) continue;
+    g.alarm = false;
+    const [from] = g.members;
+    for (const o of groups) {
+      if (o === g || !LISTENS[o.kind]) continue;
+      const [a] = o.members;
+      if (Math.hypot(a.x - from.x, a.z - from.z) > NEEDS.alarmReach) continue;
+      if (o.kind === 'bird') { if (o.state === 'ground') o.startled = true; }
+      else if (o.state !== 'flee' && o.state !== 'charge' && o.state !== 'alert' && !HUNTING[o.state]) { o.state = 'alert'; o.timer = 3 + rand() * 4; }
+    }
+  }
+};

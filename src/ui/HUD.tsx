@@ -10,10 +10,11 @@ import { HudPresenceDirector } from '@/ui/HudPresenceDirector';
 import { useHudPresence, presenceStyle } from '@state/HudPresenceStore';
 
 // --- Minimap Configuration ---
-export const HUD: React.FC = () => {
+export const HUD: React.FC<{ onLeave?: () => void }> = ({ onLeave }) => {
   const toggleSettings = useSettingsStore(s => s.toggleSettings);
   const inputMode = useSettingsStore(s => s.inputMode);
   const hudAwake = useHudPresence(s => s.awake);
+  const paused = useHudPresence(s => !!s.holds.paused);
 
   // Use throttled subscription from PlayerState singleton (10Hz instead of 60fps)
   // This keeps the UI responsive without constant re-renders.
@@ -121,7 +122,7 @@ export const HUD: React.FC = () => {
       <div
         className={`crosshair ${crosshairHit ? 'hit' : ''}`}
         // Use CSS var so pseudo-elements can inherit the impact color.
-        style={{ ['--crosshair-color' as any]: crosshairColor }}
+        style={{ ['--crosshair-color' as any]: crosshairColor, visibility: paused ? 'hidden' : undefined }}
       />
 
       <TargetHealthBar />
@@ -153,8 +154,10 @@ export const HUD: React.FC = () => {
 
       {/* Top right: world vitality and settings */}
       <HudPresenceDirector mouseMode={inputMode === 'mouse'} />
-      <div className="absolute right-5 top-4 z-50 flex items-center gap-4" style={presenceStyle(hudAwake, 0)}>
+      <div className="absolute right-5 top-4 z-50 flex items-center gap-4" style={presenceStyle(hudAwake && !paused, 0)}>
         <VitalityRing />
+        {/* With a mouse the pause plank leads to the settings. */}
+        {inputMode === 'touch' && (
         <button
           onClick={toggleSettings}
           className="grove-hollow grove-text-shadow pointer-events-auto flex h-10 w-10 items-center justify-center text-lichen/80 hover:text-parchment"
@@ -166,10 +169,11 @@ export const HUD: React.FC = () => {
             <path strokeLinecap="round" strokeLinejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
           </svg>
         </button>
+        )}
       </div>
 
       <LuminaVeil />
-      {inputMode === 'mouse' && <PauseVeil />}
+      {inputMode === 'mouse' && <PauseVeil onLeave={onLeave} />}
     </div>
   );
 };

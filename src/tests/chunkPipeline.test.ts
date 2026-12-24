@@ -8,7 +8,7 @@ beforeAll(() => {
   BiomeManager.reinitialize(1337);
   initializeNoise(1337);
   BiomeManager.setWorldType(WorldType.DEFAULT);
-  gen = buildGeneratedChunk(0, 0, [], []).payload as Record<string, any>;
+  gen = buildGeneratedChunk(0, 0, []).payload as Record<string, any>;
 }, 60_000);
 
 const remesh = (materialOnly: boolean) => buildRemeshedChunk({
@@ -16,7 +16,7 @@ const remesh = (materialOnly: boolean) => buildRemeshedChunk({
   density: gen.density.slice(), material: gen.material.slice(),
   wetness: gen.metadata.wetness, mossiness: gen.metadata.mossiness,
   floraPositions: gen.floraPositions,
-}, []).payload as Record<string, any>;
+}).payload as Record<string, any>;
 
 describe('Chunk pipeline', () => {
   it('GENERATE produces a mesh with per-vertex light and grass textures', () => {

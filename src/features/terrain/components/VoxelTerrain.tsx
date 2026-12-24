@@ -9,6 +9,16 @@ import { useWorldStore, FloraHotspot, GroundHotspot } from '@state/WorldStore';
 import { CHUNK_SIZE_XZ, RENDER_DISTANCE, ISO_LEVEL } from '@/constants';
 import { MaterialType, ChunkState, ItemType } from '@/types';
 import { ChunkMesh } from '@features/terrain/components/ChunkMesh';
+import { FarLand } from './FarLand';
+import { ChunkTreeCards } from './ChunkTreeCards';
+import { GrassField } from './GrassField';
+import { FlowerField } from '@features/flora/flowers/FlowerField';
+import { SwardWearDirector } from './SwardWearDirector';
+import { BrushDirector } from '@features/flora/components/BrushDirector';
+import { LooseThings } from './LooseThings';
+import { YoungTreeField } from './YoungTreeField';
+import { woodShade } from '../logic/woodShade';
+import { youngTrees } from '@features/flora/trees/youngTrees';
 import { emitGroveEvent } from '@features/grove/groveEvents';
 import { RootHollow } from '@features/flora/components/RootHollow';
 import { StumpLayer } from '@features/terrain/components/StumpLayer';
@@ -24,7 +34,7 @@ import { frameProfiler } from '@core/utils/FrameProfiler';
 import { chunkDataManager } from '@core/terrain/ChunkDataManager';
 import { getGroundPickups, makeWorldKey, setWorldKey } from '@state/WorldDB';
 import { filterRemovedTrees, removedTreeEntries, addFelledStumps } from '@state/pickupKeys';
-import { BiomeManager, getFogSettings, BiomeFogSettings } from '@features/terrain/logic/BiomeManager';
+import { BiomeManager, WorldType, getFogSettings, BiomeFogSettings } from '@features/terrain/logic/BiomeManager';
 
 // Extracted modules
 import { buildFloraHotspots, buildChunkLocalHotspots } from '@features/terrain/logic/raycastUtils';
@@ -206,7 +216,6 @@ export const VoxelTerrain: React.FC<VoxelTerrainProps> = React.memo(({
   // Phased initial loading: start with spawn chunk, expand outward in rings.
   // This prevents queuing all 49 chunks at once and reduces initial frame spikes.
   const initialLoadPhase = useRef(0); // Current ring distance (0 = spawn only, 1 = 3x3, etc.)
-  const initialLoadPhasePending = useRef(0); // Chunks pending in current phase
   const MAX_INITIAL_PHASE = RENDER_DISTANCE; // Final ring distance
 
   const streamDebug = useMemo(() => {
@@ -247,17 +256,6 @@ export const VoxelTerrain: React.FC<VoxelTerrainProps> = React.memo(({
   const pendingVersionRemovals = useRef<Set<string>>(new Set());
   const pendingVersionAdds = useRef<Map<string, number>>(new Map());
   const lastFlushTime = useRef(0);
-
-  // === HUMIDITY EXPANSION TRACKING ===
-  // Track grown trees and their spreading humidity radius
-  const humidityState = useRef<{
-    lastCheckTime: number;
-    treeRadii: Map<string, number>;  // treeId -> last known radius
-  }>({ lastCheckTime: 0, treeRadii: new Map() });
-
-  const HUMIDITY_CHECK_INTERVAL_MS = 5000;  // Check every 5 seconds
-  const HUMIDITY_SPREAD_RATE = 2.0;  // voxels per second
-  const HUMIDITY_MAX_RADIUS = 64;  // ~2 chunks max
 
   // Flush pending version updates in batches to prevent massive React reconciliations.
   // Previously flushed ALL queued updates every 100ms, causing 50-120ms render spikes
@@ -486,7 +484,17 @@ export const VoxelTerrain: React.FC<VoxelTerrainProps> = React.memo(({
     }, FALLING_TREE_LIFETIME_MS);
     fallingTreeTimers.current.add(timer);
     emitGroveEvent({ type: 'tree-felled' });
+    youngTrees.felled(tree.type, tree.position.x, tree.position.z, undefined, undefined, tree.scale);
+    woodShade.witness(tree.position.x, tree.position.z);
   }, []);
+
+  /** Puts a changed copy of a chunk in the place of the one shown. */
+  const showChunk = useCallback((key: string, chunk: ChunkState) => {
+    if (!chunkDataRef.current.has(key)) return;
+    chunkDataRef.current.set(key, chunk);
+    chunkDataManager.replaceChunk(key, chunk);
+    queueVersionIncrement(key);
+  }, [queueVersionIncrement]);
 
   // A sawn trunk falls apart into logs along its length; the crown sheds its
   // leaves and drops a couple of sticks.
@@ -511,7 +519,7 @@ export const VoxelTerrain: React.FC<VoxelTerrainProps> = React.memo(({
       if (left >= 0.9 || lengths.length === 0) lengths.push(Math.max(0.9, left));
       const radius = THREE.MathUtils.clamp(0.2 * scale, 0.13, 0.3);
       const logs: LogData[] = [];
-      let along = 0.3;
+      let along = 0.05; // the body starts at the cut
       lengths.forEach((len, i) => {
         const p = origin.clone().addScaledVector(axis, along + len / 2);
         along += len + 0.06;
@@ -1005,9 +1013,6 @@ export const VoxelTerrain: React.FC<VoxelTerrainProps> = React.memo(({
           if (ringDist <= currentPhase && !chunkDataRef.current.has(key) && !pendingChunks.current.has(key)) {
             pendingChunks.current.add(key);
             generateQueue.current.push({ cx, cz, key });
-            if (!initialLoadTriggered.current) {
-              initialLoadPhasePending.current++;
-            }
           }
         }
       }
@@ -1241,9 +1246,15 @@ export const VoxelTerrain: React.FC<VoxelTerrainProps> = React.memo(({
             // versionUpdates is only for increments - new chunks need Add, not Increment
             queueVersionAdd(key);
 
-            // Track phase progress and advance to next ring when current phase completes
-            initialLoadPhasePending.current--;
-            if (initialLoadPhasePending.current <= 0 && initialLoadPhase.current < MAX_INITIAL_PHASE) {
+            // On to the next ring once this one really stands. (Counting chunks out and in
+            // got stuck when the start moved after the first was asked for: Continue
+            // from anywhere far off waited for ever.)
+            const { cx: ringX, cz: ringZ } = streamCenter.current, ring = initialLoadPhase.current;
+            let standing = true;
+            for (let x = -ring; x <= ring && standing; x++) for (let z = -ring; z <= ring; z++) {
+              if (!chunkDataRef.current.has(`${ringX + x},${ringZ + z}`)) { standing = false; break; }
+            }
+            if (standing && ring < MAX_INITIAL_PHASE) {
               initialLoadPhase.current++;
               // Force streaming window re-evaluation next frame by resetting last processed position
               // This ensures the next ring of chunks gets queued
@@ -1485,60 +1496,6 @@ export const VoxelTerrain: React.FC<VoxelTerrainProps> = React.memo(({
     }
 
     frameProfiler.end('terrain-remesh');
-    frameProfiler.begin('terrain-humidity');
-    // 7. HUMIDITY EXPANSION CHECK
-    // Check if Sacred Grove trees have expanded their humidity radius
-    const now = Date.now();
-    if (now - humidityState.current.lastCheckTime > HUMIDITY_CHECK_INTERVAL_MS) {
-      humidityState.current.lastCheckTime = now;
-
-      const grownTrees = useWorldStore.getState().getGrownTrees();
-      const chunksToRemesh = new Set<string>();
-
-      for (const tree of grownTrees) {
-        const treeId = `${tree.x},${tree.z}`;
-        const age = (now - tree.grownAt) / 1000;
-        const currentRadius = Math.min(age * HUMIDITY_SPREAD_RATE, HUMIDITY_MAX_RADIUS);
-        const prevRadius = humidityState.current.treeRadii.get(treeId) || 0;
-
-        // Only remesh if radius expanded significantly (half a chunk)
-        if (currentRadius > prevRadius + CHUNK_SIZE_XZ * 0.5) {
-          humidityState.current.treeRadii.set(treeId, currentRadius);
-
-          // Queue chunks within new radius
-          const chunkRadius = Math.ceil(currentRadius / CHUNK_SIZE_XZ);
-          const treeCx = Math.floor(tree.x / CHUNK_SIZE_XZ);
-          const treeCz = Math.floor(tree.z / CHUNK_SIZE_XZ);
-
-          for (let dcx = -chunkRadius; dcx <= chunkRadius; dcx++) {
-            for (let dcz = -chunkRadius; dcz <= chunkRadius; dcz++) {
-              const key = `${treeCx + dcx},${treeCz + dcz}`;
-              if (chunkDataRef.current.has(key)) {
-                chunksToRemesh.add(key);
-              }
-            }
-          }
-        }
-      }
-
-      // Queue affected chunks for remesh
-      chunksToRemesh.forEach(key => materialRemeshQueue.current.add(key));
-
-      // Broadcast tree data to workers for humidity calculation
-      if (poolRef.current && grownTrees.length > 0) {
-        poolRef.current.postToAll({
-          type: 'UPDATE_GROWN_TREES',
-          payload: {
-            trees: grownTrees.map(t => ({
-              worldX: t.x,
-              worldZ: t.z,
-              ageMs: t.grownAt
-            }))
-          }
-        });
-      }
-    }
-
     // --- Performance Diagnostics ---
     if (typeof window !== 'undefined') {
       const diag = (window as any).__vcDiagnostics || {};
@@ -1557,7 +1514,6 @@ export const VoxelTerrain: React.FC<VoxelTerrainProps> = React.memo(({
     }
 
     // Update central uniforms for instanced layers
-    frameProfiler.end('terrain-humidity');
     frameProfiler.begin('terrain-uniforms');
 
     // === BIOME FOG CALCULATION ===
@@ -1589,10 +1545,6 @@ export const VoxelTerrain: React.FC<VoxelTerrainProps> = React.memo(({
 
     // Convert weightsView string to numeric value for shader
     const weightsViewMap: Record<string, number> = { off: 0, snow: 1, grass: 2, snowMinusGrass: 3, dominant: 4 };
-
-    // NOTE: Humidity spreading now uses vertex attributes (aBaseHumidity, aTreeHumidityBoost)
-    // computed during mesh generation. No uniform updates needed - it's baked into vertices!
-    // Tree expansion is tracked above in section 7 (HUMIDITY EXPANSION CHECK).
 
     updateSharedUniforms(state, {
       sunDir: sunDirection,
@@ -1658,6 +1610,13 @@ export const VoxelTerrain: React.FC<VoxelTerrainProps> = React.memo(({
 
   return (
     <group>
+      <GrassField />
+      <FlowerField seed={seed} worldType={worldType} />
+      <SwardWearDirector key={`${seed}:${worldType}`} />
+      <BrushDirector />
+      <LooseThings key={`${seed}:${worldType}:water`} />
+      <YoungTreeField seed={seed} worldType={worldType} showChunk={showChunk} />
+      {worldType !== WorldType.SKY_ISLANDS && <FarLand seed={seed} worldType={worldType as WorldType} />}
       {Object.keys(chunkVersions).map(key => {
         // Use chunkDataRef instead of chunkDataManager to get NEW object references
         // This ensures React.memo can properly detect changes via reference comparison
@@ -1666,6 +1625,7 @@ export const VoxelTerrain: React.FC<VoxelTerrainProps> = React.memo(({
 
         return (
           <React.Fragment key={chunk.key}>
+            <ChunkTreeCards cx={chunk.cx} cz={chunk.cz} trees={chunk.treePositions} />
             <ChunkMesh
               key={chunk.key}
               chunk={chunk}
@@ -1708,13 +1668,14 @@ export const VoxelTerrain: React.FC<VoxelTerrainProps> = React.memo(({
         );
       })}
       {fallingTrees.map(tree => (
-        <FallingTree key={tree.id} id={tree.id} position={tree.position} type={tree.type} seed={tree.seed} scale={tree.scale} variant={tree.variant} />
+        <FallingTree key={tree.id} id={tree.id} position={tree.position} type={tree.type} seed={tree.seed} scale={tree.scale} variant={tree.variant} push={tree.push} />
       ))}
       <LogsLayer />
       {floraPickups.map((fx) => (
         <ItemPickupFlight
           key={fx.id}
-          start={fx.start}
+          id={fx.id}
+          from={fx.from}
           item={fx.tool ?? fx.item ?? ItemType.STONE}
           onDone={() => {
             setFloraPickups((prev) => prev.filter((p) => p.id !== fx.id));

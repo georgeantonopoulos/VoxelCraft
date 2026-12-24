@@ -4,6 +4,7 @@ import { noise as noise3D, hash01, noiseToUniform } from '@core/math/noise';
 import { MaterialType, ChunkMetadata } from '@/types';
 import { BiomeManager, getCaveSettings, WorldType } from './BiomeManager';
 import { columnInfo, ColumnInfo, MAX_SURFACE_Y, overhangFade } from './terrainShape';
+
 import { RockVariant } from './GroundItemKinds';
 
 export const MATERIAL_HARDNESS: Record<number, number> = {
@@ -24,8 +25,15 @@ export const MATERIAL_HARDNESS: Record<number, number> = {
     [MaterialType.WATER]: 1.0,
     [MaterialType.AIR]: 1.0
 };
-import { getTreeForBiome, TreeType } from './VegetationConfig';
+import { TreeType } from './VegetationConfig';
+import { MAX_TREES_PER_CHUNK, TREE_CELL, rollTreeCell, treeRank, treeScale, treeSink, treeSlopeLimit, treeVariety } from './treePlacement';
 import { ChunkModification } from '@/state/WorldDB';
+
+/** Within a few metres of a river's edge. */
+const isRiverBank = (x: number, z: number): boolean => {
+    const c = columnInfo(x, z);
+    return Math.abs(c.river) < c.riverHalf * 1.6 + 4;
+};
 
 // Helper to find surface height at specific world coordinates
 // Helper to find surface height at specific world coordinates
@@ -238,14 +246,8 @@ export class TerrainService {
                     const DITHER_AMP = 0.05;
                     const ditherNoise = noise3D(wx * 0.1, wy * 0.1, wz * 0.1);
 
-                    // Altitude Temperature Falloff (atmospheric lapse rate)
-                    // Real-world: ~6.5°C per 1000m. Here: 0.02 temp units per block above Y=30
-                    // This creates snow-capped mountains and alpine transitions
-                    const ALTITUDE_FALLOFF_RATE = 0.02;
-                    const ALTITUDE_REFERENCE = 30; // Sea level / base terrain height
-                    const altitudePenalty = Math.max(0, (wy - ALTITUDE_REFERENCE) * ALTITUDE_FALLOFF_RATE);
-
-                    const ditheredTemp = climate.temp + ditherNoise * DITHER_AMP - altitudePenalty;
+                    // (columnInfo has already cooled the air with height.)
+                    const ditheredTemp = climate.temp + ditherNoise * DITHER_AMP;
                     const ditheredHumid = climate.humid + ditherNoise * DITHER_AMP;
 
                     // IMPORTANT:
@@ -404,7 +406,7 @@ export class TerrainService {
                             // quiet to look at, and as soil it can green again (humidity).
                             const biomeMat = sacredGroveMod.useBarrenMaterial
                                 ? MaterialType.DIRT
-                                : BiomeManager.getSurfaceMaterial(biome);
+                                : BiomeManager.getGroundCover(biome, ditheredTemp, colSlope, ditherNoise);
 
                             const soilNoise = noise3D(wx * 0.1, wy * 0.1, wz * 0.1);
                             const soilDepth = 6.0 + soilNoise * 3.0; // depth of surface soil
@@ -709,8 +711,7 @@ export class TerrainService {
         // --- 3.6 Tree Generation (Surface Pass) ---
         // Restores original surface tree placement (separate from lumina flora).
         // AAA FIX: Use Jittered Grid Sampling (4x4) to keep physics count sane.
-        const TREE_GRID_SIZE = 4;
-        const MAX_TREES_PER_CHUNK = 32; // Hard cap to prevent Rapier collider explosion
+        const TREE_GRID_SIZE = TREE_CELL;
         // All accepted trees first, then thinned evenly if over the cap (stopping
         // at the cap in row order left the far rows of dense chunks bare).
         const treeAccepted: { entry: number[]; rank: number }[] = [];
@@ -721,26 +722,12 @@ export class TerrainService {
                 const cellWx = (x - PAD) + worldOffsetX;
                 const cellWz = (z - PAD) + worldOffsetZ;
 
-                // 1. Biome & Distribution Logic
-                const biome = BiomeManager.getBiomeAt(cellWx, cellWz);
-
-                // Tree cover from the climate (continuous across borders), then
-                // forest patches and clearings on top. Perlin is mapped to uniform
-                // so the numbers are real probabilities (raw noise clusters near 0:
-                // savanna and mountains came out nearly treeless, jungle nearly full).
-                const cellClimate = BiomeManager.getClimate(cellWx, cellWz);
-                const cover = BiomeManager.getTreeCover(cellClimate.temp, cellClimate.humid, cellClimate.erosion, biome);
-                const forestPatch = noiseToUniform(noise3D(cellWx * 0.04, 0, cellWz * 0.04));
-                const clustering = 0.25 + 1.5 * smoothstep01(0.35, 0.75, forestPatch);
-                const chance = Math.min(0.9, cover * clustering);
-                const cellRoll = hash01(cellWx, 0, cellWz, 4409);
-                if (cellRoll >= chance) continue;
-                const cellHash = hash01(cellWx, 1, cellWz, 4411);
+                // 1. The roll for this cell (shared with the far forest)
+                const cell = rollTreeCell(cellWx, cellWz);
+                if (!cell) continue;
+                const { biome, kind: treeType, hash: cellHash, offX, offZ } = cell;
 
                 // 2. Jittered Position within the grid cell
-                const offX = (cellHash * 13.3) % TREE_GRID_SIZE;
-                const offZ = (cellHash * 77.7) % TREE_GRID_SIZE;
-
                 const localX = x + offX;
                 const localZ = z + offZ;
                 const wx = (localX - PAD) + worldOffsetX;
@@ -798,38 +785,24 @@ export class TerrainService {
                     // Constraints
                     if (wy <= WATER_LEVEL + 0.5) continue; // Further from water
 
-                    // Slope constraint: pine trees can grow on steeper mountain slopes
-                    // Default: 0.75 (~40°), Mountains: 0.5 (~60°) - alpine conifers are hardy
-                    const slopeThreshold = biome === 'MOUNTAINS' ? 0.5 : 0.75;
-                    if (normalY < slopeThreshold) continue;
+                    if (normalY < treeSlopeLimit(biome)) continue;
 
                     if (groundMaterial === MaterialType.BEDROCK || groundMaterial === MaterialType.WATER) continue;
                     if (biome !== 'MOUNTAINS' && groundMaterial === MaterialType.STONE && cellHash < 0.8) continue;
 
                     // 4. Variety & Placement
                     // Uniform so "> 0.95" (e.g. beach palms) means 5%, not ~never.
-                    const hash = hash01(wx, wy, wz, 7703);
-                    const treeType = getTreeForBiome(biome, hash);
-                    if (treeType === null) continue;
-
-                    // Biome-driven scaling
-                    let baseScale = 0.8 + (hash % 0.4);
-                    if (biome === 'JUNGLE') {
-                        baseScale = 1.0 + (hash % 1.5);
-                    } else if (biome === 'THE_GROVE') {
-                        baseScale = 0.7 + (hash % 0.6);
-                    } else if (biome === 'MOUNTAINS') {
-                        baseScale = 0.6 + (hash % 0.4);
-                    }
+                    const hash = treeVariety(wx, wy, wz);
+                    const baseScale = treeScale(biome, hash) * cell.size;
 
                     // Anchoring sink: compensate for Surface Nets mesh shift on slopes
                     // Base sink (0.15) keeps tree trunk partially underground
                     // Slope component (0.75) matches slopeSinkFactor used by ground items
-                    const sink = 0.15 + (1.0 - normalY) * 0.75;
+                    const sink = treeSink(normalY);
 
                     treeAccepted.push({
                         entry: [(localX - PAD), wy - sink, (localZ - PAD), treeType, baseScale],
-                        rank: hash01(wx, 2, wz, 4417),
+                        rank: treeRank(wx, wz),
                     });
                 }
             }
@@ -1223,6 +1196,7 @@ export class TerrainService {
         // 5.2 Surface rocks, placed as small composed groups rather than an even
         // scatter (an even scatter read as polka dots on open dunes and fields):
         // - beaches: a few stones along the tide line,
+        // - river banks: cobbles the water rolled down and dropped,
         // - meadows/forest: now and then a mossy boulder with stones at its foot,
         // - mountains/rocky heights: tumbled stones, sometimes around a boulder.
         // Group centres stay 3 m inside the chunk so every stone lies on this
@@ -1258,9 +1232,12 @@ export class TerrainService {
             } else if (isRockyMaterial(mat) && centre.worldY > 24) {
                 chance = 0.25; boulderChance = 0.2;
                 variant = mat === MaterialType.MOSSY_STONE ? RockVariant.MOSSY : RockVariant.MOUNTAIN;
+            } else if (isSoilMaterial(mat) && centre.worldY < WATER_LEVEL + 3 && isRiverBank(wx, wz)) {
+                chance = 0.7; boulderChance = 0.12; minStones = 3; maxStones = 5;
+                variant = RockVariant.BEACH;
             } else if (isSoilMaterial(mat)) {
                 // Field stones keep the early "gather stones" step close at hand.
-                chance = 0.22; boulderChance = 0.35; minStones = 2; maxStones = 3;
+                chance = 0.32; boulderChance = 0.35; minStones = 2; maxStones = 3;
                 variant = (biome === 'JUNGLE' || biome === 'THE_GROVE' || biome === 'PLAINS') ? RockVariant.MOSSY : RockVariant.MOUNTAIN;
             }
             if (chance <= 0) continue;

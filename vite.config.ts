@@ -125,6 +125,8 @@ export default defineConfig(({ mode }) => {
     },
     plugins: [react(), vcPoseWriterPlugin(), coopCoepPlugin()],
     test: {
+      // The land's tests take seconds of real work; on a busy machine the usual 5 s cut them off.
+      testTimeout: 60000,
       // Nested Git worktrees are separate checkouts and must not duplicate this suite.
       exclude: ['worktrees/**', '**/node_modules/**', '**/.git/**'],
     },

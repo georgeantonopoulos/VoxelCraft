@@ -17,7 +17,7 @@ npm run scene -- all                            # every scenario + sheet.png; fa
 npm run scene -- --list
 ```
 
-- Scenarios: meadow, forest, shore, river, hollow, cave, night, rain, carpentry, workbench, hut, sky.
+- Scenarios: meadow, forest, shore, river, afloat, hollow, cave, night, rain, carpentry, workbench, hut, sky.
 - Options: `--world FROZEN`, `--seed N`, `--at x,z`, `--yaw deg --pitch deg`,
   `--time 21|live`, `--weather rain`, `--hud hidden|awake`, `--give saw,stick:3`, `--keep`.
 - Steps (in order): `--shot name`, `--do "<js; t = window.__vcTest>"`,

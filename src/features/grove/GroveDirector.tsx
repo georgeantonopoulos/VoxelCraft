@@ -56,7 +56,7 @@ export const GroveDirector: React.FC<{ seed: number; sunDirection: THREE.Vector3
     store.bindWorld(seed);
     const { progression } = useGroveStore.getState();
     const quest = questAt(progression.questIndex);
-    useGroveStore.getState().announce({ kind: 'quest-start', title: quest.title, hint: quest.hint });
+    useGroveStore.getState().announce({ kind: 'quest-start', title: quest.title, hint: quest.hint, touchHint: quest.touchHint });
   }, [seed]);
 
   // Inventory deltas -> gathering / crafting stats.

@@ -50,14 +50,42 @@ describe('terrain shape', () => {
     expect(riverish).toBeGreaterThan(5);
   });
 
-  it('terrain parameters are continuous across the continentalness breakpoints', () => {
-    for (const c of [-0.3, 0.1]) {
-      for (const e of [-0.6, 0.0, 0.8]) {
-        const lo = BiomeManager.getTerrainParametersFromMetrics(0.1, 0.1, c - 1e-6, e);
-        const hi = BiomeManager.getTerrainParametersFromMetrics(0.1, 0.1, c + 1e-6, e);
-        expect(Math.abs(lo.baseHeight - hi.baseHeight)).toBeLessThan(0.01);
-        expect(Math.abs(lo.amp - hi.amp)).toBeLessThan(0.01);
+  it('drains: the ground falls toward the river from both sides, and its plain stays dry', () => {
+    let valleys = 0;
+    let falling = 0;
+    for (let x = -2500; x <= 2500; x += 130) {
+      for (let z = -2500; z <= 2500; z += 130) {
+        const c = columnInfo(x, z);
+        const away = Math.abs(c.river);
+        if (away < 60 || away > 160 || c.climate.continent < 0.1) continue;
+        // One step toward the river along the steepest change of its distance.
+        const e = 4;
+        const gx = Math.abs(columnInfo(x + e, z).river) - away, gz = Math.abs(columnInfo(x, z + e).river) - away;
+        const g = Math.hypot(gx, gz);
+        if (g < 1) continue;
+        const near = columnInfo(x - (gx / g) * away * 0.7, z - (gz / g) * away * 0.7);
+        if (Math.abs(near.river) > away * 0.6) continue;
+        if (near.climate.continent < 0.1) continue; // a river mouth is beach
+        valleys++;
+        if (near.height < c.height + 0.5) falling++;
+        if (Math.abs(near.river) > near.riverHalf * 2.5) expect(near.height).toBeGreaterThan(WATER_LEVEL);
       }
     }
+    expect(valleys).toBeGreaterThan(30);
+    expect(falling / valleys).toBeGreaterThan(0.9);
+  });
+
+  it('makes its own climate: valley floors damper than the slopes above them', () => {
+    let floor = 0, floors = 0, slope = 0, slopes = 0;
+    for (let x = -2500; x <= 2500; x += 37) {
+      for (let z = -2500; z <= 2500; z += 41) {
+        const c = columnInfo(x, z);
+        if (c.climate.continent < 0.05 || c.height < WATER_LEVEL + 0.5) continue;
+        const extra = c.climate.humid - BiomeManager.getClimate(x, z).humid;
+        if (Math.abs(c.river) < c.riverHalf * 3) { floor += extra; floors++; }
+        else if (c.height > 28) { slope += extra; slopes++; }
+      }
+    }
+    expect(floor / floors).toBeGreaterThan(slope / slopes + 0.2);
   });
 });

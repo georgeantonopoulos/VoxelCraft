@@ -1,0 +1,235 @@
+import * as THREE from 'three';
+import { litMaterial } from '@core/render/materials';
+import { readCreature, type CreatureFile } from './creatureFile';
+import { writeBones, type Pose, type Stand } from './pose';
+
+/**
+ * Draws every animal of one kind in one call. Bones come from a texture (one
+ * row per animal, world space), and a coat is grown by drawing the skin again a
+ * little further out each time (shells), keeping only where a hair stands. The
+ * nearer the animal, the more layers; far ones have the skin alone. A first,
+ * unlit pass finds which hairs are seen, so only those are ever lit.
+ */
+
+export interface CreatureLook {
+  /** Fish and birds: thin parts with holes in their picture, seen from both sides. */
+  cutout?: boolean;
+  roughness?: number;
+  /** Hair width at the skin (metres). */
+  hair?: number;
+  /** Wet, scaly shine. */
+  scales?: boolean;
+}
+
+const LAYERS = [{ within: 4, count: 22 }, { within: 8, count: 14 }, { within: 16, count: 8 }, { within: 30, count: 4 }];
+/** Room for the skins, and always a whole coat for the nearest two. */
+export const roomFor = (capacity: number): number => Math.max(capacity * 9, capacity + Math.min(capacity, 2) * LAYERS[0].count);
+const layersAt = (distance: number): number => LAYERS.find((l) => distance < l.within)?.count ?? 0;
+
+const VERTEX = /* glsl */ `
+  attribute vec4 aFlow;
+  attribute vec2 aSkin;
+  attribute vec3 aCoat;
+  attribute vec4 aJoint;
+  attribute vec4 aWeight;
+  attribute vec4 aOne; // row of its bones, layer 0..1, has it layers, height of the ground it stands on
+  uniform highp sampler2D uBones;
+  varying vec2 vSkin;
+  varying vec3 vCoat;
+  varying vec4 vLayer; // layer, has it layers, sky seen, height above the ground
+  varying vec3 vLie;
+
+  uniform float uRows;
+
+  vec4 boneRow(float joint, float line) {
+    return texelFetch(uBones, ivec2(int(joint * 255.0 + 0.5) * 3 + int(line), int(aOne.x)), 0);
+  }
+  // The same bone a frame ago, in the lower half of the map.
+  vec4 boneLast(float joint, float line) {
+    return texelFetch(uBones, ivec2(int(joint * 255.0 + 0.5) * 3 + int(line), int(aOne.x + uRows)), 0);
+  }
+
+  void main() {
+    vec4 r0 = boneRow(aJoint.x, 0.0) * aWeight.x + boneRow(aJoint.y, 0.0) * aWeight.y + boneRow(aJoint.z, 0.0) * aWeight.z + boneRow(aJoint.w, 0.0) * aWeight.w;
+    vec4 r1 = boneRow(aJoint.x, 1.0) * aWeight.x + boneRow(aJoint.y, 1.0) * aWeight.y + boneRow(aJoint.z, 1.0) * aWeight.z + boneRow(aJoint.w, 1.0) * aWeight.w;
+    vec4 r2 = boneRow(aJoint.x, 2.0) * aWeight.x + boneRow(aJoint.y, 2.0) * aWeight.y + boneRow(aJoint.z, 2.0) * aWeight.z + boneRow(aJoint.w, 2.0) * aWeight.w;
+    vec4 p = vec4(position, 1.0);
+    vec3 at = vec3(dot(r0, p), dot(r1, p), dot(r2, p));
+    vec3 n = normalize(vec3(dot(r0.xyz, normal), dot(r1.xyz, normal), dot(r2.xyz, normal)));
+    vec3 lie = vec3(dot(r0.xyz, aFlow.xyz), dot(r1.xyz, aFlow.xyz), dot(r2.xyz, aFlow.xyz));
+    float layer = aOne.y;
+    // Hair leaves the skin, then bends over to lie along it.
+    vec3 hair = (n * (0.62 * layer - 0.12 * layer * layer) + lie * (0.35 * layer + 0.75 * layer * layer)) * aCoat.x;
+    at += hair;
+    vec4 l0 = boneLast(aJoint.x, 0.0) * aWeight.x + boneLast(aJoint.y, 0.0) * aWeight.y + boneLast(aJoint.z, 0.0) * aWeight.z + boneLast(aJoint.w, 0.0) * aWeight.w;
+    vec4 l1 = boneLast(aJoint.x, 1.0) * aWeight.x + boneLast(aJoint.y, 1.0) * aWeight.y + boneLast(aJoint.z, 1.0) * aWeight.z + boneLast(aJoint.w, 1.0) * aWeight.w;
+    vec4 l2 = boneLast(aJoint.x, 2.0) * aWeight.x + boneLast(aJoint.y, 2.0) * aWeight.y + boneLast(aJoint.z, 2.0) * aWeight.z + boneLast(aJoint.w, 2.0) * aWeight.w;
+    csm_PositionLast = vec3(dot(l0, p), dot(l1, p), dot(l2, p)) + hair;
+    #ifdef SHADOW_PASS
+      if (layer > 0.0) at = vec3(0.0, -9999.0, 0.0);
+    #endif
+    vSkin = aSkin;
+    vCoat = aCoat;
+    vLayer = vec4(layer, aOne.z, aFlow.w, at.y - aOne.w);
+    vLie = lie;
+    csm_Position = at;
+    csm_Normal = n;
+  }
+`;
+
+const FRAGMENT = /* glsl */ `
+  uniform sampler2D uColours;
+  uniform float uHair;
+  uniform float uRain;
+  varying vec2 vSkin;
+  varying vec3 vCoat;
+  varying vec4 vLayer;
+  varying vec3 vLie;
+
+  vec3 cell3(vec2 p) {
+    vec3 q = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
+    q += dot(q, q.yxz + 33.33);
+    return fract((q.xxy + q.yzz) * q.zyx);
+  }
+
+  void main() {
+    vec4 colour = texture2D(uColours, vSkin);
+    float layer = vLayer.x;
+    vec3 n = csm_FragNormal;
+    #ifdef CUTOUT
+      if (colour.a < 0.5) discard;
+    #endif
+    #ifdef COAT
+      float hairs = vCoat.y / uHair;
+      vec2 where = vSkin * hairs;
+      vec3 one = cell3(floor(where));
+      vec2 off = fract(where) - (0.5 + (one.xy - 0.5) * 0.5);
+      float tall = 0.42 + 0.58 * one.z;
+      if (layer > 0.0) {
+        // A hair: round, thinner toward its tip.
+        float thick = 0.62 * (1.0 - 0.75 * layer / tall);
+        #ifndef FOUND
+          if (vCoat.x < 0.0008 || layer > tall || dot(off, off) > thick * thick) discard;
+        #endif
+      }
+      float furry = clamp(vCoat.x * 400.0, 0.0, 1.0);
+      // Locks: hair hangs together in tufts, each a little lighter or darker.
+      float lock = cell3(floor(where * 0.14)).x;
+      float deep = mix(1.0, mix(0.42, 1.12, layer), furry * vLayer.y);
+      colour.rgb *= deep * mix(1.0, 0.78 + 0.34 * one.x + 0.14 * lock, furry);
+      // Each hair catches light its own way.
+      vec3 lie = (viewMatrix * vec4(vLie, 0.0)).xyz;
+      n = normalize(n + ((one.xyz - 0.5) * 0.7 + lie * (0.25 + 0.35 * layer)) * furry);
+      // Down among the blades little light arrives, and what does is green.
+      float sward = 1.0 - smoothstep(0.0, 0.17, vLayer.w);
+      colour.rgb *= mix(vec3(1.0), vec3(0.42, 0.47, 0.34), sward);
+      csm_AO = clamp(1.0 - vLayer.z * mix(1.0, 0.55 + 0.45 * layer, furry) * (1.0 - 0.75 * sward), 0.0, 1.0);
+      csm_Roughness = mix(0.62, 0.7, furry) - 0.25 * uRain * furry;
+      if (vCoat.z > 0.5 && vCoat.z < 1.5) { csm_Roughness = 0.04; colour.rgb = vec3(0.012, 0.007, 0.004); csm_AO = 0.0; }
+      if (vCoat.z > 1.5) csm_Roughness = 0.55;
+      if (vCoat.z > 2.5) { csm_Roughness = 0.08; csm_AO = 0.0; }
+      if (vCoat.z > 3.5) csm_Emissive = colour.rgb * colour.rgb * 1.15;
+      colour.rgb *= 1.0 - 0.35 * uRain * furry;
+    #else
+      csm_AO = 1.0 - vLayer.z;
+    #endif
+    csm_FragNormal = n;
+    csm_DiffuseColor = vec4(colour.rgb, 1.0);
+  }
+`;
+
+interface Row { stand: Stand; pose: Pose; distance: number }
+
+export class CreatureBody {
+  readonly mesh: THREE.Mesh;
+  private readonly bones: THREE.DataTexture;
+  private readonly bonesData: Float32Array;
+  private readonly ones: THREE.InstancedBufferAttribute;
+  private readonly geometry = new THREE.InstancedBufferGeometry();
+  private readonly rows: Row[] = [];
+  /** Each animal's bones as last drawn. */
+  private readonly last = new WeakMap<Pose, Float32Array>();
+
+  constructor(readonly file: CreatureFile, colours: THREE.Texture, readonly capacity: number, uniforms: Record<string, THREE.IUniform>, look: CreatureLook = {}) {
+    const { arrays } = file, g = this.geometry;
+    const plain = (name: string, key: keyof CreatureFile['arrays'], normalized = false) =>
+      g.setAttribute(name, new THREE.BufferAttribute(arrays[key].data as Float32Array, arrays[key].size, normalized));
+    plain('position', 'position'); plain('normal', 'normal', true); plain('aFlow', 'flow', true);
+    plain('aSkin', 'skin'); plain('aCoat', 'coat'); plain('aJoint', 'joint', true); plain('aWeight', 'weight', true);
+    g.setIndex(new THREE.BufferAttribute(arrays.index.data as Uint16Array, 1));
+    const coat = !look.cutout;
+    this.ones = new THREE.InstancedBufferAttribute(new Float32Array(4 * (coat ? roomFor(capacity) : capacity)), 4).setUsage(THREE.DynamicDrawUsage) as THREE.InstancedBufferAttribute;
+    g.setAttribute('aOne', this.ones);
+    g.instanceCount = 0;
+
+    const width = file.bones.length * 3;
+    this.bonesData = new Float32Array(width * capacity * 2 * 4);
+    this.bones = new THREE.DataTexture(this.bonesData, width, capacity * 2, THREE.RGBAFormat, THREE.FloatType);
+    this.bones.needsUpdate = true;
+
+    const defines: Record<string, string> = {};
+    if (coat) defines.COAT = '1'; else defines.CUTOUT = '1';
+    const form = {
+      baseMaterial: THREE.MeshStandardMaterial,
+      roughness: look.roughness ?? 0.8, metalness: look.scales ? 0.35 : 0,
+      side: look.cutout ? THREE.DoubleSide : THREE.FrontSide,
+      vertexShader: VERTEX, fragmentShader: FRAGMENT,
+      uniforms: { uBones: { value: this.bones }, uRows: { value: capacity }, uColours: { value: colours }, uHair: { value: look.hair ?? 0.0016 }, uRain: uniforms.uRain },
+    };
+    this.mesh = new THREE.Mesh(g, litMaterial({ ...form, defines: coat ? { ...defines, FOUND: '1' } : defines, ...(coat ? { depthFunc: THREE.EqualDepth, depthWrite: false } : {}) }));
+    if (coat) {
+      const finder = new THREE.Mesh(g, litMaterial({ ...form, defines, colorWrite: false, lights: false }));
+      finder.renderOrder = -1;
+      finder.frustumCulled = false;
+      finder.name = 'coat-finder';
+      this.mesh.add(finder);
+    }
+    this.mesh.frustumCulled = false; // its animals stand all around
+    this.mesh.castShadow = true;
+    this.mesh.receiveShadow = true;
+  }
+
+  begin(): void { this.rows.length = 0; }
+
+  add(pose: Pose, stand: Stand, distance: number): void {
+    if (this.rows.length < this.capacity) this.rows.push({ pose, stand, distance });
+  }
+
+  end(): void {
+    const { rows, ones, bonesData, file } = this, a = ones.array as Float32Array, most = a.length / 4;
+    let i = 0;
+    const put = (row: number, layer: number, layered: number, ground: number) => {
+      if (i >= most) return;
+      a[i * 4] = row; a[i * 4 + 1] = layer; a[i * 4 + 2] = layered; a[i * 4 + 3] = ground; i++;
+    };
+    rows.sort((p, q) => p.distance - q.distance); // the nearest get their layers first
+    const coat = most > this.capacity;
+    const layers = rows.map((r) => (coat ? layersAt(r.distance) : 0));
+    rows.forEach((r, n) => {
+      const size = file.bones.length * 12, at = n * size;
+      writeBones(file, r.pose.now, r.stand, bonesData, at);
+      const now = bonesData.subarray(at, at + size);
+      const last = this.last.get(r.pose);
+      bonesData.set(last ?? now, (n + this.capacity) * size);
+      if (last) last.set(now); else this.last.set(r.pose, now.slice());
+      put(n, 0, layers[n] ? 1 : 0, r.stand.afloat ? -1e4 : r.stand.y);
+    });
+    rows.forEach((r, n) => { for (let l = layers[n]; l > 0; l--) put(n, l / layers[n], 1, r.stand.afloat ? -1e4 : r.stand.y); });
+    this.geometry.instanceCount = i;
+    this.mesh.visible = i > 0;
+    if (i > 0) { this.bones.needsUpdate = true; ones.needsUpdate = true; }
+  }
+
+  dispose(): void {
+    this.geometry.dispose();
+    for (const m of [this.mesh, ...this.mesh.children as THREE.Mesh[]]) (m.material as THREE.Material).dispose();
+    this.bones.dispose();
+  }
+}
+
+const files = new Map<string, Promise<CreatureFile>>();
+export const loadCreatureFile = (url: string): Promise<CreatureFile> => {
+  let p = files.get(url);
+  if (!p) files.set(url, p = fetch(url).then((r) => { if (!r.ok) throw new Error(`creature file: ${r.status}`); return r.arrayBuffer(); }).then(readCreature));
+  return p;
+};
