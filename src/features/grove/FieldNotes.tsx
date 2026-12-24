@@ -17,6 +17,11 @@ export const wildlifeInSight: { all: () => Seen[] } = { all: () => [] };
 /** The same for old things in the land (set by StoneRings); a place one stands in is seen whichever way one looks. */
 export const placesInSight: { all: (eye: THREE.Vector3, dir: THREE.Vector3) => Seen[] } = { all: () => [] };
 
+/** Lines waiting to be read. */
+const lines: string[] = [];
+/** A line for the player, shown once the ones before it have been read. */
+export const tellInTurn = (text: string): void => { lines.push(text); };
+
 /** Seconds between looks, and looks before a first meeting counts. */
 const EVERY = 0.2, STEADY = 3;
 /** What stands between the eye and an animal: ground, builds, trunks. */
@@ -28,14 +33,14 @@ export const FieldNotes: React.FC<{ seed: number; worldType: string }> = ({ seed
   const camera = useThree((s) => s.camera);
   const { world, rapier } = useRapier();
   const wait = useRef(0), looks = useRef({ page: '', n: 0 });
-  /** Lines waiting to be read, and seconds until the one on screen has been. */
-  const lines = useRef<string[]>([]), reading = useRef(0);
-  useEffect(() => { lines.current = []; return journal.kept.bind(seed, worldType); }, [seed, worldType]);
+  /** Seconds until the line on screen has been read. */
+  const reading = useRef(0);
+  useEffect(() => { lines.length = 0; return journal.kept.bind(seed, worldType); }, [seed, worldType]);
 
   useFrame((_, delta) => {
     reading.current -= delta;
-    if (reading.current <= 0 && lines.current.length > 0 && !isSketchbookOpen()) {
-      const text = lines.current.shift() ?? '';
+    if (reading.current <= 0 && lines.length > 0 && !isSketchbookOpen()) {
+      const text = lines.shift() ?? '';
       window.dispatchEvent(new CustomEvent('vc-hud-note', { detail: { text } }));
       reading.current = noteSeconds(text);
     }
@@ -53,7 +58,7 @@ export const FieldNotes: React.FC<{ seed: number; worldType: string }> = ({ seed
       const ray = new rapier.Ray(eye, { x: (x - eye.x) / d, y: (y - eye.y) / d, z: (z - eye.z) / d });
       return !world.castRay(ray, d - 0.6, true, undefined, undefined, undefined, undefined, (c) => HIDES.has((c.parent()?.userData as { type?: string } | undefined)?.type ?? ''));
     };
-    const note = (text: string): void => { lines.current.push(text); };
+    const note = tellInTurn;
     const steady = (page: string): boolean => {
       looks.current = { page, n: looks.current.page === page ? looks.current.n + 1 : 1 };
       return looks.current.n >= STEADY;
@@ -80,7 +85,7 @@ export const FieldNotes: React.FC<{ seed: number; worldType: string }> = ({ seed
       return;
     }
     // Flowers: bent down to, one line at a time.
-    if (reading.current > 0 || lines.current.length > 0) return;
+    if (reading.current > 0 || lines.length > 0) return;
     const reach = PAGES.daisy.near;
     for (const f of meadowFlowers.near(eye.x + dir.x * 1.2, eye.z + dir.z * 1.2, 1.6)) {
       if (f.age < 0.9 || journal.met(f.kind)) continue;

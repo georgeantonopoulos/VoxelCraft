@@ -157,12 +157,22 @@ await page.goto('about:blank');
 await open('&keep=1');
 await page.waitForFunction(() => window.__finds.lying().length > 0, null, { timeout: 20000 });
 const were = await lying();
+/** How far each find stands off the drawn ground (cm). */
+const offGround = () => page.evaluate(() => window.__finds.lying().map((f) => { const p = f.at.position; return +((p.y - window.__vcDebug.rayDown(p.x, p.y + 9, p.z, 25)) * 100).toFixed(1); }));
+const flat = (cm) => cm.length > 0 && cm.every((v) => v > 0 && v < 4);
+const lain = await offGround();
+check('finds lie on the ground', flat(lain), lain);
 await page.evaluate(async () => {
   const t = window.__vcTest, p = window.__finds.lying()[0].at.position;
   await t.goto(p.x + 1, p.z + 1); t.lookAt(p.x, p.y, p.z); await t.wait(1500);
 });
+for (let i = 0; i < 3; i++) await page.evaluate(async () => { await window.__vcTest.click('left', 60); await window.__vcTest.wait(1500); });
+const blows = await offGround();
+check('and still do where it was dug', flat(blows), blows);
+await page.evaluate(async () => { const t = window.__vcTest, p = window.__finds.lying()[0].at.position; t.lookAt(p.x, p.y, p.z); await t.wait(600); });
 await shot('find');
-await page.evaluate(async () => { const t = window.__vcTest; await t.key('KeyQ', 60); await t.wait(250); });
+await page.evaluate(async () => { const t = window.__vcTest; await t.key('KeyQ', 60); await t.wait(120); });
+check('not seen twice while it flies', (await lying()).length === were.length - 1);
 await shot('find-taken');
 await page.waitForTimeout(2600);
 const left = await lying(), pack = await page.evaluate(() => window.__vcTest.state?.().inventory ?? null);
@@ -173,6 +183,14 @@ await open('&keep=1');
 await page.waitForTimeout(2500);
 const later = await lying();
 check('it stays gone, the other still lies there', JSON.stringify(later) === JSON.stringify(were.slice(1)), later);
+
+// A ring on a slope: its finds lie well above its middle.
+await page.goto('about:blank');
+await open('&world=LUSH&seed=5');
+await page.waitForFunction(() => window.__finds.lying().length > 0, null, { timeout: 20000 });
+await page.waitForTimeout(1500);
+const steep = await offGround();
+check('finds lie on the ground on a slope as well', flat(steep), steep);
 
 check('no errors', errors.length === 0, errors.slice(0, 4));
 await browser.close();

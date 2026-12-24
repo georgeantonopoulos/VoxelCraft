@@ -11,7 +11,7 @@ import { FIND_PAGES, journal } from './journal';
 export type FindKind = keyof typeof FIND_PAGES;
 export const FIND_KINDS = Object.keys(FIND_PAGES) as FindKind[];
 
-export interface FindSpot { id: string; x: number; z: number; /** Which way it lies. */ turn: number }
+export interface FindSpot { id: string; x: number; z: number; /** The foot of its stone. */ y: number; /** Which way it lies. */ turn: number }
 
 /** Where things lie in a ring: before two of its stones, on the side of the middle. */
 export const spotsOf = (ring: StoneRing): FindSpot[] => {
@@ -21,7 +21,7 @@ export const spotsOf = (ring: StoneRing): FindSpot[] => {
   return [standing[0], standing[other]].map((s, i) => {
     const dx = ring.x - s.x, dz = ring.z - s.z, l = Math.hypot(dx, dz) || 1;
     const out = 1.15 + hash01(s.x, i, s.z, 9202) * 0.5, side = (hash01(s.x, i, s.z, 9203) - 0.5) * 0.9;
-    return { id: `${ring.id}:${s.n}`, x: s.x + (dx * out - dz * side) / l, z: s.z + (dz * out + dx * side) / l, turn: hash01(s.x, i, s.z, 9204) * Math.PI * 2 };
+    return { id: `${ring.id}:${s.n}`, y: s.y, x: s.x + (dx * out - dz * side) / l, z: s.z + (dz * out + dx * side) / l, turn: hash01(s.x, i, s.z, 9204) * Math.PI * 2 };
   });
 };
 

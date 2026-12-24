@@ -56,6 +56,21 @@ const laid = await p.evaluate(async () => {
 });
 if (!laid.held || laid.over50 || laid.built.length || laid.ahead) bad++;
 console.log(`a flower: in hand ${laid.held}, longest frames ${laid.longest.slice(0, 3).join(', ')}, over 50 ms: ${laid.over50}, built ${laid.built.length}, ahead ${laid.ahead}`);
+// Tools bound with a lumina flower carry light: taking one in hand and putting it away must not build anything.
+await p.goto(`${process.env.URL ?? 'http://localhost:3000'}/?test=meadow&give=lamp,stick,maul`, { waitUntil: 'load' });
+await p.waitForFunction('!!window.__vcTest');
+await p.evaluate('window.__vcTest.ready().then(() => 1)');
+const lamp = await p.evaluate(async () => {
+  const t = window.__vcTest, slots = {};
+  for (let i = 1; i <= 14; i++) { t.select(i); slots[String(t.state().selected)] ??= i; }
+  const names = Object.keys(slots), lampAt = slots[names.find((n) => n.includes('lamp'))], other = slots[names.find((n) => /^(STICK|stick)$/.test(n))] ?? 1;
+  t.select(other);
+  await t.wait(2500);
+  const seen = await t.hitches(async () => { for (let i = 0; i < 4; i++) { t.select(lampAt); await t.wait(700); t.select(other); await t.wait(700); } }, 1500);
+  return { names, held: !!lampAt, ...seen };
+});
+if (!lamp.held || lamp.over50 || lamp.built.length || lamp.ahead) bad++;
+console.log(`a lumina tool: in hand ${lamp.held}, longest frames ${lamp.longest.slice(0, 5).join(', ')}, over 50 ms: ${lamp.over50}, built ${lamp.built.length}, ahead ${lamp.ahead}`, lamp.held ? '' : lamp.names);
 console.log('errors', errors.length, errors.slice(0, 2));
 await b.close();
 if (bad || errors.length) process.exitCode = 1;

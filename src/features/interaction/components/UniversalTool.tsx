@@ -396,12 +396,10 @@ export const UniversalTool: React.FC<UniversalToolProps> = ({ item, isThumbnail 
                         {attachmentType === ItemType.SHARD && <ShardMesh scale={1.2} isThumbnail={isThumbnail} />}
                         {attachmentType === ItemType.STONE && <StoneMesh scale={0.5} isThumbnail={isThumbnail} />}
                         {attachmentType === ItemType.STICK && <StickMesh scale={0.4} height={0.5} isThumbnail={isThumbnail} />}
+                        {/* No light of its own: one more light rebuilds every lit shader. The hand has one for it (FirstPersonTools). */}
                         {attachmentType === ItemType.FLORA && (
                             <group scale={0.4}>
                                 <FloraMesh isThumbnail={isThumbnail} />
-                                {!isThumbnail && (
-                                    <pointLight intensity={0.5} color={ITEM_COLORS.flora.glow} distance={1.0} />
-                                )}
                             </group>
                         )}
                     </group>

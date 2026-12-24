@@ -57,6 +57,8 @@ interface UseItemPickupArgs {
   setPickupEffects: Dispatch<SetStateAction<PickupEffect[]>>;
 }
 
+/** What a small old thing cannot be taken up through. */
+const BEFORE_IT = new Set(['terrain', 'standing_stone', 'log', 'flora_tree', 'fallen_tree']);
 const standing = (position: THREE.Vector3, quaternion = new THREE.Quaternion()): Lying => ({ position, quaternion, scale: new THREE.Vector3(1, 1, 1) });
 
 /**
@@ -313,10 +315,17 @@ export function useItemPickup({
       const tGround = groundHit?.t ?? Infinity;
 
       const ahead = findAhead(origin, dir, maxDist);
-      if (ahead && ahead.t <= Math.min(tPhysics, tTorch, tPlaced, tLumina, tGround)) {
+      /** Neither earth nor stone nor a build between the eye and it. */
+      const open = (to: THREE.Vector3): boolean => {
+        const way = to.clone().sub(origin), far = way.length();
+        return !world.castRay(new rapier.Ray(origin, way.normalize()), Math.max(0, far - 0.12), true, undefined, undefined, undefined, undefined,
+          (c) => BEFORE_IT.has((c.parent()?.userData as { type?: string } | undefined)?.type ?? ''));
+      };
+      // Looked straight at, it goes before a stick that only lies nearer.
+      if (ahead && (ahead.off < 0.1 || ahead.t <= Math.min(tPhysics, tTorch, tPlaced, tLumina, tGround)) && open(ahead.find.at.position)) {
         const { spot, kind, at } = ahead.find;
         if (!journal.write({ page: kind, spot, land: BiomeManager.getBiomeAt(at.position.x, at.position.z), at: Date.now() })) return;
-        findsLying.all = findsLying.all.filter((l) => l.spot !== spot);
+        findsLying.take(spot);
         hand.stoop = THREE.MathUtils.clamp((origin.y - at.position.y - 0.4) / 1.4, 0, 1) * 0.6;
         setPickupEffects((prev) => [...prev, { id: `find-${spot}`, from: at, find: kind }]);
         window.dispatchEvent(new CustomEvent('vc-audio-gather', { detail: { what: ItemType.SHARD, fromGround: true } }));

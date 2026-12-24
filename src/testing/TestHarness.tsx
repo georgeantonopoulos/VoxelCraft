@@ -48,7 +48,7 @@ export interface VcTestApi {
   aim: (max?: number) => unknown;
   setTime: (hour: number | 'live') => void;
   setWeather: (phase: WeatherPhase, instant?: boolean) => void;
-  /** Items: pickaxe, axe, torch[:n], stick[:n], stone[:n], shard[:n], flora[:n], saw, pick, flintaxe, maul, spear, copper[:n], hinge[:n], all. Returns unknown tokens. */
+  /** Items: pickaxe, axe, torch[:n], stick[:n], stone[:n], shard[:n], flora[:n], saw, pick, flintaxe, maul, spear, lamp, copper[:n], hinge[:n], all. Returns unknown tokens. */
   give: (...items: string[]) => string[];
   /** Hotbar slot 1-9 and beyond. */
   select: (slot: number) => void;
@@ -265,6 +265,7 @@ const TOOLS: Record<string, CustomTool['attachments']> = {
   saw: { edge_1: ItemType.SHARD, edge_2: ItemType.SHARD, edge_3: ItemType.SHARD },
   pick: { side_left: ItemType.SHARD, side_right: ItemType.SHARD },
   flintaxe: { tip_center: ItemType.SHARD, side_left: ItemType.SHARD },
+  lamp: { tip_center: ItemType.FLORA },
   maul: { tip_center: ItemType.STONE },
   spear: { tip_center: ItemType.SHARD },
 };
