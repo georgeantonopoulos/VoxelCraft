@@ -123,7 +123,7 @@ export function cutsFor(piece: LogData): Cut[] {
 export const needsSawFor = (cut: Cut, opts: CutOptions): boolean => !!cut.needs.saw || (opts.pieces ?? 1) > 1;
 
 /** Why a cut cannot be made right now (null if it can). */
-export function missingFor(cut: Cut, piece: LogData, tools: CarpentryTools, materials: Materials, opts: CutOptions = {}): string | null {
+export function missingFor(cut: Cut, piece: LogData, tools: CarpentryTools, materials: Pick<Materials, 'copper' | 'hinges'>, opts: CutOptions = {}): string | null {
   const n = cut.needs;
   if (n.minLength && piece.length < n.minLength - 1e-6) return `Needs a piece at least ${n.minLength.toFixed(1)} m long`;
   if (cut.lengths && cut.lengths.length === 0) return 'Too short to cut';

@@ -181,7 +181,8 @@ export enum ItemType {
   FIRE = 'fire',
   FLORA = 'flora',
   TORCH = 'torch',
-  AXE = 'axe'
+  AXE = 'axe',
+  ROPE = 'rope'
 }
 
 export interface ActivePhysicsItem {

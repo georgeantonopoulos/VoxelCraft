@@ -20,7 +20,14 @@ export const makeMover = (world: World, rapier: Pick<Rapier, 'Ray' | 'QueryFilte
   walk.setCharacterMass(PUSH_MASS);
   const want = { x: 0, y: 0, z: 0 };
   const feel = new rapier.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 });
-  const move: Mover = (dx, dy, dz, stick) => {
+  let steepest = WALKABLE_NORMAL_Y;
+  const move: Mover = (dx, dy, dz, stick, steep = false) => {
+    const least = steep ? 0 : WALKABLE_NORMAL_Y;
+    if (least !== steepest) {
+      walk.setMaxSlopeClimbAngle(Math.acos(least));
+      walk.setMinSlopeSlideAngle(Math.acos(least));
+      steepest = least;
+    }
     if (stick) walk.enableSnapToGround(STEP_DOWN); else walk.disableSnapToGround();
     want.x = dx; want.y = dy; want.z = dz;
     const { body: self, shape } = own();

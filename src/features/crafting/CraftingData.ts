@@ -40,7 +40,14 @@ export const STICK_SLOTS: AttachmentSlot[] = [
   { id: 'edge_1', position: [-0.07, 0.15, 0], rotation: [0, 0, 1.22], allowedItems: [ItemType.SHARD], scale: 0.55 },
   { id: 'edge_2', position: [-0.07, 0.01, 0], rotation: [0, 0, 1.22], allowedItems: [ItemType.SHARD], scale: 0.55 },
   { id: 'edge_3', position: [-0.07, -0.13, 0], rotation: [0, 0, 1.22], allowedItems: [ItemType.SHARD], scale: 0.55 },
+  // The foot of the shaft: a rope is tied here.
+  { id: 'tail', position: [0, -0.42, 0], rotation: [0, 0, 0], allowedItems: [ItemType.ROPE] },
 ];
+
+/** How a thing sits in its slot: on a stick with a rope the side flints are bound pointing back, to hook with. */
+export const slotTurn = (slot: AttachmentSlot, attachments: Readonly<Record<string, ItemType>>): [number, number, number] =>
+  attachments.tail === ItemType.ROPE && attachments[slot.id] === ItemType.SHARD && slot.id.startsWith('side_')
+    ? [0, 0, Math.sign(slot.rotation[2]) * 2.25] : slot.rotation;
 
 export const SAW_EDGE_SLOTS = ['edge_1', 'edge_2', 'edge_3'] as const;
 

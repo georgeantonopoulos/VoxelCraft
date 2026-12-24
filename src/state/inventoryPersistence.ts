@@ -18,6 +18,7 @@ const snapshot = (): SavedInventory => {
     stickCount: s.stickCount,
     stoneCount: s.stoneCount,
     shardCount: s.shardCount,
+    ropeCount: s.ropeCount,
     luminousFloraCount: s.luminousFloraCount,
     hasPickaxe: s.hasPickaxe,
     hasAxe: s.hasAxe,

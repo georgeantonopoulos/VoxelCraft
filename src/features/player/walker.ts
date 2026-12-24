@@ -8,8 +8,8 @@ import { underLoad } from '@features/interaction/logic/heldLoad';
  * frames and jumped two steps in others, which read as stutter.)
  */
 
-/** Tries to move the body; says how far it got and what it stands on. */
-export type Mover = (dx: number, dy: number, dz: number, stick: boolean) => { x: number; y: number; z: number; grounded: boolean };
+/** Tries to move the body; says how far it got and what it stands on. `steep`: held by a rope, it may go up any face. */
+export type Mover = (dx: number, dy: number, dz: number, stick: boolean, steep?: boolean) => { x: number; y: number; z: number; grounded: boolean };
 
 export interface Wish {
   /** Wanted direction over the ground (length up to 1) and speed (m/s). */
@@ -19,6 +19,12 @@ export interface Wish {
   lift?: number;
   /** Share of all the arms can take that is in them (0..1). */
   heft?: number;
+  /** Hanging on a rope from here (for the middle of the body), no further away than `free`. */
+  rope?: { x: number; y: number; z: number; free: number };
+  /** Pulled up with the arms: no face is too steep. */
+  steep?: boolean;
+  /** A speed given all at once: letting go of a rope with a push. */
+  kick?: { x: number; y: number; z: number };
 }
 
 export const GRAVITY = 20;
@@ -42,6 +48,8 @@ export class Walker {
   private sinceJump = 1;
   /** How long the body has been falling without getting anywhere (s): wedged in a crack too steep to stand on. */
   private wedged = 0;
+  /** Hanging with the feet against the rock. */
+  against = false;
 
   constructor(private readonly jumpSpeed: number) {}
 
@@ -57,8 +65,51 @@ export class Walker {
   step(dt: number, wish: Wish, move: Mover): void {
     this.landed = this.stepped = 0;
     if (wish.jump) this.sinceJump = 0;
+    if (wish.kick) { this.velocity.set(wish.kick.x, wish.kick.y, wish.kick.z); this.grounded = false; }
     const parts = Math.max(1, Math.ceil(dt / LONGEST));
-    for (let i = 0; i < parts; i++) this.part(dt / parts, wish, move);
+    for (let i = 0; i < parts; i++) {
+      if (wish.rope) this.hang(dt / parts, wish, wish.rope, move);
+      else this.part(dt / parts, wish, move);
+    }
+  }
+
+  /** On a rope: falling, but no further from where it hangs than its length, so the body swings. */
+  private hang(dt: number, wish: Wish, rope: NonNullable<Wish['rope']>, move: Mover): void {
+    const v = this.velocity, { at } = this;
+    v.y = Math.max(-FALL_LIMIT, v.y - GRAVITY * dt);
+    if (this.against) {
+      // Feet on the rock: they walk along it, and stop a swing.
+      const k = 1 - Math.exp(-dt / 0.12);
+      v.x += (wish.x * wish.speed - v.x) * k;
+      v.z += (wish.z * wish.speed - v.z) * k;
+    } else {
+      const air = Math.exp(-dt * 0.35);
+      v.x = v.x * air + wish.x * 2.6 * dt;
+      v.z = v.z * air + wish.z * 2.6 * dt;
+    }
+    let dx = v.x * dt, dy = v.y * dt, dz = v.z * dt;
+    const rx = at.x + dx - rope.x, ry = at.y + dy - rope.y, rz = at.z + dz - rope.z, far = Math.hypot(rx, ry, rz);
+    if (far > rope.free) {
+      const nx = rx / far, ny = ry / far, nz = rz / far;
+      // Hauled in no faster than arms can.
+      const back = Math.min(far - rope.free, 4 * dt + Math.max(0, v.x * nx + v.y * ny + v.z * nz) * dt);
+      dx -= nx * back; dy -= ny * back; dz -= nz * back;
+      const away = v.x * nx + v.y * ny + v.z * nz;
+      if (away > 0) { v.x -= nx * away; v.y -= ny * away; v.z -= nz * away; }
+    }
+    const got = move(dx, dy, dz, false, true);
+    at.x += got.x; at.y += got.y; at.z += got.z;
+    this.against = Math.hypot(got.x - dx, got.y - dy, got.z - dz) > 2e-4;
+    if (this.against) {
+      // What the rock stopped is gone.
+      if (Math.abs(got.x) < Math.abs(dx)) v.x = got.x / dt;
+      if (Math.abs(got.z) < Math.abs(dz)) v.z = got.z / dt;
+      if (dy < 0 && got.y > dy) v.y = Math.min(0, got.y / dt);
+    }
+    this.grounded = got.grounded && v.y <= 0.01;
+    if (this.grounded) v.y = 0;
+    this.sinceGround = this.sinceJump = 1;
+    this.wedged = 0;
   }
 
   private part(dt: number, wish: Wish, move: Mover): void {
@@ -91,7 +142,7 @@ export class Walker {
 
     const rising = v.y > 0.01, was = this.grounded;
     const wantX = v.x * dt, wantZ = v.z * dt;
-    const got = move(wantX, fall, wantZ, was && !rising && !free);
+    const got = move(wantX, fall, wantZ, was && !rising && !free, wish.steep);
     this.at.x += got.x; this.at.y += got.y; this.at.z += got.z;
     this.wedged = !free && !rising && fall < -1e-4 && got.y > fall * 0.1 ? this.wedged + dt : 0;
     this.grounded = (got.grounded || this.wedged > 0.12) && !rising && !free;
