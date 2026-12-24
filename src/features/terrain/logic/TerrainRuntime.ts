@@ -165,8 +165,9 @@ export class TerrainRuntime {
   depthOfEye(wx: number, wy: number, wz: number): number {
     const top = this.getSeaSurfaceYAtWorld(wx, wz);
     if (top === null) return this.isLiquidAtWorld(wx, wy, wz) ? 1 : -1;
-    // Down there voxels say whether it is water or air; close to the surface and the bed they round too coarsely, so ask a little higher as well.
-    if (top - wy > 1.2 && !this.isLiquidAtWorld(wx, wy, wz) && !this.isLiquidAtWorld(wx, wy + 1, wz)) return -1;
+    // Down there the voxels say whether it is water. Digging in the bed leaves air in them and water fills it, so air
+    // counts as dry only with ground between it and the surface.
+    if (top - wy > 1.2 && !this.isLiquidAtWorld(wx, wy, wz)) for (let y = wy; y < top; y++) if (this.isSolidAtWorld(wx, y, wz)) return -1;
     return top - wy;
   }
 

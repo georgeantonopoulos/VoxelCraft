@@ -67,6 +67,10 @@ describe('meadow flowers', () => {
     expect(at(WATER_LEVEL - 12).near(0, 0, 50)).toHaveLength(0); // too dark
     expect(at(WATER_LEVEL - 2.5, BIOME_IDS.SNOW).near(0, 0, 50)).toHaveLength(0); // too cold
     expect(land().meadow.near(0, 0, 50).some((f) => f.drawn)).toBe(false);
+    // A pit dug that deep on dry land stays dry; a river dug deeper is still a river.
+    const dug = land(ground({ height: new Float32Array(N).fill(WATER_LEVEL - 2.5), cover: new Uint8Array(N) })).atlas;
+    expect(new MeadowFlowers(dug, () => 12).near(0, 0, 50)).toHaveLength(0);
+    expect(new MeadowFlowers(dug, () => WATER_LEVEL - 1).near(0, 0, 50).length).toBeGreaterThan(200);
   });
 
   it('new ground brings its flowers, and leaves the rest as they were', () => {

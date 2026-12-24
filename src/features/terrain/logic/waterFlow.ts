@@ -1,4 +1,5 @@
 import { CHUNK_SIZE_XZ } from '@/constants';
+import { BiomeManager } from './BiomeManager';
 import { columnInfo } from './terrainShape';
 
 /**
@@ -63,9 +64,12 @@ export const RIVER_SPEED = 0.8;
 /** The current where things float: the same field the water's picture is drawn from, kept per chunk. */
 export class RiverCurrent {
   private readonly fields = new Map<string, Float32Array>();
+  private world = '';
   clear(): void { this.fields.clear(); }
   at(x: number, z: number, out: { vx: number; vz: number }): void {
     const cx = Math.floor(x / CHUNK_SIZE_XZ), cz = Math.floor(z / CHUNK_SIZE_XZ), key = `${cx},${cz}`;
+    const world = `${BiomeManager.getSeed()}:${BiomeManager.getWorldType()}`;
+    if (world !== this.world) { this.fields.clear(); this.world = world; } // other land, other rivers
     let f = this.fields.get(key);
     if (!f) {
       if (this.fields.size > 80) this.fields.clear();

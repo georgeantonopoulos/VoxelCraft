@@ -230,7 +230,7 @@ export const ChunkMesh: React.FC<ChunkMeshProps> = React.memo(({
         <mesh
           geometry={waterGeometry}
           scale={[VOXEL_SCALE, VOXEL_SCALE, VOXEL_SCALE]}
-          renderOrder={1}
+          renderOrder={DRAW_ORDER.water}
           onBeforeRender={beforeWater}
         >
           {/* Seabed heights give the shader true water depth (shoreline, colour, foam). */}

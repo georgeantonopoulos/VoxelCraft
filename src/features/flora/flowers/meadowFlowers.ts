@@ -113,6 +113,7 @@ function plant(atlas: GroundAtlas, asMade: AsMade | undefined, kind: FlowerId, x
   if (wet && tall) {
     const depth = WATER_LEVEL - g.y;
     if (depth < DEPTH.least || depth > DEPTH.most || g.slope > 0.7) return null;
+    if (asMade && asMade(x, z) >= WATER_LEVEL) return null; // a pit somebody dug, and dry
     current.at(x, z, pulled);
     return { x, y: g.y, z, kind, seed, light: g.light, age, tall: Math.min(tall[0] + (tall[1] - tall[0]) * seed, depth - 0.12), drawn: { way: Math.atan2(-pulled.vz, pulled.vx), pull: Math.min(1, Math.hypot(pulled.vx, pulled.vz) / RIVER_SPEED) } };
   }

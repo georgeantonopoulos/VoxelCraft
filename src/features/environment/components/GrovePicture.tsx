@@ -8,6 +8,7 @@ import { GRADE_FRAGMENT, gradeUniforms, type GradeUniform } from '@features/envi
 import { ExposureMeter } from '@features/environment/effects/ExposureMeter';
 import { Picture } from '@core/render/picture';
 import { sharedUniforms } from '@core/graphics/SharedUniforms';
+import { airBlock } from '@core/render/airBlock';
 import { WATER_LEVEL } from '@/constants';
 import { terrainRuntime } from '@features/terrain/logic/TerrainRuntime';
 import { riverSilt } from '@features/terrain/logic/waterFlow';
@@ -127,7 +128,7 @@ export const GrovePicture: React.FC<GrovePictureProps> = (props) => {
       water.key.copy(sharedUniforms.uKeyLight.value);
       water.cloudy = sharedUniforms.uOvercast.value;
       water.sky.copy(sharedUniforms.uSkyTop.value).multiplyScalar(1.25);
-      if (props.sunDirection) water.sun.copy(props.sunDirection);
+      water.sun.set(airBlock.sun.x, airBlock.sun.y, airBlock.sun.z); // the moon at night, as for the surface
     }
     picture.render(renderer, scene, camera as THREE.PerspectiveCamera, dt);
   }, 1);

@@ -68,17 +68,23 @@ describe('the pike', () => {
   });
 
   it('after a strike it leaves them be for a while', () => {
-    const { rand, pike, fish, world } = make(2, 2);
-    const strikes: number[] = [];
-    let was = '';
-    for (let i = 0; i < 400 / DT; i++) {
-      updatePike(pike, DT, far, world, rand);
-      updateFish(fish, DT, threatTo(fish, [pike, fish], far), world, rand);
-      if (pike.state === 'strike' && was !== 'strike') strikes.push(i * DT);
-      was = pike.state;
+    let again = 0;
+    for (let seed = 1; seed <= 6; seed++) {
+      const { rand, pike, fish, world } = make(seed, 2);
+      let was = '', last = -Infinity;
+      for (let i = 0; i < 600 / DT; i++) {
+        pike.hunger = 1; // always hungry, and a school that comes back to where it lies: only its sulking holds it back
+        if (i % 300 === 0) fish.members.forEach((f, k) => { f.x = pike.members[0].x - 2; f.z = pike.members[0].z + k * 0.3; });
+        updatePike(pike, DT, far, world, rand);
+        updateFish(fish, DT, threatTo(fish, [pike, fish], far), world, rand);
+        if (pike.state === 'strike' && was !== 'strike') {
+          if (last > 0) { again++; expect(i * DT - last, `seed ${seed}`).toBeGreaterThan(PIKE.leave[0]); }
+          last = i * DT + 1e-6;
+        }
+        was = pike.state;
+      }
     }
-    expect(strikes.length).toBeGreaterThan(0);
-    for (let i = 1; i < strikes.length; i++) expect(strikes[i] - strikes[i - 1]).toBeGreaterThan(PIKE.leave[0]);
+    expect(again).toBeGreaterThan(6);
   });
 
   it('fish are safe in thick weed, and seek it out; the pike lies among it too', () => {

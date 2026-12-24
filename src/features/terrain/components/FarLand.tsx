@@ -152,6 +152,7 @@ export const FarLand: React.FC<{ seed?: number; worldType: WorldType }> = ({ see
         sea.position.set(tile.positions[0], WATER_LEVEL, tile.positions[2]);
         sea.userData.cost = 'far water';
         sea.onBeforeRender = beforeWater;
+        sea.renderOrder = DRAW_ORDER.farWater;
         group.current?.add(sea);
         meshes.push(sea);
       }

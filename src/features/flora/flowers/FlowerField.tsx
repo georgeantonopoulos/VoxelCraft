@@ -71,7 +71,7 @@ const VERTEX = /* glsl */ `
     float own = aLook.y;
     float dist = length(aAt.xz - airEye.xz); // the player's eye, also while the sun's picture of the land is drawn
     #ifdef WET
-      float whole = 1.0;
+      float whole = step(0.001, aAt.w); // no height: nothing stands here (see where instanceCount is set)
     #else
       float whole = aLook.z;
     #endif
@@ -214,7 +214,7 @@ export const FlowerField: React.FC<{ seed: number; worldType: string }> = ({ see
     }
     beds.forEach((b, k) => b.sets.forEach((set, lod) => set.forEach((s, v) => {
       const n = counts[k][lod][v];
-      if (n === 0) (s.look.array as Float32Array)[2] = 0;
+      if (n === 0) (s.look.array as Float32Array)[2] = (s.at.array as Float32Array)[3] = 0; // the one that is drawn then has no size
       s.geometry.instanceCount = Math.max(1, n);
       for (const a of [s.at, s.look]) { a.clearUpdateRanges(); a.addUpdateRange(0, Math.max(1, n) * 4); a.needsUpdate = true; }
     })));
