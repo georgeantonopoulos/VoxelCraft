@@ -1,5 +1,5 @@
 import { ItemType, CustomTool } from '@/types';
-import { SAW_EDGE_SLOTS } from '@features/crafting/CraftingData';
+import { isEdge, SAW_EDGE_SLOTS } from '@features/crafting/CraftingData';
 import { isHook } from '@features/rope/rope';
 
 export const getToolCapabilities = (item: ItemType | CustomTool | null | undefined) => {
@@ -28,8 +28,8 @@ export const getToolCapabilities = (item: ItemType | CustomTool | null | undefin
             canSaw: false,
             isNormalDig: type === ItemType.PICKAXE,
 
-            woodDamage: type === ItemType.AXE ? 5.0 : (type === ItemType.SHARD ? 1.0 : 0.2),
-            stoneDamage: type === ItemType.PICKAXE ? 3.0 : (type === ItemType.SHARD ? 0.5 : 2.5),
+            woodDamage: type === ItemType.AXE ? 5.0 : (isEdge(type) ? 1.0 : 0.2),
+            stoneDamage: type === ItemType.PICKAXE ? 3.0 : (isEdge(type) ? 0.5 : 2.5),
             shatterForce: type === ItemType.STONE ? 1.5 : 0.3
         };
     }
@@ -37,32 +37,31 @@ export const getToolCapabilities = (item: ItemType | CustomTool | null | undefin
     const tool = item as unknown as CustomTool;
     const attachments = Object.values(tool.attachments);
     const shards = attachments.filter(t => t === ItemType.SHARD).length;
+    const blades = attachments.filter(t => t === ItemType.BLADE).length;
     const stones = attachments.filter(t => t === ItemType.STONE).length;
     const floras = attachments.filter(t => t === ItemType.FLORA).length;
 
     // Slot Analysis
-    const hasLeftShard = tool.attachments['side_left'] === ItemType.SHARD;
-    const hasRightShard = tool.attachments['side_right'] === ItemType.SHARD;
-    const hasTopShard = tool.attachments['tip_center'] === ItemType.SHARD;
-
-    const canDig = hasLeftShard && hasRightShard;
-    const canChop = hasTopShard && (hasLeftShard || hasRightShard);
+    const left = isEdge(tool.attachments['side_left']);
+    const right = isEdge(tool.attachments['side_right']);
+    const canDig = left && right;
+    const canChop = isEdge(tool.attachments['tip_center']) && (left || right);
     // A full edge of three flakes makes a saw (cuts felled trees into logs).
     const canSaw = SAW_EDGE_SLOTS.every(id => tool.attachments[id] === ItemType.SHARD);
 
     return {
         canDig,
-        digPower: canDig ? (shards * 0.5 + stones * 0.4) : 0,
+        digPower: canDig ? (shards * 0.5 + blades * 1.1 + stones * 0.4) : 0,
         canChop,
-        canSmash: stones >= 1 && shards === 0,          // Blunt only
+        canSmash: stones >= 1 && shards + blades === 0,          // Blunt only
         canSaw,
         isNormalDig: canDig,
         isLuminaTool: floras > 0,
         luminaCount: floras,
 
         // Damage Logic (All interaction has logic)
-        woodDamage: shards * 2.0 + stones * 0.5,
-        stoneDamage: shards * 1.5 + stones * 1.0,
+        woodDamage: shards * 2.0 + blades * 4.5 + stones * 0.5,
+        stoneDamage: shards * 1.5 + blades * 3.0 + stones * 1.0,
         shatterForce: stones * 2.0 + shards * 0.5
     };
 };
@@ -76,7 +75,6 @@ export const toolDisplayName = (tool: CustomTool | null | undefined): string => 
     if (!tool) return 'Tool';
     const caps = getToolCapabilities(tool);
     const parts = Object.values(tool.attachments);
-    const shards = parts.filter(t => t === ItemType.SHARD).length;
     const lumina = (caps.luminaCount ?? 0) > 0;
     if (isHook(tool)) return lumina ? 'Lumina climbing hook' : 'Climbing hook';
     let base: string;
@@ -85,9 +83,9 @@ export const toolDisplayName = (tool: CustomTool | null | undefined): string => 
     else if (caps.canDig) base = 'pick';
     else if (caps.canChop) base = 'axe';
     else if (caps.canSmash) base = 'maul';
-    else if (shards > 0) base = 'spear';
+    else if (parts.some(isEdge)) base = 'spear';
     else if (lumina) return 'Lumina wand';
     else return 'Bound stick';
-    const material = base === 'maul' ? 'Stone' : 'Flint';
+    const material = base === 'maul' ? 'Stone' : parts.includes(ItemType.BLADE) ? 'Copper' : 'Flint';
     return lumina ? `Lumina ${base}` : `${material} ${base}`;
 };

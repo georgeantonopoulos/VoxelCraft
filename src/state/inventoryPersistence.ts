@@ -1,3 +1,4 @@
+import { COUNT_KEYS, type CountKey } from '@features/interaction/logic/ItemRegistry';
 import { useInventoryStore, type SavedInventory } from './InventoryStore';
 
 /**
@@ -13,12 +14,7 @@ export const inventoryKey = (type: string, seed: number) => `${PREFIX}${seed}:${
 const snapshot = (): SavedInventory => {
   const s = useInventoryStore.getState();
   return {
-    inventoryCount: s.inventoryCount,
-    torchCount: s.torchCount,
-    stickCount: s.stickCount,
-    stoneCount: s.stoneCount,
-    shardCount: s.shardCount,
-    ropeCount: s.ropeCount,
+    ...(Object.fromEntries(COUNT_KEYS.map((k) => [k, s[k]])) as Record<CountKey, number>),
     luminousFloraCount: s.luminousFloraCount,
     hasPickaxe: s.hasPickaxe,
     hasAxe: s.hasAxe,

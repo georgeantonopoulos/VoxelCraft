@@ -11,9 +11,9 @@ import fs from 'node:fs';
 const args = process.argv.slice(2);
 const at = args.indexOf('--url');
 const url = at >= 0 ? args.splice(at, 2)[1] : 'http://localhost:3000';
-const names = args.length ? args : ['stick', 'stone', 'shard', 'flora', 'torch', 'pickaxe', 'axe', 'saw', 'spear', 'maul', 'lamp', 'staff', 'rope', 'hook'];
+const names = args.length ? args : ['stick', 'stone', 'shard', 'flora', 'torch', 'pickaxe', 'axe', 'saw', 'spear', 'maul', 'lamp', 'staff', 'rope', 'hook', 'blade', 'copperaxe', 'copperpick', 'copperspear'];
 /** Tools are told apart by their heads: the picture keeps this much of them, the rest of the handle runs out of it. */
-const KEPT = { torch: 0.66, pickaxe: 0.62, axe: 0.62, saw: 0.86, spear: 0.6, maul: 0.6, lamp: 0.5, staff: 0.66 };
+const KEPT = { torch: 0.66, pickaxe: 0.62, axe: 0.62, saw: 0.86, spear: 0.6, maul: 0.6, lamp: 0.5, staff: 0.66, copperaxe: 0.62, copperpick: 0.62, copperspear: 0.6 };
 const out = new URL('../../src/assets/items/', import.meta.url).pathname;
 fs.mkdirSync(out, { recursive: true });
 

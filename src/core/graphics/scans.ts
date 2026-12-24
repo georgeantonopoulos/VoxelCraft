@@ -114,6 +114,9 @@ export const stoneUniforms = ({ color, seed = 0, instanced = false, zoom = 1, mo
 /** For SHARD_SHADER. */
 export const flintUniforms = (color: string, seed: number): Uniforms => ({ ...skinUniforms('flint', color, 1), uSeed: { value: seed } });
 
+/** For COPPER_SHADER. */
+export const copperUniforms = (zoom = 1, ground = 1e3): Uniforms => ({ uNoiseTexture: { value: getNoiseTexture() }, uHot: { value: 0 }, uZoom: { value: zoom }, uGround: { value: ground } });
+
 /** For CORD_SHADER: `twists` turns of its strands over the whole length. */
 export const cordUniforms = (color: string, twists: number): Uniforms => ({
   uTint: { value: new THREE.Color(color).multiplyScalar(IN_SUN * 1.4) },

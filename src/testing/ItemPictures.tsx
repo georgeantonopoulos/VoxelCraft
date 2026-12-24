@@ -9,7 +9,7 @@ import { ItemType, type CustomTool } from '@/types';
  * ?debug=items&item=<name>: one item on nothing, posed for the hotbar.
  * scripts/hyperreal/item-pictures.mjs photographs them into src/assets/items.
  */
-const S = ItemType.SHARD;
+const S = ItemType.SHARD, C = ItemType.BLADE;
 const tool = (attachments: CustomTool['attachments']): CustomTool => ({ id: 'tool_picture', baseType: ItemType.STICK, attachments });
 
 /** What it is, and how it lies in its place: turned in the picture, then towards the eye. */
@@ -27,6 +27,10 @@ const PICTURES: Record<string, { item: ItemType | CustomTool; roll: number; yaw?
   lamp: { item: tool({ tip_center: ItemType.FLORA }), roll: -0.6, yaw: 0.3 },
   rope: { item: ItemType.ROPE, roll: 0.12, yaw: 0.35 },
   hook: { item: tool({ side_left: S, side_right: S, tail: ItemType.ROPE }), roll: -0.7, yaw: 0.25 },
+  blade: { item: C, roll: -0.65, yaw: 0.35, pitch: 0.2 },
+  copperaxe: { item: tool({ side_left: C, tip_center: C }), roll: -0.7, yaw: Math.PI + 0.25 },
+  copperpick: { item: tool({ side_left: C, side_right: C }), roll: -0.7, yaw: 0.25 },
+  copperspear: { item: tool({ tip_center: C }), roll: -0.78, yaw: 0.3 },
   staff: { item: tool({ side_right: ItemType.STICK }), roll: -0.75, yaw: 0.3 },
 };
 

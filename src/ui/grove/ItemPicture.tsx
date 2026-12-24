@@ -16,6 +16,10 @@ import lamp from '@assets/items/lamp.webp';
 import staff from '@assets/items/staff.webp';
 import rope from '@assets/items/rope.webp';
 import hook from '@assets/items/hook.webp';
+import blade from '@assets/items/blade.webp';
+import copperAxe from '@assets/items/copperaxe.webp';
+import copperPick from '@assets/items/copperpick.webp';
+import copperSpear from '@assets/items/copperspear.webp';
 import { isHook } from '@features/rope/rope';
 
 /**
@@ -31,16 +35,17 @@ const pictureOf = (tool: CustomTool): string => {
   const can = getToolCapabilities(tool);
   if (isHook(tool)) return hook;
   if (can.canSaw && !can.canDig && !can.canChop) return saw;
-  if (can.canDig) return pickaxe;
-  if (can.canChop) return axe;
+  if (can.canDig) return has(ItemType.BLADE) ? copperPick : pickaxe;
+  if (can.canChop) return has(ItemType.BLADE) ? copperAxe : axe;
   if (has(ItemType.STONE)) return maul;
+  if (has(ItemType.BLADE)) return copperSpear;
   if (has(ItemType.SHARD)) return spear;
   return has(ItemType.FLORA) ? lamp : staff;
 };
 
 const PLAIN: Partial<Record<string, string>> = {
   [ItemType.STICK]: stick, [ItemType.STONE]: stone, [ItemType.SHARD]: shard, [ItemType.FLORA]: flora,
-  [ItemType.TORCH]: torch, [ItemType.PICKAXE]: pickaxe, [ItemType.AXE]: axe, [ItemType.ROPE]: rope,
+  [ItemType.TORCH]: torch, [ItemType.PICKAXE]: pickaxe, [ItemType.AXE]: axe, [ItemType.ROPE]: rope, [ItemType.BLADE]: blade,
 };
 
 export const ItemPicture: React.FC<{ item: ItemType | string; className?: string }> = ({ item, className = '' }) => {

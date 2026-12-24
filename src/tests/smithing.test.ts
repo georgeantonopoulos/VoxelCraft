@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { SMITHING, Smithing } from '@features/building/logic/smithing';
+import { AGAINST_WATER } from '@features/terrain/logic/buoyancy';
+import { ItemType, type CustomTool } from '@/types';
+import { getToolCapabilities, toolDisplayName } from '@features/interaction/logic/ToolCapabilities';
+import { SMITHING, Smithing, WORKS } from '@features/building/logic/smithing';
 
 describe('hinges from copper in a campfire', () => {
   it('two nuggets, a few seconds of heat, a few blows', () => {
@@ -10,11 +13,46 @@ describe('hinges from copper in a campfire', () => {
     let glowed = 0;
     for (let t = 0; t < SMITHING.heatSeconds + 2; t += 0.1) if (s.warm(0.1)) glowed++;
     expect(glowed).toBe(1); // said once
-    for (let i = 1; i < SMITHING.blows; i++) expect(s.strike()).toBe('beaten');
+    for (let i = 1; i < WORKS.hinges.blows; i++) expect(s.strike()).toBe('beaten');
     expect(s.strike()).toBe('done');
     expect(s.fire).toBeNull();
     expect(s.lay('a', 2)).toBe('laid'); // and the next pair starts cold
     expect(s.strike()).toBe('cold');
+  });
+
+  it('a third nugget makes it a blade, and can be taken out again until the first blow', () => {
+    const s = new Smithing();
+    expect(s.lay('a', 3)).toBe('laid');
+    expect(s.work).toBe('hinges');
+    s.warm(100);
+    expect(s.lay('a', 3)).toBe('added');
+    expect(s.soft).toBe(false); // the cold one cools the rest
+    expect(s.lay('a', 3)).toBe('taken');
+    expect(s.lay('a', 3)).toBe('added');
+    expect(s.copper).toBe(3);
+    s.warm(100);
+    for (let i = 1; i < WORKS.blade.blows; i++) expect(s.strike()).toBe('beaten');
+    expect(s.lay('a', 3)).toBe('already');
+    expect(s.strike()).toBe('done');
+    expect(s.lay('a', 3)).toBe('laid');
+    expect(s.work).toBe('hinges');
+  });
+
+  it('a blade does what a flint does in every place but a saw, and better', () => {
+    const tool = (attachments: CustomTool['attachments']): CustomTool => ({ id: 'tool_x', baseType: ItemType.STICK, attachments });
+    const F = ItemType.SHARD, C = ItemType.BLADE;
+    const flint = getToolCapabilities(tool({ side_left: F, tip_center: F })), copper = getToolCapabilities(tool({ side_left: C, tip_center: C })), mixed = getToolCapabilities(tool({ side_left: F, tip_center: C }));
+    expect(copper.canChop && mixed.canChop).toBe(true);
+    expect(copper.woodDamage).toBeGreaterThan(mixed.woodDamage);
+    expect(mixed.woodDamage).toBeGreaterThan(flint.woodDamage);
+    expect(getToolCapabilities(tool({ side_left: C, side_right: C })).digPower).toBeGreaterThan(2 * getToolCapabilities(tool({ side_left: F, side_right: F })).digPower);
+    expect(toolDisplayName(tool({ side_left: C, side_right: F }))).toBe('Copper pick');
+    expect(toolDisplayName(tool({ tip_center: C }))).toBe('Copper spear');
+    expect(toolDisplayName(tool({ side_left: C, tail: ItemType.ROPE }))).toBe('Climbing hook');
+  });
+
+  it('whatever a hand can throw knows whether it floats', () => {
+    for (const item of [ItemType.STICK, ItemType.STONE, ItemType.SHARD, ItemType.BLADE, ItemType.FLORA]) expect(AGAINST_WATER, item).toHaveProperty(item);
   });
 
   it('a fire put out ends the work; another fire going out does not', () => {

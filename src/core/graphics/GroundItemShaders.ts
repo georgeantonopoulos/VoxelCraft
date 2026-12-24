@@ -665,3 +665,78 @@ export const FLORA_SHADER = {
     }
   `
 };
+
+/**
+ * Copper beaten by hand: nuggets and straps in the fire (uHot 0..1), and the
+ * finished blade. uZoom: how fine its patterns are for the size of the mesh;
+ * uGround: from this height (y) up it was rubbed bright on a stone (the edge).
+ */
+export const COPPER_SHADER = {
+  vertex: /* glsl */ `
+    varying vec3 vAt;
+    varying vec3 vN;
+    varying vec3 vAxisX;
+    varying vec3 vAxisY;
+    varying vec3 vAxisZ;
+    void main() {
+      vAt = position;
+      vN = normal;
+      vAxisX = (modelMatrix * vec4(1.0, 0.0, 0.0, 0.0)).xyz;
+      vAxisY = (modelMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz;
+      vAxisZ = (modelMatrix * vec4(0.0, 0.0, 1.0, 0.0)).xyz;
+      csm_Position = position;
+      csm_Normal = normal;
+    }
+  `,
+  fragment: /* glsl */ `
+    uniform highp sampler3D uNoiseTexture;
+    uniform float uHot;
+    uniform float uZoom;
+    uniform float uGround;
+    varying vec3 vAt;
+    varying vec3 vN;
+    varying vec3 vAxisX;
+    varying vec3 vAxisY;
+    varying vec3 vAxisZ;
+    // Height of the hammered face: shallow round marks side by side.
+    float hammered(vec3 p) {
+      vec3 cell = floor(p), f = p - cell;
+      float near = 1.0;
+      for (int i = -1; i <= 1; i++) for (int j = -1; j <= 1; j++) for (int k = -1; k <= 1; k++) {
+        vec3 o = vec3(float(i), float(j), float(k));
+        vec3 q = cell + o;
+        vec3 r = fract(sin(vec3(dot(q, vec3(12.7, 31.1, 7.4)), dot(q, vec3(26.9, 18.3, 24.6)), dot(q, vec3(11.3, 27.1, 12.4)))) * 4375.85);
+        near = min(near, length(o + r * 0.8 - f));
+      }
+      return near * near;
+    }
+    void main() {
+      vec3 at = vAt * uZoom;
+      float broad = texture(uNoiseTexture, at * 0.23).r, fine = texture(uNoiseTexture, at * 1.1 + 0.3).g;
+      float clean = smoothstep(0.22, 0.70, broad + (fine - 0.5) * 0.5);
+      // The edge was rubbed on a wet stone: bright, with fine lines along the way it was drawn.
+      float curve = vAt.y + 5.0 * vAt.x * vAt.x;
+      float ground = smoothstep(uGround, uGround + 0.012, curve + (fine - 0.5) * 0.008);
+      float lines = texture(uNoiseTexture, vec3(vAt.x * 60.0, vAt.y * 4.0, 0.4)).r;
+      vec3 metal = mix(vec3(0.34, 0.125, 0.06), vec3(0.86, 0.36, 0.19), clean);
+      metal = mix(metal, vec3(1.0, 0.52, 0.31) * mix(0.75, 1.02, lines), ground);
+      // Heat leaves a dark skin on it.
+      csm_DiffuseColor = vec4(mix(metal, vec3(0.05, 0.03, 0.025), uHot * 0.7), 1.0);
+      csm_Roughness = mix(mix(mix(0.55, 0.33, clean), 0.22 + 0.16 * lines, ground), 0.75, uHot);
+      csm_Metalness = mix(mix(0.55, 1.0, max(clean, ground)), 0.0, uHot);
+      float marks = (1.0 - ground) * (1.0 - uHot) * smoothstep(1.5, 4.0, uZoom);
+      if (marks > 0.01) {
+        vec3 p = vAt * uZoom * 7.0;
+        float h = hammered(p), e = 0.06;
+        vec3 slope = vec3(hammered(p + vec3(e, 0.0, 0.0)), hammered(p + vec3(0.0, e, 0.0)), hammered(p + vec3(0.0, 0.0, e))) - h;
+        vec3 n = normalize(vN);
+        slope -= n * dot(slope, n);
+        n = normalize(n - slope / e * 0.24 * marks);
+        csm_FragNormal = normalize((viewMatrix * vec4(vAxisX * n.x + vAxisY * n.y + vAxisZ * n.z, 0.0)).xyz);
+        csm_DiffuseColor.rgb *= mix(1.0, 0.82 + 0.3 * smoothstep(0.0, 0.35, h), marks);
+      }
+      float glow = smoothstep(0.35, 1.0, uHot) * mix(0.55, 1.15, smoothstep(0.3, 0.7, fine));
+      csm_Emissive = mix(vec3(0.16, 0.006, 0.0), vec3(0.30, 0.040, 0.0), glow) * glow * 0.6;
+    }
+  `
+};

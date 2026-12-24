@@ -425,6 +425,54 @@ export function createShardGeometry(isThumbnail = false, variant = 0): THREE.Buf
     });
 }
 
+/**
+ * A flat axe blade of beaten copper, as the first ones were (~20 cm): narrow at
+ * the butt, widening to a curved cutting edge at +Y, its sides hammered up into
+ * low rims that keep it in the wood, shallow dents of the hammerstone all over.
+ * In the XY plane, like a flint, so it goes where a flint goes.
+ */
+export function createBladeGeometry(): THREE.BufferGeometry {
+    return getCachedGeometry('copper-blade', () => {
+        const L = 0.19, ROWS = 72, RING = 72;
+        const dents = Array.from({ length: 46 }, (_, i) => ({
+            face: i % 2 ? 1 : -1, x: (hash3(i, 1, 3, 5.1) - 0.5) * 0.09, y: (hash3(i, 2, 3, 5.1) - 0.5) * L * 0.92, r: 0.009 + hash3(i, 3, 3, 5.1) * 0.009,
+        }));
+        const ease = (a: number, b: number, v: number) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
+        const position: number[] = [], index: number[] = [];
+        for (let j = 0; j <= ROWS; j++) {
+            const t = 1 - Math.pow(1 - j / ROWS, 1.35); // closer rows towards the edge
+            const half = 0.021 + 0.011 * t + 0.021 * Math.pow(ease(0.5, 1, t), 1.6);
+            const thick = 0.0068 * ease(-0.06, 0.1, t) * (1 - ease(0.66, 1, t)) + 0.00035;
+            for (let i = 0; i < RING; i++) {
+                const a = (i / RING) * Math.PI * 2, c = Math.cos(a), s = Math.sin(a), face = s >= 0 ? 1 : -1;
+                const u = Math.sign(c) * Math.pow(Math.abs(c), 0.62);
+                const x = half * u + Math.sin(t * 9 + (c > 0 ? 1.7 : 0)) * 0.0006;
+                const y = -L / 2 + t * L - 0.017 * u * u * ease(0.45, 1, t) - 0.004 * u * u * (1 - ease(0, 0.12, t));
+                const rim = 0.0021 * ease(0.62, 0.9, Math.abs(u)) * ease(0.05, 0.3, t) * (1 - ease(0.6, 0.85, t));
+                let z = thick * Math.pow(Math.abs(s), 0.42) + (Math.abs(s) > 0.02 ? rim : 0);
+                for (const d of dents) if (d.face === face) { const q = Math.hypot(x - d.x, y - d.y) / d.r; if (q < 1) z -= Math.min(z * 0.4, 0.0009 * (1 - q * q)); }
+                position.push(x, y, face * z);
+            }
+        }
+        for (let j = 0; j < ROWS; j++) for (let i = 0; i < RING; i++) {
+            const a = j * RING + i, b = j * RING + (i + 1) % RING, c = a + RING, d = b + RING;
+            index.push(a, b, c, b, d, c);
+        }
+        for (const [row, up] of [[0, false], [ROWS, true]] as const) {
+            const first = row * RING, mid = position.length / 3;
+            position.push(0, position[first * 3 + (RING / 4) * 3 + 1], 0);
+            for (let i = 0; i < RING; i++) { const a = first + i, b = first + (i + 1) % RING; if (up) index.push(a, b, mid); else index.push(b, a, mid); }
+        }
+        const g = new THREE.BufferGeometry();
+        g.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
+        g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array((position.length / 3) * 2), 2));
+        g.setIndex(index);
+        g.computeVertexNormals();
+        g.computeBoundingSphere();
+        return g;
+    });
+}
+
 /** Boulder (unit radius; scaled per instance). `variant`: one of several shapes; `coarse`: for collision. */
 export function createLargeRockGeometry(variant = 0, coarse = false): THREE.BufferGeometry {
     return getCachedGeometry(`large-rock-${variant}-${coarse}`, () => buildRockGeometry(1.0, 7 + variant * 5, coarse ? 2 : 11, 0.72));

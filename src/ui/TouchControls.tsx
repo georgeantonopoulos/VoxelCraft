@@ -1,3 +1,4 @@
+import { isEdge } from '@features/crafting/CraftingData';
 import React, { useRef, useState } from 'react';
 import { useInputStore } from '@/state/InputStore';
 import { useSettingsStore } from '@/state/SettingsStore';
@@ -38,7 +39,7 @@ export const TouchControls: React.FC = () => {
     return typeof it === 'string' && it.startsWith('tool_') ? st.customTools[it] : undefined;
   });
   const caps = getToolCapabilities(selectedTool ?? (selected as ItemType | null));
-  const primaryLabel = caps.canSaw ? 'Saw' : caps.canChop && !caps.canDig ? 'Chop' : caps.canSmash ? 'Strike' : selected === ItemType.SHARD ? 'Cut' : 'Dig';
+  const primaryLabel = caps.canSaw ? 'Saw' : caps.canChop && !caps.canDig ? 'Chop' : caps.canSmash ? 'Strike' : isEdge(selected) ? 'Cut' : 'Dig';
   const onRope = useRopeHands((s) => s.hands);
   const useLabel = carrying ? 'Place' : onRope === 'gripped' ? 'Let go' : onRope === 'thrown' ? 'Pull' : isHook(selectedTool) ? 'Throw' : 'Use';
   const showCraft = !carrying && (selected === ItemType.STICK || !!selectedTool);

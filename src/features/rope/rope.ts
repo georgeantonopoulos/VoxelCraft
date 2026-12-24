@@ -1,3 +1,4 @@
+import { isEdge } from '@features/crafting/CraftingData';
 import * as THREE from 'three';
 import { ISO_LEVEL } from '@/constants';
 import { ItemType, type CustomTool } from '@/types';
@@ -27,7 +28,7 @@ export const ROPE = {
 /** A rope at the foot of the stick and a flint to hook with. */
 export const isHook = (tool: Pick<CustomTool, 'attachments'> | null | undefined): boolean => {
   const a = tool?.attachments;
-  return !!a && a.tail === ItemType.ROPE && (a.side_left === ItemType.SHARD || a.side_right === ItemType.SHARD);
+  return !!a && a.tail === ItemType.ROPE && (isEdge(a.side_left) || isEdge(a.side_right));
 };
 
 /** What the rules ask of the world. */

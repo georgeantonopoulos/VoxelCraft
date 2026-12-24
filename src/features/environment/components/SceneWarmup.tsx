@@ -70,7 +70,7 @@ const Prototypes: React.FC = React.memo(() => (
     <RopeSample />
     <UniversalTool item={ItemType.ROPE} />
     <WorkbenchMesh bark="#5b4a38" />
-    {[ItemType.STICK, ItemType.STONE, ItemType.SHARD, ItemType.FLORA].map((t) => <UniversalTool key={t} item={t} />)}
+    {[ItemType.STICK, ItemType.STONE, ItemType.SHARD, ItemType.BLADE, ItemType.FLORA].map((t) => <UniversalTool key={t} item={t} />)}
     <TreeLayer data={ONE_OF_EACH_TREE} collidersEnabled={false} chunkKey="warmup" />
     <FelledStumpLayer data={ONE_OF_EACH_TREE} collidersEnabled={false} />
     <StumpLayer positions={ONE_HOLLOW} chunkKey="warmup" />

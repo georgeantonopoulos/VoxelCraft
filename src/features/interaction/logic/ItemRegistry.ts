@@ -6,11 +6,15 @@ import stoneImg from '@/assets/images/stone.svg';
 import pickaxeImg from '@/assets/images/pickaxe_icon.png';
 import axeImg from '@/assets/images/axe_icon.png';
 
+/** Everything that is carried by number, by its name in the inventory: declared here, and nowhere else. */
+export const COUNT_KEYS = ['inventoryCount', 'torchCount', 'stickCount', 'stoneCount', 'shardCount', 'ropeCount', 'bladeCount'] as const;
+export type CountKey = typeof COUNT_KEYS[number];
+
 export interface ItemMetadata {
     name: string;
     color: string;
     isStackable: boolean;
-    stateKey?: string; // Mapping to InventoryStore property
+    stateKey?: CountKey; // Mapping to InventoryStore property
     icon?: string;
     emissive?: string;
     emissiveIntensity?: number;
@@ -43,6 +47,12 @@ export const ITEM_REGISTRY: Record<ItemType, ItemMetadata> = {
         color: '#b59a68',
         isStackable: true,
         stateKey: 'ropeCount',
+    },
+    [ItemType.BLADE]: {
+        name: 'Copper blade',
+        color: '#c9764a',
+        isStackable: true,
+        stateKey: 'bladeCount',
     },
     [ItemType.PICKAXE]: {
         name: 'Pickaxe',

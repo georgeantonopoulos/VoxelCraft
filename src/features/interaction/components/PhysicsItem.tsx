@@ -171,7 +171,7 @@ export const PhysicsItem: React.FC<PhysicsItemProps> = ({ item }) => {
 
     if (item.type === ItemType.STONE) {
       // Check for item-to-item collision (rock hitting another rock or shard)
-      const isOtherDamageable = otherType === ItemType.STONE || otherType === ItemType.SHARD;
+      const isOtherDamageable = otherType === ItemType.STONE || otherType === ItemType.SHARD; // copper only rings
 
       if (isOtherDamageable && otherId && impactSpeed > 4.0) {
         // Item-to-item collision - damage the target
@@ -321,6 +321,7 @@ export const PhysicsItem: React.FC<PhysicsItemProps> = ({ item }) => {
           {heads.map((at, i) => <CuboidCollider key={i} args={[0.09, 0.07, 0.035]} density={STONE_WEIGHT} position={at} />)}
           {/* Matches the flake (22 x 10 x 4 cm), so it lies flat instead of half-sunk. */}
           {item.type === ItemType.SHARD && <CuboidCollider args={[0.045, 0.11, 0.02]} density={STONE_WEIGHT} />}
+          {item.type === ItemType.BLADE && <CuboidCollider args={[0.045, 0.1, 0.008]} density={STONE_WEIGHT * 3} />}
           {item.type === ItemType.FLORA && <CuboidCollider args={[0.2, 0.2, 0.2]} />}
 
           <UniversalTool item={item.customToolData || item.type} />

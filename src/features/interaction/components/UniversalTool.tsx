@@ -9,8 +9,9 @@ import React, { useMemo } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { LitMaterial } from '@core/render/LitMaterial';
-import { STICK_SHADER, ROCK_SHADER, SHARD_SHADER, FLORA_SHADER, CORD_SHADER } from '@core/graphics/GroundItemShaders';
-import { cordUniforms, flintUniforms, stoneUniforms, woodUniforms } from '@core/graphics/scans';
+import { litMaterial } from '@core/render/materials';
+import { STICK_SHADER, ROCK_SHADER, SHARD_SHADER, FLORA_SHADER, CORD_SHADER, COPPER_SHADER } from '@core/graphics/GroundItemShaders';
+import { copperUniforms, cordUniforms, flintUniforms, stoneUniforms, woodUniforms } from '@core/graphics/scans';
 import { getNoiseTexture } from '@core/memory/sharedResources';
 import { ItemType, CustomTool } from '@/types';
 import { STICK_SLOTS, slotTurn } from '../../crafting/CraftingData';
@@ -32,6 +33,7 @@ import {
     type ShardVariant,
     type StickVariant,
     getStoneVariantFromSeed,
+    createBladeGeometry,
 } from '@core/items/ItemGeometry';
 
 // Re-export types for backwards compatibility
@@ -333,6 +335,27 @@ export const RopeCoilMesh: React.FC<{ isThumbnail?: boolean }> = ({ isThumbnail 
 export const PLAIN_PICKAXE: CustomTool = { id: 'plain-pickaxe', baseType: ItemType.STICK, attachments: { side_left: ItemType.SHARD, side_right: ItemType.SHARD } };
 export const PLAIN_AXE: CustomTool = { id: 'plain-axe', baseType: ItemType.STICK, attachments: { side_left: ItemType.SHARD, tip_center: ItemType.SHARD } };
 
+let copper: THREE.Material | null = null;
+/** A blade of copper; one material for all of them. */
+export const BladeMesh: React.FC<{ scale?: number }> = ({ scale = 1 }) => {
+    const material = (copper ??= litMaterial({ baseMaterial: THREE.MeshStandardMaterial, vertexShader: COPPER_SHADER.vertex, fragmentShader: COPPER_SHADER.fragment, uniforms: copperUniforms(9, 0.066) }));
+    return <mesh scale={scale} geometry={createBladeGeometry()} material={material} castShadow receiveShadow />;
+};
+
+/** What is bound to a stick, at the size it has there: on the finished tool and on the stump. */
+export const BoundItem: React.FC<{ item: ItemType; isThumbnail?: boolean; ropeOut?: boolean }> = ({ item, isThumbnail = false, ropeOut = false }) => {
+    switch (item) {
+        case ItemType.SHARD: return <ShardMesh scale={1.2} isThumbnail={isThumbnail} />;
+        case ItemType.BLADE: return <BladeMesh scale={1.15} />;
+        case ItemType.STONE: return <StoneMesh scale={0.5} isThumbnail={isThumbnail} />;
+        case ItemType.STICK: return <StickMesh scale={0.4} height={0.5} isThumbnail={isThumbnail} />;
+        // No light of its own: one more light rebuilds every lit shader. The hand has one for it (FirstPersonTools).
+        case ItemType.FLORA: return <group scale={0.4}><FloraMesh isThumbnail={isThumbnail} /></group>;
+        case ItemType.ROPE: return ropeOut ? null : <group position={[0, 0, 0.045]}><RopeCoilMesh isThumbnail={isThumbnail} /></group>;
+        default: return null;
+    }
+};
+
 interface UniversalToolProps {
     item: ItemType | string | CustomTool | null;
     isThumbnail?: boolean;
@@ -363,6 +386,8 @@ export const UniversalTool: React.FC<UniversalToolProps> = ({ item, isThumbnail 
                 return <StoneMesh isThumbnail={isThumbnail} />;
             case ItemType.SHARD:
                 return <ShardMesh isThumbnail={isThumbnail} />;
+            case ItemType.BLADE:
+                return <BladeMesh />;
             case ItemType.ROPE:
                 return <group position={[0, 0.135, 0]}><RopeCoilMesh isThumbnail={isThumbnail} /></group>;
             case ItemType.PICKAXE:
@@ -411,16 +436,7 @@ export const UniversalTool: React.FC<UniversalToolProps> = ({ item, isThumbnail 
 
                 return (
                     <group key={slotId} position={slot.position} rotation={slotTurn(slot, tool.attachments)} scale={slot.scale ?? 1}>
-                        {attachmentType === ItemType.ROPE && !ropeOut && <group position={[0, 0, 0.045]}><RopeCoilMesh isThumbnail={isThumbnail} /></group>}
-                        {attachmentType === ItemType.SHARD && <ShardMesh scale={1.2} isThumbnail={isThumbnail} />}
-                        {attachmentType === ItemType.STONE && <StoneMesh scale={0.5} isThumbnail={isThumbnail} />}
-                        {attachmentType === ItemType.STICK && <StickMesh scale={0.4} height={0.5} isThumbnail={isThumbnail} />}
-                        {/* No light of its own: one more light rebuilds every lit shader. The hand has one for it (FirstPersonTools). */}
-                        {attachmentType === ItemType.FLORA && (
-                            <group scale={0.4}>
-                                <FloraMesh isThumbnail={isThumbnail} />
-                            </group>
-                        )}
+                        <BoundItem item={attachmentType} isThumbnail={isThumbnail} ropeOut={ropeOut} />
                     </group>
                 );
             })}
