@@ -3,6 +3,9 @@ import { SHADE_GLSL } from '@features/terrain/logic/woodShade';
 import { GROUND_ATLAS_GLSL } from '@features/terrain/logic/groundAtlas';
 import { MEADOW_TINT_GLSL } from '@features/terrain/shaders/meadowTint';
 import { BURN_GLSL } from './burns';
+import { BEACH_MAP_GLSL } from '@features/terrain/logic/beachMap';
+import { BEACH_TINT_GLSL } from '@features/terrain/logic/beaches';
+import { SWASH_GLSL } from '@features/terrain/shaders/swash';
 
 export const triplanarVertexShader = `
   attribute vec4 aMatWeightsA;
@@ -49,6 +52,11 @@ export const triplanarFragmentShader = `
   ${MEADOW_TINT_GLSL}
   ${WEAR_GLSL}
   ${SHADE_GLSL}
+  ${BEACH_MAP_GLSL}
+  ${BEACH_TINT_GLSL}
+  ${SWASH_GLSL}
+  uniform vec3 uSkyTop;
+  uniform vec3 uSkyBottom;
   uniform vec3 uColorStone;
   uniform vec3 uColorGrass;
   uniform vec3 uColorDirt;
@@ -260,6 +268,86 @@ export const triplanarFragmentShader = `
     ao *= 1.0 - (1.0 - small.x) * 0.22 * a;
   }
 
+  // Pebbles, tiles shifted in patches so that no stone comes back at every step.
+  void pebbleBed(vec2 xz, float sc, out vec4 a, out vec4 b) {
+    vec2 uv = xz * sc, dx = dFdx(uv), dy = dFdy(uv);
+    float patches = surfNoise(xz * 0.31 + 5.0) * 9.0 + surfNoise(xz * 1.3) * 1.6;
+    float one = floor(patches), f = patches - one;
+    vec2 ua = uv + fract(sin(vec2(12.99, 78.23) * (one + 1.0)) * 43.7), ub = uv + fract(sin(vec2(12.99, 78.23) * (one + 2.0)) * 43.7);
+    a = textureGrad(uPbrA, vec3(ua, 8.0), dx, dy);
+    vec4 a2 = textureGrad(uPbrA, vec3(ub, 8.0), dx, dy);
+    float k = smoothstep(0.38, 0.62, f + (a2.w - a.w) * 0.6);
+    a = mix(a, a2, k);
+    b = mix(textureGrad(uPbrB, vec3(ua, 8.0), dx, dy), textureGrad(uPbrB, vec3(ub, 8.0), dx, dy), k);
+  }
+
+  // The beach: what kind of sand, pebbles, and where the waves have been. share: how much of the ground is sand.
+  // wetNow: how wet (0..1), shine: the film of water on it, foam: how much of it foam covers.
+  void beachGround(vec3 p, vec3 flatN, float dist, float share, inout vec3 col, inout vec3 n, inout float rough, inout float ao, out float wetNow, out float shine, out float foam) {
+    vec4 kind = beachAt(p.xz);
+    float h = p.y - uWaterLevel, sky = smoothstep(0.35, 0.7, DAYLIGHT);
+    // Soft hollows and swells a step across, the size of old footprints, worn down where the waves reach.
+    float near = 1.0 - smoothstep(25.0, 60.0, dist), high = smoothstep(0.12, 0.7, h);
+    float broad = surfNoise(p.xz * 0.9), wide = surfNoise(p.xz * 0.23 + 9.0);
+    if (near > 0.01) {
+      const float e = 0.12;
+      vec2 q = p.xz * 2.1 + broad * 0.6;
+      float here = surfNoise(q);
+      vec2 slope = vec2(surfNoise(q + vec2(e, 0.0)), surfNoise(q + vec2(0.0, e))) - here;
+      n = normalize(n - vec3(slope.x, 0.0, slope.y) * (1.1 * near * share * mix(0.22, 1.0, high)));
+      col *= 1.0 + (here - 0.5) * 0.10 * near * high * share;
+    }
+    vec3 tone = beachTone(kind.y, h);
+    // Fine sand is even, coarse sand shows every grain; dark grains gather in drifts.
+    float lum = dot(col, vec3(0.3333)) / 0.285;
+    vec3 even = vec3(0.373, 0.291, 0.190) * mix(1.0, lum, 0.45);
+    vec3 sandy = mix(even, col, clamp(0.25 + kind.z * 0.9, 0.0, 1.0)) * tone;
+    sandy *= mix(1.0, 0.86, smoothstep(0.55, 0.85, wide + (broad - 0.5) * 0.5) * (1.0 - kind.y * 0.6));
+    col = mix(col, sandy, share);
+
+    // Pebbles: small at the water, larger up the beach; where they thin out, the tallest still stand out of the sand.
+    float cover = kind.x * (1.0 - smoothstep(2.4, 4.4, h + (wide - 0.5) * 2.0)) * smoothstep(-5.0, -2.0, h);
+    cover = clamp(cover * 1.15 + (wide - 0.5) * 0.9 * smoothstep(0.03, 0.35, cover) * (1.0 - smoothstep(0.75, 1.0, cover)), 0.0, 1.1);
+    float stones = 0.0;
+    if (cover > 0.02) {
+      vec4 pa; vec4 pb;
+      float size = smoothstep(0.35, 0.95, clamp(h * 0.55, 0.0, 1.0) + (broad - 0.5) * 0.7);
+      if (size < 0.99) pebbleBed(p.xz, 0.72, pa, pb);
+      if (size > 0.01) {
+        vec4 pa2; vec4 pb2;
+        pebbleBed(p.xz + 3.7, 0.36, pa2, pb2);
+        float k = size < 0.99 ? smoothstep(0.35, 0.65, size + (pa2.w - pa.w) * 0.5) : 1.0;
+        pa = size < 0.99 ? mix(pa, pa2, k) : pa2; pb = size < 0.99 ? mix(pb, pb2, k) : pb2;
+      }
+      stones = smoothstep(0.0, 0.16, pa.w - (1.0 - cover)) * share;
+      vec2 t = pb.xy * 2.0 - 1.0;
+      vec3 pn = normalize(vec3(flatN.x + t.x * 1.25, flatN.y, flatN.z + t.y * 1.25));
+      vec3 pc = pa.rgb * mix(vec3(1.02, 1.04, 1.02), vec3(1.42, 1.24, 0.98), kind.y) * mix(0.5, 1.12, smoothstep(0.1, 0.6, pa.w));
+      col = mix(col, pc, stones);
+      n = normalize(mix(n, pn, stones));
+      rough = mix(rough, 0.72, stones);
+      ao = mix(ao, pb.w * mix(0.55, 1.0, smoothstep(0.05, 0.55, pa.w)), stones);
+    }
+
+    // The waves.
+    wetNow = 0.0; shine = 0.0; foam = 0.0;
+    if (h < 0.6) {
+      float ragged = (broad - 0.5) * 0.10 + (wide - 0.5) * 0.08;
+      float damp = 1.0 - mix(smoothstep(0.02, 0.08, h + ragged * 0.3), smoothstep(0.17, 0.25, h + ragged), kind.w);
+      wetNow = damp;
+      if (h > -0.08 && h < 0.34 && dist < 120.0) {
+        vec4 w = swashAt(p.xz, h, uTime, kind.w);
+        float dries = mix(1.0, 0.55, stones); // stones shed the water, it runs in between them
+        shine = w.z * dries * smoothstep(-0.05, 0.0, h);
+        wetNow = max(wetNow, w.z);
+        if (w.y > 0.01) foam = foamShows(w.y * dries, foamLace(p.xz + uTime * 0.013)) * smoothstep(-0.006, 0.002, h) * (1.0 - smoothstep(70.0, 120.0, dist));
+        n = normalize(mix(n, flatN, shine * 0.8 * (1.0 - stones * 0.6)));
+      }
+      col *= mix(1.0, 0.80, wetNow * share * sky);
+      wetNow *= share * sky; shine *= share * sky; foam *= share;
+    }
+  }
+
   // Rock that carries copper (COPPER_ROCK in copperVeins.ts).
   float isOre(int c) { return c == 2 || c == 9 || c == 11 ? 1.0 : 0.0; }
 
@@ -430,6 +518,10 @@ export const triplanarFragmentShader = `
     }
 
     // Above the reach of the waves.
+    // Sand by the water (channel 5 only: red sand is the desert's own).
+    float shoreSand = (c0 == 5 ? 1.0 - kLayer1 : 0.0) + (c1 == 5 ? kLayer1 : 0.0);
+    float beachWet = 0.0, beachShine = 0.0, beachFoam = 0.0;
+    if (shoreSand > 0.01) beachGround(P, N, sqrt(distSq), shoreSand, albedoH.rgb, Nm, rough, ao, beachWet, beachShine, beachFoam);
     float dune = sand * smoothstep(1.5, 5.0, P.y - uWaterLevel) * smoothstep(0.35, 0.7, DAYLIGHT);
     if (dune > 0.01 && distSq < 4900.0) sandRipples(P, N.y, dune, Nm, albedoH.rgb, ao);
 
@@ -505,11 +597,15 @@ export const triplanarFragmentShader = `
     // Where no daylight comes the rock is damp in wide patches, most of all underfoot.
     float caveDamp = smoothstep(0.42, 0.62, texture(uNoiseTexture, P * vec3(0.11, 0.05, 0.11) + 0.63).r) * mix(0.45, 0.85, smoothstep(0.2, 0.8, N.y))
                    * (1.0 - smoothstep(0.05, 0.25, DAYLIGHT)) * max(rock, clamp(vWa.w + vWb.w, 0.0, 1.0)); // rock, dirt and clay: sand lets it through
-    float combinedWetness = max(max(max(vSoil.x, humidityWetness), rainWetness), caveDamp);
+    // The damp of the air is not what wets a beach: the waves are.
+    float seaDamp = 1.0 - shoreSand * (1.0 - smoothstep(6.0, 10.0, P.y - uWaterLevel)) * smoothstep(0.1, 0.4, DAYLIGHT);
+    humidityWetness *= seaDamp;
+    float combinedWetness = max(max(max(vSoil.x * seaDamp, humidityWetness), rainWetness), max(caveDamp, beachWet * 0.95));
     // Water pools in low texels: wet darkening follows the height map.
     float wetMask = combinedWetness * mix(1.0, 1.4 - albedoH.a, 0.6);
     if (uWetnessEnabled > 0.5) col = mix(col, col * 0.5, clamp(wetMask, 0.0, 1.0) * 0.9);
     col *= (1.0 + macro * 0.06); accRoughness += macro * 0.05;
+    col = mix(col, vec3(0.80, 0.82, 0.82), beachFoam);
 
 
     float cav = clamp(vSoil.z, 0.0, 1.0) * clamp(uCavityStrength, 0.0, 2.0);
@@ -551,11 +647,18 @@ export const triplanarFragmentShader = `
     csm_Emissive = glow + keeperGlow + giLamp;
     // Apply combined wetness (simulation + humidity) to roughness - wet surfaces are shinier
     if (uWetnessEnabled > 0.5) {
-      float roughnessWetness = max(max(vSoil.x, totalHumidity * wettabilityFactor * 0.7), uRain * 0.7 * wettabilityFactor * smoothstep(0.35, 0.8, DAYLIGHT));
+      float roughnessWetness = max(max(vSoil.x * seaDamp, humidityWetness), uRain * 0.7 * wettabilityFactor * smoothstep(0.35, 0.8, DAYLIGHT));
       roughnessWetness = max(roughnessWetness, caveDamp);
       // Damp soil, not a mirror: at 0.2 wet ground below sea level caught the
       // sun as a white glare patch.
-      accRoughness = mix(accRoughness, 0.45, roughnessWetness * 0.8);
+      accRoughness = mix(accRoughness, 0.45, max(roughnessWetness, beachWet * 0.7) * 0.8);
+      accRoughness = mix(mix(accRoughness, 0.22, beachShine * 0.85), 0.95, beachFoam);
+    }
+    if (beachShine > 0.01) {
+      // The film mirrors the sky, most of all along the beach toward the light.
+      vec3 toEye = normalize(cameraPosition - P), away = reflect(-toEye, N);
+      float glance = 0.02 + 0.98 * pow(1.0 - clamp(dot(toEye, N), 0.0, 1.0), 5.0);
+      csm_Emissive += mix(uSkyBottom, uSkyTop, smoothstep(0.0, 0.55, away.y)) * (airSun.w * glance * beachShine * (1.0 - beachFoam) * 0.85 * ao);
     }
     accRoughness = max(accRoughness, clamp(uRoughnessMin, 0.0, 1.0));
     csm_Roughness = accRoughness;

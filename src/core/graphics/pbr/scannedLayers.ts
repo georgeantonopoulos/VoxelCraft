@@ -12,7 +12,7 @@ export const SCANNED_TILE_METERS: Readonly<Record<number, number>> = {
   2: 4.0, // stone
   3: 2.4, // dirt
   4: 2.2, // turf
-  5: 2.6, // sand
+  5: 1.1, // sand: no photo, but baked from textureSynth by scripts/hyperreal/bake-sand.mjs
   6: 3.0, // snow
   7: 2.4, // clay
   8: 2.0, // river pebbles

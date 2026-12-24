@@ -36,7 +36,7 @@ export const CREDITS: readonly CreditGroup[] = [
       { what: 'Oak bark, jungle floor, mossy rock, dry mud and snow', who: 'Rob Tuytel', covers: ['bark_brown_02', 'forest_leaves_02', 'mossy_rock', 'brown_mud_dry', 'snow_02'] },
       { what: 'Forest soil', who: 'Rob Tuytel and Rico Cilliers', covers: ['forest_ground_04'] },
       { what: 'Boulders and palm bark', who: 'Dimitrios Savva and Rico Cilliers', covers: ['rock_boulder_dry', 'palm_tree_bark'] },
-      { what: 'Sand and pine bark', who: 'Dimitrios Savva', covers: ['dense_sand', 'pine_bark'] },
+      { what: 'Pine bark', who: 'Dimitrios Savva', covers: ['pine_bark'] },
       { what: 'Fallen leaves and acacia bark', who: 'Dario Barresi and Dimitrios Savva', covers: ['leaves_forest_ground', 'bark_willow'] },
       { what: 'Cliffs', who: 'James Ray Cock, Jenelle van Heerden and Dario Barresi', covers: ['cliff_side'] },
       { what: 'Red sand', who: 'Rohit Seervi', covers: ['red_sand'] },

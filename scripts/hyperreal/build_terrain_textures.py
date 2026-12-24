@@ -24,7 +24,7 @@ LAYERS = {
     2: ('rock_boulder_dry', (0.235, 0.222, 0.200), 0.8, 1.0),       # stone
     3: ('forest_ground_04', (0.120, 0.082, 0.055), 1.0, 1.0),       # dirt
     4: ('leafy_grass', (0.092, 0.112, 0.036), 0.9, 1.0),            # turf between the blades
-    5: ('dense_sand', (0.400, 0.325, 0.225), 0.9, 1.0),             # sand
+    # 5, sand, is not a scan: bake-sand.mjs
     6: ('snow_02', (0.80, 0.82, 0.85), 0.6, 1.0),                   # snow
     7: ('brown_mud_dry', (0.235, 0.155, 0.095), 1.0, 0.9),          # clay
     8: ('ganges_river_pebbles', (0.180, 0.165, 0.140), 0.9, 1.0),   # river bed and tide line

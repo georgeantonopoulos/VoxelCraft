@@ -89,6 +89,9 @@ function lineDistance(field: (x: number, z: number) => number, x: number, z: num
   return n / Math.max(g, least);
 }
 
+/** Metres to the middle of the nearest river, without the rest of the column (its bed is some 6 to 13 m to either side). */
+export const metresToRiver = (x: number, z: number): number => Math.abs(lineDistance(riverAt, x, z, 0.0028));
+
 /** Crests of a ridged noise, 0..1, rounded at the very top. */
 const ridge = (n: number): number => { const r = 1 - Math.sqrt(n * n + 0.0012) * 2.1; return r > 0 ? r * r : 0; };
 

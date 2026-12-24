@@ -6,6 +6,8 @@ import { MAX_WATER_RIPPLES } from '@core/graphics/waterRipples';
 import { FLOW_GRID, FLOW_STEP } from '../logic/waterFlow';
 import { GROUND_ATLAS_GLSL } from '../logic/groundAtlas';
 import { WATER_LEVEL } from '@/constants';
+import { BEACH_MAP_GLSL } from '../logic/beachMap';
+import { SWASH_GLSL } from './swash';
 
 /**
  * Water, the same from your feet to the horizon.
@@ -62,15 +64,17 @@ export const WATER_FRAGMENT = /* glsl */ `
          + (textureLod(uWaves, vec2(a.x, b.y), 0.0) * g0.x + textureLod(uWaves, b, 0.0) * g1.x) * g1.y;
   }
 
-  #ifdef FAR_WATER
-    ${GROUND_ATLAS_GLSL}
-  #else
+  ${GROUND_ATLAS_GLSL}
+  #ifndef FAR_WATER
     uniform sampler2D uSeabed;
     uniform float uHasSeabed;
     uniform float uChunkSize;
     uniform vec4 uRipples[${MAX_WATER_RIPPLES}];
     uniform sampler2D uFlow; // rg river direction, b strength
     uniform float uHasFlow;
+    ${BEACH_MAP_GLSL}
+    ${SWASH_GLSL}
+    float bedDepth(vec2 local) { return ${WATER_LEVEL.toFixed(2)} - texture2D(uSeabed, (local + 0.5) / uChunkSize).r; }
 
     float hash12(vec2 p) {
       vec3 p3 = fract(vec3(p.xyx) * 0.1031);
@@ -207,13 +211,19 @@ export const WATER_FRAGMENT = /* glsl */ `
       float depth = 40.0, water = 40.0, flecks = 0.0, current = 0.0;
     #else
       float depth = 40.0;
-      if (uHasSeabed > 0.5) depth = ${WATER_LEVEL.toFixed(2)} - texture2D(uSeabed, (vLocal + 0.5) / uChunkSize).r;
-      if (depth <= 0.0) discard; // land, or a roofed cave: no water sheet
-      // The edge laps: the thin film draws back and returns.
-      float lapNoise = texture(uNoiseTexture, vec3(vWorldPos.xz * 0.045, uTime * 0.012)).r;
-      float lap = 0.5 + 0.5 * sin(uTime * 0.85 + lapNoise * 13.0);
-      float water = depth - lap * 0.085;
-      if (water <= 0.0) discard;
+      if (uHasSeabed > 0.5) depth = bedDepth(vLocal);
+      // Land, or a roofed cave: no water sheet. The map is coarser than the ground, so the last hand's breadth is left
+      // to the ground itself, which hides the sheet where it rises out of it.
+      if (depth <= -0.3) discard;
+      // Where waves break the bed is read from the map of all the ground: the chunk's own stops at its edge, and the crest broke off there.
+      vec2 toDeep = vec2(0.0);
+      if (depth < 1.8) {
+        vec3 bedUp; float bedLand;
+        vec4 bed = groundAt(vWorldPos.xz, vec2(0.0), bedUp, bedLand);
+        if (bed.w > 0.5) { depth = ${WATER_LEVEL.toFixed(2)} - bed.x; toDeep = bedUp.xz / max(bedUp.y, 0.05); }
+      }
+      depth = max(depth, 0.0);
+      float water = depth;
       float flecks = 0.0, current = 0.0;
     #endif
     if (uDebugMode == 1) { gl_FragColor = vec4(vec3(clamp(depth / 8.0, 0.0, 1.0)), 1.0); return; }
@@ -255,6 +265,15 @@ export const WATER_FRAGMENT = /* glsl */ `
       }
       slope += touchSlope(xz, uTime);
       slope *= smoothstep(0.0, 0.5, water) * 0.75 + 0.25;
+      // The wave coming in to the beach (what runs up the sand is drawn by the ground: beachGround).
+      float sea = beachAt(xz).w;
+      vec3 breaker = vec3(0.0);
+      if (depth < 1.2 && dist < 150.0) {
+        breaker = breakerAt(xz, depth, uTime, sea);
+        if (abs(breaker.y) > 0.01) {
+          slope += toDeep / max(length(toDeep), 0.02) * breaker.y * 0.34;
+        }
+      }
     #endif
     if (uDebugMode == 4) { gl_FragColor = vec4(vec3(slope * 2.0 + 0.5, current), 1.0); return; }
     vec3 N = normalize(vec3(-slope.x, 1.0, -slope.y));
@@ -297,10 +316,11 @@ export const WATER_FRAGMENT = /* glsl */ `
       return;
     }
     vec3 behind = vec3(0.0);
-    float path = water / max(V.y, 0.12), drop = water;
+    float path = water / max(V.y, 0.12), drop = water, exact = water;
     if (uHasBehind > 0.5) {
       float zBed = viewZ(textureLod(uBehindDepth, screen, 0.0).r);
       float thick = max(zBed - zHere, 0.0);
+      exact = thick * dist / zHere * V.y; // straight down to the ground as drawn
       vec2 bend = (viewMatrix * vec4(N.x, 0.0, N.z, 0.0)).xy * min(thick, 2.5) * 0.42 / max(zHere, 1.0);
       bend.y = -bend.y;
       vec2 uv = clamp(screen + bend, 0.002, 0.998);
@@ -344,17 +364,15 @@ export const WATER_FRAGMENT = /* glsl */ `
     float Fh = 0.02 + 0.98 * pow(1.0 - max(dot(V, H), 0.0), 5.0);
     vec3 glitter = uKeyLight * daylight * min(D * Fh / (4.0 * max(cosV, 0.12)), 60.0) * smoothstep(-0.01, 0.04, sun.y) * (1.0 - bank.a);
 
-    float film = smoothstep(0.0, 0.05, water); // a film a few millimetres thin hardly mirrors
+    float film = smoothstep(0.0, 0.05, min(water + 0.02, exact)); // a film a few millimetres thin hardly mirrors
     vec3 col = mix(below, mirror, F * film) + glitter * film;
 
     #ifndef FAR_WATER
-      // --- Foam: a lacy line at the lapping edge, one more where the last wave was ---
-      vec3 fp = vec3(xz * 1.9, uTime * 0.05);
-      float lace = texture(uNoiseTexture, fp * vec3(0.5, 0.5, 1.0)).r * 0.6 + texture(uNoiseTexture, fp * vec3(1.7, 1.7, 1.0) + 0.3).g * 0.4;
-      float edge = (1.0 - smoothstep(0.008, 0.055, water)) * 0.75;
-      float trail = smoothstep(0.03, 0.10, water) * (1.0 - smoothstep(0.10, 0.30, water)) * (0.4 + 0.6 * lap);
-      float foam = max(edge * smoothstep(0.42, 0.62, lace), trail * smoothstep(0.55, 0.72, lace) * 0.7) * mix(0.55, 1.0, open + 0.4);
-      foam = max(foam, flecks * smoothstep(0.45, 0.7, lace) * 0.5);
+      // --- Foam: of the wave coming in, and of the one drawing back; a faint edge on still water ---
+      float shallow = depth < 0.35 ? exact : depth, density = breaker.x;
+      if (shallow < 0.45 && dist < 120.0) density = max(density, swashAt(xz, -shallow, uTime, sea).y * smoothstep(0.0, 0.008, shallow));
+      density = max(density, flecks * 0.8);
+      float foam = density > 0.02 ? foamShows(clamp(density, 0.0, 1.0), foamLace(xz + uTime * 0.013)) * (1.0 - smoothstep(90.0, 150.0, dist)) : 0.0;
       col = mix(col, lit * 0.78, clamp(foam, 0.0, 0.9));
     #endif
 

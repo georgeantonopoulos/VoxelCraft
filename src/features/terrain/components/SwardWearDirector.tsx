@@ -10,6 +10,7 @@ import { youngTrees } from '@features/flora/trees/youngTrees';
 import { BiomeManager } from '../logic/BiomeManager';
 import { getTreeForBiome } from '../logic/VegetationConfig';
 import { woodShade } from '../logic/woodShade';
+import { beachMap } from '../logic/beachMap';
 
 const treesOf = (cx: number, cz: number) => chunkDataManager.getChunk(`${cx},${cz}`)?.treePositions;
 
@@ -48,6 +49,7 @@ export const SwardWearDirector: React.FC = () => {
     last.current = { x, z, steps: lastStood.steps };
     swardWear.update(dt);
     woodShade.update(x, z, dt, treesOf);
+    beachMap.follow(x, z);
 
     const h = heal.current, fresh = h.version !== healedLand.version;
     h.wait -= dt;
