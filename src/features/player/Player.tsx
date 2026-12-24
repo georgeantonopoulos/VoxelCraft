@@ -388,8 +388,9 @@ export const Player = ({ position = [16, 32, 16], yaw = null }: { position?: [nu
     const logStore = useLogStore.getState();
     const heft = logStore.carried.length && !isFlying ? Math.min(1, logStore.carryLoad() / CARRY_CAPACITY) * (gifted('strongBack') ? GIFT.strongBack : 1) : 0;
     const carryMul = underLoad.pace(heft) * paceThroughLeaves(amongLeaves.thick);
-    // Swimming, not wading: the body's middle is in the water.
-    const swimMul = midInWater && gifted('riverFriend') ? GIFT.swim : 1;
+    // Swimming, not wading: the water carries the body (the same depth as the strokes below).
+    const afloat = headInWater || (inWater && seaSurfaceY != null && seaSurfaceY - (pos.y - CAPSULE_HALF_HEIGHT_NORMAL - CAPSULE_RADIUS) > 1.15);
+    const swimMul = afloat && gifted('riverFriend') ? GIFT.swim : 1;
     const pace = shift && !isCrouching.current && move.z < 0 ? PLAYER_RUN_SPEED : PLAYER_SPEED;
     const baseSpeed = isFlying ? FLY_SPEED : (inWater ? SWIM_SPEED * swimMul : pace * crouchMul * strideMul * carryMul);
     const drag = (inWater && !isFlying) ? (1.0 - 0.35 * submersion) : 1.0;

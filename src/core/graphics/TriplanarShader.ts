@@ -442,7 +442,7 @@ export const triplanarFragmentShader = `
     float rainWetness = uRain * 0.7 * wettabilityFactor * skyOpenWet;
     // Where no daylight comes the rock is damp in wide patches, most of all underfoot.
     float caveDamp = smoothstep(0.42, 0.62, texture(uNoiseTexture, P * vec3(0.11, 0.05, 0.11) + 0.63).r) * mix(0.45, 0.85, smoothstep(0.2, 0.8, N.y))
-                   * (1.0 - smoothstep(0.05, 0.25, DAYLIGHT)) * max(wettabilityFactor, rock);
+                   * (1.0 - smoothstep(0.05, 0.25, DAYLIGHT)) * max(rock, clamp(vWa.w + vWb.w, 0.0, 1.0)); // rock, dirt and clay: sand lets it through
     float combinedWetness = max(max(max(vSoil.x, humidityWetness), rainWetness), caveDamp);
     // Water pools in low texels: wet darkening follows the height map.
     float wetMask = combinedWetness * mix(1.0, 1.4 - albedoH.a, 0.6);
