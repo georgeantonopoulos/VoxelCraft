@@ -153,7 +153,7 @@ export const PLACE_PAGES = {
     deeds: [
       { id: 'inside', seen: 'From the middle, every stone turns its broad side to you.', hint: 'Go and stand in the middle.', when: inState('inside') },
       { id: 'low', seen: 'When the sun is low their shadows reach far down the hill.', hint: 'Come when the sun is low.', when: inState('low') },
-      { id: 'night', seen: 'At night they are the darkest thing on the hill.', hint: 'Come back after dark.', when: inState('night') },
+      { id: 'night', seen: 'At night they are the palest thing on the hill.', hint: 'Come back after dark.', when: inState('night') },
     ],
     notIn: ['SKY_ISLANDS'],
   },

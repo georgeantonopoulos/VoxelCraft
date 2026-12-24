@@ -9,6 +9,7 @@ import { useGroveStore } from '@/state/GroveStore';
 import { ItemType } from '@/types';
 import { isSheltered } from '@features/environment/logic/shelter';
 import { emitImpact } from '@features/interaction/components/ImpactFX';
+import { terrainRuntime } from '@features/terrain/logic/TerrainRuntime';
 import { audioManager } from '@core/audio/AudioManager';
 
 /**
@@ -19,6 +20,7 @@ import { audioManager } from '@core/audio/AudioManager';
  * seconds in the open it goes out with a hiss and a puff of steam. A fire
  * leaves its sticks and stone (rebuild it under a roof); a torch leaves a
  * plain stick. Covered ones keep burning: that is what shelter is for.
+ * One that stands in water goes out at once.
  */
 const EXPOSURE_TO_DOUSE = 25;
 const RECHECK_COVER_S = 8;
@@ -60,7 +62,9 @@ export const DousingDirector: React.FC = () => {
         cover.current.set(b.id, c);
       }
       const prev = exposure.current.get(b.id) ?? 0;
-      const next = raining && !c.sheltered ? prev + dt : Math.max(0, prev - dt * 0.5);
+      // Its flames, not the wood in the shallows round it. A torch's flame is higher up.
+      const wet = terrainRuntime.depthOfEye(b.p.x, b.p.y + (b.kind === 'fire' ? 0.1 : 0.5), b.p.z) > 0;
+      const next = wet ? EXPOSURE_TO_DOUSE : raining && !c.sheltered ? prev + dt : Math.max(0, prev - dt * 0.5);
       exposure.current.set(b.id, next);
       if (next < EXPOSURE_TO_DOUSE) continue;
 
@@ -84,7 +88,7 @@ export const DousingDirector: React.FC = () => {
         audioManager.ambience?.hiss(Math.max(0.3, 1 - dist / TELL_RADIUS));
         if (now - lastTold.current > 20) {
           lastTold.current = now;
-          useGroveStore.getState().announce({ kind: 'discovery', title: b.kind === 'fire' ? 'The rain put out a fire' : 'The rain put out a torch', detail: 'A roof keeps a flame alive' });
+          useGroveStore.getState().announce({ kind: 'discovery', title: `The ${wet ? 'water' : 'rain'} put out a ${b.kind}`, detail: wet ? 'Fire wants dry ground' : 'A roof keeps a flame alive' });
         }
       }
     }

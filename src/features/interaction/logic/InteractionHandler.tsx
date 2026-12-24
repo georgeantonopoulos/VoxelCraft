@@ -1,3 +1,4 @@
+import { terrainRuntime } from '@features/terrain/logic/TerrainRuntime';
 import { isEdge } from '@features/crafting/CraftingData';
 import React, { useEffect, useRef } from 'react';
 import { useThree } from '@react-three/fiber';
@@ -289,6 +290,11 @@ export const InteractionHandler: React.FC<InteractionHandlerProps> = () => {
                 // FIX: Only proceed with fire logic if there are enough sticks nearby
                 // If not enough sticks, fall through to normal SMASH behavior
                 const kindlingId = `kindling-${targetItem.id}`;
+                if (nearbySticks.length > 0 && terrainRuntime.depthOfEye(livePosition.x, livePosition.y + 0.4, livePosition.z) > 0) {
+                  swing();
+                  window.dispatchEvent(new CustomEvent('vc-hud-note', { detail: { text: 'Nothing burns in the water. Lay the stone and sticks on dry ground' } }));
+                  return;
+                }
                 if (nearbySticks.length > 0 && nearbySticks.length < 4) {
                   // A stone with sticks around it is a hearth: teach the recipe
                   // and never knap it (players broke their hearth stone into
