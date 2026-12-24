@@ -37,13 +37,17 @@ export interface PackMind {
   trail: { x: number; z: number }[];
   /** Keeping company: which way round, and whether they are on the move. */
   side: number; moving: boolean;
+  /** The first wolf found water in its way. */
+  blocked: boolean;
+  /** Seconds until they look again for a way from a fire. */
+  shy: number;
 }
 
 type Rand = () => number;
 const between = ([a, b]: readonly [number, number], rand: Rand): number => a + (b - a) * rand();
 const away = (a: { x: number; z: number }, b: { x: number; z: number }): number => Math.hypot(a.x - b.x, a.z - b.z);
 
-const newMind = (rand: Rand): PackMind => ({ song: 20 + rand() * 60, leave: 20 + rand() * 40, bored: rand() * 8, trail: [], side: rand() < 0.5 ? -1 : 1, moving: false });
+const newMind = (rand: Rand): PackMind => ({ song: 20 + rand() * 60, leave: 20 + rand() * 40, bored: rand() * 8, trail: [], side: rand() < 0.5 ? -1 : 1, moving: false, blocked: false, shy: 0 });
 
 const stand = (a: Agent, dt: number): void => {
   const k = Math.exp(-dt * 6);
@@ -83,13 +87,27 @@ export const onTrail = (lead: { x: number; z: number }, trail: { x: number; z: n
   return from;
 };
 
+/** A dry way `far` metres off from somebody (or a fire): straight away where the land lets them, else round the water. */
+export const wayOff = (a: { x: number; z: number }, from: { x: number; z: number }, far: number, world: WildlifeWorld): { x: number; z: number } => {
+  const straight = Math.atan2(a.x - from.x, a.z - from.z);
+  let best = { x: a.x, z: a.z }, most = -Infinity;
+  for (const turn of [0, 0.5, -0.5, 1, -1, 1.5, -1.5, 2.1, -2.1]) {
+    const sin = Math.sin(straight + turn), cos = Math.cos(straight + turn);
+    let d = 0;
+    while (d < far && world.waterAt(a.x + sin * (d + 3), a.z + cos * (d + 3)) === null) d += 3;
+    const worth = Math.min(d, far) - far * 0.45 * (1 - Math.cos(turn));
+    if (worth > most) { most = worth; best = { x: a.x + sin * Math.min(d, far), z: a.z + cos * Math.min(d, far) }; }
+  }
+  return best;
+};
+
 /** Everyone but the first wolf, each in its place in the file. */
 const file = (m: Agent[], mind: PackMind, dt: number, world: WildlifeWorld): void => {
   const [lead] = m, pace = Math.hypot(lead.vx, lead.vz);
   for (let i = 1; i < m.length; i++) {
     const a = m[i], to = onTrail(lead, mind.trail, i * WOLF.gap), d = away(a, to);
     const ahead = Math.cos(Math.atan2(to.x - a.x, to.z - a.z) - a.yaw) > 0;
-    a.head = 0;
+    a.head = 0; a.spot = undefined;
     // One that is ahead of its place lets the others pass.
     if (!ahead && d < WOLF.gap * 1.6 && pace > 0.3) { stand(a, dt); continue; }
     goTo(a, to.x, to.z, Math.min(WOLF.run, pace + Math.max(0, d - 0.3) * 0.9), dt, world);
@@ -103,7 +121,7 @@ const mill = (m: Agent[], dt: number, world: WildlifeWorld, rand: Rand): void =>
     const a = m[i];
     a.t -= dt;
     if (a.t <= 0) {
-      a.t = 2.5 + rand() * 6;
+      a.t = 2 + rand() * 4;
       const far = away(a, lead) > 7, turn = rand() * Math.PI * 2, r = 1.5 + rand() * 3;
       a.spot = far || rand() < 0.35 ? { x: lead.x + Math.cos(turn) * r, y: 0, z: lead.z + Math.sin(turn) * r, high: false } : undefined;
       a.head = !a.spot && rand() < 0.45 ? 1 : 0;
@@ -123,23 +141,25 @@ const settle = (a: Agent, dt: number, world: WildlifeWorld): void => { a.y += (w
 export function updatePack(g: Group, dt: number, player: PlayerInfo, world: WildlifeWorld, rand: Rand): void {
   const m = g.members, [lead] = m, mind = g.pack ??= newMind(rand);
   g.hunger = Math.min(1, (g.hunger ?? rand()) + dt / WOLF.hungerEvery);
-  mind.song -= dt; mind.leave -= dt; mind.bored -= dt;
+  mind.song -= dt; mind.leave -= dt; mind.bored -= dt; mind.shy -= dt;
   const dark = (world.conditions?.daylight ?? 1) < WOLF.dusk;
   const near = Math.min(...m.map((a) => away(a, player))), wary = wariness(lead.x, lead.z, player, world);
   const fire = world.fire?.(lead.x, lead.z, WOLF.fire) ?? null;
 
+  const setOff = (from: { x: number; z: number }, d: number): void => { const to = wayOff(lead, from, d, world); g.tx = to.x; g.tz = to.z; };
+
   // --- What the pack does ---
   const bold = g.state === 'shadow' && (player.speed ?? 0) < 6.5;
-  if (g.state !== 'flee' && near < (bold ? WOLF.bold : WOLF.fleeDist) * wary) takeFlight(g, player, rand);
+  if (g.state !== 'flee' && near < (bold ? WOLF.bold : WOLF.fleeDist) * wary) { takeFlight(g, player, rand); setOff(player, 60); }
   else if (g.state === 'flee') {
     g.timer -= dt;
     if (g.timer <= 0 && near > WOLF.calmDist * 0.7) { g.state = 'alert'; g.timer = 3 + rand() * 3; mind.bored = Math.max(mind.bored, 40); }
+    // Still after them, or at the end of their way: on they go.
+    else if (near < WOLF.calmDist && (g.timer <= 0 || Math.hypot(g.tx - lead.x, g.tz - lead.z) < 12 || mind.blocked)) { setOff(player, 60); g.timer = Math.max(g.timer, 2); }
   } else if (fire && g.state !== 'shadow') {
     // Away from the fire, unless they are leaving it already.
-    if (g.state !== 'walk' || Math.hypot(g.tx - fire.x, g.tz - fire.z) < WOLF.fire + 4) {
-      const d = Math.max(0.1, away(lead, fire));
-      g.state = 'walk'; g.timer = 25;
-      g.tx = fire.x + ((lead.x - fire.x) / d) * (WOLF.fire + 14); g.tz = fire.z + ((lead.z - fire.z) / d) * (WOLF.fire + 14);
+    if (g.state !== 'walk' || (mind.shy <= 0 && (away({ x: g.tx, z: g.tz }, fire) < away(lead, fire) + 3 || mind.blocked))) {
+      g.state = 'walk'; g.timer = 25; mind.shy = 1.5; setOff(fire, WOLF.fire + 14);
       if (g.needs) g.needs.aim = 'eat';
     }
   } else if (g.state === 'howl') {
@@ -150,8 +170,7 @@ export function updatePack(g: Group, dt: number, player: PlayerInfo, world: Wild
     if (g.timer <= 0) {
       if (dark && mind.bored <= 0 && near < WOLF.calmDist) { g.state = 'shadow'; g.timer = between(WOLF.company, rand); mind.moving = false; }
       else if (near < WOLF.alertDist * 1.15) {
-        const d = Math.max(0.1, away(lead, player));
-        g.state = 'walk'; g.timer = 30; g.tx = lead.x + ((lead.x - player.x) / d) * 34; g.tz = lead.z + ((lead.z - player.z) / d) * 34;
+        g.state = 'walk'; g.timer = 30; setOff(player, 34);
       } else { g.state = 'graze'; g.timer = 3; }
     }
   } else if (g.state === 'shadow') {
@@ -163,9 +182,8 @@ export function updatePack(g: Group, dt: number, player: PlayerInfo, world: Wild
     if (!prey || g.timer <= 0 || d < WOLF.spent) {
       if (g.state === 'hunt') g.hunger = Math.max(0, g.hunger - 0.35);
       // Spent: they let it go, and turn away.
-      const k = prey ? 26 / Math.max(0.1, away(lead, prey)) : 0;
       g.state = 'walk'; g.timer = 22; mind.leave = WOLF.leave;
-      g.tx = lead.x + (lead.x - (prey?.x ?? lead.x)) * k; g.tz = lead.z + (lead.z - (prey?.z ?? lead.z)) * k;
+      setOff(prey ?? player, 26);
     } else {
       g.tx = prey.x; g.tz = prey.z;
       if (g.state === 'stalk' && (d < WOLF.runFrom || Math.hypot(prey.vx, prey.vz) > 5)) { g.state = 'hunt'; g.timer = WOLF.chase; }
@@ -187,13 +205,17 @@ export function updatePack(g: Group, dt: number, player: PlayerInfo, world: Wild
 
   for (const a of m) if (a.call !== undefined && (g.state !== 'howl' || (a.call += dt) > (a.breath ?? 0))) a.call = undefined;
 
+  if (g.state !== 'howl') for (const a of m) a.t = Math.min(a.t, 6); // singing leaves long waits behind
+
   // --- How each of them moves ---
+  mind.blocked = false;
   if (g.state === 'graze' || g.state === 'walk' || g.state === 'drink' || g.state === 'rest') {
     // The first goes about like any animal with needs; they never stay long.
     const before = g.state;
     g.members = [lead];
     updateDeer(g, dt, player, world, rand, WALKS);
     g.members = m;
+    mind.blocked = g.state === 'walk' && lead.vx === 0 && lead.vz === 0;
     if (before === 'walk' && (g.state as string) === 'graze') g.timer = Math.min(g.timer, 3 + rand() * 5);
     if (g.state === 'walk') file(m, mind, dt, world);
     else if (g.state === 'drink' && lead.vx === 0) for (let i = 1; i < m.length; i++) {
@@ -239,6 +261,7 @@ export function updatePack(g: Group, dt: number, player: PlayerInfo, world: Wild
       a.head = 0; a.spot = undefined;
       if (goTo(a, g.tx + Math.cos(on) * wide, g.tz - Math.sin(on) * wide, (quick ? WOLF.run : WOLF.trot * 1.5) * (0.92 + 0.12 * a.seed), dt, world)) return;
       // Water ahead: along the bank.
+      if (a === lead) mind.blocked = true;
       a.yaw += (i % 2 ? 1 : -1) * 2.4 * dt;
       if (g.state === 'hunt' && a === lead) { g.state = 'graze'; g.timer = 6; mind.leave = WOLF.leave; }
     });

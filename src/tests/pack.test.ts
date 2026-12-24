@@ -89,6 +89,45 @@ describe('a pack of wolves', () => {
     }
   });
 
+  it('goes on running from someone who runs after it, round water too', () => {
+    for (let seed = 1; seed <= 12; seed++) for (const shore of [Infinity, 45]) {
+      const player = { x: 15, y: 10, z: 0, speed: 6 };
+      let nearest = Infinity, still = 0;
+      live(seed, 70, makeWorld({ waterAt: (x) => (x < -shore ? 4.5 : null) }), player, (g, t) => {
+        const [lead] = g.members, d = Math.max(0.1, apart(lead, player));
+        player.x += ((lead.x - player.x) / d) * 6 * DT; player.z += ((lead.z - player.z) / d) * 6 * DT;
+        if (t < 2) return;
+        nearest = Math.min(nearest, ...g.members.map((a) => apart(a, player)));
+        if (d < 15 && Math.hypot(lead.vx, lead.vz) < 0.5) still += DT;
+      });
+      expect(nearest, `seed ${seed} shore ${shore}`).toBeGreaterThan(shore === Infinity ? 9 : 4);
+      expect(still, `seed ${seed} shore ${shore}`).toBeLessThan(1.5);
+    }
+  });
+
+  it('gets away from a fire by the water', () => {
+    for (let seed = 1; seed <= 10; seed++) {
+      const at = { x: 20, z: 0 };
+      const g = live(seed, 60, makeWorld({ waterAt: (x) => (x < -2 ? 4.5 : null), fire: (x, z, reach) => (apart({ x, z }, at) < reach ? at : null) }), far, () => {});
+      expect(apart(g.members[0], at), `seed ${seed}`).toBeGreaterThan(WOLF.fire - 3);
+    }
+  });
+
+  it('at a stop nobody turns back far, and after singing they stir again', () => {
+    for (let seed = 1; seed <= 10; seed++) {
+      let back = 0, frozen = 0;
+      const idle = [0, 0, 0, 0];
+      live(seed, 400, makeWorld({ conditions: { daylight: 0, rain: 0 } }), far, (g) => g.members.forEach((a, i) => {
+        if (g.state !== 'graze') { idle[i] = 0; return; }
+        back = Math.max(back, apart(a, g.members[0]));
+        idle[i] = a.t > 9 ? idle[i] + DT : 0;
+        frozen = Math.max(frozen, idle[i]);
+      }));
+      expect(back, `seed ${seed}`).toBeLessThan(16);
+      expect(frozen, `seed ${seed}`).toBeLessThan(1);
+    }
+  });
+
   it('keeps out of the light of a fire', () => {
     for (let seed = 1; seed <= 12; seed++) {
       const at = { x: 36, z: 0 }, player = { x: 38, y: 10, z: 0, speed: 0 };

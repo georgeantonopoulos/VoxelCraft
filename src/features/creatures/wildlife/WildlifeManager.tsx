@@ -146,8 +146,8 @@ const findCover: NonNullable<WildlifeWorld['cover']> = (x, z, reach) => {
 const foodAt: NonNullable<WildlifeWorld['food']> = (kind, x, z) => {
   if (kind === 'boar') return findCover(x, z, 7) ? 1 : 0.35;
   const o = groundAtlas.at(x, z), land = BiomeManager.getBiomeAt(x, z);
-  if (land === 'SNOW' || land === 'ICE_SPIKES') return 0.45; // lichen, and mice, under the snow
-  return o < 0 ? 0.5 : 0.2 + 0.8 * groundAtlas.data[o + 1] * (1 - swardWear.at(x, z).eaten);
+  const grass = o < 0 ? 0.5 : 0.2 + 0.8 * groundAtlas.data[o + 1] * (1 - swardWear.at(x, z).eaten);
+  return land === 'SNOW' || land === 'ICE_SPIKES' ? Math.max(0.45, grass) : grass; // lichen, and mice, under the snow
 };
 
 /** How wide a mouth reaches (m), and how much of the grass there it takes in a second. */
@@ -173,12 +173,18 @@ const fireNear: NonNullable<WildlifeWorld['fire']> = (x, z, reach) => {
   return best;
 };
 
+/** Answers still on their way. */
+const answers = new Set<ReturnType<typeof setTimeout>>();
+
 /** A howl is heard from where the wolf stands; an answer from far away, a while later. */
 const heard: NonNullable<WildlifeWorld['voice']> = (what, from, seconds) => {
   const howl = (x: number, y: number, z: number, seed: number, lasts: number) => window.dispatchEvent(new CustomEvent('vc-audio-howl', { detail: { x, y, z, seed, seconds: lasts, away: Math.hypot(x - playerState.x, z - playerState.z) } }));
   if (what === 'howl') { howl(from.x, from.y, from.z, from.seed, seconds); return; }
   const way = Math.random() * Math.PI * 2, far = 190 + Math.random() * 60;
-  for (let i = 0; i < 3; i++) setTimeout(() => howl(playerState.x + Math.sin(way) * far, playerState.y + 10, playerState.z + Math.cos(way) * far, Math.random(), 3.6 + Math.random() * 1.8), 5000 + i * 1500 + Math.random() * 900);
+  for (let i = 0; i < 3; i++) {
+    const one = setTimeout(() => { answers.delete(one); howl(playerState.x + Math.sin(way) * far, playerState.y + 10, playerState.z + Math.cos(way) * far, Math.random(), 3.6 + Math.random() * 1.8); }, 5000 + i * 1500 + Math.random() * 900);
+    answers.add(one);
+  }
 };
 
 /** Up to n places on the boughs of the nearest tree that has any, not all in one spot. */
@@ -308,6 +314,7 @@ export const WildlifeManager: React.FC<{ enabled: boolean }> = ({ enabled }) => 
 
   useEffect(() => () => {
     world.clear();
+    answers.forEach(clearTimeout); answers.clear();
   }, [world]);
 
   // Debug: window.__wildlife.summary() / .groups for locating creatures.
@@ -388,7 +395,8 @@ export const WildlifeManager: React.FC<{ enabled: boolean }> = ({ enabled }) => 
         if (members(kind) + n > k.most) continue;
         const g: Group = { kind, state: k.begins, timer: 2 + rand() * 6, tx: x, ty: world.groundAt(x, z) + 15, tz: z, members: [] };
         for (let i = 0; i < n; i++) {
-          const mx = x + (rand() - 0.5) * k.spread, mz = z + (rand() - 0.5) * k.spread;
+          let mx = x + (rand() - 0.5) * k.spread, mz = z + (rand() - 0.5) * k.spread;
+          if (k.begins === 'graze' && world.waterAt(mx, mz) !== null) { mx = x + (rand() - 0.5) * 0.8; mz = z + (rand() - 0.5) * 0.8; } // not in the shallows
           const a = makeAgent(mx, k.height(world.groundAt(mx, mz), rand), mz, groups.current.length, rand);
           a.species = k.body(i, rand);
           g.members.push(a);

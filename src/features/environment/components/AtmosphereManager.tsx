@@ -9,6 +9,7 @@ import { useEnvironmentStore } from '@state/EnvironmentStore';
 import { calculateOrbitAngle, getOrbitOffset } from '@core/graphics/celestial';
 import { frameProfiler } from '@core/utils/FrameProfiler';
 import { sharedUniforms } from '@core/graphics/SharedUniforms';
+import { landColour } from '@features/environment/logic/landColour';
 import { canopyAt } from '@features/environment/logic/canopy';
 import { airBlock } from '@core/render/airBlock';
 import { SUN_ILLUMINANCE, skyRadiance, sunTransmittance } from '@core/render/atmosphereModel';
@@ -163,6 +164,7 @@ export const AtmosphereManager: React.FC<AtmosphereProps> = ({ sunDirection, sun
     right: new THREE.Vector3(), up: new THREE.Vector3(), a: new THREE.Color(), b: new THREE.Color(),
     sunColor: new THREE.Color(), moonColor: new THREE.Color(), lastSun: new THREE.Vector3(0, -2, 0),
     lastSky: -Infinity, lastEnv: -Infinity, lastCanopy: -Infinity, canopy: 0, lastCover: -1, frame: 0, started: false,
+    land: [0, 0, 0], landNow: [0, 0, 0], landAt: [NaN, NaN],
     keyDir: new THREE.Vector3(0, 1, 0), snapped: new THREE.Vector3(0, -2, 0),
   }), []);
 
@@ -243,10 +245,15 @@ export const AtmosphereManager: React.FC<AtmosphereProps> = ({ sunDirection, sun
 
       const sunUp = Math.max(w.keyDir.y, 0) * (1 - overcast * 0.9);
       const skyIrr = state.ambientTop;
+      // The land throws light back in its own colour: under snow and sand, whatever stands there is lit from below.
+      const { x, z } = camera.position, moved = Math.hypot(x - w.landAt[0], z - w.landAt[1]);
+      if (!(moved < 5)) { w.landAt = [x, z]; w.landNow = landColour(x, z); }
+      const k = moved < 60 && w.started ? 0.25 : 1;
+      w.land.forEach((v, i) => { w.land[i] = v + (w.landNow[i] - v) * k; });
       state.ground.setRGB(
-        0.13 * (state.keyColor.r * sunUp / Math.PI + skyIrr.r * 1.2),
-        0.125 * (state.keyColor.g * sunUp / Math.PI + skyIrr.g * 1.2),
-        0.07 * (state.keyColor.b * sunUp / Math.PI + skyIrr.b * 1.2),
+        w.land[0] * (state.keyColor.r * sunUp / Math.PI + skyIrr.r * 1.2),
+        w.land[1] * (state.keyColor.g * sunUp / Math.PI + skyIrr.g * 1.2),
+        w.land[2] * (state.keyColor.b * sunUp / Math.PI + skyIrr.b * 1.2),
       );
       state.ambientLow.copy(state.ground).lerp(side, 0.35);
       sharedUniforms.uSkyTop.value.copy(state.ambientTop);

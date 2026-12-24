@@ -74,7 +74,7 @@ export const ANIMAL_PAGES = {
     ],
   },
   wolf: {
-    name: 'Wolf', near: 60, notIn: ['SKY_ISLANDS', 'LUSH'], hint: 'Listen at dusk in cold country.',
+    name: 'Wolf', near: 60, notIn: ['SKY_ISLANDS'], hint: 'Listen at dusk in cold country.',
     about: 'Never alone. It has seen you long before you see it.',
     deeds: [
       { id: 'file', seen: 'Walks in single file, each in the steps of the one before.', hint: 'See how they travel.', when: (s) => s.state === 'walk' && Math.hypot(s.agent.vx, s.agent.vz) > 0.8 },
