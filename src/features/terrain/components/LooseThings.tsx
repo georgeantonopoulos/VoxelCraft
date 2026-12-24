@@ -1,20 +1,23 @@
 import React, { useEffect, useMemo } from 'react';
 import * as THREE from 'three';
+import { useFrame } from '@react-three/fiber';
 import { useBeforePhysicsStep, useRapier } from '@react-three/rapier';
 import { CHUNK_SIZE_XZ, WATER_LEVEL } from '@/constants';
-import { chunkDataManager } from '@core/terrain/ChunkDataManager';
-import { standsSolid } from '@core/physics/staticBodies';
+import { standsSolid, stillBuilding } from '@core/physics/staticBodies';
 import { playerState } from '@core/player/PlayerState';
 import { addWaterRipple } from '@core/graphics/waterRipples';
 import { emitImpact } from '@features/interaction/components/ImpactFX';
 import type { Water } from '../logic/buoyancy';
-import { LooseBodies, type Surroundings } from '../logic/looseBodies';
+import { landOf, LooseBodies, type Surroundings } from '../logic/looseBodies';
 import { terrainRuntime } from '../logic/TerrainRuntime';
+import { TerrainService } from '../logic/terrainService';
+import { useLogStore } from '@state/LogStore';
 import { RiverCurrent } from '../logic/waterFlow';
 
 /** Water further than this from the player stands still (m): what floats there keeps its place until they are back. */
 const REACH = 70;
 
+const gone = new Set<string>();
 const away = (x: number, z: number): number => Math.hypot(x - playerState.x, z - playerState.z);
 const keyAt = (x: number, z: number): string => `${Math.floor(x / CHUNK_SIZE_XZ)},${Math.floor(z / CHUNK_SIZE_XZ)}`;
 
@@ -22,9 +25,10 @@ const surroundings = (river: RiverCurrent): Surroundings => {
   const spot: Water = { surface: null, vx: 0, vz: 0 };
   return {
     solid: (x, z) => standsSolid(keyAt(x, z)),
-    known: (x, z) => !!chunkDataManager.getChunk(keyAt(x, z)),
-    // Over and under the grid there is only air.
-    density: (x, y, z) => terrainRuntime.densityAtWorld(x, y, z) ?? 0,
+    ...landOf(terrainRuntime, (x, z) => TerrainService.getHeightAt(x, z)),
+    building: stillBuilding,
+    // Items look after themselves (PhysicsItem); a log over the edge of an island is gone.
+    lost: (body) => { const u = body.userData as { type?: string; id?: string }; if (u.type === 'log' && u.id) gone.add(u.id); },
     waterLevel: WATER_LEVEL,
     near: (x, z) => away(x, z) < REACH,
     water: (x, z) => {
@@ -59,5 +63,7 @@ export const LooseThings: React.FC = () => {
   }, []);
   useEffect(() => () => { loose.clear(); river.clear(); }, [world, loose, river]);
   useBeforePhysicsStep((w) => loose.step(w, around));
+  // Taken away between frames, never while the bodies are being gone through.
+  useFrame(() => { if (gone.size) { useLogStore.getState().removeLogs([...gone]); gone.clear(); } });
   return null;
 };

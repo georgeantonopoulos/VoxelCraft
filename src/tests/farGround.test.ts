@@ -2,7 +2,9 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { ISO_LEVEL } from '@/constants';
 import type { Density } from '@features/terrain/logic/farGround';
-import { LooseBodies, type Surroundings } from '@features/terrain/logic/looseBodies';
+import { landOf, LooseBodies, type Surroundings } from '@features/terrain/logic/looseBodies';
+import { TerrainRuntime } from '@features/terrain/logic/TerrainRuntime';
+import { CHUNK_SIZE_XZ, MESH_Y_OFFSET, PAD, TOTAL_SIZE_XZ, TOTAL_SIZE_Y } from '@/constants';
 
 /** A world of loose things: the land (height, or null: nothing there), where it is solid, known and near can all change while it runs. */
 class Scene {
@@ -12,7 +14,9 @@ class Scene {
   private slab: RAPIER.RigidBody | null = null;
   constructor(private readonly land: Density) {}
 
-  private around: Surroundings = {
+  building = false;
+  readonly around: Surroundings = {
+    building: () => this.building,
     solid: () => this.at.solid, known: () => this.at.known, near: () => this.at.near,
     density: (x, y, z) => this.land(x, y, z),
     water: () => ({ surface: this.at.water, vx: 0, vz: 0 }), waterLevel: 4.5,
@@ -134,6 +138,49 @@ describe('land beyond the solid ground', () => {
     s.run(4);
     expect(b.translation().y).toBeCloseTo(afloat, 0);
     expect(b.isSleeping()).toBe(false);
+  });
+
+  it('is not lost when its land is unloaded under it, afloat or flying', () => {
+    // The real store of the land: a chunk with its bed at -5, taken away and brought back as the game does.
+    const runtime = new TerrainRuntime(), density = new Float32Array(TOTAL_SIZE_XZ * TOTAL_SIZE_Y * TOTAL_SIZE_XZ), material = new Uint8Array(density.length);
+    for (let z = 0; z < TOTAL_SIZE_XZ; z++) for (let y = 0; y < TOTAL_SIZE_Y; y++) for (let x = 0; x < TOTAL_SIZE_XZ; x++) {
+      density[x + y * TOTAL_SIZE_XZ + z * TOTAL_SIZE_XZ * TOTAL_SIZE_Y] = ISO_LEVEL + (-5 - (y - PAD + MESH_Y_OFFSET)) * 0.4;
+    }
+    const s = new Scene(flat), land = landOf(runtime, () => -5), half = CHUNK_SIZE_XZ / 2;
+    s.around.known = land.known; s.around.density = land.density;
+    s.around.water = (x, z) => ({ surface: runtime.knows(x, z) ? 4.5 : null, vx: 0, vz: 0 });
+    const load = (there: boolean) => { if (there) runtime.registerChunk('0,0', 0, 0, density, material); else runtime.unregisterChunk('0,0'); };
+    load(true);
+    const log_ = s.add('log', log(), 4.5, 0, Math.PI / 2), flying = s.add('stone', stone(), 40, 3);
+    log_.setTranslation({ x: half, y: 4.5, z: half }, true); flying.setTranslation({ x: half, y: 40, z: half }, true);
+    s.run(0.5);
+    s.at.near = false; load(false); s.run(12);
+    expect(log_.translation().y).toBeGreaterThan(4);
+    expect(flying.translation().y).toBeGreaterThan(20);
+    s.at.near = true; load(true); s.run(12);
+    expect(log_.translation().y).toBeGreaterThan(4);
+    expect(flying.translation().y).toBeCloseTo(-4.8, 0);
+  });
+
+  it('a stick thrown up under a roof does not come out on top of it', () => {
+    // A cave from 0 to 3, five metres of rock over it.
+    const cave: Density = (_x, y) => ISO_LEVEL + Math.max(-1, Math.min(1, (y < 1.5 ? -y : y < 6 ? y - 3 : 8 - y) * 0.4));
+    const s = new Scene(cave), b = s.add('stick', stick(), 1.5, 3, 0.2);
+    b.setLinvel({ x: 3, y: 9, z: 0 }, true);
+    let highest = 0;
+    for (let i = 0; i < 100; i++) { s.run(0.05); highest = Math.max(highest, b.translation().y); }
+    expect(highest).toBeLessThan(4);
+    expect(b.translation().y).toBeLessThan(0.6);
+  });
+
+  it('what lay on a boulder waits for the boulder too', () => {
+    const s = new Scene(flat).ground(true), b = s.add('log', log(), 2, 0, Math.PI / 2);
+    s.building = true;
+    s.run(2);
+    expect(b.translation().y).toBeCloseTo(2, 2);
+    s.building = false;
+    s.run(3);
+    expect(b.translation().y).toBeLessThan(0.4);
   });
 
   it('a log saved on the river bed comes up again', () => {

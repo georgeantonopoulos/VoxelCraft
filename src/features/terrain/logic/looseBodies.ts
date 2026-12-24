@@ -1,6 +1,8 @@
 import type { RigidBody, World } from '@dimforge/rapier3d-compat';
 import { AGAINST_WATER, cutUp, floatStep, type Piece, type Water } from './buoyancy';
 import { farGroundStep, type Density, type Touch } from './farGround';
+import type { TerrainRuntime } from './TerrainRuntime';
+import { ISO_LEVEL } from '@/constants';
 
 /** What the loose things need to know of the world. */
 export interface Surroundings {
@@ -9,13 +11,27 @@ export interface Surroundings {
   /** The land there is loaded, so its densities can be asked for. */
   known: (x: number, z: number) => boolean;
   density: Density;
+  /** Trees and boulders are still being made solid: what lay on one must not be let go before it is there. */
+  building?: () => boolean;
   water: (x: number, z: number) => Water;
   waterLevel: number;
   /** Near enough to the player for water to move things. */
   near: (x: number, z: number) => boolean;
   splash?: (at: { x: number; y: number; z: number }, fall: number, reach: number) => void;
   ripple?: (x: number, z: number) => void;
+  /** It fell out of the world. */
+  lost?: (body: RigidBody) => void;
 }
+
+/** What the loaded land says. `known` and `density` must come from the same place: asked of two, a log was called known and stood over nothing. */
+export const landOf = (runtime: Pick<TerrainRuntime, 'knows' | 'densityAtWorld'>, heightAt: (x: number, z: number) => number): Pick<Surroundings, 'known' | 'density'> => ({
+  known: (x, z) => runtime.knows(x, z),
+  // Over and under the grid there is only air; past the edge of what is loaded, the land as it will be made.
+  density: (x, y, z) => runtime.densityAtWorld(x, y, z) ?? (runtime.knows(x, z) ? 0 : ISO_LEVEL + Math.max(-1, Math.min(1, (heightAt(x, z) - y) * 0.4))),
+});
+
+/** Nothing is under this (m). */
+const BELOW_ALL = -60;
 
 /**
  * Why a thing is held where it is:
@@ -32,6 +48,8 @@ interface Loose {
   /** How long it has hardly moved (s). */
   still: number;
   rested: boolean;
+  /** Not yet let go since it was first seen. */
+  fresh: boolean;
   hold: Hold | null;
   pose: { t: { x: number; y: number; z: number }; q: { x: number; y: number; z: number; w: number } } | null;
 }
@@ -44,7 +62,7 @@ const measure = (body: RigidBody): Loose | null => {
   if (!pieces.length) return null;
   const length = (h: number[]) => Math.hypot(...h);
   return {
-    body, pieces, under: 0, stir: 0, still: 0, rested: false, hold: null, pose: null,
+    body, pieces, under: 0, stir: 0, still: 0, rested: false, fresh: true, hold: null, pose: null,
     touches: pieces.map((p) => ({ x: p.x, y: p.y, z: p.z, share: p.share, size: Math.min(...p.half.map(length)) })),
     reach: Math.max(...pieces.map((p) => Math.hypot(p.x, p.y, p.z) + length(p.half[0]) + length(p.half[1]) + length(p.half[2]))),
   };
@@ -87,6 +105,8 @@ export class LooseBodies {
       if (!body.isSleeping()) { body.setTranslation(a.pose.t, false); body.setRotation(a.pose.q, false); lay(body); }
       return;
     }
+    a.fresh = false;
+    if (t.y < BELOW_ALL) { around.lost?.(body); return; }
     if (a.hold) { a.hold = a.pose = null; a.still = 0; body.wakeUp(); }
 
     const asleep = body.isSleeping();
@@ -109,7 +129,7 @@ export class LooseBodies {
   }
 
   private why(a: Loose, against: number, t: { x: number; y: number; z: number }, solid: boolean, low: boolean, around: Surroundings): Hold | null {
-    if (solid) return null;
+    if (solid) return a.rested && (a.fresh || a.hold === 'rests') && around.building?.() ? 'rests' : null;
     if (!around.known(t.x, t.z)) return 'waits';
     const wet = low && around.water(t.x, t.z).surface !== null;
     if (wet && !around.near(t.x, t.z)) return 'far';

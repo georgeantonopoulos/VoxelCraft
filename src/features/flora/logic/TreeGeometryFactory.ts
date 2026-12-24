@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { packAttributes } from '@core/render/packAttributes';
 import { TreeType } from '@features/terrain/logic/VegetationConfig';
+import { CrownMap } from './foliage';
 import { growTree, type YoungStage } from '@features/flora/trees/treeGrowth';
 
 /** Cached tree template geometries (one per type, variant and LOD), shared by all instances. */
@@ -40,6 +41,18 @@ export class TreeGeometryFactory {
     /** Places to sit in a tree that has been drawn (both levels of detail grow the same boughs). */
     static perches(type: TreeType, variant: number): Float32Array | undefined {
         return Object.values(this.cache[type]?.[variant] ?? {})[0]?.perches;
+    }
+
+    private static crowns = new Map<string, CrownMap>();
+    /** Where the leaves hang in a tree that has been drawn (null: not drawn yet). */
+    static crown(type: TreeType, variant: number): CrownMap | null {
+        const key = `${type}:${variant}`;
+        let made = this.crowns.get(key);
+        if (made) return made;
+        const cards = Object.values(this.cache[type]?.[variant] ?? {})[0]?.leaves.getAttribute('position');
+        if (!cards) return null;
+        this.crowns.set(key, made = new CrownMap(cards));
+        return made;
     }
 
     private static ensureLeafRandAttribute(leaves: THREE.BufferGeometry, type: TreeType, variant: number) {

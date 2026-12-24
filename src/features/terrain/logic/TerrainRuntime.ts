@@ -57,6 +57,9 @@ export class TerrainRuntime {
     this.chunks.clear();
   }
 
+  /** Whether the land at a place is loaded *here*. (ChunkDataManager keeps unloaded chunks for a while: it says yes too long.) */
+  knows(wx: number, wz: number): boolean { return this.getChunkAtWorld(wx, wz) !== null; }
+
   private getChunkAtWorld(wx: number, wz: number): RuntimeChunkData | null {
     const cx = Math.floor(wx / CHUNK_SIZE_XZ);
     const cz = Math.floor(wz / CHUNK_SIZE_XZ);

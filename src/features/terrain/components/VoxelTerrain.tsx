@@ -14,6 +14,7 @@ import { ChunkTreeCards } from './ChunkTreeCards';
 import { GrassField } from './GrassField';
 import { FlowerField } from '@features/flora/flowers/FlowerField';
 import { SwardWearDirector } from './SwardWearDirector';
+import { BrushDirector } from '@features/flora/components/BrushDirector';
 import { LooseThings } from './LooseThings';
 import { YoungTreeField } from './YoungTreeField';
 import { woodShade } from '../logic/woodShade';
@@ -1612,6 +1613,7 @@ export const VoxelTerrain: React.FC<VoxelTerrainProps> = React.memo(({
       <GrassField />
       <FlowerField seed={seed} worldType={worldType} />
       <SwardWearDirector key={`${seed}:${worldType}`} />
+      <BrushDirector />
       <LooseThings key={`${seed}:${worldType}:water`} />
       <YoungTreeField seed={seed} worldType={worldType} showChunk={showChunk} />
       {worldType !== WorldType.SKY_ISLANDS && <FarLand seed={seed} worldType={worldType as WorldType} />}

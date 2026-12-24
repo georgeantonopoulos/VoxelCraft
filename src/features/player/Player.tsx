@@ -10,6 +10,7 @@ import { strideMultiplier } from '@features/grove/questLine';
 import { climbOut } from './climbOut';
 import { Eye, Walker, type Mover } from './walker';
 import { hand } from '@features/interaction/logic/pickup';
+import { amongLeaves, paceThroughLeaves } from '@features/flora/logic/foliage';
 import { underLoad } from '@features/interaction/logic/heldLoad';
 import { terrainRuntime } from '@features/terrain/logic/TerrainRuntime';
 import { addWaterRipple } from '@core/graphics/waterRipples';
@@ -416,7 +417,7 @@ export const Player = ({ position = [16, 32, 16], yaw = null }: { position?: [nu
     // Carrying slows the walk, more for a heavier load (a full load: 0.65).
     const logStore = useLogStore.getState();
     const heft = logStore.carried.length && !isFlying ? Math.min(1, logStore.carryLoad() / CARRY_CAPACITY) : 0;
-    const carryMul = underLoad.pace(heft);
+    const carryMul = underLoad.pace(heft) * paceThroughLeaves(amongLeaves.thick);
     const pace = shift && !isCrouching.current && move.z < 0 ? PLAYER_RUN_SPEED : PLAYER_SPEED;
     const baseSpeed = isFlying ? FLY_SPEED : (inWater ? SWIM_SPEED : pace * crouchMul * strideMul * carryMul);
     const drag = (inWater && !isFlying) ? (1.0 - 0.35 * submersion) : 1.0;

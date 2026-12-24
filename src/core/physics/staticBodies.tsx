@@ -32,6 +32,8 @@ const count = (bodies: RigidBody[], by: number) => bodies.forEach((b) => {
   const n = (complete.get(key.key) ?? 0) + by;
   if (n > 0) complete.set(key.key, n); else complete.delete(key.key);
 });
+/** Whether solid things are still waiting for their turn. */
+export const stillBuilding = (): boolean => jobs.length > 0;
 /** Whether the ground of a chunk is solid to the physics right now. */
 export const standsSolid = (key: string): boolean => complete.has(key);
 

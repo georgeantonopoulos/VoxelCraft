@@ -61,6 +61,9 @@ export const sharedUniforms = {
     // Last tree struck (TreeLayer shudders the tree whose base is here).
     uTreeHitPos: { value: new THREE.Vector3(0, -9999, 0) },
     uTreeHitTime: { value: -100 },
+    // The player's body among the leaves (BrushDirector): its middle, and w how much it stirs them; and a frame ago.
+    uBrush: { value: new THREE.Vector4(0, -9999, 0, 0) },
+    uBrushLast: { value: new THREE.Vector4(0, -9999, 0, 0) },
     uPlayerGlow: { value: 0.0 },
     uPlayerGlowColor: { value: new THREE.Color('#d8e6cf') },
 };

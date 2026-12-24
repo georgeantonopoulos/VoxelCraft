@@ -11,6 +11,8 @@ export interface Touch { x: number; y: number; z: number; size: number; share: n
 const DRAG = 1.6;
 /** How much of a hard landing comes back up. */
 const BOUNCE = 0.18;
+/** Deeper than this it did not fall in from above: it met a wall or a roof (m). */
+const IN_ROCK = 1;
 /** Grip, as a share of the push. */
 const GRIP = 0.8;
 
@@ -22,13 +24,17 @@ const contact = (x: number, y: number, z: number, size: number, density: Density
   if (foot <= ISO_LEVEL) return null;
   // Up to where the land ends (a fast thing is some way in already).
   let top = y - size, below = foot;
-  for (let i = 0; i < 48; i++) {
+  let open = false;
+  for (let i = 0; i < 4 * IN_ROCK; i++) {
     const above = density(x, top + 0.25, z);
-    if (above <= ISO_LEVEL) { top += 0.25 * (below - ISO_LEVEL) / Math.max(1e-4, below - above); break; }
+    if (above <= ISO_LEVEL) { top += 0.25 * (below - ISO_LEVEL) / Math.max(1e-4, below - above); open = true; break; }
     top += 0.25; below = above;
   }
+  if (!open) top = y;
   let nx = density(x - 0.6, top, z) - density(x + 0.6, top, z), ny = density(x, top - 0.6, z) - density(x, top + 0.6, z), nz = density(x, top, z - 0.6) - density(x, top, z + 0.6);
   const n = Math.hypot(nx, ny, nz);
+  // In rock: no lifting out of it, only no further in.
+  if (!open) return n > 1e-5 ? { x, y, z, nx: nx / n, ny: ny / n, nz: nz / n, into: 0, depth: 0 } : { x, y, z, nx: 0, ny: 1, nz: 0, into: 0, depth: 0 };
   if (n > 1e-5 && ny > 0) { nx /= n; ny /= n; nz /= n; } else { nx = nz = 0; ny = 1; }
   return { x, y: top, z, nx, ny, nz, into: 0, depth: top - (y - size) };
 };

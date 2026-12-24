@@ -22,6 +22,8 @@ const TREE_MOTION_GLSL = /* glsl */ `
   uniform float uTimeLast;
   uniform vec3 uTreeHitPos;
   uniform float uTreeHitTime;
+  uniform vec4 uBrush;
+  uniform vec4 uBrushLast;
   #ifdef USE_INSTANCING
     vec3 treeOrigin() { return instanceMatrix[3].xyz; }
     // The wind has a standing tree; one that lies on the ground is still.
@@ -42,6 +44,28 @@ const TREE_MOTION_GLSL = /* glsl */ `
       return 0.0;
     #endif
   }
+  // A body goes through: leaves and twigs part round it, and shiver as it passes. Trunk and limbs stay.
+  vec3 brushed(vec3 p, float give, vec4 body, float time) {
+    if (give < 0.05) return p;
+    #ifdef USE_INSTANCING
+      mat4 world = modelMatrix * instanceMatrix;
+    #else
+      mat4 world = modelMatrix;
+    #endif
+    vec3 at = (world * vec4(p, 1.0)).xyz;
+    vec3 away = at - vec3(body.x, clamp(at.y, body.y - 0.7, body.y + 0.6), body.z);
+    float d2 = dot(away, away);
+    if (d2 > 9.0) return p;
+    float d = sqrt(d2);
+    // Pushed out to the skin of the body, more than up or down; what is a metre off hardly knows.
+    vec3 move = away / max(d, 0.08) * vec3(1.0, 0.6, 1.0) * 0.52 * (1.0 - smoothstep(0.15, 1.25, d));
+    float near = 1.0 - smoothstep(0.6, 3.0, d);
+    move += vec3(sin(time * 15.0 + at.x * 5.0 + at.y * 3.0), 0.7 * sin(time * 17.0 + at.z * 4.0), cos(time * 13.0 + at.z * 5.0 - at.y * 4.0)) * 0.045 * near * near * body.w;
+    move *= give;
+    // Back into the tree: it is only turned and evenly scaled.
+    vec3 ax = world[0].xyz, ay = world[1].xyz, az = world[2].xyz;
+    return p + vec3(dot(move, ax), dot(move, ay), dot(move, az)) / max(dot(ax, ax), 1e-6);
+  }
   // The whole crown leans with the gusts, boughs nod, leaves flutter.
   vec3 treeSway(vec3 p, float limb, float leaf, float time) {
     float s = treeSeed() * 6.2831;
@@ -51,7 +75,8 @@ const TREE_MOTION_GLSL = /* glsl */ `
     d += vec3(0.7, 0.35, 0.5) * bough * gust * 0.055 * limb;
     d += vec3(sin(time * 5.1 + p.x * 9.0 + s), cos(time * 4.3 + p.z * 9.0), sin(time * 4.7 + p.y * 8.0)) * leaf * gust * 0.014;
     float shudder = treeHitShake(clamp(p.y / 6.0, 0.0, 1.5), time);
-    return p + d * treeStands() + vec3(0.07, 0.0, 0.045) * shudder * (1.0 + leaf);
+    vec3 swayed = p + d * treeStands() + vec3(0.07, 0.0, 0.045) * shudder * (1.0 + leaf);
+    return brushed(swayed, limb, time == uTimeLast ? uBrushLast : uBrush, time);
   }
   // Where that was a frame ago, in the object: without it a crown smears in the wind.
   vec3 treeSwayLast(vec3 p, float limb, float leaf) {
@@ -276,6 +301,8 @@ const motionUniforms = (): Uniforms => ({
   uTimeLast: sharedUniforms.uTimeLast,
   uTreeHitPos: sharedUniforms.uTreeHitPos,
   uTreeHitTime: sharedUniforms.uTreeHitTime,
+  uBrush: sharedUniforms.uBrush,
+  uBrushLast: sharedUniforms.uBrushLast,
 });
 
 interface WoodOptions { moss?: number; around?: number; fade?: number; lumina?: LuminaUniforms }
