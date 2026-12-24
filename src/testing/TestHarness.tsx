@@ -14,6 +14,7 @@ import { chunkDataManager } from '@core/terrain/ChunkDataManager';
 import { TerrainService } from '@features/terrain/logic/terrainService';
 import { orbitOffsetForHour, type HudMode } from './testConfig';
 import { initialView, testErrors, testFlags, type ResolvedTest } from './testMode';
+import { useCommandStore } from '@/state/CommandStore';
 import { SCENARIOS, openViewYaw, type SpawnSpot } from './scenarios';
 
 /**
@@ -33,6 +34,8 @@ export interface VcTestApi {
   player: () => { x: number; y: number; z: number };
   camera: () => { yaw: number; pitch: number; yawDeg: number; pitchDeg: number };
   teleport: (x: number, y: number, z: number) => void;
+  /** Fly or walk (what the /fly command switches). */
+  fly: (on: boolean) => void;
   /** Teleport to the surface at (x, z), waiting for its chunk to load. */
   goto: (x: number, z: number) => Promise<boolean>;
   /** Wait until the player stands still on ground. */
@@ -363,6 +366,7 @@ export const TestHarness: React.FC<HarnessProps> = ({ test, spawn, gameStarted, 
         return { yaw: e.y, pitch: e.x, yawDeg: THREE.MathUtils.radToDeg(e.y), pitchDeg: THREE.MathUtils.radToDeg(e.x) };
       },
       teleport: (x, y, z) => dbg()?.teleport(x, y, z),
+      fly: (on) => useCommandStore.setState({ flying: on }),
       goto: async (x, z) => {
         const loaded = await waitFor(() => {
           const top = TerrainService.getHeightAt(x, z);

@@ -56,9 +56,8 @@ The application will be available at `http://localhost:3000` (or the next availa
 - **WASD** or **Arrow Keys**: Move forward/backward/left/right
 - **Mouse**: Look around (click to lock pointer)
 - **Space**: Jump (when grounded)
-- **Double-tap Space**: Toggle flying mode
-  - In flying mode: **Space** to fly up, **Shift** to fly down, hover when neither is pressed
-  - Double-tap Space again to exit flying mode
+- **/** then `fly`: Toggle flying (a command, not part of normal play)
+  - While flying: **Space** to fly up, **Shift** to fly down, hover when neither is pressed
 
 ### Interaction
 - **Left Click**: Dig/remove terrain

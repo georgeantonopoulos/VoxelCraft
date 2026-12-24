@@ -119,6 +119,8 @@ export function cutsFor(piece: LogData): Cut[] {
       return [{ id: 'cut', title: 'Cut shorter', blurb: 'Sawn across into equal lengths.', needs: { saw: true }, lengths: lengthChoices(L).filter((c) => c.id !== '1') }];
     case 'door':
       return [{ id: 'apart', title: 'Take apart', blurb: 'Knock out the pins: three planks and the hinges back.', needs: {} }];
+    case 'bench': // never lies on another bench
+      return [];
   }
 }
 

@@ -1,3 +1,5 @@
+import { benchInSight } from '@features/building/logic/workbench';
+import { findBenches } from '@features/building/logic/benches';
 import { useEffect } from 'react';
 import type { Dispatch, MutableRefObject, SetStateAction } from 'react';
 import * as THREE from 'three';
@@ -84,7 +86,9 @@ export function useItemPickup({
       const logHit = world.castRay(new rapier.Ray(origin, dir), maxDist, true, undefined, undefined, undefined, undefined,
         (c: { parent: () => { userData?: unknown } | null }) => (c.parent()?.userData as { type?: string } | undefined)?.type === 'log');
       const hitId = (logHit?.collider.parent()?.userData as { id?: string } | undefined)?.id;
-      const hitLog = hitId ? logs.logs[hitId] : undefined;
+      // Between the legs of a bench is still the bench, unless a piece lies there.
+      const sight = benchInSight(Object.values(logs.logs), origin, dir, maxDist);
+      const hitLog = sight && !(logHit && logHit.timeOfImpact <= sight.leave) ? sight.bench : hitId ? logs.logs[hitId] : undefined;
       if (hitLog && (hitLog.state === 'loose' || (!carrying && hitLog.state === 'placed'))) {
         const wasPlaced = hitLog.state === 'placed';
         if (logs.pickUp(hitLog.id)) {
@@ -94,6 +98,8 @@ export function useItemPickup({
             if (!window.localStorage.getItem('vc-sketch-hint-v1')) {
               window.localStorage.setItem('vc-sketch-hint-v1', '1');
               window.dispatchEvent(new CustomEvent('vc-hud-note', { detail: { text: 'J opens your old building sketches' } }));
+            } else if (!carrying && hitLog.kind === 'plank' && !findBenches(Object.values(logs.logs)).length) {
+              window.dispatchEvent(new CustomEvent('vc-hud-note', { detail: { text: 'Take up another board or two for a workbench' } }));
             }
           } catch { /* storage blocked */ }
           // Taken out of a build: what it held up falls.
@@ -105,6 +111,11 @@ export function useItemPickup({
         } else {
           window.dispatchEvent(new CustomEvent('vc-hud-note', { detail: { text: 'Your arms are full. Q at open ground sets the load down' } }));
         }
+        return;
+      }
+      // A bench alone in the arms is stood on its feet, ready for work, not dropped.
+      if (logs.carried.length === 1 && logs.logs[logs.carried[0]]?.kind === 'bench') {
+        window.dispatchEvent(new Event('vc-log-place-request'));
         return;
       }
       if (carrying) {

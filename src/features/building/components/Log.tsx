@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
 import { RigidBody, CylinderCollider, CuboidCollider, type RapierRigidBody } from '@react-three/rapier';
-import { useLogStore, lastPlaced, PLANK_THICKNESS, ROOF_THICKNESS, DOOR_THICKNESS, type LogData } from '@/state/LogStore';
+import { useLogStore, lastPlaced, PLANK_THICKNESS, ROOF_THICKNESS, DOOR_THICKNESS, BENCH_SIZE, type LogData } from '@/state/LogStore';
 import { useMaterialsStore, MATERIALS_PREFIX } from '@/state/MaterialsStore';
 import { useGroveStore } from '@/state/GroveStore';
 import { BuildPreview } from './BuildPreview';
@@ -12,6 +12,7 @@ import { GEN_VERSION } from '@/constants';
 import { logsKey } from '@state/resettle';
 import { TerrainService } from '@features/terrain/logic/terrainService';
 import { findBenches, type Bench } from '../logic/benches';
+import { LEGS } from '../logic/workbench';
 
 export { LogMesh, PlankMesh, PieceMesh } from './PieceMeshes';
 
@@ -34,6 +35,18 @@ const PieceCollider: React.FC<{ log: LogData }> = ({ log }) => {
     case 'roof': return <CuboidCollider args={[log.radius, log.length / 2, ROOF_THICKNESS / 2]} />;
     case 'door': return <CuboidCollider args={[log.radius, log.length / 2, DOOR_THICKNESS / 2]} />;
     case 'post': return <CuboidCollider args={[log.radius, log.length / 2, log.radius]} />;
+    case 'bench': {
+      const { length, halfWidth, height, top } = BENCH_SIZE;
+      return (
+        <>
+          <CuboidCollider args={[halfWidth, length / 2, top / 2]} position={[0, 0, (height - top) / 2]} />
+          {LEGS.map(({ foot }, k) => {
+            const down = log.feet?.[k] ?? 0, tall = height - top + down;
+            return <CuboidCollider key={k} args={[0.06, 0.06, tall / 2]} position={[foot[0] * 0.93, foot[1] * 0.97, height / 2 - top - tall / 2]} />;
+          })}
+        </>
+      );
+    }
     default: return <CylinderCollider args={[log.length / 2, log.radius]} />;
   }
 };
@@ -74,6 +87,7 @@ const Log: React.FC<{ log: LogData }> = ({ log }) => {
   }, [log.id, log.state]);
   useDoorSwing(log, body);
   const seed = useMemo(() => (parseInt(log.id.replace(/\D/g, '').slice(-6) || '1', 10) % 997) / 97, [log.id]);
+  const fresh = useMemo(() => lastPlaced.made && lastPlaced.id === log.id && performance.now() - lastPlaced.at < 1000, [log.id]);
   const type = log.state !== 'placed' ? 'dynamic' : log.kind === 'door' ? 'kinematicPosition' : 'fixed';
   return (
     <RigidBody
@@ -91,7 +105,7 @@ const Log: React.FC<{ log: LogData }> = ({ log }) => {
       ccd={type === 'dynamic'}
     >
       <PieceCollider log={log} />
-      <PieceMesh piece={log} seed={seed} />
+      <PieceMesh piece={log} seed={seed} fresh={fresh} />
     </RigidBody>
   );
 };
@@ -198,7 +212,7 @@ export const LogsLayer: React.FC = () => {
   const benches = useMemo(() => findBenches(Object.values(logs)), [logs]);
   const known = useRef<Set<string>>(new Set());
   useEffect(() => {
-    const fresh = benches.find((b) => !known.current.has(b.id)
+    const fresh = benches.find((b) => (logs[b.id]?.kind !== 'bench' || lastPlaced.made) && !known.current.has(b.id)
       && (b.id === lastPlaced.id || b.legIds.includes(lastPlaced.id))
       && performance.now() - lastPlaced.at < 1500);
     if (fresh) {
@@ -210,12 +224,12 @@ export const LogsLayer: React.FC = () => {
     const ids = new Set(benches.map((b) => b.id));
     const orphans = Object.values(useLogStore.getState().logs).filter((l) => l.onBench && !ids.has(l.onBench));
     for (const l of orphans) useLogStore.getState().updateLog(l.id, { onBench: undefined, state: 'loose' });
-  }, [benches]);
+  }, [benches]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <>
       {Object.values(logs).filter((l) => l.state !== 'carried').map((l) => <Log key={`${l.id}-${l.state}`} log={l} />)}
-      {benches.map((b) => logs[b.id] && <BenchDressing key={b.id} bench={b} top={logs[b.id]} />)}
+      {benches.map((b) => logs[b.id]?.kind === 'plank' && <BenchDressing key={b.id} bench={b} top={logs[b.id]} />)}
       <BuildPreview benches={benches} />
     </>
   );

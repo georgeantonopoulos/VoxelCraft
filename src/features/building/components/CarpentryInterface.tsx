@@ -202,7 +202,7 @@ export const CarpentryInterface: React.FC = () => {
       </div>
 
       {/* Cuts */}
-      <Paper plain className="work-note left-6 w-[340px]">
+      <Paper plain className="work-note work-note-tall left-6 w-[340px]">
         <h2>Shape the {pieceName(piece.kind, piece.notches)}</h2>
         <p className="mb-3 mt-1 text-[15px] text-lichen">{describe(piece)}</p>
         <div className="flex flex-col gap-1">
@@ -225,7 +225,7 @@ export const CarpentryInterface: React.FC = () => {
       </Paper>
 
       {/* Details */}
-      <Paper plain className="work-note right-6 w-[380px]">
+      <Paper plain className="work-note work-note-tall right-6 w-[380px]">
         <h2>{cut.title}</h2>
         <p className="mt-1 text-[16px] leading-snug">{cut.blurb}</p>
 

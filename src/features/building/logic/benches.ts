@@ -1,17 +1,18 @@
-import { PLANK_THICKNESS, type LogData } from '@/state/LogStore';
+import { BENCH_SIZE, PLANK_THICKNESS, type LogData } from '@/state/LogStore';
 import { frameOf, isFlatFace, isUpright } from './pieceFrame';
 
 /**
- * A workbench is a plank lying flat across two supports spaced apart under
+ * A workbench is one built in one go (kind 'bench', workbench.ts), or a plank lying flat across two supports spaced apart under
  * it: two standing planks (legs), or two short logs lying on their sides
- * (sawhorses). Benches are not stored; they
+ * (sawhorses). These last are not stored; they
  * are read from the placed pieces, so building or taking one apart is just
  * placing or lifting planks.
  */
 export interface Bench {
-  /** The top plank's id (also the bench's id). */
+  /** The top plank's id, or the built bench's own. */
   id: string;
-  legIds: [string, string];
+  /** What stands under a top plank (nothing separate for a built bench). */
+  legIds: string[];
   /** Top surface centre. */
   top: [number, number, number];
 }
@@ -28,7 +29,8 @@ export function findBenches(logs: Iterable<LogData>): Bench[] {
   const legs = boards.filter((l) => isUpright(frameOf(l)));
   // Short logs lying on their side carry a bench top too (sawhorses).
   const horses = placed.filter((l) => (l.kind ?? 'log') === 'log' && l.length <= SAWHORSE_MAX_LENGTH && !isUpright(frameOf(l)) && !l.onBench);
-  const benches: Bench[] = [];
+  const benches: Bench[] = placed.filter((l) => l.kind === 'bench')
+    .map((l) => ({ id: l.id, legIds: [], top: [l.position[0], l.position[1] + BENCH_SIZE.height / 2, l.position[2]] }));
   for (const top of boards) {
     const f = frameOf(top);
     if (!isFlatFace(f)) continue;

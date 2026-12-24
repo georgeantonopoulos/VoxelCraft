@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { useCommandStore } from '@/state/CommandStore';
 import { useRef, useState, useEffect, useMemo } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import { RigidBody, CapsuleCollider, useRapier } from '@react-three/rapier';
@@ -24,7 +25,6 @@ import { frameProfiler } from '@core/utils/FrameProfiler';
 import { updatePlayerState, markStanding, notifyListeners } from '@core/player/PlayerState';
 
 const FLY_SPEED = 24; // Increased for faster testing
-const DOUBLE_TAP_TIME = 300;
 const SWIM_SPEED = 4.0;
 const SWIM_VERTICAL_SPEED = 4.5;
 
@@ -100,9 +100,9 @@ export const Player = ({ position = [16, 32, 16], yaw = null }: { position?: [nu
   // Reused every frame for the camera wall probes (no per-frame allocations).
   const cameraRay = useMemo(() => new rapier.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: -1 }), [rapier]);
   const groundProbeRay = useMemo(() => new rapier.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 }), [rapier]);
-  const [isFlying, setIsFlying] = useState(false);
+  /** Only by command (/fly): see CommandStore. */
+  const isFlying = useCommandStore((s) => s.flying);
   const isCrouching = useRef(false);
-  const lastSpacePress = useRef<number>(0);
   const wasJumpPressed = useRef<boolean>(false);
   const walker = useMemo(() => new Walker(JUMP_FORCE), []);
   const eye = useMemo(() => new Eye(), []);
@@ -114,7 +114,6 @@ export const Player = ({ position = [16, 32, 16], yaw = null }: { position?: [nu
   // Swim strokes / treading sounds while floating or underwater.
   const swimSoundTimer = useRef(0);
   const wasAtSurface = useRef(false);
-  const spacePressHandled = useRef<boolean>(false);
 
   const setPlayerParams = useWorldStore((state) => state.setPlayerParams);
 
@@ -397,25 +396,12 @@ export const Player = ({ position = [16, 32, 16], yaw = null }: { position?: [nu
     let lift: number | undefined;
     let leap = false;
 
-    // Jump / Fly double tap
-    const isDoubleTap = jump && !wasJumpPressed.current && !inWater;
-    if (isDoubleTap) {
-      const now = Date.now();
-      if (now - lastSpacePress.current < DOUBLE_TAP_TIME) {
-        setIsFlying(prev => !prev);
-        lastSpacePress.current = 0;
-        spacePressHandled.current = true;
-      } else {
-        lastSpacePress.current = now;
-      }
-    }
-
     if (isFlying) {
-      if (jump && !spacePressHandled.current) lift = FLY_SPEED;
+      if (jump) lift = FLY_SPEED;
       else if (shift) lift = -FLY_SPEED;
       else lift = 0;
     } else if (inWater) {
-      if (jump && !spacePressHandled.current) {
+      if (jump) {
         lift = SWIM_VERTICAL_SPEED;
       } else if (shift) {
         lift = -SWIM_VERTICAL_SPEED;
@@ -430,7 +416,7 @@ export const Player = ({ position = [16, 32, 16], yaw = null }: { position?: [nu
         }
       }
     } else {
-      leap = jump && !wasJumpPressed.current && !spacePressHandled.current;
+      leap = jump && !wasJumpPressed.current;
     }
 
     // Unloaded-ground guard: every loaded column has terrain (at worst bedrock)
@@ -445,7 +431,6 @@ export const Player = ({ position = [16, 32, 16], yaw = null }: { position?: [nu
       if (!below) lift = 0;
     }
 
-    if (!jump && wasJumpPressed.current) spacePressHandled.current = false;
     wasJumpPressed.current = jump;
 
     const fallSpeed = walker.velocity.y;

@@ -24,7 +24,7 @@ const HudNote: React.FC = () => {
     useEffect(() => {
         const on = (e: Event) => {
             const text = (e as CustomEvent<{ text: string }>).detail?.text;
-            if (text) setNote({ text, at: performance.now() });
+            if (text !== undefined) setNote(text ? { text, at: performance.now() } : null);
         };
         window.addEventListener('vc-hud-note', on);
         return () => window.removeEventListener('vc-hud-note', on);
@@ -41,7 +41,7 @@ const HudNote: React.FC = () => {
     );
 };
 import { toolDisplayName } from '@features/interaction/logic/ToolCapabilities';
-import { useBuildModeStore, pieceName } from '@features/building/buildModeStore';
+import { useBuildModeStore, placeModeOf, pieceName } from '@features/building/buildModeStore';
 import { useLogStore } from '@/state/LogStore';
 import { useInventoryStore, InventoryItemId } from '@/state/InventoryStore';
 import { useCraftingStore } from '@/state/CraftingStore';
@@ -93,10 +93,14 @@ export const InventoryBar: React.FC = React.memo(() => {
     const selectedItem = inventorySlots[selectedSlotIndex];
     const customTools = useInventoryStore(state => state.customTools);
     const carried = useLogStore(state => (state.carriedId ? state.logs[state.carriedId] : null));
-    const placeMode = useBuildModeStore(state => (carried ? state.modeOf(carried.kind) : null));
+    const modes = useBuildModeStore();
+    const placeMode = useLogStore(state => (state.carriedId ? placeModeOf(state, modes) : null));
     const loadCount = useLogStore(state => state.carried.length);
-    const inHand = carried ? `${pieceName(carried.kind, carried.notches)}${carried.kind === 'door' ? '' : ` (${placeMode}, R turns)`}` : '';
-    const selectedName = carried
+    const inHand = carried ? `${pieceName(carried.kind, carried.notches)}${carried.kind === 'door' || carried.kind === 'bench' ? '' : ` (${placeMode}, R turns)`}` : '';
+    const makesBench = placeMode === 'bench' && carried?.kind === 'plank';
+    const selectedName = makesBench
+        ? 'Boards enough for a workbench. Right click builds it, R keeps them boards'
+        : carried
         ? (loadCount > 1
             ? `Carrying ${loadCount} pieces. Right click places the ${inHand}, Q sets the load down`
             : `Carrying a ${inHand}. Right click places it, Q sets it down`)

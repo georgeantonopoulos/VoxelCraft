@@ -6,6 +6,7 @@ import { getCutWoodMaterial, stoneUniforms, woodUniforms, type WoodLook } from '
 import { barkOf } from '@features/flora/trees/treeMaterials';
 import { PLANK_THICKNESS, ROOF_THICKNESS, DOOR_THICKNESS, type LogData, type NotchFormation } from '@/state/LogStore';
 import { buildNotchedLogGeometry } from '../logic/pieceGeometry';
+import { WorkbenchMesh } from './WorkbenchMesh';
 
 /**
  * How every building piece looks: sawn logs (with saddle notches when hewn
@@ -27,8 +28,8 @@ const DOOR_WOOD = '#6b5740';
 const LOG_SHADE = 0.62;
 
 /** Scanned wood; pass the look's parts, they are compared one by one. */
-const Wood: React.FC<Omit<WoodLook, 'pith' | 'shade'> & { pithX?: number; pithZ?: number; attach?: string }> = ({ skin, color, seed, spin, pithX = 0, pithZ = 0, attach }) => {
-  const uniforms = useMemo(() => woodUniforms({ skin, color, seed, spin, shade: skin === 'timber' ? 1 : LOG_SHADE, pith: [pithX, pithZ] }), [skin, color, seed, spin, pithX, pithZ]);
+export const Wood: React.FC<Omit<WoodLook, 'pith' | 'shade'> & { pithX?: number; pithZ?: number; attach?: string }> = ({ skin, color, seed, spin, zoom, pithX = 0, pithZ = 0, attach }) => {
+  const uniforms = useMemo(() => woodUniforms({ skin, color, seed, spin, zoom, shade: skin === 'timber' ? 1 : LOG_SHADE, pith: [pithX, pithZ] }), [skin, color, seed, spin, zoom, pithX, pithZ]);
   return (
     <LitMaterial attach={attach} baseMaterial={THREE.MeshStandardMaterial} vertexShader={STICK_SHADER.vertex} fragmentShader={STICK_SHADER.fragment} uniforms={uniforms} metalness={0} />
   );
@@ -159,12 +160,13 @@ export const DoorMesh: React.FC<{ height: number; halfWidth: number; seed?: numb
 };
 
 /** Any building piece, drawn in its own frame (long axis +Y). */
-export const PieceMesh: React.FC<{ piece: Pick<LogData, 'kind' | 'length' | 'radius' | 'bark' | 'notches'>; seed?: number }> = ({ piece, seed = 1 }) => {
+export const PieceMesh: React.FC<{ piece: Pick<LogData, 'kind' | 'length' | 'radius' | 'bark' | 'notches' | 'feet'>; seed?: number; fresh?: boolean }> = ({ piece, seed = 1, fresh }) => {
   switch (piece.kind) {
     case 'plank': return <PlankMesh length={piece.length} halfWidth={piece.radius} bark={piece.bark} seed={seed} />;
     case 'post': return <PostMesh length={piece.length} halfSide={piece.radius} seed={seed} />;
     case 'roof': return <RoofBoardMesh length={piece.length} halfWidth={piece.radius} seed={seed} />;
     case 'door': return <DoorMesh height={piece.length} halfWidth={piece.radius} seed={seed} />;
+    case 'bench': return <WorkbenchMesh bark={piece.bark} feet={piece.feet} seed={seed} fresh={fresh} />;
     default: return <LogMesh length={piece.length} radius={piece.radius} bark={piece.bark} seed={seed} notches={piece.notches ?? 'none'} />;
   }
 };

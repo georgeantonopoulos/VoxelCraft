@@ -320,10 +320,10 @@ const ToastStack: React.FC = () => {
 
 const CONTROL_ROWS: Array<[string[], string]> = [
   [['W', 'A', 'S', 'D'], 'Walk'],
-  [['Space'], 'Jump (twice to fly)'],
+  [['Space'], 'Jump'],
   [['Shift'], 'Run'],
   [['Z'], 'Crouch'],
-  [['Shift'], 'Descend when flying or swimming'],
+  [['Shift'], 'Dive when swimming'],
   [['Left click'], 'Dig, chop, saw or strike'],
   [['Right click'], 'Place, throw or use'],
   [['Q'], 'Gather; lift or set down a log'],

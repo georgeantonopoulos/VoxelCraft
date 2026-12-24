@@ -112,9 +112,9 @@ const PAGES: Page[] = [
     title: 'A bench to work on',
     image: benchImg,
     notes: [
-      <>Stand a plank up: lift it with <K>Q</K>, press <K>R</K> until it says <em>standing</em>, set it down with a right click. Saw a long plank in half first for shorter legs.</>,
-      <>Set a second one beside it. It steps into place, faces the first, and both sink to a working height.</>,
-      <>Lay any plank across the two. (Two short logs lying side by side work as sawhorses too.)</>,
+      <>Split a loose log with the axe and take up <em>both boards</em> with <K>Q</K>. The bench shows where you look: right click builds it, legs cut to the ground.</>,
+      <>Lift it again with <K>Q</K> and carry it wherever the work is, onto a laid floor too. With a bench built, <K>R</K> turns boards into another.</>,
+      <>In a pinch, as drawn: any plank laid across two standing ones, or across two short logs.</>,
     ],
   },
   {

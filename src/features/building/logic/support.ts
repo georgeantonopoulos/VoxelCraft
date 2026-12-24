@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { pieceHalfDepth, type LogData } from '@/state/LogStore';
 import { frameOf, isUpright, type PieceFrame } from './pieceFrame';
+import { feetOf } from './workbench';
 
 /**
  * What holds a build up (pure). A placed piece is supported when the ground
@@ -9,7 +10,8 @@ import { frameOf, isUpright, type PieceFrame } from './pieceFrame';
  * - a lying piece (log, beam, floor board) needs support under its middle,
  *   or on both sides of it; held at one end only it tips and falls;
  * - a roof board hangs from its eave, a door from its jamb: any support will do;
- * - a door carries nothing.
+ * - a door carries nothing;
+ * - a workbench needs three of its four feet.
  * Support flows up from the ground: the supported set is grown to a fixed
  * point. Pieces waiting on a workbench are held by the bench.
  */
@@ -67,6 +69,8 @@ export function isHeld(piece: LogData, supporters: LogData[], groundAt: GroundAt
     const g = groundAt(p.x, p.z, p.y);
     return g !== null && p.y - g <= GROUND_TOLERANCE;
   };
+
+  if (piece.kind === 'bench') return feetOf(piece).filter((foot) => onGround(foot) || restsOnPiece(foot, 0.02)).length >= 3;
 
   if (s.upright) {
     // Its foot: the lower end.

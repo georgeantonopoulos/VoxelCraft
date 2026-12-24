@@ -14,7 +14,6 @@ const TIPS: React.ReactNode[] = [
   <>Lumina plants glow in the dark. Carry some with you into caves.</>,
   <>With a stick in hand, press <span className="grove-key">C</span> to bind something to it.</>,
   <>The light on the line at the top shows where the nearest hollow oak sleeps.</>,
-  <>Tap <span className="grove-key">Space</span> twice to fly, and <span className="grove-key">Shift</span> to come down.</>,
   <>Nights are dark. A torch or a fire keeps them away.</>,
   <>Rain puts out a fire under open sky. A roof keeps it burning.</>,
 ];
