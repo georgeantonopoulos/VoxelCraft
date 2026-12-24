@@ -17,6 +17,7 @@ import { RockVariant } from '@features/terrain/logic/GroundItemKinds';
 import { TreeType } from '@features/terrain/logic/VegetationConfig';
 import { HollowFireflies } from '@features/flora/components/HollowFireflies';
 import { LumaSwarm } from '@features/flora/components/LumaSwarm';
+import { LuminaPlant } from '@features/flora/components/LuminaFlora';
 import { LuminaTree } from '@features/flora/components/LuminaTree';
 import { gpuEngine } from '@core/gpu/gpu';
 import type { Picture } from '@core/render/picture';
@@ -76,6 +77,7 @@ const Prototypes: React.FC = React.memo(() => (
     <HollowFireflies />
     <Suspense fallback={null}><LumaSwarm dissipating={false} /></Suspense>
     <LuminaTree seed={1} grown />
+    <LuminaPlant />
     <mesh geometry={ONE_POOL}><WaterMaterial seabedHeights={SEABED} cx={0} cz={0} /></mesh>
   </>
 ));

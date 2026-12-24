@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
- * Breaks a stone and fells a tree with real clicks, and says how long the longest frames were meanwhile.
- * Both used to stop the game. `built` and `ahead` must be empty: nothing may still need its shader then.
+ * Breaks a stone, fells a tree and lays a flower with real clicks, and says how long the longest frames were meanwhile.
+ * The first two used to stop the game. `built` and `ahead` must be empty: nothing may still need its shader then.
  *
  *   URL=http://localhost:3000 node scripts/check-hitches.mjs
  */
@@ -10,7 +10,7 @@ const b = await chromium.launch({ channel: 'chrome', headless: true, args: ['--e
 const p = await b.newPage({ viewport: { width: 1280, height: 720 } });
 const errors = [];
 p.on('pageerror', (e) => errors.push(String(e).slice(0, 200)));
-await p.goto(`${process.env.URL ?? 'http://localhost:3000'}/?test=meadow&give=flintaxe,maul`, { waitUntil: 'load' });
+await p.goto(`${process.env.URL ?? 'http://localhost:3000'}/?test=meadow&give=flintaxe,maul,flora`, { waitUntil: 'load' });
 await p.waitForFunction('!!window.__vcTest');
 await p.evaluate('window.__vcTest.ready().then(() => 1)');
 let bad = 0;
@@ -46,6 +46,16 @@ for (const job of [
   if (!r.held || !r.gone || r.over50 || r.built.length || r.ahead) bad++;
   console.log(`${job.what}: tool in hand ${r.held}, broken ${r.gone}, longest frames ${r.longest.slice(0, 3).join(', ')}, over 50 ms: ${r.over50}, built ${r.built.length}, ahead ${r.ahead}`);
 }
+const laid = await p.evaluate(async () => {
+  const t = window.__vcTest;
+  let held = false;
+  for (let i = 1; i <= 14 && !held; i++) { t.select(i); held = String(t.state().selected).includes('flora'); }
+  window.__vcDebug.look(0, -0.9);
+  await t.wait(1200);
+  return { held, ...(await t.hitches(() => t.click('right'), 2500)) };
+});
+if (!laid.held || laid.over50 || laid.built.length || laid.ahead) bad++;
+console.log(`a flower: in hand ${laid.held}, longest frames ${laid.longest.slice(0, 3).join(', ')}, over 50 ms: ${laid.over50}, built ${laid.built.length}, ahead ${laid.ahead}`);
 console.log('errors', errors.length, errors.slice(0, 2));
 await b.close();
 if (bad || errors.length) process.exitCode = 1;

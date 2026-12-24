@@ -16,6 +16,8 @@ import { gpuEngine } from '@core/gpu/gpu';
 export interface PictureOptions { ao: number; shafts: boolean; glow: number }
 
 const GLOW_LEVELS = 6;
+/** Longer than any shader takes; one that fails must not stop the picture for ever. */
+const LONGEST_HOLD_MS = 6000;
 const JITTER_STEPS = 32;
 const DEPTH_TO_VIEW = new THREE.Matrix4().set(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 2, -1, 0, 0, 0, 1);
 
@@ -55,6 +57,8 @@ export class Picture {
   private readonly back = new THREE.Matrix4();
   private readonly lastView = new THREE.Matrix4();
   private readonly jitter = new THREE.Vector2();
+  /** Since when the last picture has been kept on screen; 0 = it is not. */
+  private heldSince = 0;
   private fresh = true;
 
   private readonly passes: { ao: UniformMaterial; light: UniformMaterial; build: UniformMaterial; shrink: UniformMaterial[]; grow: UniformMaterial[]; finish: UniformMaterial };
@@ -164,10 +168,20 @@ export class Picture {
     const maps = renderer as unknown as { setMRT(maps: unknown): void };
     maps.setMRT(gpuEngine().sceneMaps);
     renderer.setRenderTarget(this.scene);
+    gpuEngine().takeLost();
     renderer.render(scene, camera);
     maps.setMRT(null);
     e[8] = e8; e[9] = e9;
     camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
+
+    // Something that was here is waiting for a new shader: the last whole picture stays on screen.
+    const now = performance.now();
+    if (!gpuEngine().takeLost()) this.heldSince = 0;
+    else if (now - (this.heldSince ||= now) < LONGEST_HOLD_MS) {
+      renderer.setRenderTarget(null);
+      this.fresh = true;
+      return;
+    }
 
     // ---- light ----
     if (this.options.ao > 0) this.draw(renderer, p.ao, this.ao);

@@ -51,12 +51,22 @@ const keepVarsLocal = (backend: Fallback): void => {
   };
 };
 
-interface Pipelines { getForRender(renderObject: { scene: object }, promises?: Promise<unknown>[] | null): unknown }
+interface Drawn { scene: object; object: object; material: { isShadowPassMaterial?: boolean } }
+interface Pipelines {
+  getForRender(renderObject: Drawn, promises?: Promise<unknown>[] | null): unknown;
+  isReady(renderObject: Drawn): boolean;
+}
 
 /** Scenes in which a thing may be left out of a few frames while its shader is built. */
 const patient = new WeakSet<object>();
 /** What is being built right now. */
 const building = new Set<Promise<unknown>>();
+/** What has been in the picture. */
+const seen = new WeakSet<object>();
+let lost = false;
+
+/** Did something that was in the picture before have to be left out since the last call? (Shadows switched off give everything a new shader.) */
+export const takeLost = (): boolean => { const was = lost; lost = false; return was; };
 
 /**
  * Drawing something new makes three.js build its shader on the spot: everything
@@ -75,7 +85,12 @@ const letDrawingWait = (renderer: THREE.WebGPURenderer): void => {
     const pipeline = get(renderObject, started);
     for (const p of started) {
       building.add(p);
-      void p.finally(() => building.delete(p));
+      const done = () => building.delete(p);
+      void p.then(done, done);
+    }
+    if (!renderObject.material.isShadowPassMaterial) {
+      if (pipelines.isReady(renderObject)) seen.add(renderObject.object);
+      else if (seen.has(renderObject.object)) lost = true;
     }
     return pipeline;
   };
