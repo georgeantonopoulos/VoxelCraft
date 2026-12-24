@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { isPointerCaptured } from '@core/input/pointerCapture';
 import { BiomeManager } from '@features/terrain/logic/BiomeManager';
-import { ANIMAL_PAGES, journal, landName, pagesIn, PAGES } from '@features/grove/journal';
+import { ANIMAL_PAGES, FLOWER_PAGES, journal, landName, pagesIn, PAGES, PLACE_PAGES } from '@features/grove/journal';
 import { useSettingsStore } from '@/state/SettingsStore';
 import { useSketchbookStore } from '@/state/SketchbookStore';
 import { WornPage } from './WornPage';
@@ -18,12 +18,12 @@ const turn = (page: string, by: number): string => {
 
 /** The small pictures along the foot: what has been met, and gaps for what has not. */
 const Row: React.FC<{ ids: string[]; page: string; go: (id: string) => void }> = ({ ids, page, go }) => (
-  <div className="grid w-full max-w-[300px] grid-cols-8 gap-1">
+  <div className="flex w-full max-w-[300px] justify-center gap-1">
     {ids.map((id) => {
       const met = !!journal.met(id);
       return (
         <button key={id} aria-label={met ? PAGES[id].name : `Not met yet. ${PAGES[id].hint}`} aria-current={id === page} onClick={() => go(id)}
-          className="aspect-square w-full overflow-hidden rounded-full border transition-opacity hover:opacity-100 focus-visible:outline-2 focus-visible:outline-[#3a2a1b]"
+          className="aspect-square w-[calc((100%-28px)/8)] shrink-0 overflow-hidden rounded-full border transition-opacity hover:opacity-100 focus-visible:outline-2 focus-visible:outline-[#3a2a1b]"
           style={{ borderColor: id === page ? '#3a2a1b' : 'rgba(58,42,27,0.3)', borderStyle: met ? 'solid' : 'dashed', opacity: id === page ? 1 : 0.75 }}>
           {met && <img src={journalPicture(id)} alt="" className="h-full w-full object-cover mix-blend-multiply" style={{ filter: 'sepia(0.35)' }} />}
         </button>
@@ -33,8 +33,8 @@ const Row: React.FC<{ ids: string[]; page: string; go: (id: string) => void }> =
 );
 
 /**
- * The field notes (N, or the pause screen): one page for every animal and
- * flower. What has not been met is a bare page with a word on where to look;
+ * The field notes (N, or the pause screen): one page for every animal, flower
+ * and old place. What has not been met is a bare page with a word on where to look;
  * what has not been seen of it yet is a faint line.
  */
 export const FieldJournal: React.FC = () => {
@@ -67,7 +67,7 @@ export const FieldJournal: React.FC = () => {
   if (!open) return null;
   const close = () => useSketchbookStore.getState().setOpen(false);
   const p = PAGES[page], met = journal.met(page), all = pages();
-  const animals = all.filter((id) => id in ANIMAL_PAGES), plants = all.filter((id) => !(id in ANIMAL_PAGES));
+  const rows = [ANIMAL_PAGES, FLOWER_PAGES, PLACE_PAGES].map((kind) => all.filter((id) => id in kind)).filter((ids) => ids.length > 0);
   return (
     <WornPage label="Field notes" onClose={close}>
       <div className="flex items-baseline justify-between font-display text-[14px] italic">
@@ -81,7 +81,7 @@ export const FieldJournal: React.FC = () => {
               style={{ filter: 'sepia(0.3) brightness(1.12) contrast(1.05)', maskImage: 'radial-gradient(closest-side, #000 72%, transparent 100%)' }} />
             <div className="min-w-0 flex-1">
               <h2 className="font-display text-[32px] font-semibold leading-tight">{p.name}</h2>
-              <p className="font-display text-[15px] italic opacity-70">First met in {landName(met.land)}</p>
+              <p className="font-display text-[15px] italic opacity-70">{page in PLACE_PAGES ? 'First found' : 'First met'} in {landName(met.land)}</p>
               <p className="mt-3 font-display text-[18px] leading-snug">{p.about}</p>
               <ul className="mt-3 space-y-2 font-display text-[17px] leading-snug">
                 {p.deeds.map((d) => (journal.saw(page, d.id)
@@ -97,8 +97,7 @@ export const FieldJournal: React.FC = () => {
       <div className="flex flex-wrap items-center justify-between gap-3 font-display text-[15px] italic">
         <button disabled={page === all[0]} className="opacity-80 hover:opacity-100 disabled:opacity-25" onClick={() => setPage(turn(page, -1))}>‹ back</button>
         <div className="order-first flex w-full flex-col items-center gap-1 sm:order-none sm:w-[300px]">
-          <Row ids={animals} page={page} go={setPage} />
-          <Row ids={plants} page={page} go={setPage} />
+          {rows.map((ids) => <Row key={ids[0]} ids={ids} page={page} go={setPage} />)}
         </div>
         <button disabled={page === all.at(-1)} className="opacity-80 hover:opacity-100 disabled:opacity-25" onClick={() => setPage(turn(page, 1))}>next ›</button>
       </div>

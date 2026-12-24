@@ -4,6 +4,7 @@ import { BiomeManager, WorldType } from '@features/terrain/logic/BiomeManager';
 import { TerrainService } from '@features/terrain/logic/terrainService';
 import { columnInfo } from '@features/terrain/logic/terrainShape';
 import { rollTreeCell, TREE_CELL } from '@features/terrain/logic/treePlacement';
+import { findRing, type StoneRing } from '@features/terrain/logic/stoneRings';
 import { findNearestGroveCenter } from '@features/grove/hollowSense';
 import { chunkDataManager } from '@core/terrain/ChunkDataManager';
 import { terrainRuntime } from '@features/terrain/logic/TerrainRuntime';
@@ -294,6 +295,19 @@ export const SCENARIOS: Record<string, Scenario> = {
       };
       const mid = at(5, 0);
       t.lookAt(mid.x, WATER_LEVEL, mid.z);
+    },
+  },
+  stones: {
+    description: 'By the nearest ring of standing stones, looking across it.',
+    spawn: () => {
+      let best: StoneRing | null = null;
+      for (let r = 0; r < 4 && !best; r++) for (let z = -r - 1; z <= r; z++) for (let x = -r - 1; x <= r; x++) {
+        const ring = findRing(x, z);
+        if (ring && (!best || Math.hypot(ring.x, ring.z) < Math.hypot(best.x, best.z))) best = ring;
+      }
+      if (!best) return null;
+      const x = best.x - 4, z = best.z + best.radius + 8;
+      return { x, z, yaw: yawToward(x, z, best.x + 1, best.z), pitch: 0.02 };
     },
   },
   valley: {

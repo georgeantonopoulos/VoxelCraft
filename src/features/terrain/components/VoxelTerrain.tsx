@@ -10,6 +10,7 @@ import { CHUNK_SIZE_XZ, RENDER_DISTANCE, ISO_LEVEL } from '@/constants';
 import { MaterialType, ChunkState, ItemType } from '@/types';
 import { ChunkMesh } from '@features/terrain/components/ChunkMesh';
 import { FarLand } from './FarLand';
+import { StoneRings } from './StoneRings';
 import { ChunkTreeCards } from './ChunkTreeCards';
 import { GrassField } from './GrassField';
 import { FlowerField } from '@features/flora/flowers/FlowerField';
@@ -1644,6 +1645,7 @@ export const VoxelTerrain: React.FC<VoxelTerrainProps> = React.memo(({
       <SwardWearDirector key={`${seed}:${worldType}`} />
       <BrushDirector />
       <LooseThings key={`${seed}:${worldType}:water`} />
+      <StoneRings seed={seed} worldType={worldType} />
       <YoungTreeField seed={seed} worldType={worldType} showChunk={showChunk} />
       {worldType !== WorldType.SKY_ISLANDS && <FarLand seed={seed} worldType={worldType as WorldType} />}
       {Object.keys(chunkVersions).map(key => {

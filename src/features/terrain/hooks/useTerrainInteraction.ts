@@ -541,6 +541,27 @@ export function useTerrainInteraction(
             return;
           }
 
+          /** A small stone lying nearer, which this blow can break (0.7 below takes it). */
+          const looseStoneBefore = (far: number): boolean => {
+            if (action !== 'SMASH' && action !== 'DIG') return false;
+            const { inventorySlots, selectedSlotIndex, customTools } = useInventoryStore.getState(), held = inventorySlots[selectedSlotIndex];
+            const tool = typeof held === 'string' && held.startsWith('tool_') ? customTools[held as string] : (held as ItemType);
+            if (getToolCapabilities(tool).stoneDamage <= 0) return false;
+            const lying = rayHitsGeneratedGroundPickup(chunkDataRef.current!, origin, direction, STRIKE_REACH, 0.55);
+            return lying?.array === 'rockPositions' && lying.position.distanceTo(origin) < far;
+          };
+          // --- GREAT STONES --- they ring, throw sparks and stay; the ground behind them is not reached.
+          const reached = (physicsHit as any).timeOfImpact ?? Infinity;
+          if ((userData.type === 'large_rock' || userData.type === 'standing_stone') && reached <= STRIKE_REACH && reached < (terrainHit?.timeOfImpact ?? Infinity)
+            && !looseStoneBefore(reached)) {
+            const raw = ray.pointAt(reached), at = new THREE.Vector3(raw.x, raw.y, raw.z);
+            emitSpark(at);
+            emitParticle({ pos: at, dir: direction.clone().multiplyScalar(-1), kind: 'debris', fx: 'stone', color: '#8a867c' });
+            playSound('rock_hit', { pitch: 0.85 });
+            window.dispatchEvent(new CustomEvent('tool-impact', { detail: { action, ok: false } }));
+            return;
+          }
+
           // --- STONE PHYSICS ITEM --- (within arm's reach)
           if (userData.type === ItemType.STONE && ((physicsHit as any).timeOfImpact ?? Infinity) <= STRIKE_REACH) {
             const { inventorySlots, selectedSlotIndex, customTools } = useInventoryStore.getState();
