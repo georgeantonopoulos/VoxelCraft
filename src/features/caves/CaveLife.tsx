@@ -14,7 +14,7 @@ import { groundAtlas } from '@features/terrain/logic/groundAtlas';
 import { woodShade } from '@features/terrain/logic/woodShade';
 import { swardWear } from '@features/terrain/logic/swardWear';
 import { playerState } from '@core/player/PlayerState';
-import { findWay, makeColony, updateColony, type BatWorld, type Colony, type Way, type Perch } from './bats';
+import { findWay, makeColony, takeWay, updateColony, type BatWorld, type Colony, type Way, type Perch } from './bats';
 import { BatPicture } from './batPicture';
 import { chosenByBats, roostIn } from './roosts';
 import { crackMany, cracksOf } from './crackPicture';
@@ -163,7 +163,7 @@ export const CaveLife: React.FC<{ seed: number; worldType: string }> = ({ seed, 
         if (under) s.way = wayFrom(under, s.chunk.cx, s.chunk.cz);
       } else if (s.way) {
         const step = s.way.next();
-        if (step.done) { s.way = null; if (s.colony) { if (step.value) Object.assign(s.colony, step.value); } else if (step.value) s.colony = makeColony(s.perches, step.value, w); else s.perches = []; }
+        if (step.done) { s.way = null; if (s.colony) { if (step.value) takeWay(s.colony, step.value, w); } else if (step.value) s.colony = makeColony(s.perches, step.value, w); else s.perches = []; }
       } else if (s.growth === undefined) {
         const near = Math.max(Math.abs(s.chunk.cx - pcx), Math.abs(s.chunk.cz - pcz)) <= AROUND;
         s.grow ??= near ? growing(s.chunk, s.spots, natural, s.colony ? [s.colony] : []) : null;

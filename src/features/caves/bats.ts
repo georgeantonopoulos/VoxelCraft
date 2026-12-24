@@ -108,6 +108,24 @@ export function makeColony(perches: readonly Perch[], { way, crack }: Way, w: Ba
   return c;
 }
 
+/** Another way out, for somebody has dug: those on the wing take it from where they are. */
+export function takeWay(c: Colony, { way, crack }: Way, w: BatWorld): void {
+  c.way = way; c.crack = crack;
+  for (const b of c.bats) {
+    if (b.state !== 'leave' && b.state !== 'home') continue;
+    if (b.y > w.ground(b.x, b.z)) {
+      if (b.state === 'leave') { b.state = 'hunt'; aimHunt(b, c, w); } else setOff(b, 'home', way.length - 1, w);
+      continue;
+    }
+    // The nearest corner in reach, or it starts again from the roost.
+    let leg = -1;
+    const last = crack >= 0 ? crack - 1 : way.length - 1;
+    for (let i = 0; i <= last; i++) if (passable(b, way[i], w) && (leg < 0 || far(b, way[i]) < far(b, way[leg]))) leg = i;
+    if (leg < 0) { leg = 0; b.x = way[0].x; b.y = way[0].y; b.z = way[0].z; }
+    setOff(b, b.state, leg, w);
+  }
+}
+
 /** The best of a few places to hunt next, near where it is and not too far from home. */
 function aimHunt(b: Bat, c: Colony, w: BatWorld): void {
   const mouth = c.way[c.way.length - 1];

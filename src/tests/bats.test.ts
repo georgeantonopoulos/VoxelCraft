@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BATS, findWay, makeColony, updateColony, type BatWorld, type Colony, type P3, type Perch, type Way } from '@features/caves/bats';
+import { BATS, findWay, makeColony, takeWay, updateColony, type BatWorld, type Colony, type P3, type Perch, type Way } from '@features/caves/bats';
 
 /** Flat land at 20 m; under it a hall from 4 to 14 m up, 24 m wide. `mouth`: a shaft at x 8..12 leads up out of it. */
 const hall = (mouth: boolean, thick = 6) => (x: number, y: number, z: number): boolean => {
@@ -59,6 +59,28 @@ describe('bats', () => {
       live(c, w, BATS.homeOver + 70);
       expect(c.bats.filter((b) => b.state === 'asleep').length, `mouth ${mouth}`).toBe(c.bats.length);
     }
+  });
+
+  it('take the opening somebody dug, from wherever they are, and never through rock', () => {
+    const w = world(hall(false, 4)), c = colony(w, 4);
+    expect(c.crack).toBeGreaterThan(0);
+    const dig = (): void => {
+      w.solid = hall(true, 4);
+      takeWay(c, run(findWay({ ...roost, y: 14.6 }, w.solid, w.ground))!, w);
+      expect(c.crack).toBe(-1);
+    };
+    w.daylight = 0;
+    live(c, w, 9);
+    dig();
+    live(c, w, 100, () => { for (const b of c.bats) if (b.state !== 'asleep' && b.state !== 'land') expect(w.solid(b.x, b.y, b.z)).toBe(false); });
+    expect(c.bats.every((b) => b.state === 'hunt')).toBe(true);
+    // And the other way round: filled in again while they are coming home.
+    w.daylight = 1;
+    live(c, w, 8);
+    w.solid = hall(false, 4);
+    takeWay(c, run(findWay({ ...roost, y: 14.6 }, w.solid, w.ground))!, w);
+    live(c, w, 150);
+    expect(c.bats.filter((b) => b.state === 'asleep').length).toBe(c.bats.length);
   });
 
   it('stay in when it rains hard, and come home from a downpour', () => {
