@@ -88,10 +88,13 @@ const thin = (list: number[], stride: number, most: number): number[] => {
 /**
  * `natural` says whether a hollow was there before anybody dug: nothing grows in
  * a cellar. `roosts`: the middle of each bats' roost near, for what lives off it.
+ * Yields every few places, so that it can be spread over frames.
  */
-export function growCaves(c: CaveChunk, spots: readonly CaveSpot[], natural: (x: number, y: number, z: number) => boolean, roosts: readonly { x: number; y: number; z: number }[] = []): CaveGrowth {
+export function* growing(c: CaveChunk, spots: readonly CaveSpot[], natural: (x: number, y: number, z: number) => boolean, roosts: readonly { x: number; y: number; z: number }[] = []): Generator<void, CaveGrowth> {
   const g: CaveGrowth = { hanging: [], standing: [], worms: [], mushrooms: [] }, { most } = GROWTH;
+  let looked = 0;
   for (const s of spots) {
+    if (++looked % 120 === 0) yield;
     const high = s.roof - s.floor, own = Math.round(s.floor);
     const h = (n: number): number => hash01(s.x, own, s.z, 900 + n);
     const wild = (() => { let known: boolean | null = null; return () => (known ??= natural(s.x, (s.roof + s.floor) / 2, s.z)); })();
@@ -134,4 +137,10 @@ export function growCaves(c: CaveChunk, spots: readonly CaveSpot[], natural: (x:
     }
   }
   return { hanging: thin(g.hanging, STRIDE, most.hanging), standing: thin(g.standing, STRIDE, most.standing), worms: thin(g.worms, WORM_STRIDE, most.worms), mushrooms: thin(g.mushrooms, STRIDE, most.mushrooms) };
+}
+
+/** The same in one go. */
+export function growCaves(...of: Parameters<typeof growing>): CaveGrowth {
+  const work = growing(...of);
+  for (;;) { const step = work.next(); if (step.done) return step.value; }
 }

@@ -19,7 +19,7 @@ import { BatPicture } from './batPicture';
 import { chosenByBats, roostIn } from './roosts';
 import { crackMany, cracksOf } from './crackPicture';
 import { rollTreeCell, TREE_CELL } from '@features/terrain/logic/treePlacement';
-import { growCaves, STRIDE, WORM_STRIDE, type CaveGrowth } from './caveGrowth';
+import { growing, STRIDE, WORM_STRIDE, type CaveGrowth } from './caveGrowth';
 import { scanRows, type CaveSpot } from './caveSpots';
 import { alight, dripstoneMany, mushroomMany, wormMany, type Many } from './growthPicture';
 import { lampsNear } from './lamps';
@@ -41,7 +41,7 @@ const SHY = { body: 1.7, light: 7.5 };
 const BATS_DRAWN = 220, BATS_SEEN = 100, BATS_LIVE = 130;
 
 interface Known { cx: number; cz: number; version: number; growth: CaveGrowth | null; colony: Colony | null; perches: Perch[]; /** Seconds until the way out is looked for again, after somebody has dug. */ again: number }
-interface Scan { key: string; chunk: ChunkState; row: number; spots: CaveSpot[]; perches: Perch[] | null; way: Generator<void, Way | null> | null; colony: Colony | null; /** Known already: only the way is looked for. */ growth?: CaveGrowth | null }
+interface Scan { key: string; chunk: ChunkState; row: number; spots: CaveSpot[]; perches: Perch[] | null; way: Generator<void, Way | null> | null; colony: Colony | null; /** Known already: only the way is looked for. */ growth?: CaveGrowth | null; grow: Generator<void, CaveGrowth> | null }
 
 /** Metres within which bats are heard, and seconds between two sounds of them at least. */
 const HEARD = 26, HEARD_EVERY = 0.13;
@@ -164,11 +164,15 @@ export const CaveLife: React.FC<{ seed: number; worldType: string }> = ({ seed, 
       } else if (s.way) {
         const step = s.way.next();
         if (step.done) { s.way = null; if (s.colony) { if (step.value) Object.assign(s.colony, step.value); } else if (step.value) s.colony = makeColony(s.perches, step.value, w); else s.perches = []; }
-      } else {
+      } else if (s.growth === undefined) {
         const near = Math.max(Math.abs(s.chunk.cx - pcx), Math.abs(s.chunk.cz - pcz)) <= AROUND;
+        s.grow ??= near ? growing(s.chunk, s.spots, natural, s.colony ? [s.colony] : []) : null;
+        const step = s.grow?.next();
+        if (!step) s.growth = null; else if (step.done) s.growth = step.value;
+      } else {
         work.known.set(s.key, {
           cx: s.chunk.cx, cz: s.chunk.cz, version: s.chunk.terrainVersion, colony: s.colony, perches: s.perches, again: 0,
-          growth: s.growth !== undefined ? s.growth : near ? growCaves(s.chunk, s.spots, natural, s.colony ? [s.colony] : []) : null,
+          growth: s.growth,
         });
         work.scan = null; work.fresh = true;
       }
@@ -177,7 +181,7 @@ export const CaveLife: React.FC<{ seed: number; worldType: string }> = ({ seed, 
       const key = `${pcx + i},${pcz + j}`, chunk = terrainRuntime.knows((pcx + i + 0.5) * CHUNK_SIZE_XZ, (pcz + j + 0.5) * CHUNK_SIZE_XZ) ? chunkDataManager.getChunk(key) : undefined, known = work.known.get(key);
       if (!chunk || (!known && chosenByBats(pcx + i, pcz + j) && !aroundIsThere(pcx + i, pcz + j))) continue;
       // Seen from further off before, only its bats were looked for: they stay as they are.
-      if (!known || (!known.growth && d <= AROUND)) { work.scan = { key, chunk, row: 0, spots: [], perches: known?.perches ?? null, way: null, colony: known?.colony ?? null }; looked = true; }
+      if (!known || (!known.growth && d <= AROUND)) { work.scan = { key, chunk, row: 0, spots: [], perches: known?.perches ?? null, way: null, colony: known?.colony ?? null, grow: null }; looked = true; }
       else if (known.version !== chunk.terrainVersion) {
         // Somebody has been digging: what hung there has come down.
         known.version = chunk.terrainVersion;
@@ -189,7 +193,7 @@ export const CaveLife: React.FC<{ seed: number; worldType: string }> = ({ seed, 
       } else if (known.again > 0 && known.colony && (known.again -= delta) <= 0) {
         // They try the way anew: perhaps there is an opening now.
         const p = known.colony.bats[0]?.perch;
-        if (p) work.scan = { key, chunk, row: CHUNK_SIZE_XZ, spots: [], perches: known.perches, way: wayFrom(p, pcx + i, pcz + j), colony: known.colony, growth: known.growth };
+        if (p) work.scan = { key, chunk, row: CHUNK_SIZE_XZ, spots: [], perches: known.perches, way: wayFrom(p, pcx + i, pcz + j), colony: known.colony, growth: known.growth, grow: null };
         looked = true;
       }
     }
