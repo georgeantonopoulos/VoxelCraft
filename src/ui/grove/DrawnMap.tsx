@@ -363,7 +363,8 @@ const Sheet: React.FC<{ seed: number; worldType: WorldType }> = ({ seed, worldTy
         </div>
 
         {writing && (
-          <input autoFocus maxLength={WORDS_LONG} aria-label="Words for the map" placeholder="a few words"
+          // A box of its own for every place, or the words of the last one stand in it again.
+          <input key={`${writing.x},${writing.z}`} autoFocus maxLength={WORDS_LONG} aria-label="Words for the map" placeholder="a few words"
             className="absolute w-[250px] -translate-x-1/2 -translate-y-1/2 border-0 bg-transparent text-center font-display italic outline-none placeholder:text-[#3a2a1b]/45"
             style={{ left: writing.left, top: writing.top, fontSize: writing.px, color: STICK_COLOURS[lastStick.current], fontWeight: 500, borderBottom: '1px dashed rgba(58,42,27,0.35)' }}
             onKeyDown={(e) => {

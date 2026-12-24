@@ -1,4 +1,4 @@
-import React, { useMemo, useRef } from 'react';
+import React, { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { shaderMaterial } from '@core/render/materials';
 import { useFrame } from '@react-three/fiber';
@@ -115,6 +115,7 @@ const basis = new THREE.Matrix4(), turn = new THREE.Quaternion(), holder = new T
 export const TorchFlame: React.FC<{ position: [number, number, number]; scale?: number; width?: number; height?: number; phase?: number }> = ({ position, scale = 1, width = 0.24, height = 0.36, phase = 0 }) => {
   const ref = useRef<THREE.Mesh>(null);
   const geometry = useMemo(() => flameCard(width, height, phase), [width, height, phase]);
+  useEffect(() => () => geometry.dispose(), [geometry]);
   const s = useMemo(() => ({ last: new THREE.Vector3(), trail: new THREE.Vector3(), primed: false }), []);
   useFrame((state, delta) => {
     flameMaterial.uniforms.uTime.value = state.clock.elapsedTime;

@@ -42,6 +42,9 @@ export const useFelledTreeStore = create<FelledTreeState>((set) => ({
 export const fallenTreeBodies = new Map<string, { body: RapierRigidBody; type: number; scale: number; bark: string; landed: boolean }>();
 if (typeof window !== 'undefined') (window as unknown as { __fallenTrees: typeof fallenTreeBodies }).__fallenTrees = fallenTreeBodies; // debug handle
 
+/** Where each was last seen lying: on the way out of a world its body may be gone before the last save. */
+const lastLay = new Map<string, NonNullable<FelledTree['lies']>>();
+
 type Numbers = number[];
 interface SavedTree { id: string; at: Numbers; type: number; seed: number; scale: number; variant: number; push: Numbers; p?: Numbers; q?: Numbers }
 
@@ -54,11 +57,12 @@ export function saveFelled(trees: readonly FelledTree[]): { gen: number; trees: 
     gen: GEN_VERSION,
     trees: trees.map((t) => {
       const live = fallenTreeBodies.get(t.id);
-      let { lies } = t;
+      let lies = lastLay.get(t.id) ?? t.lies;
       // Never touch a body that is not in the world (a Rapier panic poisons the whole world). One still falling falls again.
       if (live?.landed && live.body.isValid()) {
         const p = live.body.translation(), q = live.body.rotation();
         lies = { p: [p.x, p.y, p.z], q: [q.x, q.y, q.z, q.w] };
+        lastLay.set(t.id, lies);
       }
       return {
         id: t.id, type: t.type, seed: t.seed, scale: t.scale, variant: t.variant, at: t.position.toArray(), push: t.push.toArray(),
@@ -84,6 +88,7 @@ export function readFelled(saved: unknown): FelledTree[] {
 /** Lays a world's felled trees out (once its ground is solid) and keeps them saved until the returned function is called. */
 export function bindFelledTrees(type: string, seed: number): () => void {
   const key = felledTreesKey(type, seed);
+  lastLay.clear();
   let last = '';
   try {
     last = window.localStorage.getItem(key) ?? '';
