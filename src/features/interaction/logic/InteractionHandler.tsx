@@ -1,3 +1,4 @@
+import { isEdge } from '@features/crafting/CraftingData';
 import React, { useEffect, useRef } from 'react';
 import { useThree } from '@react-three/fiber';
 import * as THREE from 'three';
@@ -90,7 +91,7 @@ export const InteractionHandler: React.FC<InteractionHandlerProps> = () => {
       if (!selectedItem) return false;
 
       const isCustom = typeof selectedItem === 'string' && selectedItem.startsWith('tool_');
-      const isStandard = selectedItem === ItemType.STICK || selectedItem === ItemType.STONE || selectedItem === ItemType.SHARD;
+      const isStandard = selectedItem === ItemType.STICK || selectedItem === ItemType.STONE || isEdge(selectedItem);
 
       if (!isCustom && !isStandard) return false;
 
@@ -356,7 +357,7 @@ export const InteractionHandler: React.FC<InteractionHandlerProps> = () => {
           // No stone hit - fall through to SMASH action below
         }
 
-        if (selectedItem === ItemType.SHARD) { cutFibre(); return; }
+        if (isEdge(selectedItem)) { cutFibre(); return; }
 
         // 2. Tool Interaction (Standard or Custom Tool)
         if (capabilities && (capabilities.canChop || capabilities.canSmash || capabilities.canDig || capabilities.canSaw)) {

@@ -102,7 +102,7 @@ export const PhysicsItem: React.FC<PhysicsItemProps> = ({ item }) => {
 
   // Lifecycle guard (throttled): items used to live forever. Far from the player
   // their chunk collider may unload, so freeze them in place; anything that
-  // still falls below the world is removed (tools/pickaxes go back to inventory).
+  // still falls below the world is removed (tools, pickaxes and blades go back to the inventory).
   const lifecycleTimer = useRef(0);
   useFrame((state, delta) => {
     lifecycleTimer.current += delta;
@@ -114,6 +114,7 @@ export const PhysicsItem: React.FC<PhysicsItemProps> = ({ item }) => {
     if (t.y < MESH_Y_OFFSET - 20) {
       if (item.customToolData) useInventoryStore.getState().addCustomTool(item.customToolData);
       else if (item.type === ItemType.PICKAXE) useInventoryStore.getState().setHasPickaxe(true);
+      else if (item.type === ItemType.BLADE) useInventoryStore.getState().addItem(ItemType.BLADE, 1);
       removeItem(item.id);
       return;
     }
@@ -171,7 +172,7 @@ export const PhysicsItem: React.FC<PhysicsItemProps> = ({ item }) => {
 
     if (item.type === ItemType.STONE) {
       // Check for item-to-item collision (rock hitting another rock or shard)
-      const isOtherDamageable = otherType === ItemType.STONE || otherType === ItemType.SHARD;
+      const isOtherDamageable = otherType === ItemType.STONE || otherType === ItemType.SHARD; // copper only rings
 
       if (isOtherDamageable && otherId && impactSpeed > 4.0) {
         // Item-to-item collision - damage the target
@@ -321,6 +322,7 @@ export const PhysicsItem: React.FC<PhysicsItemProps> = ({ item }) => {
           {heads.map((at, i) => <CuboidCollider key={i} args={[0.09, 0.07, 0.035]} density={STONE_WEIGHT} position={at} />)}
           {/* Matches the flake (22 x 10 x 4 cm), so it lies flat instead of half-sunk. */}
           {item.type === ItemType.SHARD && <CuboidCollider args={[0.045, 0.11, 0.02]} density={STONE_WEIGHT} />}
+          {item.type === ItemType.BLADE && <CuboidCollider args={[0.045, 0.1, 0.008]} density={STONE_WEIGHT * 3} />}
           {item.type === ItemType.FLORA && <CuboidCollider args={[0.2, 0.2, 0.2]} />}
 
           <UniversalTool item={item.customToolData || item.type} />

@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { ItemType, CustomTool } from '@/types';
-import { ITEM_REGISTRY } from '@features/interaction/logic/ItemRegistry';
+import { COUNT_KEYS, ITEM_REGISTRY, type CountKey } from '@features/interaction/logic/ItemRegistry';
 
 export type InventoryItemId = ItemType | string | null;
 
@@ -17,7 +17,7 @@ export type AnyNonNullInventoryItemId = Exclude<InventoryItemId, null>;
 // 6: sticks (if stickCount > 0)
 // 7: stones (if stoneCount > 0)
 // 8: shards (if shardCount > 0)
-// 9+: Custom Tools, then rope (if ropeCount > 0)
+// 9+: Custom Tools, then rope and copper blades, if there are any
 const FIXED_SLOT_COUNT = 8;
 const PICKAXE_SLOT_INDEX = 1;
 const AXE_SLOT_INDEX = 2;
@@ -37,13 +37,11 @@ const getDebugModeEnabled = (): boolean => {
 
 const INITIAL_FLORA_COUNT = getDebugModeEnabled() ? 10 : 0;
 
-const computeSlots = (state: {
-  inventoryCount: number;
-  torchCount: number;
-  stickCount: number;
-  stoneCount: number;
-  shardCount: number;
-  ropeCount: number;
+type Counts = Record<CountKey, number>;
+const countsOf = (state: Counts): Counts => Object.fromEntries(COUNT_KEYS.map((k) => [k, state[k]])) as Counts;
+const EMPTY_COUNTS: Counts = { ...(Object.fromEntries(COUNT_KEYS.map((k) => [k, 0])) as Counts), inventoryCount: INITIAL_FLORA_COUNT };
+
+const computeSlots = (state: Counts & {
   hasPickaxe: boolean;
   hasAxe: boolean;
   customToolIds: string[];
@@ -58,8 +56,8 @@ const computeSlots = (state: {
   if (state.shardCount > 0) slots[SHARD_SLOT_INDEX] = ItemType.SHARD;
 
   // Keep every documented hotkey stable even while its item is unavailable.
-  // Custom tools always start at slot 9, so gathering cannot silently move them; rope comes after them.
-  return [...slots, ...state.customToolIds, ...(state.ropeCount > 0 ? [ItemType.ROPE] : [])];
+  // Custom tools always start at slot 9, so gathering cannot silently move them; rope and blades come after them.
+  return [...slots, ...state.customToolIds, ...(state.ropeCount > 0 ? [ItemType.ROPE] : []), ...(state.bladeCount > 0 ? [ItemType.BLADE] : [])];
 };
 
 const isSlotSelectable = (index: number, item: InventoryItemId | undefined): boolean => {
@@ -81,13 +79,7 @@ const preserveSelectedItem = (
   return nextIndex >= 0 ? nextIndex : 0;
 };
 
-interface GameState {
-  inventoryCount: number;
-  torchCount: number;
-  stickCount: number;
-  stoneCount: number;
-  shardCount: number;
-  ropeCount: number;
+interface GameState extends Counts {
   luminousFloraCount: number;
   hasPickaxe: boolean;
   hasAxe: boolean;
@@ -122,13 +114,7 @@ interface GameState {
 }
 
 /** The parts of the inventory that belong to a world (saved per world, restored on Continue). */
-export interface SavedInventory {
-  inventoryCount: number;
-  torchCount: number;
-  stickCount: number;
-  stoneCount: number;
-  shardCount: number;
-  ropeCount: number;
+export interface SavedInventory extends Counts {
   luminousFloraCount: number;
   hasPickaxe: boolean;
   hasAxe: boolean;
@@ -137,12 +123,7 @@ export interface SavedInventory {
 }
 
 const EMPTY_INVENTORY: SavedInventory = {
-  inventoryCount: INITIAL_FLORA_COUNT,
-  torchCount: 0,
-  stickCount: 0,
-  stoneCount: 0,
-  shardCount: 0,
-  ropeCount: 0,
+  ...EMPTY_COUNTS,
   luminousFloraCount: 0,
   hasPickaxe: false,
   hasAxe: false,
@@ -151,12 +132,7 @@ const EMPTY_INVENTORY: SavedInventory = {
 };
 
 export const useInventoryStore = create<GameState>((set, get) => ({
-  inventoryCount: INITIAL_FLORA_COUNT,
-  torchCount: 0,
-  stickCount: 0,
-  stoneCount: 0,
-  shardCount: 0,
-  ropeCount: 0,
+  ...EMPTY_COUNTS,
   luminousFloraCount: 0,
   hasPickaxe: false,
   hasAxe: false,
@@ -166,12 +142,7 @@ export const useInventoryStore = create<GameState>((set, get) => ({
   customToolIds: [],
 
   inventorySlots: computeSlots({
-    inventoryCount: INITIAL_FLORA_COUNT,
-    torchCount: 0,
-    stickCount: 0,
-    stoneCount: 0,
-    shardCount: 0,
-    ropeCount: 0,
+    ...EMPTY_COUNTS,
     hasPickaxe: false,
     hasAxe: false,
     customToolIds: []
@@ -192,16 +163,9 @@ export const useInventoryStore = create<GameState>((set, get) => ({
     const metadata = ITEM_REGISTRY[item];
     if (!metadata?.stateKey) return state;
 
-    const nextCounts = {
-      inventoryCount: state.inventoryCount,
-      torchCount: state.torchCount,
-      stickCount: state.stickCount,
-      stoneCount: state.stoneCount,
-      shardCount: state.shardCount,
-      ropeCount: state.ropeCount,
-    };
+    const nextCounts = countsOf(state);
 
-    (nextCounts as any)[metadata.stateKey] += amt;
+    nextCounts[metadata.stateKey] += amt;
 
     const inventorySlots = computeSlots({ ...state, ...nextCounts });
     const selectedSlotIndex = preserveSelectedItem(state.inventorySlots, state.selectedSlotIndex, inventorySlots);
@@ -215,16 +179,9 @@ export const useInventoryStore = create<GameState>((set, get) => ({
     const metadata = ITEM_REGISTRY[item as ItemType];
     if (!metadata?.stateKey) return state;
 
-    const nextCounts = {
-      inventoryCount: state.inventoryCount,
-      torchCount: state.torchCount,
-      stickCount: state.stickCount,
-      stoneCount: state.stoneCount,
-      shardCount: state.shardCount,
-      ropeCount: state.ropeCount,
-    };
+    const nextCounts = countsOf(state);
 
-    (nextCounts as any)[metadata.stateKey] = Math.max(0, (nextCounts as any)[metadata.stateKey] - amt);
+    nextCounts[metadata.stateKey] = Math.max(0, nextCounts[metadata.stateKey] - amt);
 
     const inventorySlots = computeSlots({ ...state, ...nextCounts });
 
@@ -265,14 +222,8 @@ export const useInventoryStore = create<GameState>((set, get) => ({
     const state = get();
     if (typeof item === 'string' && state.customTools[item]) return 1;
 
-    if (item === ItemType.STICK) return state.stickCount;
-    if (item === ItemType.STONE) return state.stoneCount;
-    if (item === ItemType.SHARD) return state.shardCount;
-    if (item === ItemType.FLORA) return state.inventoryCount;
-    if (item === ItemType.TORCH) return state.torchCount;
-    if (item === ItemType.ROPE) return state.ropeCount;
-
-    return 0;
+    const key = ITEM_REGISTRY[item as ItemType]?.stateKey;
+    return key ? state[key] : 0;
   },
 
   // Legacy flora actions route through the canonical mutation path so slots stay synchronized.

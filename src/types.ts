@@ -182,7 +182,9 @@ export enum ItemType {
   FLORA = 'flora',
   TORCH = 'torch',
   AXE = 'axe',
-  ROPE = 'rope'
+  ROPE = 'rope',
+  /** A blade beaten out of copper: does what a flint does, twice over. */
+  BLADE = 'blade'
 }
 
 export interface ActivePhysicsItem {

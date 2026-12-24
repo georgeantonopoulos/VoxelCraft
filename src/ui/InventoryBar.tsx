@@ -45,7 +45,7 @@ import { useBuildModeStore, placeModeOf, pieceName } from '@features/building/bu
 import { useLogStore } from '@/state/LogStore';
 import { useInventoryStore, InventoryItemId } from '@/state/InventoryStore';
 import { useCraftingStore } from '@/state/CraftingStore';
-import { getItemMetadata } from '@/features/interaction/logic/ItemRegistry';
+import { COUNT_KEYS, getItemMetadata, ITEM_REGISTRY } from '@/features/interaction/logic/ItemRegistry';
 import { ItemType } from '@/types';
 import { useHudPresence } from '@/state/HudPresenceStore';
 import { ItemPicture } from '@/ui/grove/ItemPicture';
@@ -55,13 +55,8 @@ export const InventoryBar: React.FC = React.memo(() => {
     const inventorySlots = useInventoryStore(state => state.inventorySlots);
     const selectedSlotIndex = useInventoryStore(state => state.selectedSlotIndex);
 
-    // Subscribe to counts individually for stability and reactivity
-    const floraCount = useInventoryStore(state => state.inventoryCount);
-    const torchCount = useInventoryStore(state => state.torchCount);
-    const stickCount = useInventoryStore(state => state.stickCount);
-    const stoneCount = useInventoryStore(state => state.stoneCount);
-    const shardCount = useInventoryStore(state => state.shardCount);
-    const ropeCount = useInventoryStore(state => state.ropeCount);
+    // Drawn again when any count changes, and only then.
+    useInventoryStore(state => COUNT_KEYS.map(k => state[k]).join());
 
     const setDraggedItem = useCraftingStore(state => state.setDraggedItem);
     const isCraftingOpen = useCraftingStore(state => state.isOpen);
@@ -70,14 +65,8 @@ export const InventoryBar: React.FC = React.memo(() => {
     const paused = useHudPresence(state => !!state.holds.paused) && !isCraftingOpen;
 
     const getCount = (item: InventoryItemId) => {
-        if (!item) return 0;
-        if (item === ItemType.FLORA) return floraCount;
-        if (item === ItemType.TORCH) return torchCount;
-        if (item === ItemType.STICK) return stickCount;
-        if (item === ItemType.STONE) return stoneCount;
-        if (item === ItemType.SHARD) return shardCount;
-        if (item === ItemType.ROPE) return ropeCount;
-        return 0;
+        const key = ITEM_REGISTRY[item as ItemType]?.stateKey;
+        return key ? useInventoryStore.getState()[key] : 0;
     };
 
     const handleDragStart = (item: InventoryItemId) => {

@@ -12,6 +12,8 @@ export interface Materials {
   hinges: number;
   /** Handfuls of long grass and bark, to twist rope from. */
   fibre: number;
+  /** Nuggets ever dug up in this world: the first is news. */
+  mined: number;
 }
 
 export type MaterialId = keyof Materials;
@@ -23,7 +25,7 @@ interface MaterialsState extends Materials {
   load: (saved: Partial<Materials> | null) => void;
 }
 
-const EMPTY: Materials = { copper: 0, hinges: 0, fibre: 0 };
+const EMPTY: Materials = { copper: 0, hinges: 0, fibre: 0, mined: 0 };
 
 export const MATERIALS_PREFIX = 'vc-materials-v1-';
 
@@ -39,6 +41,7 @@ export const useMaterialsStore = create<MaterialsState>((set, get) => ({
     copper: Math.max(0, Math.floor(saved?.copper ?? 0)),
     hinges: Math.max(0, Math.floor(saved?.hinges ?? 0)),
     fibre: Math.max(0, Math.floor(saved?.fibre ?? 0)),
+    mined: Math.max(0, Math.floor(saved?.mined ?? (saved?.copper || saved?.hinges ? 1 : 0))),
   }),
 }));
 

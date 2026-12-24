@@ -260,11 +260,13 @@ const keyOf = (code: string): string =>
   KEY_FOR[code] ?? (code.startsWith('Key') ? code.slice(3).toLowerCase() : code.startsWith('Digit') ? code.slice(5) : code);
 
 const DEFAULT_COUNTS: Record<string, number> = { torch: 3, stick: 8, stone: 6, shard: 6, flora: 3, copper: 4, hinge: 2, rope: 1, fibre: 8 };
-const STACKS: Record<string, ItemType> = { torch: ItemType.TORCH, stick: ItemType.STICK, stone: ItemType.STONE, shard: ItemType.SHARD, flora: ItemType.FLORA, rope: ItemType.ROPE };
+const STACKS: Record<string, ItemType> = { torch: ItemType.TORCH, stick: ItemType.STICK, stone: ItemType.STONE, shard: ItemType.SHARD, flora: ItemType.FLORA, rope: ItemType.ROPE, blade: ItemType.BLADE };
 const TOOLS: Record<string, CustomTool['attachments']> = {
   saw: { edge_1: ItemType.SHARD, edge_2: ItemType.SHARD, edge_3: ItemType.SHARD },
   pick: { side_left: ItemType.SHARD, side_right: ItemType.SHARD },
   flintaxe: { tip_center: ItemType.SHARD, side_left: ItemType.SHARD },
+  copperaxe: { tip_center: ItemType.BLADE, side_left: ItemType.BLADE },
+  copperpick: { side_left: ItemType.BLADE, side_right: ItemType.BLADE },
   lamp: { tip_center: ItemType.FLORA },
   maul: { tip_center: ItemType.STONE },
   spear: { tip_center: ItemType.SHARD },

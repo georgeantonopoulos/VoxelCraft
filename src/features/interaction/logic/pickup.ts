@@ -34,6 +34,7 @@ export const weightOf = (item: ItemType | CustomTool): number => {
     case ItemType.PICKAXE: case ItemType.AXE: return 0.7;
     case ItemType.TORCH: case ItemType.STICK: return 0.35;
     case ItemType.SHARD: return 0.2;
+    case ItemType.BLADE: return 0.45;
     default: return 0.1;
   }
 };

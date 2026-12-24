@@ -2,9 +2,11 @@ import * as THREE from 'three';
 import { useMaterialsStore } from '@/state/MaterialsStore';
 import { useSettingsStore } from '@state/SettingsStore';
 import { emitSpark } from '@features/interaction/components/SparkSystem';
-import { SMITHING, Smithing } from './logic/smithing';
+import { useInventoryStore } from '@/state/InventoryStore';
+import { ItemType } from '@/types';
+import { Smithing, WORKS } from './logic/smithing';
 
-/** Copper on its way to being hinges: the one piece of work there is, and where it lies in the world. */
+/** Copper on its way to being something: the one piece of work there is, and where it lies in the world. */
 export const smithing = new Smithing();
 export const smithingAt = new THREE.Vector3();
 
@@ -19,8 +21,11 @@ export const tellItGlows = (): void => note('It glows. Strike it with a stone');
 export const layCopper = (fire: string, side: number, emptyHand: boolean): boolean => {
   const { copper } = useMaterialsStore.getState();
   const was = smithing.lay(fire, copper, side);
-  if (was === 'laid') {
-    note('The copper lies in the coals. Wait until it glows');
+  if (was === 'laid' || was === 'added' || was === 'taken') {
+    const again = touch() ? 'Tap Use again' : 'Right click again';
+    if (was === 'added') note(`Three nuggets: a blade. Wait until they glow. (${again} takes the third out)`);
+    else if (copper >= WORKS.blade.copper) note(`Two nuggets: a pair of hinges. ${again} adds a third, for a blade`);
+    else note('The copper lies in the coals. Wait until it glows');
     window.dispatchEvent(new CustomEvent('vc-audio-play', { detail: { soundId: 'rock_hit', options: { pitch: 1.9, volume: 0.35 } } }));
     return true;
   }
@@ -35,10 +40,15 @@ export const beatCopper = (hammer: boolean): void => {
   const what = smithing.strike();
   if (what === 'cold') { note('Not hot yet. Wait until it glows'); return; }
   emitSpark(smithingAt.clone());
-  window.dispatchEvent(new CustomEvent('vc-audio-woodwork', { detail: { kind: 'copper', loudness: 0.8 + 0.2 * (smithing.blows / SMITHING.blows) } }));
+  window.dispatchEvent(new CustomEvent('vc-audio-woodwork', { detail: { kind: 'copper', loudness: 0.8 + 0.2 * smithing.beaten } }));
   if (what !== 'done') return;
   const mats = useMaterialsStore.getState();
-  if (!mats.spend('copper', SMITHING.copper)) return;
+  if (!mats.spend('copper', smithing.copper)) return;
+  if (smithing.work === 'blade') {
+    useInventoryStore.getState().addItem(ItemType.BLADE, 1);
+    note('A copper blade. Tie it to a stick where a flint would go: trees fall in half the blows');
+    return;
+  }
   mats.add('hinges', 1);
   note('A pair of hinges, in your pouch. A long log on the bench makes the door');
 };

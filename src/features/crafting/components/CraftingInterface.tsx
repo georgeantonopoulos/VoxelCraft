@@ -13,7 +13,7 @@ import { netAttachmentDebit, resolveFinish } from '../craftingTransaction';
 import { ItemType, CustomTool } from '@/types';
 import { getToolCapabilities, toolDisplayName } from '@/features/interaction/logic/ToolCapabilities';
 
-import { StickMesh, StoneMesh, ShardMesh, FloraMesh, LashingMesh, RopeCoilMesh } from '@/features/interaction/components/UniversalTool';
+import { BoundItem, StickMesh, LashingMesh } from '@/features/interaction/components/UniversalTool';
 
 /** Radial glow for empty attachment points (shared by all slots). */
 let slotGlowTexture: CanvasTexture | null = null;
@@ -97,7 +97,7 @@ const ToolStatsPanel: React.FC<{ attachedItems: Record<string, ItemType> }> = ({
           {roped && !hook ? (
             <p className="mt-3 font-display text-[15px] italic text-lichen">Bind a flint to the side of its head and it hooks onto ledges.</p>
           ) : !hook && !caps.canDig && !caps.canChop && attachmentCount < 2 && (
-            <p className="mt-3 font-display text-[15px] italic text-lichen">More shards will give it purpose.</p>
+            <p className="mt-3 font-display text-[15px] italic text-lichen">Another edge will give it purpose.</p>
           )}
           <p className="mt-3 text-[14px] text-lichen">Click a bound part to take it off.</p>
         </>
@@ -336,12 +336,7 @@ export const CraftingInterface: React.FC = () => {
                       document.body.style.cursor = 'auto';
                     }}
                   >
-                    {attachedItems[slot.id] === ItemType.SHARD && <ShardMesh scale={1.2} />}
-                    {attachedItems[slot.id] === ItemType.STONE && <StoneMesh scale={0.5} />}
-                    {attachedItems[slot.id] === ItemType.STICK && <StickMesh scale={0.4} height={0.5} />}
-                    {attachedItems[slot.id] === ItemType.FLORA && <FloraMesh scale={0.4} />}
-                    {attachedItems[slot.id] === ItemType.ROPE && <group position={[0, 0, 0.045]}><RopeCoilMesh /></group>}
-
+                    <BoundItem item={attachedItems[slot.id]} />
                   </group>
                 )}
 

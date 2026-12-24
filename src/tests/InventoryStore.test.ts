@@ -11,6 +11,8 @@ describe('InventoryStore', () => {
             stickCount: 0,
             stoneCount: 0,
             shardCount: 0,
+            ropeCount: 0,
+            bladeCount: 0,
             luminousFloraCount: 0,
             hasPickaxe: false,
             hasAxe: false,

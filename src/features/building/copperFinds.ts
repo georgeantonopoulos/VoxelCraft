@@ -4,7 +4,7 @@ import { useGroveStore } from '@/state/GroveStore';
 import { emitImpact } from '@features/interaction/components/ImpactFX';
 import { COPPER_COLOR, COPPER_TRACE_COLOR, Prospect, type CopperFind } from './logic/copperVeins';
 import type { MaterialType } from '@/types';
-import { SMITHING } from './logic/smithing';
+import { WORKS } from './logic/smithing';
 
 let prospect = new Prospect();
 /** Another world: what was dug in the last one does not count. */
@@ -32,10 +32,11 @@ export const revealCopper = (find: CopperFind, at: THREE.Vector3, dir: THREE.Vec
   emitImpact({ position: at, direction: dir, kind: 'stone', color: COPPER_COLOR, strength: 1.3, floorY: at.y - 0.6 });
   window.dispatchEvent(new CustomEvent('vc-audio-play', { detail: { soundId: 'rock_hit', options: { pitch: 1.7, volume: 0.7 } } }));
   const mats = useMaterialsStore.getState();
-  const first = mats.copper === 0 && mats.hinges === 0;
+  const first = mats.mined === 0;
   mats.add('copper', 1);
+  mats.add('mined', 1);
   if (first) {
-    useGroveStore.getState().announce({ kind: 'discovery', title: 'Copper', detail: 'Soft metal in the rock, for the hinges of a door' });
+    useGroveStore.getState().announce({ kind: 'discovery', title: 'Copper', detail: 'Soft metal in the rock, for hinges and blades' });
   }
-  window.dispatchEvent(new CustomEvent('vc-hud-note', { detail: { text: useMaterialsStore.getState().copper === SMITHING.copper ? 'Two copper nuggets: heat them in a campfire to make hinges' : `A copper nugget, ${useMaterialsStore.getState().copper} in your pouch` } }));
+  window.dispatchEvent(new CustomEvent('vc-hud-note', { detail: { text: useMaterialsStore.getState().copper === WORKS.hinges.copper ? 'Two copper nuggets: heat them in a campfire to make hinges. Three make a blade' : `A copper nugget, ${useMaterialsStore.getState().copper} in your pouch` } }));
 };

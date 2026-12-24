@@ -1,3 +1,4 @@
+import { isEdge } from '@features/crafting/CraftingData';
 import React, { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { useFrame, useThree } from '@react-three/fiber';
@@ -189,7 +190,7 @@ export const RopeLayer: React.FC<{ seed: number; worldType: string }> = ({ seed,
     if ((wait.current += delta) < 1.5) return;
     wait.current = 0;
     const inv = useInventoryStore.getState(), item = inv.inventorySlots[inv.selectedSlotIndex];
-    if (item === ItemType.SHARD && longGrass(ropes.body.x, ropes.body.y - 0.95, ropes.body.z)) tellOfRope('fibre', `A flint cuts long grass and bark: ${ROPE.fibre} handfuls twist into a rope`);
+    if (isEdge(item) && longGrass(ropes.body.x, ropes.body.y - 0.95, ropes.body.z)) tellOfRope('fibre', `${item === ItemType.BLADE ? 'A blade' : 'A flint'} cuts long grass and bark: ${ROPE.fibre} handfuls twist into a rope`);
     else if (item && isHook(inv.customTools[item])) tellOfRope('throw', `${byTouch() ? 'Throw' : 'Right click'} sends the hook up. Aim just over the edge you want to climb`);
   });
 
