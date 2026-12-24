@@ -21,7 +21,7 @@
  * terrain or a flat test world.
  */
 
-import { NEEDS, newNeeds, nextPlace, seekWater, wantsCover, type Needs } from './needs';
+import { NEEDS, newNeeds, nextPlace, seekWater, wantsCover, wariness, type Needs } from './needs';
 
 export interface WildlifeWorld {
   /** Ground height (m) at a column. */
@@ -48,6 +48,8 @@ export interface WildlifeWorld {
   pollinated?(flower: { x: number; z: number; kind: string }, rand: Rand): void;
   /** A place under a tree near (x, z). */
   cover?(x: number, z: number, reach: number): { x: number; z: number } | null;
+  /** Land healed by a woken hollow whose edge is within `within` metres of (x, z), if any. */
+  haven?(x: number, z: number, within: number): { x: number; z: number; reach: number } | null;
   /** Daylight 0..1 and rain 0..1, now. */
   conditions?: { daylight: number; rain: number };
   /** Exact walkable surface under (x, yHint, z), e.g. a physics ray (dug terrain included). Optional. */
@@ -118,7 +120,7 @@ export interface RootlingState {
   pace?: number;
 }
 
-export interface PlayerInfo { x: number; y: number; z: number; /** Horizontal speed (m/s), if known. */ speed?: number; }
+export interface PlayerInfo { x: number; y: number; z: number; /** Horizontal speed (m/s), if known. */ speed?: number; /** An animal, not the player. */ beast?: boolean; }
 
 type Rand = () => number;
 
@@ -208,9 +210,13 @@ export function updateBirds(g: Group, dt: number, player: PlayerInfo, world: Wil
   if (g.state === 'fly') {
     // Wander: new goal every few seconds, sometimes come down to sit and feed.
     if (g.timer <= 0) {
-      const a = rand() * Math.PI * 2, r = 25 + rand() * 40;
+      const a = rand() * Math.PI * 2, r = 25 + rand() * 40, haven = world.haven?.(cx, cz, NEEDS.havenReach);
       g.tx = cx + Math.cos(a) * r; g.tz = cz + Math.sin(a) * r;
-      if (rand() < 0.75) {
+      if (haven && Math.hypot(haven.x - player.x, haven.z - player.z) < NEEDS.flockKeeps && rand() < 0.6) {
+        // Healed land has the best seeds.
+        const d = haven.reach * Math.sqrt(rand()) * 0.9;
+        g.tx = haven.x + Math.cos(a) * d; g.tz = haven.z + Math.sin(a) * d;
+      } else if (rand() < 0.75) {
         // Often back toward the player's part of the land, where the trees are near enough to sit in.
         const b = rand() * Math.PI * 2, d = 8 + rand() * 14;
         g.tx = player.x + Math.cos(b) * d; g.tz = player.z + Math.sin(b) * d;
@@ -306,6 +312,14 @@ export function updateBirds(g: Group, dt: number, player: PlayerInfo, world: Wil
 // Deer
 // ---------------------------------------------------------------------------
 
+/** The whole herd runs from the player. */
+function takeFlight(g: Group, player: PlayerInfo, rand: Rand): void {
+  const n = g.members.length, cx = g.members.reduce((s, a) => s + a.x, 0) / n, cz = g.members.reduce((s, a) => s + a.z, 0) / n;
+  const ax = cx - player.x, az = cz - player.z, al = Math.hypot(ax, az) + 1e-3;
+  g.state = 'flee'; g.alarm = true; g.timer = 6 + rand() * 3;
+  g.tx = cx + (ax / al) * 60; g.tz = cz + (az / al) * 60;
+}
+
 /** Of a few ways to turn, the one with the most grass left a step ahead. */
 const freshest = (a: Agent, turn: number, world: WildlifeWorld, rand: Rand): number => {
   let best = a.yaw + (rand() - 0.5) * turn;
@@ -327,6 +341,7 @@ export function updateDeer(g: Group, dt: number, player: PlayerInfo, world: Wild
   const pd = Math.hypot(player.x - cx, player.z - cz);
 
   const needs = g.needs ??= newNeeds(rand);
+  const wary = wariness(cx, cz, player, world), alertDist = T.alertDist * wary, fleeDist = T.fleeDist * wary;
   needs.thirst = g.state === 'drink' ? Math.max(0, needs.thirst - dt / 12) : Math.min(1, needs.thirst + dt / NEEDS.thirstEvery);
 
   if (g.state === 'graze' && needs.thirst > NEEDS.thirsty) seekWater(needs, cx, cz, world, rand);
@@ -335,16 +350,14 @@ export function updateDeer(g: Group, dt: number, player: PlayerInfo, world: Wild
   if (grazes && g.state === 'graze' && world.eaten && g.timer > 1 && m.reduce((n, a) => n + world.eaten!(a.x, a.z), 0) > 0.6 * m.length) g.timer = 1;
 
   // Herd decisions.
-  if (g.state !== 'flee' && pd < T.fleeDist) {
-    g.state = 'flee'; g.alarm = true; g.timer = 6 + rand() * 3;
-    const ax = cx - player.x, az = cz - player.z, al = Math.hypot(ax, az) + 1e-3;
-    g.tx = cx + (ax / al) * 60; g.tz = cz + (az / al) * 60;
+  if (g.state !== 'flee' && pd < fleeDist) {
+    takeFlight(g, player, rand);
   } else if (g.state === 'flee') {
     if (g.timer <= 0 && pd > T.calmDist) { g.state = 'alert'; g.timer = 3; }
-  } else if (pd < T.alertDist && g.state !== 'alert') {
+  } else if (pd < alertDist && g.state !== 'alert') {
     g.state = 'alert'; g.timer = 4 + rand() * 4;
   } else if (g.state === 'alert' && g.timer <= 0) {
-    g.state = pd < T.alertDist ? 'walk' : 'graze';
+    g.state = pd < alertDist ? 'walk' : 'graze';
     g.timer = 5;
     if (g.state === 'walk') {
       // Calmly move away from the watcher.
@@ -352,7 +365,7 @@ export function updateDeer(g: Group, dt: number, player: PlayerInfo, world: Wild
       g.tx = cx + (ax / al) * 25; g.tz = cz + (az / al) * 25;
     }
   } else if (g.state === 'graze' && g.timer <= 0) {
-    const to = nextPlace(g.kind, needs, cx, cz, T.alertDist + 4, player, world, rand);
+    const to = nextPlace(g.kind, needs, cx, cz, alertDist + 4, player, world, rand);
     needs.aim = to.aim; needs.water = to.water;
     g.state = 'walk'; g.tx = to.x; g.tz = to.z;
     g.timer = 6 + Math.hypot(to.x - cx, to.z - cz) / T.walk * 1.4;
@@ -360,7 +373,9 @@ export function updateDeer(g: Group, dt: number, player: PlayerInfo, world: Wild
     const there = g.timer > 0;
     if (!there && needs.aim === 'drink') needs.search = undefined; // no way through to that bank: look again
     g.state = there && needs.aim === 'drink' ? 'drink' : there && needs.aim === 'shelter' ? 'rest' : 'graze';
-    g.timer = g.state === 'drink' ? 14 + rand() * 10 : 10 + rand() * 18;
+    // On the way to healed land they only stop for a mouthful.
+    const passing = there && needs.aim === 'haven' && !world.haven?.(cx, cz, 0);
+    g.timer = passing ? 2 + rand() * 4 : g.state === 'drink' ? 14 + rand() * 10 : 10 + rand() * 18;
   } else if ((g.state === 'drink' || g.state === 'rest') && g.timer <= 0) {
     if (g.state === 'rest' && wantsCover(world)) g.timer = 8 + rand() * 12;
     else { g.state = 'graze'; g.timer = 1 + rand() * 4; }
@@ -452,10 +467,11 @@ export function updateBoars(g: Group, dt: number, player: PlayerInfo, world: Wil
         return;
       }
     }
-    g.state = 'graze'; // and now the herd runs, below: someone is far too close
-  } else if (g.state !== 'flee' && reach < T.fleeDist && reach > T.stopShort + 1 && rand() < T.bluff) {
-    g.state = 'charge'; g.timer = 2.4;
-    return;
+    takeFlight(g, player, rand);
+  } else if (g.state !== 'flee' && reach < T.fleeDist * wariness(first.x, first.z, player, world)) {
+    // Too close: it makes up its mind once, to charge or to run.
+    if (reach > T.stopShort + 1 && rand() < T.bluff) { g.state = 'charge'; g.timer = 2.4; return; }
+    takeFlight(g, player, rand);
   }
   updateDeer(g, dt, player, world, rand, T);
 }
@@ -539,11 +555,11 @@ export function updateHares(g: Group, dt: number, player: PlayerInfo, world: Wil
   const [first] = g.members;
   const pd = Math.min(...g.members.map((a) => Math.hypot(player.x - a.x, player.z - a.z)));
   // A walker gets close; someone running is noticed from further off.
-  const hurry = Math.min(1, (player.speed ?? 0) / 7);
-  if (g.state !== 'flee' && pd < T.fleeDist * (0.7 + 0.9 * hurry)) { g.state = 'flee'; g.alarm = true; g.timer = 3 + rand() * 2; for (const a of g.members) a.t = 0; }
+  const hurry = Math.min(1, (player.speed ?? 0) / 7), wary = wariness(first.x, first.z, player, world);
+  if (g.state !== 'flee' && pd < T.fleeDist * wary * (0.7 + 0.9 * hurry)) { g.state = 'flee'; g.alarm = true; g.timer = 3 + rand() * 2; for (const a of g.members) a.t = 0; }
   else if (g.state === 'flee' && g.timer <= 0 && pd > T.calmDist) { g.state = 'alert'; g.timer = 3 + rand() * 3; }
-  else if (g.state === 'graze' && pd < T.alertDist * (0.8 + 0.6 * hurry)) { g.state = 'alert'; g.timer = 2.5 + rand() * 3; }
-  else if (g.state === 'alert' && g.timer <= 0 && pd > T.alertDist * 0.8) { g.state = 'graze'; g.timer = 0; }
+  else if (g.state === 'graze' && pd < T.alertDist * wary * (0.8 + 0.6 * hurry)) { g.state = 'alert'; g.timer = 2.5 + rand() * 3; }
+  else if (g.state === 'alert' && g.timer <= 0 && pd > T.alertDist * wary * 0.8) { g.state = 'graze'; g.timer = 0; }
 
   for (const a of g.members) {
     a.t -= dt;

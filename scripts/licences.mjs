@@ -47,5 +47,5 @@ for (const [dir, p] of Object.entries(packages)) {
 }
 const parts = [...seen].map(([text, names]) => [names.sort().join(', '), text]).sort((a, b) => (a[0] < b[0] ? -1 : 1));
 const rule = '-'.repeat(72);
-fs.writeFileSync('public/licences.txt', `Licences of the software in the game\n\n${parts.map(([n, t]) => `${rule}\n${n}\n${rule}\n\n${t}\n`).join('\n')}`);
+fs.writeFileSync('public/licences.txt', `Licences of the software in the game\n\n${parts.map(([n, t]) => `${rule}\n${n}\n${rule}\n\n${t}\n`).join('\n')}`.replace(/\r\n?/g, '\n'));
 console.log(`${parts.length} licences`);

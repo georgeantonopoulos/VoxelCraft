@@ -21,10 +21,11 @@ import {
   Group, GroupKind, PlayerInfo, RootlingState, WildlifeWorld, makeAgent,
   updateBirds, updateBoars, updateButterflies, updateDeer, updateFish, updateHares, updateRootling,
 } from './wildlifeSim';
-import { spreadAlarm } from './needs';
+import { NEEDS, spreadAlarm } from './needs';
 import { threatTo, updateFox } from './hunting';
 import { groundAtlas } from '@features/terrain/logic/groundAtlas';
 import { swardWear } from '@features/terrain/logic/swardWear';
+import { healedLand } from '@features/terrain/logic/healedLand';
 
 /**
  * WildlifeManager: keeps the land around the player alive.
@@ -39,6 +40,7 @@ import { swardWear } from '@features/terrain/logic/swardWear';
  * drawn the same way.
  */
 
+const scratchFacing = new THREE.Vector3();
 const SPAWN_MIN = 35, SPAWN_MAX = 80, DESPAWN = 130;
 
 interface Kind {
@@ -55,6 +57,10 @@ interface Kind {
   body: (n: number, rand: () => number) => string;
   spread: number;
   begins: Group['state'];
+  /** Comes from afar to land that has healed, over ground it would not live on. */
+  travels?: boolean;
+  /** One more group of it around the player there. */
+  gathers?: boolean;
   height: (ground: number, rand: () => number) => number;
   live: (g: Group, dt: number, player: PlayerInfo, world: WildlifeWorld, rand: () => number) => void;
 }
@@ -70,27 +76,27 @@ const KINDS: Record<GroupKind, Kind> = {
   bird: {
     most: 48, together: [3, 6], groups: (life, day) => (day > 0.2 ? Math.max(1, Math.round(2 * life)) : 0),
     suits: lands({ THE_GROVE: 1, JUNGLE: 1, PLAINS: 0.8, SAVANNA: 0.7, BEACH: 0.5, MOUNTAINS: 0.4, SKY_ISLANDS: 0.6 }),
-    body: () => 'bird', spread: 4, begins: 'fly', height: (y, rand) => y + 12 + rand() * 4, live: updateBirds,
+    body: () => 'bird', travels: true, gathers: true, spread: 4, begins: 'fly', height: (y, rand) => y + 12 + rand() * 4, live: updateBirds,
   },
   deer: {
     most: 24, together: [1, 3], groups: (life) => Math.max(1, Math.round(2 * life)),
     suits: lands({ THE_GROVE: 1, PLAINS: 1, SAVANNA: 0.6, MOUNTAINS: 0.3, JUNGLE: 0.3 }),
-    body: (n, rand) => (n === 0 && rand() < 0.5 ? 'stag' : 'doe'), spread: 8, begins: 'graze', height: onGround, live: updateDeer,
+    body: (n, rand) => (n === 0 && rand() < 0.5 ? 'stag' : 'doe'), travels: true, gathers: true, spread: 8, begins: 'graze', height: onGround, live: updateDeer,
   },
   hare: {
     most: 12, together: [1, 3], groups: (life) => Math.max(1, Math.round(3 * life)),
     suits: lands({ PLAINS: 1, THE_GROVE: 0.8, SAVANNA: 0.7, MOUNTAINS: 0.4, BEACH: 0.2 }),
-    body: () => 'hare', spread: 6, begins: 'graze', height: onGround, live: updateHares,
+    body: () => 'hare', gathers: true, spread: 6, begins: 'graze', height: onGround, live: updateHares,
   },
   boar: {
     most: 10, together: [2, 4], groups: () => 1,
     suits: lands({ THE_GROVE: 0.8, JUNGLE: 0.7, SAVANNA: 0.35, PLAINS: 0.25, MOUNTAINS: 0.2 }),
-    body: () => 'boar', spread: 6, begins: 'graze', height: onGround, live: updateBoars,
+    body: () => 'boar', travels: true, spread: 6, begins: 'graze', height: onGround, live: updateBoars,
   },
   fox: {
     most: 2, together: [1, 1], groups: () => 1,
     suits: lands({ THE_GROVE: 0.7, PLAINS: 0.7, SAVANNA: 0.4, MOUNTAINS: 0.5, JUNGLE: 0.3, BEACH: 0.15 }),
-    body: () => 'fox', spread: 0, begins: 'graze', height: onGround, live: updateFox,
+    body: () => 'fox', travels: true, spread: 0, begins: 'graze', height: onGround, live: updateFox,
   },
   butterfly: {
     most: 24, together: [2, 5], groups: (life, day, rain) => (day > 0.5 && rain < 0.15 ? Math.max(2, Math.round(5 * life)) : 0), ring: [9, 28, 45],
@@ -189,7 +195,12 @@ function createWorld(): WildlifeWorld & { clear: () => void } {
   return {
     groundAt,
     waterAt: (x, z) => (groundAt(x, z) < WATER_LEVEL - 0.3 ? WATER_LEVEL : null),
-    habitat: (kind, x, z) => KINDS[kind].suits(BiomeManager.getBiomeAt(x, z), WATER_LEVEL - groundAt(x, z)),
+    habitat: (kind, x, z) => {
+      const depth = WATER_LEVEL - groundAt(x, z), here = KINDS[kind].suits(BiomeManager.getBiomeAt(x, z), depth);
+      const life = here < 1 ? healedLand.at(x, z) : 0;
+      return life > 0 ? Math.max(here, life * KINDS[kind].suits('THE_GROVE', depth)) : here; // healed desert or snow is grove
+    },
+    haven: (x, z, within) => healedLand.haven(x, z, within),
     clear: () => cache.clear(),
   };
 }
@@ -284,7 +295,7 @@ export const WildlifeManager: React.FC<{ enabled: boolean }> = ({ enabled }) => 
     return () => { delete (window as unknown as { __wildlife?: typeof api }).__wildlife; };
   }, []);
 
-  useFrame((_state, delta) => {
+  useFrame((state, delta) => {
     if (!enabled) return;
     frameProfiler.begin('wildlife');
     const dt = Math.min(delta, 0.05);
@@ -304,6 +315,7 @@ export const WildlifeManager: React.FC<{ enabled: boolean }> = ({ enabled }) => 
     if (!held.current) spawnTimer.current -= dt;
     if (spawnTimer.current <= 0) {
       spawnTimer.current = 1;
+      const facing = state.camera.getWorldDirection(scratchFacing);
       // Despawn far groups (and birds at night: they roost out of sight).
       groups.current = groups.current.filter((g) => {
         const a = g.members[0];
@@ -315,12 +327,17 @@ export const WildlifeManager: React.FC<{ enabled: boolean }> = ({ enabled }) => 
       });
       const count = (k: Group['kind']) => groups.current.filter((g) => g.kind === k).length;
       const members = (k: Group['kind']) => groups.current.filter((g) => g.kind === k).reduce((n, g) => n + g.members.length, 0);
+      const healed = healedLand.haven(player.x, player.z, 30);
       for (const [kind, k] of KIND_LIST) {
-        if (count(kind) >= k.groups(life, daylight, rain)) continue;
+        const usual = k.groups(life, daylight, rain);
+        if (count(kind) >= usual + (k.gathers && usual > 0 && healed ? 1 : 0)) continue;
         const [nearest, furthest] = k.ring ?? [SPAWN_MIN, SPAWN_MAX];
         const ang = rand() * Math.PI * 2, r = nearest + rand() * (furthest - nearest);
         const x = player.x + Math.cos(ang) * r, z = player.z + Math.sin(ang) * r;
-        if (rand() > world.habitat(kind, x, z)) continue;
+        const travels = k.travels && world.waterAt(x, z) === null && healedLand.haven(x, z, NEEDS.havenReach) ? 0.35 : 0;
+        if (rand() > Math.max(world.habitat(kind, x, z), travels)) continue;
+        // What walks comes into view from afar, or from behind; it is never suddenly there.
+        if (k.begins === 'graze' && r < 65 && Math.cos(Math.atan2(x - player.x, z - player.z) - Math.atan2(facing.x, facing.z)) > 0.45) continue;
         if (kind === 'butterfly' && rand() > 0.15 && meadowFlowers.near(x, z, 5).filter((f) => FLOWERS[f.kind].heads[1] > 0).length < 4) continue; // they go where the flowers are
         const n = k.together[0] + Math.floor(rand() * (k.together[1] - k.together[0] + 1));
         if (members(kind) + n > k.most) continue;
