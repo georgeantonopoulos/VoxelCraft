@@ -28,6 +28,13 @@ export interface TreeCell {
   offZ: number;
 }
 
+/** How likely a cell here holds a tree. */
+export function treeChance(wx: number, wz: number, climate: { temp: number; humid: number; erosion: number }, biome: BiomeType): number {
+  const cover = BiomeManager.getTreeCover(climate.temp, climate.humid, climate.erosion, biome);
+  const forestPatch = noiseToUniform(noise3D(wx * 0.04, 0, wz * 0.04));
+  return Math.min(0.9, cover * (0.25 + 1.5 * smoothstep01(0.35, 0.75, forestPatch)));
+}
+
 /** The roll for the cell whose corner is (wx, wz); null when it stays empty. */
 export function rollTreeCell(wx: number, wz: number): TreeCell | null {
   const biome = BiomeManager.getBiomeAt(wx, wz);
@@ -36,10 +43,7 @@ export function rollTreeCell(wx: number, wz: number): TreeCell | null {
   // real probabilities (raw noise clusters near 0: savanna and mountains came out
   // nearly treeless, jungle nearly full).
   const { climate } = BiomeManager.getGround(wx, wz);
-  const cover = BiomeManager.getTreeCover(climate.temp, climate.humid, climate.erosion, biome);
-  const forestPatch = noiseToUniform(noise3D(wx * 0.04, 0, wz * 0.04));
-  const chance = Math.min(0.9, cover * (0.25 + 1.5 * smoothstep01(0.35, 0.75, forestPatch)));
-  if (hash01(wx, 0, wz, 4409) >= chance) return null;
+  if (hash01(wx, 0, wz, 4409) >= treeChance(wx, wz, climate, biome)) return null;
   const hash = hash01(wx, 1, wz, 4411);
   // Broadleaf woods give way to pines as the air cools, tree by tree.
   let kind = getTreeForBiome(biome, hash);

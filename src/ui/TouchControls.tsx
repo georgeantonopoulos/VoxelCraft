@@ -4,6 +4,7 @@ import { useInputStore } from '@/state/InputStore';
 import { useSettingsStore } from '@/state/SettingsStore';
 import { useInventoryStore } from '@/state/InventoryStore';
 import { useLogStore } from '@/state/LogStore';
+import { useSketchbookStore } from '@/state/SketchbookStore';
 import { ItemType } from '@/types';
 import { getToolCapabilities } from '@features/interaction/logic/ToolCapabilities';
 import { useRopeHands } from '@features/rope/ropes';
@@ -208,15 +209,24 @@ export const TouchControls: React.FC = () => {
           )}
         </div>
 
-        <button
-          aria-label="Jump"
-          className="grove-touch h-20 w-20 text-[16px]"
-          onPointerDown={() => setJumping(true)}
-          onPointerUp={() => setJumping(false)}
-          onPointerLeave={() => setJumping(false)}
-        >
-          Jump
-        </button>
+        <div className="flex items-end gap-3">
+          <button
+            aria-label="Map"
+            className="grove-touch h-12 w-12 text-[13px]"
+            onPointerDown={(event) => { event.preventDefault(); useSketchbookStore.getState().setOpen(true, 'map'); }}
+          >
+            Map
+          </button>
+          <button
+            aria-label="Jump"
+            className="grove-touch h-20 w-20 text-[16px]"
+            onPointerDown={() => setJumping(true)}
+            onPointerUp={() => setJumping(false)}
+            onPointerLeave={() => setJumping(false)}
+          >
+            Jump
+          </button>
+        </div>
       </div>
     </div>
   );
