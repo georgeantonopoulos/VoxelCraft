@@ -208,6 +208,7 @@ Each shader has both `vertex` and `fragment` properties. **When modifying item v
 
 Gameplay layer that gives the world a goal: restore dormant Root Hollows.
 - `src/features/grove/questLine.ts` - **Pure** rules: quest chain (+ endless "Renewal" tiers), ranks, essence, `computeVitality`, `strideMultiplier`. Unit tested in `src/tests/grove.test.ts`.
+- `src/features/grove/gifts.ts` - What each woken hollow gives, in order: one entry in `GIFTS`, its numbers in `GIFT`, asked for with `gifted('<id>')` (GroveStore). Counted from the hollows awake, never saved, so older worlds have them too; `gifts.test.ts` fails when a gift does nothing. Told by a toast and on its verse's page in the book.
 - `src/state/GroveStore.ts` - Progression state, persisted to localStorage per world seed (`vc-grove-v1-<seed>`). Debug: `window.__groveStore.getState()`.
 - `src/features/grove/groveEvents.ts` - `vc-grove-event` bus (`hollow-awakened`, `hollow-restored`, `tree-felled`, `torch-placed`). Emit from gameplay code; never import GroveStore into terrain/flora logic.
 - `src/features/grove/GroveDirector.tsx` - Headless: inventory deltas → stats, biome discovery, nights endured, Lumina Sense compass (loaded-chunk hollows, else long-range Sacred Grove centre scan). Slow timers only.
@@ -279,6 +280,7 @@ Direction: calm, immersive, slightly eerie; nothing on screen that isn't needed 
 - **Buffers that rarely change must not be `DynamicDrawUsage`**: three's WebGPU renderer uploads those every frame, changed or not (3 ms a frame for the flowers). `needsUpdate` alone is enough.
 - **Things in the wind** write `csm_PositionLast` (in the world) or `csm_LocalLast` (inside an object that can also be moved whole, such as a tree) from `uTimeLast`, or they leave pale trails, and `#define SWAYS`, or the ground between them breaks up into specks (`core/gpu/motion.ts`).
 - **Terrain colliders**: heightfield where no air sits under solid ground, otherwise the rendered mesh itself is the trimesh (a coarser collider sat up to 1 m off the surface; `colliderMatchesSurface.test.ts`). ChunkMesh gets `colliderEnabled` as a primitive prop and its memo comparison (`chunkMeshPropsEqual`) must include it: ignoring it left late-enabled chunks with no physics body (players fell through). Debug: `__vcDebug.terrainBodies()`, `rayDown(x,y,z)`, `collidersNear(x,y,z,r)`.
+- **Daylight or glow** (`DAYLIGHT` in TriplanarShader): baked light mixes the sky with glowing plants, so its brightness does not say whether a place is under the sky; its red does. Lichen and rain ask for daylight; without it rock is damp (`caveDamp`).
 - **Rock** (`beddedRock` in TriplanarShader): the stone scan is overlaid with beds, straight joints, stains and lichen in world space. It darkens the scan, so the far land's stone tint (`farLand.ts` TINT) must follow it.
 - **Terrain material blend** (TriplanarShader): anything that differs per layer must be weighted by the blend (never keyed to "c0" alone). c0/c1 swap where two layers are equal, and a c0-only term drew hard, triangle-aligned lines there (jitter sign, anti-tiling far sample).
 - **Placement randomness**: use `hash01` (uniform, seeded) from `@core/math/noise`; map coherent Perlin through `noiseToUniform` before comparing to probability thresholds (raw Perlin sigma is ~0.25).
@@ -533,4 +535,4 @@ Also resolved (2026-09, second pass):
 ## Future Features (TODO)
 
 ### Sacred Grove Ecosystem
-The drained zone, the hollow's oak and the healing of the land around it exist (see "Healing land"). Animals are drawn to it. Still to come: gifts from woken hollows.
+The drained zone, the hollow's oak and the healing of the land around it exist (see "Healing land"). Animals are drawn to it, and each of the first five hollows gives a gift (`grove/gifts.ts`).

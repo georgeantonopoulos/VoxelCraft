@@ -35,7 +35,7 @@ story game; the lore is short, fun and optional (`THE_KEEPERS_PATH.md` holds it)
 |---|------|------|-------|
 | A | Creatures | Realistic animals up close: anatomy, fur, feathers, scales, eyes, weight in the walk; more kinds per land; needs and daily habits | in work |
 | B | Discovery | Landmarks to walk toward, rare finds, places worth entering, a journal of what you have met | to do |
-| C | Progression | Materials that open the next tool, tools that open the next place; gifts from woken hollows | to do |
+| C | Progression | Materials that open the next tool, tools that open the next place; gifts from woken hollows | gifts done (soft step, night eyes, strong back, far sense, friend of the river); the chain of materials and tools to do |
 | D | Land | Rivers that run downhill, eroded valleys and scree, cliffs, lakes, landmarks | done (lakes and landmarks to do) |
 | E | Creative | Free building beyond the hut: more pieces, shaping, decoration | to do |
 | F | Land heals | Grass, flowers and animals return around each woken hollow, for good | done: 48 m in 8 minutes, in every land; deer, boars, birds and the fox come to it from afar |

@@ -40,11 +40,11 @@ export const NEEDS = {
   flockKeeps: 80,
 };
 
-/** How near they let someone come here, as a share of the usual: healed land makes them trusting, of one who does not run. */
+/** How near they let someone come here, as a share of the usual: healed land makes them trusting, and so does a soft step, but never of one who runs. */
 export const wariness = (x: number, z: number, player: PlayerInfo, world: WildlifeWorld): number => {
   if (player.beast || (player.speed ?? 0) > NEEDS.quiet) return 1;
   const h = world.haven?.(x, z, 0);
-  return h ? 1 - (1 - NEEDS.trust) * Math.min(1, Math.max(0, h.reach - Math.hypot(x - h.x, z - h.z)) / NEEDS.trustFade) : 1;
+  return (player.softly ?? 1) * (h ? 1 - (1 - NEEDS.trust) * Math.min(1, Math.max(0, h.reach - Math.hypot(x - h.x, z - h.z)) / NEEDS.trustFade) : 1);
 };
 
 export const newNeeds = (rand: Rand): Needs => ({ thirst: rand(), aim: 'eat' });

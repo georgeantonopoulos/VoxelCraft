@@ -2,7 +2,8 @@ import React, { useEffect, useMemo } from 'react';
 import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
 import { useEnvironmentStore } from '@state/EnvironmentStore';
-import { useGroveStore } from '@state/GroveStore';
+import { GIFT } from '@features/grove/gifts';
+import { gifted, useGroveStore } from '@state/GroveStore';
 import { GRADE_FRAGMENT, gradeUniforms, type GradeUniform } from '@features/environment/effects/grade';
 import { ExposureMeter } from '@features/environment/effects/ExposureMeter';
 import { Picture } from '@core/render/picture';
@@ -48,12 +49,12 @@ function useLook(props: GrovePictureProps, grade: GradeSink, shafts: ShaftSink |
 
     // Eye adaptation: brighter in caves, slightly darker underwater.
     const caveExposure = THREE.MathUtils.lerp(exposureSurface, exposureCaveMax, env.undergroundBlend);
-    const targetExposure = THREE.MathUtils.lerp(caveExposure, exposureUnderwater, env.underwaterBlend);
-    smoothed.exposure = THREE.MathUtils.damp(smoothed.exposure, targetExposure, 2.5, dt);
-    smoothed.vitality = THREE.MathUtils.damp(smoothed.vitality, grove.vitality, 0.6, dt);
-
     const sunY = sunDirection ? sunDirection.y : 1;
     const night = THREE.MathUtils.smoothstep(-sunY, -0.05, 0.25);
+    const eyes = gifted('nightEyes') ? THREE.MathUtils.lerp(THREE.MathUtils.lerp(1, GIFT.night, night), GIFT.cave, env.undergroundBlend) : 1;
+    const targetExposure = THREE.MathUtils.lerp(caveExposure, exposureUnderwater, env.underwaterBlend) * eyes;
+    smoothed.exposure = THREE.MathUtils.damp(smoothed.exposure, targetExposure, 2.5, dt);
+    smoothed.vitality = THREE.MathUtils.damp(smoothed.vitality, grove.vitality, 0.6, dt);
 
     const sinceRestore = (performance.now() - grove.lastRestoreAt) / 1000;
     let pulse = 0;

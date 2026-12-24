@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { isPointerCaptured } from '@core/input/pointerCapture';
 import { HOLLOWS_FOR_HEART, VERSES } from '@features/grove/story';
+import { GIFTS } from '@features/grove/gifts';
 import { useGroveStore } from '@state/GroveStore';
 import { useSettingsStore } from '@/state/SettingsStore';
 import { useSketchbookStore } from '@/state/SketchbookStore';
@@ -59,6 +60,11 @@ export const BookOfTheGrove: React.FC = () => {
             <div className="mt-5 space-y-2 font-display text-[20px] italic leading-relaxed">
               {verse.lines.map((line) => <p key={line}>{line}</p>)}
             </div>
+            {GIFTS[page] && (
+              <p className="mt-7 max-w-[380px] font-display text-[16px] leading-snug opacity-80">
+                <span className="font-semibold">{GIFTS[page].title}.</span> {GIFTS[page].does}.
+              </p>
+            )}
           </>
         ) : (
           <p className="max-w-[340px] font-display text-[19px] italic leading-relaxed opacity-55">

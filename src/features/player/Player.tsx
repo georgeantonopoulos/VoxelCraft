@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { GIFT } from '@features/grove/gifts';
 import { useCommandStore } from '@/state/CommandStore';
 import { useRef, useState, useEffect, useMemo } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
@@ -6,7 +7,7 @@ import { RigidBody, CapsuleCollider, useRapier } from '@react-three/rapier';
 import { PLAYER_SPEED, PLAYER_RUN_SPEED, JUMP_FORCE } from '@/constants';
 import { MaterialType } from '@/types';
 import { useLogStore, CARRY_CAPACITY } from '@/state/LogStore';
-import { useGroveStore } from '@state/GroveStore';
+import { gifted, useGroveStore } from '@state/GroveStore';
 import { strideMultiplier } from '@features/grove/questLine';
 import { makeMover } from './mover';
 import { climbOut } from './climbOut';
@@ -385,10 +386,13 @@ export const Player = ({ position = [16, 32, 16], yaw = null }: { position?: [nu
     const strideMul = strideMultiplier(useGroveStore.getState().progression.essence);
     // Carrying slows the walk, more for a heavier load (a full load: 0.65).
     const logStore = useLogStore.getState();
-    const heft = logStore.carried.length && !isFlying ? Math.min(1, logStore.carryLoad() / CARRY_CAPACITY) : 0;
+    const heft = logStore.carried.length && !isFlying ? Math.min(1, logStore.carryLoad() / CARRY_CAPACITY) * (gifted('strongBack') ? GIFT.strongBack : 1) : 0;
     const carryMul = underLoad.pace(heft) * paceThroughLeaves(amongLeaves.thick);
+    // Swimming, not wading: the water carries the body (the same depth as the strokes below).
+    const afloat = headInWater || (inWater && seaSurfaceY != null && seaSurfaceY - (pos.y - CAPSULE_HALF_HEIGHT_NORMAL - CAPSULE_RADIUS) > 1.15);
+    const swimMul = afloat && gifted('riverFriend') ? GIFT.swim : 1;
     const pace = shift && !isCrouching.current && move.z < 0 ? PLAYER_RUN_SPEED : PLAYER_SPEED;
-    const baseSpeed = isFlying ? FLY_SPEED : (inWater ? SWIM_SPEED : pace * crouchMul * strideMul * carryMul);
+    const baseSpeed = isFlying ? FLY_SPEED : (inWater ? SWIM_SPEED * swimMul : pace * crouchMul * strideMul * carryMul);
     const drag = (inWater && !isFlying) ? (1.0 - 0.35 * submersion) : 1.0;
 
     if (scratchMoveDir.lengthSq() > 1.0) scratchMoveDir.normalize();
@@ -402,9 +406,9 @@ export const Player = ({ position = [16, 32, 16], yaw = null }: { position?: [nu
       else lift = 0;
     } else if (inWater) {
       if (jump) {
-        lift = SWIM_VERTICAL_SPEED;
+        lift = SWIM_VERTICAL_SPEED * swimMul;
       } else if (shift) {
-        lift = -SWIM_VERTICAL_SPEED;
+        lift = -SWIM_VERTICAL_SPEED * swimMul;
       } else {
         const surfaceY = terrainRuntime.getSeaSurfaceYAtWorld(pos.x, pos.z);
         if (surfaceY != null) {

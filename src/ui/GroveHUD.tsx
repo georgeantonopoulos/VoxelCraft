@@ -4,6 +4,7 @@ import { useGroveStore, GroveToast } from '@state/GroveStore';
 import { playerState, subscribeThrottled } from '@core/player/PlayerState';
 import { questAt, questProgress, RANKS, rankIndexFor, STRIDE_PER_RANK } from '@features/grove/questLine';
 import { hollowIdAt } from '@features/grove/groveEvents';
+import type { MusicCue } from '@core/audio/ambience/GroveMusic';
 import { offeringFor } from '@features/grove/story';
 import { VineRule } from '@ui/grove/GroveOrnaments';
 import { useHudPresence, presenceStyle } from '@state/HudPresenceStore';
@@ -259,7 +260,7 @@ const ToastItem: React.FC<{ toast: GroveToast }> = ({ toast }) => {
 
   // A short musical motif marks the moment (AudioManager handles vc-music-cue).
   useEffect(() => {
-    window.dispatchEvent(new CustomEvent('vc-music-cue', { detail: { kind: toast.notice.kind } }));
+    window.dispatchEvent(new CustomEvent('vc-music-cue', { detail: { kind: toast.notice.kind satisfies MusicCue } }));
   }, [toast.id, toast.notice.kind]);
 
   const touchMode = useSettingsStore((s) => s.inputMode) === 'touch';
@@ -283,6 +284,9 @@ const ToastItem: React.FC<{ toast: GroveToast }> = ({ toast }) => {
       break;
     case 'offering':
       eyebrow = 'The hollow drinks the light'; title = `${n.left} more`; detail = 'It is not enough yet to wake it'; tone = '#a4f2e4';
+      break;
+    case 'gift':
+      eyebrow = 'The hollow gives you'; title = n.title; detail = n.does; tone = '#f2cf7c';
       break;
     case 'verse':
       // Lore stays out of the way: it waits in the book for whoever wants it.
