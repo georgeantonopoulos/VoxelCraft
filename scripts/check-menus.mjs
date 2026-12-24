@@ -30,6 +30,8 @@ await p.keyboard.press('Escape'); await p.waitForTimeout(900);
 await p.getByText('New land').click(); await p.waitForTimeout(3200); await shot('4-lands');
 await p.keyboard.press('ArrowRight'); await p.waitForTimeout(900); await shot('5-jungle');
 await p.keyboard.press('Escape'); await p.waitForTimeout(900);
+await p.getByText('Credits').click(); await p.waitForTimeout(1200); await shot('5b-credits');
+await p.keyboard.press('Escape'); await p.waitForTimeout(900);
 await p.getByText('Settings').click(); await p.waitForTimeout(1200); await shot('6-settings');
 if (!only) {
   await p.keyboard.press('Escape'); await p.waitForTimeout(600);
@@ -39,6 +41,7 @@ if (!only) {
   await p.locator('[data-ready]').click(); await p.waitForTimeout(3500); await shot('9-in'); await p.waitForTimeout(16000); await shot('9b-later');
   await p.evaluate(() => document.exitPointerLock()); await p.waitForTimeout(1500); await shot('10-pause');
   await p.getByText('Settings', { exact: true }).last().click().catch(() => {}); await p.waitForTimeout(1200); await shot('11-pause-settings');
+  await p.getByText('Credits', { exact: true }).last().click().catch((e) => errors.push(String(e).slice(0, 200))); await p.waitForTimeout(900); await shot('12-pause-credits');
 }
 console.log(errors.length ? errors.join('\n') : 'no errors');
 await b.close();

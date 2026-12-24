@@ -566,7 +566,7 @@ export function useTerrainInteraction(
                 emitSpark(hitPoint);
               }
 
-              // Play rock-on-rock impact sound (NEW: using stone_hit.mp3)
+              // Play rock-on-rock impact sound
               playSound('rock_hit', { pitch: 1.2 });
 
               emitParticle({
@@ -608,7 +608,7 @@ export function useTerrainInteraction(
             const hitPoint = groundHit.position;
             emitSpark(hitPoint);
 
-            // Play rock-on-rock impact sound (NEW: using stone_hit.mp3)
+            // Play rock-on-rock impact sound
             playSound('rock_hit', { pitch: 1.2 });
 
             emitParticle({

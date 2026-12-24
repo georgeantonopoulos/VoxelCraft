@@ -14,3 +14,9 @@ OpenGameArt. The coats, extra bones, gaits, flight and behaviour are made here
 | Fox | opengameart.org/content/3d-wolf (reshaped and repainted, `scripts/creatures/fox_rig.py`) | NewDLC | CC0 |
 | Butterflies | opengameart.org/content/butterfly-animated | Čestmír Dammer (cdmir) | CC0 |
 | Bird | opengameart.org/content/bird-yellow-billed-shrike | pistachio | CC0 |
+
+Ground, bark, stone and wood start from photo scans on Poly Haven (polyhaven.com, CC0).
+Who made which scan, the typefaces and the libraries are listed in `src/ui/credits.ts`,
+which is also what the game shows (title screen and Settings, Credits). Add to that list
+when something new is used: `src/tests/credits.test.ts` fails otherwise. Licence texts of
+the libraries: `public/licences.txt`, written by `node scripts/licences.mjs`.

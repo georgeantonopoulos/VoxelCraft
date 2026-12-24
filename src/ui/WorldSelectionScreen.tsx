@@ -8,6 +8,7 @@ import { useSettingsStore } from '@/state/SettingsStore';
 import { RANKS, rankIndexFor } from '@features/grove/questLine';
 import { FireflyField } from '@ui/grove/GroveOrnaments';
 import { Paper, Place, Sign, knock, menuKeys } from '@ui/grove/Carved';
+import { Credits } from '@ui/grove/Credits';
 import logo from '@assets/ui/logo.webp';
 import grove from '@assets/ui/land-DEFAULT.webp';
 import sky from '@assets/ui/land-SKY_ISLANDS.webp';
@@ -37,7 +38,7 @@ const summary = (w: SavedWorld): string => {
   return `${landOf(w.type).name}${rank}${woken}`;
 };
 
-type View = 'title' | 'lands' | 'saved';
+type View = 'title' | 'lands' | 'saved' | 'credits';
 
 /**
  * The title: a clearing at first light with the choices on a signpost. New
@@ -75,7 +76,7 @@ export const WorldSelectionScreen: React.FC<WorldSelectionScreenProps> = ({ onSe
 
   return (
     <div ref={first} className="absolute inset-0 z-50 select-none overflow-hidden bg-night text-parchment">
-      <Place key={view === 'lands' ? 'stump' : 'forest'} where={view === 'lands' ? 'stump' : 'forest'} dim={view === 'saved'} />
+      <Place key={view === 'lands' ? 'stump' : 'forest'} where={view === 'lands' ? 'stump' : 'forest'} dim={view === 'saved' || view === 'credits'} />
       <FireflyField count={view === 'lands' ? 10 : 26} />
 
       {view === 'title' && (
@@ -88,11 +89,14 @@ export const WorldSelectionScreen: React.FC<WorldSelectionScreenProps> = ({ onSe
             <Sign data-first={last ? undefined : true} cut="sign-2" onClick={() => setView('lands')}>New land</Sign>
             {worlds.length > 1 && <Sign cut="sign-3" onClick={() => setView('saved')}>Your lands</Sign>}
             <Sign cut={worlds.length > 1 ? 'sign-1' : 'sign-3'} onClick={toggleSettings}>Settings</Sign>
+            <button type="button" className="menu-back" onClick={() => { knock(); setView('credits'); }}>Credits</button>
           </nav>
         </div>
       )}
 
       {view === 'lands' && <Lands worlds={worlds} onEnter={enter} onBack={() => setView('title')} />}
+
+      {view === 'credits' && <div className="menu-saved grove-fade-in"><Credits onBack={() => { knock(); setView('title'); }} /></div>}
 
       {view === 'saved' && (
         <Saved worlds={worlds} onEnter={enter} onBack={() => setView('title')} onForget={(w) => {

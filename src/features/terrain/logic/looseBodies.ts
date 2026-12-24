@@ -48,8 +48,6 @@ interface Loose {
   /** How long it has hardly moved (s). */
   still: number;
   rested: boolean;
-  /** Not yet let go since it was first seen. */
-  fresh: boolean;
   hold: Hold | null;
   pose: { t: { x: number; y: number; z: number }; q: { x: number; y: number; z: number; w: number } } | null;
 }
@@ -62,7 +60,7 @@ const measure = (body: RigidBody): Loose | null => {
   if (!pieces.length) return null;
   const length = (h: number[]) => Math.hypot(...h);
   return {
-    body, pieces, under: 0, stir: 0, still: 0, rested: false, fresh: true, hold: null, pose: null,
+    body, pieces, under: 0, stir: 0, still: 0, rested: false, hold: null, pose: null,
     touches: pieces.map((p) => ({ x: p.x, y: p.y, z: p.z, share: p.share, size: Math.min(...p.half.map(length)) })),
     reach: Math.max(...pieces.map((p) => Math.hypot(p.x, p.y, p.z) + length(p.half[0]) + length(p.half[1]) + length(p.half[2]))),
   };
@@ -105,7 +103,6 @@ export class LooseBodies {
       if (!body.isSleeping()) { body.setTranslation(a.pose.t, false); body.setRotation(a.pose.q, false); lay(body); }
       return;
     }
-    a.fresh = false;
     if (t.y < BELOW_ALL) { around.lost?.(body); return; }
     if (a.hold) { a.hold = a.pose = null; a.still = 0; body.wakeUp(); }
 
@@ -129,7 +126,8 @@ export class LooseBodies {
   }
 
   private why(a: Loose, against: number, t: { x: number; y: number; z: number }, solid: boolean, low: boolean, around: Surroundings): Hold | null {
-    if (solid) return a.rested && (a.fresh || a.hold === 'rests') && around.building?.() ? 'rests' : null;
+    // Its ground is back, but what it lay on may not be. Only what was held already: a load just set down on solid ground falls at once.
+    if (solid) return a.rested && (a.hold === 'rests' || a.hold === 'waits') && around.building?.() ? 'rests' : null;
     if (!around.known(t.x, t.z)) return 'waits';
     const wet = low && around.water(t.x, t.z).surface !== null;
     if (wet && !around.near(t.x, t.z)) return 'far';

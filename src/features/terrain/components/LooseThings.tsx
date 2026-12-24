@@ -11,6 +11,7 @@ import type { Water } from '../logic/buoyancy';
 import { landOf, LooseBodies, type Surroundings } from '../logic/looseBodies';
 import { terrainRuntime } from '../logic/TerrainRuntime';
 import { TerrainService } from '../logic/terrainService';
+import { BiomeManager, WorldType } from '../logic/BiomeManager';
 import { useLogStore } from '@state/LogStore';
 import { RiverCurrent } from '../logic/waterFlow';
 
@@ -18,6 +19,7 @@ import { RiverCurrent } from '../logic/waterFlow';
 const REACH = 70;
 
 const gone = new Set<string>();
+const adrift = (): boolean => BiomeManager.getWorldType() === WorldType.SKY_ISLANDS;
 const away = (x: number, z: number): number => Math.hypot(x - playerState.x, z - playerState.z);
 const keyAt = (x: number, z: number): string => `${Math.floor(x / CHUNK_SIZE_XZ)},${Math.floor(z / CHUNK_SIZE_XZ)}`;
 
@@ -25,10 +27,18 @@ const surroundings = (river: RiverCurrent): Surroundings => {
   const spot: Water = { surface: null, vx: 0, vz: 0 };
   return {
     solid: (x, z) => standsSolid(keyAt(x, z)),
-    ...landOf(terrainRuntime, (x, z) => TerrainService.getHeightAt(x, z)),
+    // Between the islands, and under them, there is air.
+    ...landOf(terrainRuntime, (x, z) => (adrift() ? -Infinity : TerrainService.getHeightAt(x, z))),
     building: stillBuilding,
-    // Items look after themselves (PhysicsItem); a log over the edge of an island is gone.
-    lost: (body) => { const u = body.userData as { type?: string; id?: string }; if (u.type === 'log' && u.id) gone.add(u.id); },
+    // Items look after themselves (PhysicsItem). A log over the edge of an island is gone; anywhere else it never should
+    // have come down here, and is put back on the ground.
+    lost: (body) => {
+      const u = body.userData as { type?: string; id?: string };
+      if (u.type !== 'log' || !u.id) return;
+      if (adrift()) { gone.add(u.id); return; }
+      const { x, z } = body.translation(), still = { x: 0, y: 0, z: 0 };
+      body.setTranslation({ x, y: TerrainService.getHeightAt(x, z) + 1, z }, true); body.setLinvel(still, true); body.setAngvel(still, true);
+    },
     waterLevel: WATER_LEVEL,
     near: (x, z) => away(x, z) < REACH,
     water: (x, z) => {

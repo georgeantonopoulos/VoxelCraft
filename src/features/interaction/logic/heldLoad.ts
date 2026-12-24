@@ -49,7 +49,8 @@ export class HeldLoad {
   private readonly turnX = new Give();
   private readonly turnY = new Give();
   private readonly roll = new Give();
-  private last = { right: 0, up: 0, forward: 0 };
+  /** The body's speed a frame ago; null: not carried yet, so nothing to compare with. */
+  private last: { right: number; up: number; forward: number } | null = null;
   private side = 1;
 
   /** Offsets for the load, in the view (metres, radians). */
@@ -60,6 +61,7 @@ export class HeldLoad {
     if (more) { this.y.speed -= 0.7; this.roll.speed += 0.35 * (this.side = -this.side); return; }
     for (const g of [this.x, this.z, this.turnX, this.turnY, this.roll]) g.at = g.speed = 0;
     this.y.at = -0.75; this.y.speed = 0;
+    this.last = null;
     this.roll.at = 0.16;
   }
 
@@ -70,7 +72,8 @@ export class HeldLoad {
     this.turnX.at -= body.pitch * between(0.2, 0.5, slow);
     // It keeps its speed while the body changes its own.
     const push = (now: number, before: number) => (Math.abs(now - before) > NOT_A_PUSH ? 0 : now - before);
-    const right = push(body.right, this.last.right), up = push(body.up, this.last.up), forward = push(body.forward, this.last.forward);
+    const last = this.last ?? body;
+    const right = push(body.right, last.right), up = push(body.up, last.up), forward = push(body.forward, last.forward);
     this.last = { right: body.right, up: body.up, forward: body.forward };
     const loose = between(0.05, 0.13, h);
     this.x.speed -= right * loose;

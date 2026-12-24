@@ -162,7 +162,7 @@ export const PhysicsItem: React.FC<PhysicsItemProps> = ({ item }) => {
       emitImpact({ position: at, kind: 'stone', color: '#8a867c', strength: targetType === ItemType.STONE ? 2 : 1, floorY: position.y - 0.1 });
       emitSpark(at);
 
-      // Play shatter sound (NEW: using stone_hit.mp3)
+      // Play shatter sound
       playSound('rock_hit', { pitch: 1.2, volume: 0.5 });
 
       // Remove the shattered rock
@@ -186,7 +186,7 @@ export const PhysicsItem: React.FC<PhysicsItemProps> = ({ item }) => {
           // Target shattered!
           shatterRock(targetPos, otherId, otherType);
         } else {
-          // Impact sound (NEW: using stone_hit.mp3)
+          // Impact sound
           const volume = Math.min(1.0, impactSpeed / 15);
           playSound('rock_hit', { pitch: 0.9 + Math.random() * 0.2, volume });
         }
@@ -223,7 +223,7 @@ export const PhysicsItem: React.FC<PhysicsItemProps> = ({ item }) => {
           const t = rigidBody.current!.translation();
           shatterRock(t, item.id);
         } else {
-          // Just a clunk (NEW: using stone_hit.mp3)
+          // Just a clunk
           const volume = Math.min(1.0, impactSpeed / 20);
           playSound('rock_hit', { volume });
         }

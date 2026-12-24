@@ -514,7 +514,6 @@ export const Player = ({ position = [16, 32, 16], yaw = null }: { position?: [nu
       const before = Math.floor(strides.current);
       strides.current += (horizSpeed * dt) / ((isCrouching.current ? 1.1 : 1.45 + 0.09 * horizSpeed) * underLoad.stride(heft));
       if (Math.floor(strides.current) > before) {
-        hand.footfall = Math.min(1, horizSpeed / PLAYER_SPEED);
         const halfHeight = isCrouching.current ? CAPSULE_HALF_HEIGHT_CROUCHED : CAPSULE_HALF_HEIGHT_NORMAL;
         const feetY = pos.y - halfHeight - CAPSULE_RADIUS;
         const surface = inWater ? 'water' : walker.grounded
@@ -522,6 +521,7 @@ export const Player = ({ position = [16, 32, 16], yaw = null }: { position?: [nu
             ?? footstepSurface(terrainRuntime.getMaterialAtWorld(pos.x, feetY - 1.0, pos.z)))
           : null;
         if (surface) {
+          hand.footfall = Math.min(1, horizSpeed / PLAYER_SPEED);
           const loudness = Math.min(1, (isCrouching.current ? 0.35 : 0.75) * Math.min(1, horizSpeed / PLAYER_SPEED) * (0.6 + 0.4 * underLoad.tread(heft)));
           if (surface === 'water') {
             // Wading: a splash, bubbles and the drag of the leg, heavier the deeper it is.

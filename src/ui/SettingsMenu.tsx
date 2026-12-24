@@ -1,9 +1,10 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useSettingsStore, QualityPreset } from '@/state/SettingsStore';
 import { WorldSeed } from '@core/WorldSeed';
 import { BiomeManager, WorldType } from '@features/terrain/logic/BiomeManager';
 import { audioManager } from '@core/audio/AudioManager';
 import { Paper } from '@ui/grove/Carved';
+import { Credits } from '@ui/grove/Credits';
 import { worldNameFor } from '@state/savedWorlds';
 
 interface SettingsMenuProps {
@@ -109,13 +110,16 @@ export const SettingsMenu: React.FC<SettingsMenuProps> = ({ onRestartWorld }) =>
   const inputMode = useSettingsStore(s => s.inputMode);
   const setInputMode = useSettingsStore(s => s.setInputMode);
 
+  // The credits lie over the settings: Escape and Back return to these.
+  const [credits, setCredits] = useState(false);
+  useEffect(() => { if (!isOpen) setCredits(false); }, [isOpen]);
   useEffect(() => {
     if (!isOpen) return;
-    document.querySelector<HTMLElement>('.settings-paper')?.focus({ preventScroll: true });
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') toggle(); };
+    if (!credits) document.querySelector<HTMLElement>('.settings-paper')?.focus({ preventScroll: true });
+    const onKey = (e: KeyboardEvent) => { if (e.key !== 'Escape') return; if (credits) setCredits(false); else toggle(); };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [isOpen, toggle]);
+  }, [isOpen, toggle, credits]);
 
   if (!isOpen) return null;
 
@@ -127,6 +131,12 @@ export const SettingsMenu: React.FC<SettingsMenuProps> = ({ onRestartWorld }) =>
   const worldType = BiomeManager.getWorldType();
   // In play with a mouse the plank stands beside it (PauseVeil), which also takes the clicks past the paper.
   const beside = !!onRestartWorld && inputMode === 'mouse';
+
+  if (credits) return (
+    <div className="settings-place" data-beside={beside} onClick={beside ? undefined : toggle}>
+      <Credits onBack={() => setCredits(false)} onClick={(e) => e.stopPropagation()} />
+    </div>
+  );
 
   return (
     <div className="settings-place" data-beside={beside} onClick={beside ? undefined : toggle}>
@@ -163,6 +173,7 @@ export const SettingsMenu: React.FC<SettingsMenuProps> = ({ onRestartWorld }) =>
 
         <div className="paper-foot">
           <button type="button" className="paper-button" onClick={toggle}>Done</button>
+          <button type="button" className="paper-button" onClick={() => setCredits(true)}>Credits</button>
           {onRestartWorld && !beside && <button type="button" className="paper-button" onClick={handleRestartWorld}>Leave this land</button>}
         </div>
       </Paper>

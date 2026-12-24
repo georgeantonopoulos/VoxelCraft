@@ -21,7 +21,7 @@ import dig1Url from '@/assets/sounds/Dig_1.wav?url';
 import dig2Url from '@/assets/sounds/Dig_2.wav?url';
 import dig3Url from '@/assets/sounds/Dig_3.wav?url';
 import clunkUrl from '@/assets/sounds/clunk.wav?url';
-import stoneHitUrl from '@/assets/sounds/stone_hit.mp3?url';
+import stoneHitUrl from '@/assets/sounds/stone_hit.wav?url';
 import fireUrl from '@/assets/sounds/fire.mp3?url';
 import pickaxeDigUrl from '@/assets/sounds/pickaxe_dig.wav?url';
 
@@ -67,7 +67,7 @@ export const SOUND_REGISTRY: SoundDefinition[] = [
   },
 
   // === IMPACT SOUNDS ===
-  // Rock-on-rock impacts (NEW: stone_hit.mp3)
+  // Rock-on-rock impacts (tools/generate_stone_hit.py)
   {
     id: 'rock_hit',
     url: stoneHitUrl,

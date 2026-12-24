@@ -173,9 +173,27 @@ describe('land beyond the solid ground', () => {
     expect(b.translation().y).toBeLessThan(0.6);
   });
 
-  it('what lay on a boulder waits for the boulder too', () => {
+  it('a load set down on solid ground falls at once, whatever is still being built', () => {
     const s = new Scene(flat).ground(true), b = s.add('log', log(), 2, 0, Math.PI / 2);
     s.building = true;
+    s.run(2);
+    expect(b.translation().y).toBeLessThan(0.4);
+  });
+
+  it('what is under everything is told of, and only that', () => {
+    const s = new Scene(() => 0), b = s.add('log', log(), -50, 0, Math.PI / 2), lost: number[] = [];
+    s.around.lost = (body) => { lost.push(body.translation().y); };
+    b.setLinvel({ x: 0, y: -1, z: 0 }, true);
+    s.run(0.5); expect(lost).toEqual([]);
+    s.run(3); expect(lost.length).toBeGreaterThan(0);
+    expect(Math.max(...lost)).toBeLessThan(-60);
+  });
+
+  it('what lay there when the world was loaded waits until all that may hold it is solid', () => {
+    const s = new Scene(flat), b = s.add('log', log(), 2, 0, Math.PI / 2);
+    s.building = true;
+    s.run(0.5);
+    s.ground(true);
     s.run(2);
     expect(b.translation().y).toBeCloseTo(2, 2);
     s.building = false;
