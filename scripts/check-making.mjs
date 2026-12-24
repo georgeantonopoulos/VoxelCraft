@@ -66,7 +66,7 @@ const parts = {
             }
           }
           return null;`);
-        if (!ok(got, `a ${kind} lies in the world`)) continue;
+        if (!ok(got, `${kind}: one lies in the world`)) continue;
         await g.shot(`finds-${kind}`);
         await g.key('q', 1500);
         const after = (await g.pouch())[kind];

@@ -32,7 +32,7 @@ const Marker: React.FC<{ thing: EntityData }> = ({ thing }) => (
 );
 
 /** Strikes a second in the hardest wind, and how far they are worth hearing (m). */
-const STRIKES = 4.5, HEARD = 45;
+const STRIKES = 2.4, HEARD = 45;
 let foretold = false;
 const Chime: React.FC<{ thing: EntityData }> = ({ thing }) => {
   const wait = useRef(1);
@@ -40,7 +40,7 @@ const Chime: React.FC<{ thing: EntityData }> = ({ thing }) => {
     const away = near(thing.position);
     if (away > HEARD) return;
     const stir = stirAt(thing.position.x, thing.position.z), p = thing.position;
-    wait.current -= delta * STRIKES * Math.max(0, stir - 0.08);
+    wait.current -= delta * STRIKES * Math.max(0, stir - 0.08) ** 0.65;
     if (wait.current <= 0) {
       wait.current = -Math.log(1 - Math.random() * 0.95);
       window.dispatchEvent(new CustomEvent('vc-audio-chime', { detail: { x: p.x, y: p.y, z: p.z, note: Math.random(), loudness: 0.35 + 0.65 * stir } }));
