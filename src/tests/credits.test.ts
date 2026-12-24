@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import fs from 'node:fs';
-import { CREDITS } from '@/ui/credits';
+import path from 'node:path';
+import { CREDITS, UNTRACED } from '@/ui/credits';
 
 const covered = new Set(CREDITS.flatMap((g) => g.credits.flatMap((c) => c.covers)));
 const read = (f: string) => fs.readFileSync(f, 'utf8');
@@ -25,8 +26,21 @@ describe('credits', () => {
   it('name every library, with its licence', () => {
     const used = Object.keys((JSON.parse(read('package.json')) as { dependencies: Record<string, string> }).dependencies);
     expect(missing(used)).toEqual([]);
-    const licences = read('public/licences.txt');
-    expect(used.filter((u) => !licences.includes(u))).toEqual([]);
+    // Each under a heading of its own, with a real licence below it.
+    const parts = read('public/licences.txt').split(/^-{72}\n/m).slice(1);
+    const bodies = new Map<string, string>();
+    for (let i = 0; i + 1 < parts.length; i += 2) parts[i].trim().split(', ').forEach((n) => bodies.set(n, parts[i + 1]));
+    expect(used.filter((u) => !bodies.has(u))).toEqual([]);
+    const bare = [...bodies].filter(([, text]) => !/Permission is hereby granted|Permission to use, copy|Apache License|Redistribution and use|public domain/i.test(text)).map(([n]) => n);
+    expect(bare).toEqual([]);
+  });
+
+  it('name every sound, model and older picture that is used, or own up to not knowing', () => {
+    const code = (fs.readdirSync('src', { recursive: true }) as string[]).filter((f) => /\.tsx?$/.test(f) && !f.startsWith('tests') && !f.endsWith('credits.ts')).map((f) => read(path.join('src', f))).join('\n');
+    const used = ['sounds', 'models', 'images'].flatMap((d) => fs.readdirSync(`src/assets/${d}`)).filter((f) => code.includes(`/${f}`));
+    expect(used.length).toBeGreaterThan(5);
+    expect(missing(used).filter((f) => !UNTRACED.includes(f))).toEqual([]);
+    expect(UNTRACED.filter((f) => !used.includes(f))).toEqual([]);
   });
 
   it('name every typeface', () => {

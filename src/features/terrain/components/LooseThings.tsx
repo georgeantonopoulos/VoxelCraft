@@ -8,7 +8,7 @@ import { playerState } from '@core/player/PlayerState';
 import { addWaterRipple } from '@core/graphics/waterRipples';
 import { emitImpact } from '@features/interaction/components/ImpactFX';
 import type { Water } from '../logic/buoyancy';
-import { landOf, LooseBodies, type Surroundings } from '../logic/looseBodies';
+import { backOnTop, landOf, LooseBodies, type Surroundings } from '../logic/looseBodies';
 import { terrainRuntime } from '../logic/TerrainRuntime';
 import { TerrainService } from '../logic/terrainService';
 import { BiomeManager, WorldType } from '../logic/BiomeManager';
@@ -36,8 +36,7 @@ const surroundings = (river: RiverCurrent): Surroundings => {
       const u = body.userData as { type?: string; id?: string };
       if (u.type !== 'log' || !u.id) return;
       if (adrift()) { gone.add(u.id); return; }
-      const { x, z } = body.translation(), still = { x: 0, y: 0, z: 0 };
-      body.setTranslation({ x, y: TerrainService.getHeightAt(x, z) + 1, z }, true); body.setLinvel(still, true); body.setAngvel(still, true);
+      backOnTop(body, terrainRuntime, (x, z) => TerrainService.getHeightAt(x, z));
     },
     waterLevel: WATER_LEVEL,
     near: (x, z) => away(x, z) < REACH,

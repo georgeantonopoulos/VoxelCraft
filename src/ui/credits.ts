@@ -46,7 +46,10 @@ export const CREDITS: readonly CreditGroup[] = [
     title: 'Pictures, letters and sound',
     from: 'The music, the weather, the water and the voices of the animals are played live by the game.',
     credits: [
-      { what: 'Leaf sprays, menu pictures and sketches', who: 'made with OpenAI image generation', covers: ['images'] },
+      { what: 'Leaf sprays, menu pictures and sketches', who: 'made with OpenAI image generation', covers: [] },
+      { what: 'Torch picture', who: 'made with Google Gemini', covers: ['torch_gemini.png'] },
+      { what: 'Knocks of wood and stone', who: 'made for the game', covers: ['clunk.wav', 'stone_hit.wav'] },
+      { what: 'Stick and stone drawings', who: 'made for the game', covers: ['stick.svg', 'stone.svg'] },
       { what: 'Alegreya and Alegreya Sans', who: 'Juan Pablo del Peral, Huerta Tipográfica', covers: ['Alegreya', 'Alegreya Sans'] },
     ],
   },
@@ -59,7 +62,13 @@ export const CREDITS: readonly CreditGroup[] = [
       { what: 'React Three Fiber, Drei, Zustand and Leva', who: 'Poimandres', covers: ['@react-three/fiber', '@react-three/drei', '@react-three/rapier', 'zustand', 'leva'] },
       { what: 'Rapier physics', who: 'Dimforge', covers: ['@dimforge/rapier3d-compat'] },
       { what: 'Dexie', who: 'David Fahlander', covers: ['dexie'] },
-      { what: 'fast-simplex-noise', who: 'its authors', covers: ['fast-simplex-noise'] },
+      { what: 'fast-simplex-noise', who: 'Josh Forisha', covers: ['fast-simplex-noise'] },
     ],
   },
+];
+
+/** In the game, but where it came from is not known. Trace or replace each; add nothing here. */
+export const UNTRACED: readonly string[] = [
+  'fire.mp3', 'pickaxe_dig.wav', 'Dig_1.wav', 'Dig_2.wav', 'Dig_3.wav',
+  'lumabee.glb', 'axe_icon.png', 'pickaxe_icon.png', 'flora_icon.png', 'luma_shape.png',
 ];

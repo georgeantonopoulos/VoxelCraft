@@ -116,7 +116,7 @@ export const SettingsMenu: React.FC<SettingsMenuProps> = ({ onRestartWorld }) =>
   useEffect(() => {
     if (!isOpen) return;
     if (!credits) document.querySelector<HTMLElement>('.settings-paper')?.focus({ preventScroll: true });
-    const onKey = (e: KeyboardEvent) => { if (e.key !== 'Escape') return; if (credits) setCredits(false); else toggle(); };
+    const onKey = (e: KeyboardEvent) => { if (e.key !== 'Escape' || e.repeat) return; if (credits) setCredits(false); else toggle(); };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [isOpen, toggle, credits]);

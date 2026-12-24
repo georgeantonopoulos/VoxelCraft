@@ -2,7 +2,7 @@ import type { RigidBody, World } from '@dimforge/rapier3d-compat';
 import { AGAINST_WATER, cutUp, floatStep, type Piece, type Water } from './buoyancy';
 import { farGroundStep, type Density, type Touch } from './farGround';
 import type { TerrainRuntime } from './TerrainRuntime';
-import { ISO_LEVEL } from '@/constants';
+import { CHUNK_SIZE_Y, ISO_LEVEL, MESH_Y_OFFSET } from '@/constants';
 
 /** What the loose things need to know of the world. */
 export interface Surroundings {
@@ -23,12 +23,23 @@ export interface Surroundings {
   lost?: (body: RigidBody) => void;
 }
 
+const ZERO = { x: 0, y: 0, z: 0 };
+
 /** What the loaded land says. `known` and `density` must come from the same place: asked of two, a log was called known and stood over nothing. */
 export const landOf = (runtime: Pick<TerrainRuntime, 'knows' | 'densityAtWorld'>, heightAt: (x: number, z: number) => number): Pick<Surroundings, 'known' | 'density'> => ({
   known: (x, z) => runtime.knows(x, z),
   // Over and under the grid there is only air; past the edge of what is loaded, the land as it will be made.
   density: (x, y, z) => runtime.densityAtWorld(x, y, z) ?? (runtime.knows(x, z) ? 0 : ISO_LEVEL + Math.max(-1, Math.min(1, (heightAt(x, z) - y) * 0.4))),
 });
+
+/** Puts a thing back on top of the land as it is now, digs and builds included; `made` is the height it was made with, for land that is not loaded. */
+export const backOnTop = (body: RigidBody, runtime: Pick<TerrainRuntime, 'densityAtWorld'>, made: (x: number, z: number) => number): void => {
+  const { x, z } = body.translation();
+  let y = MESH_Y_OFFSET + CHUNK_SIZE_Y;
+  while (y > MESH_Y_OFFSET && (runtime.densityAtWorld(x, y, z) ?? 0) <= ISO_LEVEL) y -= 0.5;
+  body.setTranslation({ x, y: (y > MESH_Y_OFFSET ? y : made(x, z)) + 1, z }, true);
+  body.setLinvel(ZERO, true); body.setAngvel(ZERO, true);
+};
 
 /** Nothing is under this (m). */
 const BELOW_ALL = -60;
@@ -52,7 +63,6 @@ interface Loose {
   pose: { t: { x: number; y: number; z: number }; q: { x: number; y: number; z: number; w: number } } | null;
 }
 
-const ZERO = { x: 0, y: 0, z: 0 };
 const lay = (body: RigidBody) => { body.setLinvel(ZERO, false); body.setAngvel(ZERO, false); body.sleep(); };
 
 const measure = (body: RigidBody): Loose | null => {
@@ -103,7 +113,7 @@ export class LooseBodies {
       if (!body.isSleeping()) { body.setTranslation(a.pose.t, false); body.setRotation(a.pose.q, false); lay(body); }
       return;
     }
-    if (t.y < BELOW_ALL) { around.lost?.(body); return; }
+    if (t.y < BELOW_ALL) { a.hold = a.pose = null; a.rested = false; a.still = 0; around.lost?.(body); return; }
     if (a.hold) { a.hold = a.pose = null; a.still = 0; body.wakeUp(); }
 
     const asleep = body.isSleeping();

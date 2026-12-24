@@ -29,17 +29,26 @@ export const useCreatureBodies = () => {
     const ready = new Map<string, Body>();
     const poses = new WeakMap<Agent, Pose>();
     const slopes = new WeakMap<Agent, Slope>();
-    let time = 0, gone = false;
+    let time = 0;
 
-    for (const [name, species] of Object.entries(SPECIES) as [SpeciesName, Species][]) {
-      Promise.all([loadCreatureFile(species.file), loadColours(species.colours)]).then(([file, colours]) => {
-        if (gone) { colours.dispose(); return; }
-        const body = new CreatureBody(file, colours, species.capacity, sharedUniforms, species.look);
-        body.mesh.name = `creature-${name}`;
-        ready.set(name, { species, body });
-        root.add(body.mesh);
-      }).catch((e) => console.error(`[creatures] ${name}`, e));
-    }
+    /** Loads them; the answer takes them away again. (React may do both more than once.) */
+    const start = () => {
+      let gone = false;
+      for (const [name, species] of Object.entries(SPECIES) as [SpeciesName, Species][]) {
+        Promise.all([loadCreatureFile(species.file), loadColours(species.colours)]).then(([file, colours]) => {
+          if (gone) { colours.dispose(); return; }
+          const body = new CreatureBody(file, colours, species.capacity, sharedUniforms, species.look);
+          body.mesh.name = `creature-${name}`;
+          ready.set(name, { species, body });
+          root.add(body.mesh);
+        }).catch((e) => console.error(`[creatures] ${name}`, e));
+      }
+      return () => {
+        gone = true;
+        for (const { body } of ready.values()) { root.remove(body.mesh); body.dispose(); }
+        ready.clear();
+      };
+    };
 
     /** The ground under its feet, eased: height, rise ahead and lean to its left. */
     const footing = (a: Agent, size: number, speed: number, distance: number, dt: number, world: WildlifeWorld): Slope => {
@@ -83,9 +92,8 @@ export const useCreatureBodies = () => {
       for (const { body } of ready.values()) body.end();
     };
 
-    const dispose = () => { gone = true; for (const { body } of ready.values()) body.dispose(); };
-    return { root, draw, dispose };
+    return { root, draw, start };
   }, []);
-  useEffect(() => bodies.dispose, [bodies]);
+  useEffect(() => bodies.start(), [bodies]);
   return bodies;
 };

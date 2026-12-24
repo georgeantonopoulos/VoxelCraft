@@ -95,7 +95,9 @@ function useLook(props: GrovePictureProps, grade: GradeSink, shafts: ShaftSink |
 
 /** Draws every frame (`core/render/picture.ts`), with a look that follows the state of the world. */
 export const GrovePicture: React.FC<GrovePictureProps> = (props) => {
-  const { aoEnabled, aoIntensity, bloomEnabled, godRays = false } = props;
+  const { aoIntensity, skipPost = false } = props;
+  // The materials write what the picture is built from, so it cannot be left out: without extras it only builds up and grades.
+  const aoEnabled = props.aoEnabled && !skipPost, bloomEnabled = props.bloomEnabled && !skipPost, godRays = !!props.godRays && !skipPost;
   const grade = useMemo(() => {
     const uniforms = gradeUniforms();
     return { uniforms, setUniform: (name: GradeUniform, value: number) => { uniforms[name].value = value; } };

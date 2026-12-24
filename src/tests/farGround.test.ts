@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { ISO_LEVEL } from '@/constants';
 import type { Density } from '@features/terrain/logic/farGround';
-import { landOf, LooseBodies, type Surroundings } from '@features/terrain/logic/looseBodies';
+import { backOnTop, landOf, LooseBodies, type Surroundings } from '@features/terrain/logic/looseBodies';
 import { TerrainRuntime } from '@features/terrain/logic/TerrainRuntime';
 import { CHUNK_SIZE_XZ, MESH_Y_OFFSET, PAD, TOTAL_SIZE_XZ, TOTAL_SIZE_Y } from '@/constants';
 
@@ -187,6 +187,24 @@ describe('land beyond the solid ground', () => {
     s.run(0.5); expect(lost).toEqual([]);
     s.run(3); expect(lost.length).toBeGreaterThan(0);
     expect(Math.max(...lost)).toBeLessThan(-60);
+  });
+
+  it('a log under a hill the player raised is put back on the hill, and stays', () => {
+    const raised: Density = (_x, y) => ISO_LEVEL + Math.max(-1, Math.min(1, (4 - y) * 0.4));
+    const s = new Scene(raised), b = s.add('log', log(), -65, 0, Math.PI / 2);
+    let times = 0;
+    b.setLinvel({ x: 0, y: -1, z: 0 }, true);
+    s.around.lost = (body) => { times++; backOnTop(body, { densityAtWorld: (x, y, z) => raised(x, y, z) }, () => 0); };
+    s.run(10);
+    expect(times).toBe(1);
+    expect(b.translation().y).toBeGreaterThan(3.9);
+    expect(b.translation().y).toBeLessThan(4.6);
+  });
+
+  it('land that is not loaded gives the height it was made with', () => {
+    const s = new Scene(flat), b = s.add('log', log(), -65);
+    backOnTop(b, { densityAtWorld: () => null }, () => 12);
+    expect(b.translation().y).toBeCloseTo(13, 3);
   });
 
   it('what lay there when the world was loaded waits until all that may hold it is solid', () => {
