@@ -18,6 +18,7 @@ import { AURORA_FRAGMENT } from './auroraShader';
 const CLOUD_SIZE = 1024;
 const CLOUD_STRIPS = 96;
 const NOISE_SIZE = 64;
+const AURORA_STRIPS = 8;
 
 /** Lookups shared by the dome, the environment map and the water. */
 export const SKY_LOOKUP_GLSL = /* glsl */ `
@@ -297,6 +298,7 @@ export class SkyRenderer {
   private readonly auroraMat: UniformMaterial;
   private building = 0;
   private strip = 0;
+  private auroraStrip = 0;
   private readonly wind = new THREE.Vector2(13, 5);
 
   constructor(private readonly renderer: THREE.WebGLRenderer) {
@@ -365,8 +367,14 @@ export class SkyRenderer {
 
   /** The northern lights as they are now. `power` is light, not strength; at 0 nothing is drawn or read. */
   updateAurora(power: number, reach: number, time: number, night: number): void {
+    const fresh = this.uniforms.uAuroraOn.value === 0;
     this.uniforms.uAuroraOn.value = power > 0 ? 1 : 0;
     if (power <= 0) return;
+    // One upright strip a frame: it moves so slowly that an eighth of a second between neighbours is not seen.
+    const wide = 2048 / AURORA_STRIPS;
+    this.auroraStrip = (this.auroraStrip + 1) % AURORA_STRIPS;
+    this.aurora.scissorTest = !fresh;
+    this.aurora.scissor.set(this.auroraStrip * wide, 0, wide, 320);
     const u = this.auroraMat.uniforms;
     u.uPower.value = power;
     u.uReach.value = reach;

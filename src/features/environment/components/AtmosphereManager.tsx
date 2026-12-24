@@ -290,7 +290,7 @@ export const AtmosphereManager: React.FC<AtmosphereProps> = ({ sunDirection, sun
     const shown = auroraDebug.held ?? show.strength;
     const reach = auroraDebug.held === null ? show.reach : auroraDebug.reach;
     auroraDebug.now = { strength: shown, reach, night, hour, cold: w.cold };
-    sky.updateAurora(shown * AURORA_LIGHT, reach, t, ((night % 97) + 97) % 97);
+    sky.updateAurora(Math.pow(shown, 0.7) * AURORA_LIGHT, reach, t, ((night % 97) + 97) % 97);
 
     // --- Clouds and the light of the whole sky ---
     state.cover = THREE.MathUtils.lerp(0.26 - 0.13 * shown, 0.97, overcast); // a fine show has a fine sky
