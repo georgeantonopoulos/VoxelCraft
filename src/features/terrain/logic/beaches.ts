@@ -28,7 +28,7 @@ export function beachAt(x: number, z: number): Beach {
   const drift = (metres: number, y: number): number => noiseToUniform(noise3D(x / metres, y, z / metres));
   // Cold and stormy coasts are of stone and dark sand; warm ones of shell and coral.
   const cold = smooth(-0.15, 0.5, -temp), warm = smooth(0.15, 0.6, temp);
-  const pebble = smooth(0.70, 0.86, drift(300, 41.3) + 0.14 * cold - 0.06 * warm);
+  const pebble = smooth(0.67, 0.90, drift(300, 41.3) + 0.14 * cold - 0.06 * warm);
   const wet = smooth(-0.2, 0.4, humid);
   const tone = clamp01(smooth(0.12, 0.88, drift(520, 47.9)) * 0.85 + 0.075 + warm * (0.1 + 0.2 * wet) - 0.35 * cold);
   // Waves come in from the open sea; they do not turn up a river, and are small at its mouth.

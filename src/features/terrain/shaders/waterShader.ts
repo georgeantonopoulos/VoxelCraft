@@ -373,7 +373,13 @@ export const WATER_FRAGMENT = /* glsl */ `
       if (shallow < 0.45 && dist < 120.0) density = max(density, swashAt(xz, -shallow, uTime, sea).y * smoothstep(0.0, 0.008, shallow));
       density = max(density, flecks * 0.8);
       float foam = density > 0.02 ? foamShows(clamp(density, 0.0, 1.0), foamLace(xz + uTime * 0.013)) * (1.0 - smoothstep(90.0, 150.0, dist)) : 0.0;
-      col = mix(col, lit * 0.78, clamp(foam, 0.0, 0.9));
+      if (foam > 0.0) {
+        // Froth has a body: heaped and hollow, and thin enough in places for the water to show.
+        vec2 q = xz + uTime * 0.013, toSun = sun.xz * 0.035;
+        float heap = surfNoise(q * 8.0) * 0.6 + surfNoise(q * 21.0) * 0.4;
+        float lee = heap - surfNoise((q + toSun) * 8.0) * 0.6 - surfNoise((q + toSun) * 21.0) * 0.4;
+        col = mix(col, lit * clamp(0.52 + 0.30 * (heap - 0.5) + 0.55 * lee, 0.26, 0.80), clamp(foam * mix(0.62, 1.0, smoothstep(0.25, 0.6, heap)), 0.0, 0.9));
+      }
     #endif
 
     col = applyAir(col, ray, 1.0);

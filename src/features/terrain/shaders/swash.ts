@@ -83,7 +83,11 @@ export const SWASH_GLSL = /* glsl */ `
   // (toward the shore positive), z: 1 on its crest. depth in metres.
   vec3 breakerAt(vec2 xz, float depth, float t, float sea) {
     float clock = surfClock(xz, t), n = floor(clock), s = clock - n, on = (s - 0.30) / 0.70;
-    if (on <= 0.0 || sea < 0.02 || depth > 1.2) return vec3(0.0);
+    if (sea < 0.02 || depth > 1.2) return vec3(0.0);
+    // One wave has just run in, the next is not here yet: what the last one broke lies there a while. (Gone at once, the foam
+    // ended in a straight cut wherever along the shore one wave's time passes into the next.)
+    float stays = 1.0;
+    if (on <= 0.0) { on = 1.0; n -= 1.0; stays = 1.0 - smoothstep(0.0, 0.27, s); }
     float size = clamp((surfReach(xz, n + 1.0, sea) - 0.02) / 0.15, 0.0, 1.0);
     float front = 0.62 * pow(1.0 - on, 1.15) + (surfNoise(xz * 0.7 + n * 4.1) - 0.5) * 0.10 * (1.0 - on);
     float behind = depth - front, grown = smoothstep(0.05, 0.75, on), long_ = 0.05 + front * 0.16;
@@ -92,6 +96,6 @@ export const SWASH_GLSL = /* glsl */ `
     // It breaks at its crest and drags what it broke behind it; small waves only wrinkle.
     float broken = smoothstep(-0.012, 0.004, behind) * (1.0 - smoothstep(0.01, 0.05 + 0.10 * grown, behind));
     float trail = smoothstep(0.0, 0.03, behind) * (1.0 - smoothstep(0.05, 0.42, behind)) * 0.36;
-    return vec3((broken * mix(0.40, 0.85, size) + trail) * grown * smoothstep(0.1, 0.45, size) * sea, face * grown * size * sea, crest * grown * size * sea);
+    return vec3((broken * mix(0.38, 0.72, size) + trail) * grown * smoothstep(0.1, 0.45, size) * sea, face * grown * size * sea, crest * grown * size * sea) * stays;
   }
 `;
