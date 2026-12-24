@@ -85,6 +85,15 @@ const writeRaw = (list: SavedWorld[]): void => {
 /** Saved worlds, most recently played first. */
 export const listWorlds = (): SavedWorld[] => readRaw().sort((a, b) => b.lastPlayed - a.lastPlayed);
 
+/** Asks the browser not to clear the saves by itself when the disk fills up. It may refuse; then nothing changes. */
+const keepSaves = async (): Promise<void> => {
+  try {
+    if (typeof navigator !== 'undefined' && navigator.storage?.persist && !(await navigator.storage.persisted())) await navigator.storage.persist();
+  } catch {
+    // Not offered here.
+  }
+};
+
 /** Call when a world is entered: adds it to the list or marks it as just played. */
 export const recordWorldEntered = (type: WorldType, seed: number): void => {
   const list = readRaw();
@@ -93,6 +102,7 @@ export const recordWorldEntered = (type: WorldType, seed: number): void => {
   if (found) found.lastPlayed = now;
   else list.push({ type, seed, name: worldNameFor(seed), createdAt: now, lastPlayed: now });
   writeRaw(list);
+  void keepSaves();
 };
 
 /**
