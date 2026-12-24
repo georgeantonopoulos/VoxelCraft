@@ -1,3 +1,5 @@
+import { benchInSight } from '@features/building/logic/workbench';
+import { findBenches } from '@features/building/logic/benches';
 import { useEffect } from 'react';
 import type { Dispatch, MutableRefObject, SetStateAction } from 'react';
 import * as THREE from 'three';
@@ -24,10 +26,10 @@ import {
 } from '@features/terrain/logic/raycastUtils';
 import { ChunkState, ItemType, CustomTool, MaterialType } from '@/types';
 import { useLogStore, pieceHalfDepth } from '@/state/LogStore';
-import { lyingQuat } from '@features/building/logic/pieceFrame';
 import { loadSummary } from '@features/building/buildModeStore';
 import { collapseUnsupportedNear } from '@features/building/collapse';
 import { makeGroundProbe } from '@features/building/groundProbe';
+import { roomToSetDown } from '@features/building/setDown';
 import { isPointerCaptured } from '@core/input/pointerCapture';
 import { hand, lyingOnGround, weightOf, type Lying } from '@features/interaction/logic/pickup';
 import { emitImpact } from '@features/interaction/components/ImpactFX';
@@ -84,7 +86,9 @@ export function useItemPickup({
       const logHit = world.castRay(new rapier.Ray(origin, dir), maxDist, true, undefined, undefined, undefined, undefined,
         (c: { parent: () => { userData?: unknown } | null }) => (c.parent()?.userData as { type?: string } | undefined)?.type === 'log');
       const hitId = (logHit?.collider.parent()?.userData as { id?: string } | undefined)?.id;
-      const hitLog = hitId ? logs.logs[hitId] : undefined;
+      // Between the legs of a bench is still the bench, unless a piece lies there.
+      const sight = benchInSight(Object.values(logs.logs), origin, dir, maxDist);
+      const hitLog = sight && !(logHit && logHit.timeOfImpact <= sight.leave) ? sight.bench : hitId ? logs.logs[hitId] : undefined;
       if (hitLog && (hitLog.state === 'loose' || (!carrying && hitLog.state === 'placed'))) {
         const wasPlaced = hitLog.state === 'placed';
         if (logs.pickUp(hitLog.id)) {
@@ -94,6 +98,8 @@ export function useItemPickup({
             if (!window.localStorage.getItem('vc-sketch-hint-v1')) {
               window.localStorage.setItem('vc-sketch-hint-v1', '1');
               window.dispatchEvent(new CustomEvent('vc-hud-note', { detail: { text: 'J opens your old building sketches' } }));
+            } else if (!carrying && hitLog.kind === 'plank' && !findBenches(Object.values(logs.logs)).length) {
+              window.dispatchEvent(new CustomEvent('vc-hud-note', { detail: { text: 'Take up another board or two for a workbench' } }));
             }
           } catch { /* storage blocked */ }
           // Taken out of a build: what it held up falls.
@@ -107,14 +113,27 @@ export function useItemPickup({
         }
         return;
       }
+      // A bench alone in the arms is stood on its feet, ready for work, where
+      // there is room for it; anywhere else it is let go of like any load.
+      if (logs.carried.length === 1 && logs.logs[logs.carried[0]]?.kind === 'bench') {
+        if (window.dispatchEvent(new Event('vc-log-place-request', { cancelable: true }))) return;
+      }
       if (carrying) {
         const flat = new THREE.Vector3(dir.x, 0, dir.z);
         if (flat.lengthSq() < 1e-6) flat.set(0, 0, -1);
         flat.normalize();
-        const at = origin.clone().addScaledVector(flat, 1.3);
-        at.y -= 0.6;
-        // A neat pile across the view, faces up, the first taken up at the bottom.
-        const q = lyingQuat(new THREE.Vector3(-flat.z, 0, flat.x));
+        // A neat pile, faces up, the first taken up at the bottom.
+        const load = logs.carried.map((id) => logs.logs[id]).filter(Boolean);
+        const room = roomToSetDown(world, rapier, origin, flat, {
+          width: Math.max(...load.map((l) => l.radius)),
+          length: Math.max(...load.map((l) => l.length)) / 2,
+          height: load.reduce((sum, l) => sum + pieceHalfDepth(l) * 2 + 0.03, 0),
+        });
+        if (!room) {
+          window.dispatchEvent(new CustomEvent('vc-hud-note', { detail: { text: 'No room to set it down here' } }));
+          return;
+        }
+        const { at, rotation: q } = room;
         let lift = 0;
         for (const id of [...logs.carried]) {
           const piece = logs.logs[id];

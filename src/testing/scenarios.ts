@@ -1,3 +1,4 @@
+import { useCommandStore } from '@/state/CommandStore';
 import * as THREE from 'three';
 import { BiomeManager, WorldType } from '@features/terrain/logic/BiomeManager';
 import { TerrainService } from '@features/terrain/logic/terrainService';
@@ -493,8 +494,8 @@ export const SCENARIOS: Record<string, Scenario> = {
       const p = t.player();
       const center = { x: p.x, z: p.z };
       await buildLogHut(t, center);
-      // Stop flying (double-tap Space again), then stand outside the doorway (south).
-      await t.key('Space', 60); await t.wait(90); await t.key('Space', 60);
+      // Stop flying, then stand outside the doorway (south).
+      useCommandStore.setState({ flying: false });
       await t.goto(center.x + 0.6, center.z + 4.2);
       t.lookAt(center.x, t.groundAt(center.x, center.z) + 1.2, center.z);
     },

@@ -1,3 +1,4 @@
+import { useCommandStore } from '@/state/CommandStore';
 import * as THREE from 'three';
 import { useLogStore, type LogData } from '@/state/LogStore';
 import { useBuildModeStore } from '@features/building/buildModeStore';
@@ -10,7 +11,7 @@ import type { VcTestApi } from './TestHarness';
  * (BuildPreview's snapping, support check and all). Walls of 3 m logs, seven
  * courses, a doorway of half logs on the south side with a lintel over it, a
  * board roof on the south and north walls, and a door. The player flies
- * (double-tapped Space) to reach the upper courses. Ids end up on
+ * (CommandStore.flying) to reach the upper courses. Ids end up on
  * `window.__hut` ({ W, S, N, E, roof, door, center }) for later steps.
  */
 
@@ -63,7 +64,7 @@ const endToward = (id: string, x: number, z: number): number => {
 export async function buildLogHut(t: VcTestApi, center: { x: number; z: number }): Promise<HutIds> {
   seq = 0;
   // Fly, so the upper courses and the roof can be reached from above.
-  await t.key('Space', 60); await t.wait(90); await t.key('Space', 60);
+  useCommandStore.setState({ flying: true });
   const hover = async (y: number) => { t.teleport(center.x, y, center.z); await t.frames(3); };
   const g0 = t.groundAt(center.x, center.z);
   await hover(g0 + 1.2);

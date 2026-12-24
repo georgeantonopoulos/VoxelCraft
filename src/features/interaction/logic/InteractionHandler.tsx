@@ -18,6 +18,18 @@ import { tryUseBuildPiece } from '@features/building/useBuildPiece';
 
 /** Horizontal distance from the eye at which thrown items spawn (capsule radius 0.4 + item size). */
 const THROW_SPAWN_CLEARANCE = 0.8;
+/** Looking down at least this steeply at ground this near (m) sets a thing down instead of throwing it. */
+const SET_DOWN_LOOK = -0.4;
+const SET_DOWN_REACH = 3;
+
+/** The first stone laid down: how a fire is made (once per browser). */
+const tellOfFire = () => {
+  try {
+    if (window.localStorage.getItem('vc-fire-hint-v1')) return;
+    window.localStorage.setItem('vc-fire-hint-v1', '1');
+  } catch { return; }
+  window.dispatchEvent(new CustomEvent('vc-hud-note', { detail: { text: 'Lay four sticks round the stone and strike it with another stone to light a fire' } }));
+};
 import { getToolCapabilities } from './ToolCapabilities';
 import { isPointerCaptured } from '@core/input/pointerCapture';
 import { STRIKE_CONTACT_MS } from '@features/terrain/hooks/useTerrainInteraction';
@@ -84,9 +96,23 @@ export const InteractionHandler: React.FC<InteractionHandlerProps> = () => {
       if (flat.lengthSq() < 1e-6) flat.set(0, 0, -1);
       flat.normalize();
       const spawnPos = origin.addScaledVector(flat, THROW_SPAWN_CLEARANCE).addScaledVector(direction, 0.25);
-      const force = 24.0;
-      const velocity = direction.multiplyScalar(force);
-      velocity.y += 2.0;
+      // Ground within arm's reach: the thing is laid there, not flung at it.
+      const reach = direction.y < SET_DOWN_LOOK ? world.castRayAndGetNormal(new rapier.Ray(camera.position, direction), SET_DOWN_REACH, true, undefined, undefined, undefined, undefined,
+        (c: { parent: () => { userData?: unknown } | null }) => ['terrain', 'log'].includes((c.parent()?.userData as { type?: string } | undefined)?.type ?? '')) : null;
+      const layDown = !!reach && reach.normal.y > 0.5;
+      const velocity = new THREE.Vector3();
+      if (layDown) {
+        const at = camera.position.clone().addScaledVector(direction, reach.timeOfImpact);
+        // Not into the player's own feet.
+        const out = Math.max(0, THROW_SPAWN_CLEARANCE - ((at.x - camera.position.x) * flat.x + (at.z - camera.position.z) * flat.z));
+        spawnPos.copy(at).addScaledVector(flat, out);
+        spawnPos.y += 0.3;
+        velocity.set(0, -0.5, 0);
+        if (selectedItem === ItemType.STONE) tellOfFire();
+      } else {
+        velocity.copy(direction).multiplyScalar(24);
+        velocity.y += 2.0;
+      }
 
       // Spawn Physics Item
       if (isCustom) {
@@ -307,7 +333,7 @@ export const InteractionHandler: React.FC<InteractionHandlerProps> = () => {
       // Right Click: BUILD or Throw
       if (e.button === 2) {
         // Empty-handed use of a build: swing a door, return to a workbench.
-        if (tryUseBuildPiece(world, rapier, camera.position.clone(), new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion))) return;
+        if (tryUseBuildPiece(world, rapier, camera.position.clone(), new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion), !inventorySlots[selectedSlotIndex])) return;
         // BUILD with pickaxe or digging tools
         if (pickaxeSelected || capabilities.canDig) {
           setInteractionAction('BUILD');

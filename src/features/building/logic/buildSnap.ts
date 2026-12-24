@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { pieceHalfDepth, isBoard, type LogData, type PieceKind } from '@/state/LogStore';
 import type { Bench } from './benches';
+import { placeWorkbench } from './workbench';
 import {
   UP, frameOf, isUpright, isFlatFace, lyingQuat, uprightQuat, basisQuat, yawOf, dirOfYaw, buildYawOf, snapYaw,
   type PieceFrame,
@@ -28,7 +29,8 @@ import {
  * - any piece aimed at a free workbench top lies on it, ready to shape.
  */
 
-export type PlaceMode = 'lying' | 'upright' | 'flat' | 'standing' | 'pitched';
+/** 'bench': the boards in the arms become a workbench (workbench.ts). */
+export type PlaceMode = 'lying' | 'upright' | 'flat' | 'standing' | 'pitched' | 'bench';
 
 export const modesFor = (kind: PieceKind | undefined): PlaceMode[] => {
   switch (kind) {
@@ -36,12 +38,13 @@ export const modesFor = (kind: PieceKind | undefined): PlaceMode[] => {
     case 'roof': return ['pitched', 'flat'];
     case 'post': return ['upright', 'lying'];
     case 'door': return ['upright'];
+    case 'bench': return ['bench'];
     default: return ['lying', 'upright'];
   }
 };
 
 export const MODE_LABEL: Record<PlaceMode, string> = {
-  lying: 'lying', upright: 'upright', flat: 'flat', standing: 'standing', pitched: 'pitched',
+  lying: 'lying', upright: 'upright', flat: 'flat', standing: 'standing', pitched: 'pitched', bench: 'bench',
 };
 
 export interface SnapInput {
@@ -54,6 +57,8 @@ export interface SnapInput {
   target?: LogData;
   /** Unit view direction. */
   view: THREE.Vector3;
+  /** Where the player looks from: a bench keeps clear of them. */
+  eye?: THREE.Vector3;
   /** Every placed piece. */
   placed: LogData[];
   benches: Bench[];
@@ -68,6 +73,8 @@ export interface Placement {
   onBench?: string;
   /** Doors: which way it swings. */
   swing?: 1 | -1;
+  /** Benches: how far each leg reaches down. */
+  feet?: [number, number, number, number];
   /** Other placed pieces moved to fit (a bench leg driven down to level). */
   adjust?: { id: string; position: [number, number, number]; rotation?: [number, number, number, number] }[];
 }
@@ -433,7 +440,7 @@ export const benchLegPairNear = (placed: LogData[], p: THREE.Vector3, len: numbe
  * Returns where the board's middle goes and its direction (across the logs).
  */
 export const logPairNear = (placed: LogData[], p: THREE.Vector3, len: number): { mid: THREE.Vector3; dir: THREE.Vector3 } | null => {
-  const logs = placed.filter((l) => !l.onBench && !isBoard(l.kind) && !isUpright(frameOf(l)));
+  const logs = placed.filter((l) => !l.onBench && !isBoard(l.kind) && l.kind !== 'bench' && !isUpright(frameOf(l)));
   let best: { mid: THREE.Vector3; dir: THREE.Vector3; d: number } | null = null;
   for (let a = 0; a < logs.length; a++) {
     for (let b = a + 1; b < logs.length; b++) {
@@ -696,9 +703,12 @@ const placeTimber = (i: SnapInput): Placement => {
   return { position: i.point.clone().setY(high + r * 0.85), rotation: lyingQuat(dir), valid: i.normal.y > 0.45 };
 };
 
-export function computePlacement(i: SnapInput): Placement {
-  const bench = i.target ? i.benches.find((b) => b.id === i.target!.id) : undefined;
-  if (bench) return placeOnBench(i, bench);
+export function computePlacement(all: SnapInput): Placement {
+  if (all.mode === 'bench') return placeWorkbench(all, acrossDir({ ...all, placed: all.placed.filter((l) => l.kind !== 'bench') }, all.point));
+  const bench = all.target ? all.benches.find((b) => b.id === all.target!.id) : undefined;
+  if (bench) return placeOnBench(all, bench);
+  // A bench is furniture: walls, floors and roofs take no line or height from it.
+  const i: SnapInput = { ...all, placed: all.placed.filter((l) => l.kind !== 'bench') };
   const kind = i.carried.kind ?? 'log';
   if (kind === 'door') return placeDoor(i);
   if (isBoard(kind)) return placeBoard(i);

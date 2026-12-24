@@ -3,6 +3,7 @@ import type { World } from '@dimforge/rapier3d-compat';
 import { useLogStore } from '@/state/LogStore';
 import { useCarpentryStore } from '@/state/CarpentryStore';
 import { findBenches, workpieceOn } from './logic/benches';
+import { benchInSight } from './logic/workbench';
 
 type RapierApi = { Ray: typeof import('@dimforge/rapier3d-compat').Ray };
 
@@ -13,7 +14,7 @@ const REACH = 3.5;
  * Right click with empty hands on a placed piece: swing a door, or go back
  * to a workbench that has a piece waiting on it. Returns true if used.
  */
-export const tryUseBuildPiece = (world: World, rapier: RapierApi, origin: THREE.Vector3, dir: THREE.Vector3): boolean => {
+export const tryUseBuildPiece = (world: World, rapier: RapierApi, origin: THREE.Vector3, dir: THREE.Vector3, emptyHanded: boolean): boolean => {
   const store = useLogStore.getState();
   if (store.carriedId) return false;
   const hit = world.castRay(new rapier.Ray(origin, dir), REACH, true, undefined, undefined, undefined, undefined,
@@ -21,7 +22,10 @@ export const tryUseBuildPiece = (world: World, rapier: RapierApi, origin: THREE.
       const ud = c.parent()?.userData as { type?: string } | undefined;
       return ud?.type === 'log' || ud?.type === 'terrain';
     });
-  const id = (hit?.collider.parent()?.userData as { type?: string; id?: string } | undefined)?.id;
+  const sight = benchInSight(Object.values(store.logs), origin, dir, REACH);
+  const touched = (hit?.collider.parent()?.userData as { type?: string; id?: string } | undefined)?.id;
+  // Between the legs of a bench is still the bench.
+  const id = sight && !(hit && (hit.timeOfImpact < sight.enter || (touched && hit.timeOfImpact <= sight.leave))) ? sight.bench.id : touched;
   const piece = id ? store.logs[id] : undefined;
   if (!piece || piece.state !== 'placed') return false;
 
@@ -38,6 +42,10 @@ export const tryUseBuildPiece = (world: World, rapier: RapierApi, origin: THREE.
   if (benchId && workpieceOn(benchId, all)) {
     document.exitPointerLock?.();
     useCarpentryStore.getState().open(benchId);
+    return true;
+  }
+  if (emptyHanded && benchId && piece.kind === 'bench') {
+    window.dispatchEvent(new CustomEvent('vc-hud-note', { detail: { text: 'Carry a log or a plank here to shape it' } }));
     return true;
   }
   return false;

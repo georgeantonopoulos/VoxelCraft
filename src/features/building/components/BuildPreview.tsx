@@ -1,14 +1,15 @@
-import React, { useEffect, useMemo, useRef } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { useFrame, useThree } from '@react-three/fiber';
 import { useRapier } from '@react-three/rapier';
-import { useLogStore, lastPlaced, PLANK_THICKNESS, ROOF_THICKNESS, DOOR_THICKNESS, type LogData } from '@/state/LogStore';
+import { useLogStore, lastPlaced, BENCH_SIZE, PLANK_THICKNESS, ROOF_THICKNESS, DOOR_THICKNESS, type LogData } from '@/state/LogStore';
 import { emitImpact } from '@features/interaction/components/ImpactFX';
 import { TerrainService } from '@features/terrain/logic/terrainService';
 import { computePlacement, benchLegPairNear, logPairNear, type Placement } from '../logic/buildSnap';
 import { SAWHORSE_MAX_LENGTH, type Bench } from '../logic/benches';
 import { frameOf, isUpright } from '../logic/pieceFrame';
-import { useBuildModeStore } from '../buildModeStore';
+import { benchInSight, boardsForBench, LEGS } from '../logic/workbench';
+import { useBuildModeStore, placeModeOf, turnPiece } from '../buildModeStore';
 import { isHeld, supportedSet } from '../logic/support';
 import { makeGroundProbe } from '../groundProbe';
 
@@ -18,7 +19,8 @@ import { makeGroundProbe } from '../groundProbe';
  * buildSnap.ts. R or the wheel changes how it is set (logs: lying/upright;
  * planks: flat/standing/pitched; roof boards: pitched/flat). Right click
  * places it (InteractionHandler sends vc-log-place-request); on a workbench
- * the carpentry menu opens (vc-carpentry-open).
+ * the carpentry menu opens (vc-carpentry-open). Boards enough for a workbench
+ * can become one where the player looks (logic/workbench.ts).
  */
 
 const REACH = 4.5;
@@ -35,6 +37,7 @@ const ghostGeometry = (p: LogData): THREE.BufferGeometry => {
     case 'roof': return new THREE.BoxGeometry(p.radius * 2, p.length, ROOF_THICKNESS);
     case 'door': return new THREE.BoxGeometry(p.radius * 2, p.length, DOOR_THICKNESS);
     case 'post': return new THREE.BoxGeometry(p.radius * 2, p.length, p.radius * 2);
+    case 'bench': return new THREE.BoxGeometry(BENCH_SIZE.halfWidth * 2, BENCH_SIZE.length, BENCH_SIZE.top).translate(0, 0, (BENCH_SIZE.height - BENCH_SIZE.top) / 2);
     default: return new THREE.CylinderGeometry(p.radius * 0.95, p.radius, p.length, 14);
   }
 };
@@ -61,6 +64,9 @@ export const BuildPreview: React.FC<{ benches: Bench[] }> = ({ benches }) => {
   const { camera } = useThree();
   const { world, rapier } = useRapier();
   const carried = useLogStore((s) => (s.carriedId ? s.logs[s.carriedId] : null));
+  /** What the ghost shows: the piece in hand, or the bench its boards would make. */
+  const [asBench, setAsBench] = useState(false);
+  const legs = useRef<(THREE.Mesh | null)[]>([]);
   const ghost = useRef<THREE.Group>(null);
   const placement = useRef<Placement | null>(null);
   // Will the piece stay where it is set? (orange ghost, and it falls when placed)
@@ -74,27 +80,42 @@ export const BuildPreview: React.FC<{ benches: Bench[] }> = ({ benches }) => {
 
   // Wheel or R steps through the ways this piece can be set down.
   useEffect(() => {
-    const toggle = () => {
-      const st = useLogStore.getState();
-      const piece = st.carriedId ? st.logs[st.carriedId] : undefined;
-      if (!piece) return;
-      useBuildModeStore.getState().cycle(piece.kind);
-    };
     // One step per press: a held key's auto-repeat skipped past the wanted mode.
-    const onKey = (e: KeyboardEvent) => { if (e.code === 'KeyR' && !e.repeat && useLogStore.getState().carriedId) toggle(); };
-    window.addEventListener('vc-build-rotate', toggle);
+    const onKey = (e: KeyboardEvent) => { if (e.code === 'KeyR' && !e.repeat && useLogStore.getState().carriedId) turnPiece(); };
+    window.addEventListener('vc-build-rotate', turnPiece);
     window.addEventListener('keydown', onKey);
-    return () => { window.removeEventListener('vc-build-rotate', toggle); window.removeEventListener('keydown', onKey); };
+    return () => { window.removeEventListener('vc-build-rotate', turnPiece); window.removeEventListener('keydown', onKey); };
   }, []);
 
   // Place on request.
   useEffect(() => {
-    const onPlace = () => {
+    // Cancelled when there is no place for it: the asker may do something else.
+    const onPlace = (e: Event) => {
       const logs = useLogStore.getState();
       const id = logs.carriedId;
       const p = placement.current;
       if (!id || !p || !p.valid) {
+        e.preventDefault();
         window.dispatchEvent(new CustomEvent('vc-audio-play', { detail: { soundId: 'wood_hit', options: { pitch: 1.6, volume: 0.25 } } }));
+        return;
+      }
+      const making = logs.logs[id]?.kind === 'plank' && placeModeOf(logs, useBuildModeStore.getState()) === 'bench';
+      const refuse = (text: string) => window.dispatchEvent(new CustomEvent('vc-hud-note', { detail: { text } }));
+      if (making) {
+        const boards = boardsForBench(logs.carried.map((c) => logs.logs[c]));
+        if (!boards) return;
+        if (!heldRef.current) { refuse('A workbench needs firm ground under its feet'); return; }
+        const made: LogData = {
+          id: `bench_${Date.now()}`, kind: 'bench', state: 'placed', bark: boards[0].bark, feet: p.feet,
+          length: BENCH_SIZE.length, radius: BENCH_SIZE.halfWidth,
+          position: [p.position.x, p.position.y, p.position.z], rotation: [p.rotation.x, p.rotation.y, p.rotation.z, p.rotation.w],
+        };
+        Object.assign(lastPlaced, { id: made.id, at: performance.now(), made: true });
+        logs.removeLogs(boards.map((b) => b.id));
+        logs.addLogs([made]);
+        // The next boards lie flat again.
+        useBuildModeStore.setState(({ modes }) => ({ modes: { ...modes, plank: undefined } }));
+        emitImpact({ position: p.position.clone().setY(p.position.y - BENCH_SIZE.height / 2), direction: UP, kind: 'earth', color: '#6b5236', strength: 0.6, floorY: p.position.y - 1.4 });
         return;
       }
       // Nothing holds it there: let go of it and it falls.
@@ -114,12 +135,12 @@ export const BuildPreview: React.FC<{ benches: Bench[] }> = ({ benches }) => {
         rotation: [p.rotation.x, p.rotation.y, p.rotation.z, p.rotation.w],
         onBench: p.onBench,
         ...(p.swing ? { swing: p.swing, open: false } : {}),
+        ...(p.feet ? { feet: p.feet } : {}),
       });
       logs.release(id);
       // A neighbour moved to fit (a bench leg driven down to level with this one).
       for (const a of p.adjust ?? []) logs.updateLog(a.id, a.rotation ? { position: a.position, rotation: a.rotation } : { position: a.position });
-      lastPlaced.id = id;
-      lastPlaced.at = performance.now();
+      Object.assign(lastPlaced, { id, at: performance.now(), made: false });
       const base = p.position.clone();
       if (p.onBench) {
         window.dispatchEvent(new CustomEvent('vc-audio-play', { detail: { soundId: 'wood_hit', options: { pitch: 0.8, volume: 0.6 } } }));
@@ -153,10 +174,16 @@ export const BuildPreview: React.FC<{ benches: Bench[] }> = ({ benches }) => {
     let target: LogData | undefined = ud?.type === 'log' ? all[ud.id ?? ''] : undefined;
     // A piece already waiting on a bench stands for the bench (it is busy).
     if (target?.onBench) target = all[target.onBench];
+    // Between the legs of a bench is still the bench.
+    const sight = benchInSight(Object.values(all), origin, dir, REACH);
+    if (sight && hit.timeOfImpact >= sight.enter && !(target && hit.timeOfImpact <= sight.leave)) target = sight.bench;
     const placed = Object.values(all).filter((l) => l.state === 'placed');
+    const mode = placeModeOf(useLogStore.getState(), useBuildModeStore.getState());
+    if ((mode === 'bench') !== asBench) setAsBench(mode === 'bench');
     const p = computePlacement({
       carried,
-      mode: useBuildModeStore.getState().modeOf(carried.kind),
+      mode,
+      eye: origin,
       point,
       normal: new THREE.Vector3(hit.normal.x, hit.normal.y, hit.normal.z),
       target,
@@ -172,24 +199,36 @@ export const BuildPreview: React.FC<{ benches: Bench[] }> = ({ benches }) => {
       supportCache.current = { logs: all, pieces: placedNow.filter((l) => held.has(l.id)) };
     }
     heldRef.current = !!p.onBench || isHeld({
-      ...carried, state: 'placed', onBench: p.onBench,
+      ...carried, ...(p.feet ? { kind: 'bench' as const, feet: p.feet, length: BENCH_SIZE.length, radius: BENCH_SIZE.halfWidth } : {}), state: 'placed', onBench: p.onBench,
       position: [p.position.x, p.position.y, p.position.z],
       rotation: [p.rotation.x, p.rotation.y, p.rotation.z, p.rotation.w],
     }, supportCache.current.pieces, probe);
     g.visible = true;
     g.position.copy(p.position);
     g.quaternion.copy(p.rotation);
+    // Each leg down to the ground under it.
+    if (p.feet) legs.current.forEach((leg, k) => {
+      if (!leg) return;
+      const tall = BENCH_SIZE.height - BENCH_SIZE.top + p.feet![k];
+      leg.scale.z = tall;
+      leg.position.z = BENCH_SIZE.height / 2 - BENCH_SIZE.top - tall / 2;
+    });
     const tone = !p.valid ? '#b4745f' : p.onBench ? '#e0b86a' : !heldRef.current ? '#e08a3c' : '#9dbd62';
     ghostMaterial.color.set(tone);
     ghostMaterial.emissive.set(tone);
   });
 
-  const geo = useMemo(() => (carried ? ghostGeometry(carried) : null), [carried?.id, carried?.length, carried?.radius, carried?.kind]); // eslint-disable-line react-hooks/exhaustive-deps
+  const geo = useMemo(() => (carried ? ghostGeometry(asBench ? { ...carried, kind: 'bench' } : carried) : null), [carried?.id, carried?.length, carried?.radius, carried?.kind, asBench]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => { geo?.dispose(); }, [geo]);
 
   return (
     <group ref={ghost} visible={false}>
       {geo && <mesh geometry={geo} material={ghostMaterial} renderOrder={3} />}
+      {geo && asBench && LEGS.map(({ foot }, k) => (
+        <mesh key={k} ref={(m) => { legs.current[k] = m; }} position={[foot[0], foot[1], 0]} material={ghostMaterial} renderOrder={3}>
+          <boxGeometry args={[0.13, 0.1, 1]} />
+        </mesh>
+      ))}
     </group>
   );
 };

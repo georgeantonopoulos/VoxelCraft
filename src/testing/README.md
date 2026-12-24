@@ -77,6 +77,7 @@ Playwright MCP tools. Angles are in degrees.
   frame count, error count.
 - `t.errors()` / `t.clearErrors()`: everything sent to `console.error`, plus
   uncaught errors and rejected promises, since the page loaded.
+- `t.fly(on)`: fly or walk (in play only the `/fly` command does this).
 - `t.teleport(x,y,z)`, `await t.goto(x,z)` (waits for the chunk to load and
   the player to land), `await t.settle()`, `t.look(yaw, pitch)`,
   `t.lookAt(x,y,z)`, `t.aim()` (what the crosshair rests on: point, distance,

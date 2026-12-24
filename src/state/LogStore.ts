@@ -15,9 +15,10 @@ export type LogState = 'loose' | 'carried' | 'placed';
  * - post: a squared timber (radius is half its side);
  * - roof: a bevelled roof board with a lap along one edge (radius is half its width);
  * - door: a ledged board door on copper-pinned hinges (length is its height,
- *   radius half its width).
+ *   radius half its width);
+ * - bench: a workbench made of boards in one go (logic/workbench.ts; always BENCH_SIZE).
  */
-export type PieceKind = 'log' | 'plank' | 'post' | 'roof' | 'door';
+export type PieceKind = 'log' | 'plank' | 'post' | 'roof' | 'door' | 'bench';
 
 /** Saddle notches cut into a log: none, one end (local +Y), or both ends. */
 export type NotchFormation = 'none' | 'one' | 'both';
@@ -39,7 +40,9 @@ export interface LogData {
   open?: boolean;
   /** Doors only: which way it swings (+1 or -1 about its hinge). */
   swing?: 1 | -1;
-  /** Set on a workbench (the bench's top plank id) waiting to be shaped. */
+  /** Benches only: how far each leg reaches below the level foot (m), in the order of workbench.ts LEGS. */
+  feet?: [number, number, number, number];
+  /** Set on a workbench (the bench's id: its top plank, or the bench itself) waiting to be shaped. */
   onBench?: string;
 }
 
@@ -50,12 +53,16 @@ export const ROOF_THICKNESS = 0.05;
 /** Thickness of a door leaf (m). */
 export const DOOR_THICKNESS = 0.07;
 
+/** A built workbench (m): its long side, half its depth, floor to top, thickness of the top. */
+export const BENCH_SIZE = { length: 1.7, halfWidth: 0.34, height: 0.82, top: 0.1 } as const;
+
 /** Half the thickness of a flat piece, or the radius of a round/square one. */
 export const pieceHalfDepth = (l: Pick<LogData, 'kind' | 'radius'>): number => {
   switch (l.kind) {
     case 'plank': return PLANK_THICKNESS / 2;
     case 'roof': return ROOF_THICKNESS / 2;
     case 'door': return DOOR_THICKNESS / 2;
+    case 'bench': return BENCH_SIZE.height / 2;
     default: return l.radius;
   }
 };
@@ -64,7 +71,7 @@ export const pieceHalfDepth = (l: Pick<LogData, 'kind' | 'radius'>): number => {
 export const isBoard = (kind: PieceKind | undefined): boolean => kind === 'plank' || kind === 'roof' || kind === 'door';
 
 /** The piece the player placed most recently (for noticing a bench they just finished). */
-export const lastPlaced = { id: '', at: 0 };
+export const lastPlaced = { id: '', at: 0, /** Made on the spot (a bench out of boards), not only set down. */ made: false };
 
 /**
  * How much a piece weighs in the arms. A full wall log fills them; a door
@@ -78,6 +85,7 @@ export const loadOf = (l: Pick<LogData, 'kind' | 'length'>): number => {
     case 'roof': return l.length > 1.6 ? 1 : 0.5;
     case 'post': return l.length > 1.6 ? 2 : 1;
     case 'door': return 3;
+    case 'bench': return 5;
     default: return l.length > 1.6 ? 6 : l.length > 1.0 ? 3 : 2;
   }
 };

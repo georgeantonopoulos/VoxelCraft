@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 import { useFrame, useThree } from '@react-three/fiber';
 import { useRapier } from '@react-three/rapier';
-import { useWeatherStore } from '@/state/WeatherStore';
+import { DOUSING_RAIN, useWeatherStore } from '@/state/WeatherStore';
 import { usePhysicsItemStore } from '@/state/PhysicsItemStore';
 import { useWorldStore } from '@/state/WorldStore';
 import { useGroveStore } from '@/state/GroveStore';
@@ -21,7 +21,6 @@ import { audioManager } from '@core/audio/AudioManager';
  * plain stick. Covered ones keep burning: that is what shelter is for.
  */
 const EXPOSURE_TO_DOUSE = 25;
-const RAIN_THRESHOLD = 0.5;
 const RECHECK_COVER_S = 8;
 const TELL_RADIUS = 30;
 
@@ -40,7 +39,7 @@ export const DousingDirector: React.FC = () => {
     if (acc.current < 1) return;
     const dt = acc.current;
     acc.current = 0;
-    const raining = useWeatherStore.getState().rain >= RAIN_THRESHOLD;
+    const raining = useWeatherStore.getState().rain >= DOUSING_RAIN;
     const now = state.clock.elapsedTime;
 
     const burning: { id: string; kind: 'fire' | 'torch'; p: THREE.Vector3 }[] = [];

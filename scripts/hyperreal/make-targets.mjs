@@ -54,6 +54,7 @@ const SCREEN = 'A finished screen of a top studio first-person nature exploratio
 
 /** `from`: the picture to work over (default output/refs/<name>.png); null: made from words alone. */
 const EXTRA = {
+  'thing-bench': { from: null, text: THING + 'A woodworker\'s first workbench in a woodland clearing, seen from standing height at three metres, slightly from one corner, the whole bench in frame. Built with a flint axe only: a top of two broad riven oak boards side by side, thick, wavy edges with strips of bark left on, axe facets, end grain with growth rings and small drying cracks; four stout split legs splayed a little outward, let through round holes in the top and held with wedges; one stretcher low on each side pegged with wooden pins; a row of peg holes with two holdfast pegs, a few curled shavings and knife scars on top, chips in the short grass below. About 1.6 m long and 0.8 m high. Soft morning sun.' },
   'tool-axe': { text: HELD + 'a flint axe. Split and scraped ash handle with grain, small knots, dents and hand polish; two dark knapped flint blades with conchoidal scars, translucent thin edges; tight twisted plant-fibre cord with loose hairs and a tucked end.' },
   'tool-maul': { text: HELD + 'a stone maul: a pecked, slightly polished river cobble bound to a wooden handle with twisted cord.' },
   'tool-saw': { text: HELD + 'a flint saw: small knapped flint teeth set in a row in a groove of a wooden handle, fixed with dark birch pitch and cord.' },
