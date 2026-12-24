@@ -39,7 +39,7 @@ const scratchForward = new THREE.Vector3();
 const scratchSide = new THREE.Vector3();
 const scratchUp = new THREE.Vector3(0, 1, 0);
 /** What a foot comes down on: turf under trees is covered in dry leaves. */
-const withLeaves = <S,>(surface: S, x: number, z: number): S | 'leaves' => (surface === 'grass' && onLeaves(x, z) ? 'leaves' : surface);
+const withLeaves = <S,>(surface: S, x: number, feet: number, z: number): S | 'leaves' => (surface === 'grass' && onLeaves(x, feet, z) ? 'leaves' : surface);
 /** Surface family for footstep sounds (null = nothing solid underfoot). */
 const footstepSurface = (m: MaterialType | null): 'grass' | 'dirt' | 'sand' | 'stone' | 'snow' | null => {
   switch (m) {
@@ -459,7 +459,7 @@ export const Player = ({ position = [16, 32, 16], yaw = null }: { position?: [nu
     scratchVelocity.copy(walker.velocity);
     if (walker.landed > 4 && !inWater) {
       const under = footstepSurface(terrainRuntime.getMaterialAtWorld(pos.x, pos.y - 1.2, pos.z));
-      if (under) window.dispatchEvent(new CustomEvent('vc-audio-footstep', { detail: { surface: withLeaves(under, pos.x, pos.z), loudness: Math.min(1, 0.5 + walker.landed * 0.05) } }));
+      if (under) window.dispatchEvent(new CustomEvent('vc-audio-footstep', { detail: { surface: withLeaves(under, pos.x, pos.y - (isCrouching.current ? CAPSULE_HALF_HEIGHT_CROUCHED : CAPSULE_HALF_HEIGHT_NORMAL) - CAPSULE_RADIUS, pos.z), loudness: Math.min(1, 0.5 + walker.landed * 0.05) } }));
     }
 
     // Footsteps: one per stride while walking on the ground or wading.
@@ -496,7 +496,7 @@ export const Player = ({ position = [16, 32, 16], yaw = null }: { position?: [nu
             // Wading: a splash, bubbles and the drag of the leg, heavier the deeper it is.
             window.dispatchEvent(new CustomEvent('vc-audio-water', { detail: { kind: 'wade', depth: THREE.MathUtils.clamp(waterAtFeet / 1.1, 0, 1), loudness: loudness * 1.2 } }));
           } else {
-            window.dispatchEvent(new CustomEvent('vc-audio-footstep', { detail: { surface: withLeaves(surface, pos.x, pos.z), loudness } }));
+            window.dispatchEvent(new CustomEvent('vc-audio-footstep', { detail: { surface: withLeaves(surface, pos.x, feetY, pos.z), loudness } }));
           }
         }
       }
