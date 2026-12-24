@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Photographs the game's own animals and flowers for the field notes:
+ * Photographs the game's own animals, flowers, old places and finds for the field notes:
  * src/assets/journal/<page>.webp. Run again when one changes its looks
  * (needs `npm run dev`).
  *
@@ -24,7 +24,9 @@ const ANIMALS = {
   rootling: { who: 'rootling', ahead: 4, turn: 2.8, wide: 1.4, up: 0.45, state: 'wait' },
 };
 const FLOWERS = ['daisy', 'buttercup', 'poppy', 'cornflower', 'knapweed', 'bluebell', 'anemone', 'fern'];
-const wanted = args.length ? args : [...Object.keys(ANIMALS), ...FLOWERS, 'stones'];
+/** The finds, and how many metres of ground the picture shows. */
+const FINDS = { flute: 0.36, comb: 0.32, amber: 0.22, whorl: 0.22, arrowhead: 0.22 };
+const wanted = args.length ? args : [...Object.keys(ANIMALS), ...FLOWERS, 'stones', ...Object.keys(FINDS)];
 const out = new URL('../../src/assets/journal/', import.meta.url).pathname;
 fs.mkdirSync(out, { recursive: true });
 
@@ -77,6 +79,22 @@ if (wanted.includes('stones')) {
     return { x: s.x, y: s.y + s.tall * 0.46, z: s.z };
   });
   await shoot('stones', spot, 5.8);
+}
+
+const finds = wanted.filter((n) => FINDS[n]);
+if (finds.length) {
+  await open('stones', '&time=9.5');
+  await page.waitForFunction(() => window.__finds.lying().length > 0);
+  // Where one lies, the grass is short. Each of them in turn is laid there, and what lies there is put away.
+  const spot = await page.evaluate(async () => {
+    const t = window.__vcTest, p = window.__finds.lying()[0].at.position.clone();
+    await t.goto(p.x + 0.55, p.z + 0.75);
+    return { x: p.x, y: p.y, z: p.z };
+  });
+  for (const name of finds) {
+    await page.evaluate(({ spot, name }) => window.__finds.show(spot, name), { spot, name });
+    await shoot(name, spot, FINDS[name]);
+  }
 }
 
 const animals = wanted.filter((n) => ANIMALS[n]);

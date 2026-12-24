@@ -331,6 +331,7 @@ export const PhysicsItem: React.FC<PhysicsItemProps> = ({ item }) => {
         <>
           <CuboidCollider args={[0.4, FIRE_HALF_HEIGHT, 0.4]} />
           <Campfire
+            id={item.id}
             intensity={1.15}
             color="#ff9a4a" // amber firelight (the registry's #ff5500 turned grey stone pink)
           />

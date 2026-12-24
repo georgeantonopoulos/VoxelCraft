@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { FULLSCREEN_VERTEX, shaderMaterial, type UniformMap, type UniformMaterial } from './materials';
-import { AO_FRAGMENT, BUILD_FRAGMENT, finishFragment, GROW_FRAGMENT, LIGHT_FRAGMENT, SHRINK_FRAGMENT } from './pictureShaders';
+import { AO_FRAGMENT, BUILD_FRAGMENT, FAR_FRAGMENT, finishFragment, GROW_FRAGMENT, LIGHT_FRAGMENT, SHRINK_FRAGMENT } from './pictureShaders';
 import { sceneBehind } from './sceneBehind';
 import { gpuEngine } from '@core/gpu/gpu';
 
@@ -42,6 +42,8 @@ export class Picture {
   private readonly scene: THREE.WebGLRenderTarget;
   private readonly ao = map(THREE.HalfFloatType, THREE.NearestFilter);
   private readonly lit = map();
+  /** Distances of the last frame. */
+  private readonly wasFar = map(THREE.HalfFloatType, THREE.NearestFilter);
   private built = [map(), map()];
   private readonly down = Array.from({ length: GLOW_LEVELS }, () => map());
   private readonly up = Array.from({ length: GLOW_LEVELS - 1 }, () => map());
@@ -61,7 +63,7 @@ export class Picture {
   private heldSince = 0;
   private fresh = true;
 
-  private readonly passes: { ao: UniformMaterial; light: UniformMaterial; build: UniformMaterial; shrink: UniformMaterial[]; grow: UniformMaterial[]; finish: UniformMaterial };
+  private readonly passes: { ao: UniformMaterial; light: UniformMaterial; build: UniformMaterial; far: UniformMaterial; shrink: UniformMaterial[]; grow: UniformMaterial[]; finish: UniformMaterial };
 
   constructor(private readonly options: PictureOptions, grade: string, gradeUniforms: UniformMap, private readonly meter: Meter) {
     const depthTexture = new THREE.DepthTexture(4, 4, THREE.FloatType);
@@ -78,9 +80,10 @@ export class Picture {
         uSunUv: { value: new THREE.Vector2() }, uShafts: { value: 0 }, uShaftColor: { value: this.sun.shaftColor },
       }, { ...(options.ao > 0 ? { AO: '1' } : {}), ...(options.shafts ? { SHAFTS: '1' } : {}) }),
       build: pass(BUILD_FRAGMENT, {
-        uNow: { value: this.lit.texture }, uLast: { value: this.built[1].texture }, uDepth: { value: depthTexture }, uMotion: { value: this.scene.textures[1] }, uSize: this.size, uOut: this.out,
+        uNow: { value: this.lit.texture }, uLast: { value: this.built[1].texture }, ...eye, uWasFar: { value: this.wasFar.texture }, uMotion: { value: this.scene.textures[1] }, uOut: this.out,
         uJitter: { value: this.jitter }, uBack: { value: this.back }, uStart: { value: 1 },
       }),
+      far: pass(FAR_FRAGMENT, eye),
       shrink: this.down.map((_, i) => pass(SHRINK_FRAGMENT, { uFrom: { value: i ? this.down[i - 1].texture : null }, uTexel: { value: new THREE.Vector2() } }, i ? {} : { FIRST: '1' })),
       grow: this.up.map((_, i) => pass(GROW_FRAGMENT, {
         uFrom: { value: i === GLOW_LEVELS - 2 ? this.down[i + 1].texture : this.up[i + 1].texture }, uSame: { value: this.down[i].texture },
@@ -100,6 +103,7 @@ export class Picture {
     if (this.scene.width !== w || this.scene.height !== h) {
       this.scene.setSize(w, h);
       this.lit.setSize(w, h);
+      this.wasFar.setSize(w, h);
       this.ao.setSize(w >> 1, h >> 1);
       this.size.value.set(w, h);
     }
@@ -198,6 +202,7 @@ export class Picture {
     p.build.uniforms.uStart.value = this.fresh ? 1 : 0;
     this.fresh = false;
     this.draw(renderer, p.build, this.built[0]);
+    this.draw(renderer, p.far, this.wasFar);
     const picture = this.built[0].texture;
 
     // ---- glow ----
@@ -215,7 +220,7 @@ export class Picture {
   }
 
   dispose(): void {
-    [this.scene, this.ao, this.lit, ...this.built, ...this.down, ...this.up].forEach((t) => t.dispose());
+    [this.scene, this.ao, this.lit, this.wasFar, ...this.built, ...this.down, ...this.up].forEach((t) => t.dispose());
     const { shrink, grow, ...single } = this.passes;
     [...Object.values(single), ...shrink, ...grow].forEach((m) => m.dispose());
     this.quad.geometry.dispose();

@@ -6,7 +6,7 @@ import { cutsFor, missingFor, applyCut, DOOR_HEIGHT } from '@features/building/l
 import { computePlacement, notchInset, LEG_SPACING, POST_SPACINGS, BENCH_HEIGHT, type SnapInput, type PlaceMode } from '@features/building/logic/buildSnap';
 import { isHeld, supportedSet, type GroundAt } from '@features/building/logic/support';
 import { lyingQuat, uprightQuat, frameOf } from '@features/building/logic/pieceFrame';
-import { copperFind, veinStrength } from '@features/building/logic/copperVeins';
+import { copperFind, DRY_SPELL, Prospect, veinStrength } from '@features/building/logic/copperVeins';
 import { buildNotchedLogGeometry } from '@features/building/logic/pieceGeometry';
 import { initializeNoise } from '@core/math/noise';
 import { MaterialType } from '@/types';
@@ -120,13 +120,9 @@ describe('carpentry', () => {
     expect(applyCut(log, wall, { formation: 'both', pieces: 3 }).pieces).toHaveLength(3);
   });
 
-  it('hinges cost two copper; a door costs a pair of hinges and a long log', () => {
-    const plank = piece({ kind: 'plank', length: 1.2, radius: 0.12 });
-    const hinges = cutsFor(plank).find((c) => c.id === 'hinges')!;
-    expect(missingFor(hinges, plank, tools, { copper: 1, hinges: 0 })).toMatch(/copper/);
-    expect(applyCut(plank, hinges).materials).toEqual({ copper: -2, hinges: 1 });
+  it('a door costs a pair of hinges and a long log', () => {
     const door = cutsFor(log).find((c) => c.id === 'door')!;
-    expect(missingFor(door, log, tools, none)).toMatch(/hinges/);
+    expect(missingFor(door, log, tools, none)).toMatch(/hinges.*campfire/);
     expect(missingFor(door, log, tools, { copper: 0, hinges: 1 })).toBeNull();
     expect(missingFor(door, piece({ length: 1.5 }), tools, { copper: 0, hinges: 1 })).toMatch(/long/);
     expect(applyCut(log, door).pieces[0]).toMatchObject({ kind: 'door', length: DOOR_HEIGHT });
@@ -314,6 +310,18 @@ describe('copper', () => {
       if (copperFind(x, y, 5, MaterialType.STONE, 0, 0) === 'nugget') hits++;
     }
     expect(hits).toBeGreaterThan(0);
+  });
+
+  it('no honest hole is for nothing: a long dry spell ends in a nugget, but only in rock', () => {
+    // Straight down wherever there is least of it.
+    for (let x = 0; x < 400; x += 23) {
+      const p = new Prospect();
+      let first = 0;
+      for (let i = 1; i <= DRY_SPELL + 1 && !first; i++) if (p.strike(x, -3 - i * 0.05, 7, MaterialType.STONE, 0, 0.99).find === 'nugget') first = i;
+      expect(first).toBeGreaterThan(0);
+    }
+    const p = new Prospect();
+    for (let i = 0; i < 200; i++) expect(p.strike(3, -5, 7, MaterialType.DIRT, 0, 0).find).toBe('none');
   });
 
   it('veins stay put in a world', () => {

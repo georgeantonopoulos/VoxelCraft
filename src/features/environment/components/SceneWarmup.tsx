@@ -115,6 +115,12 @@ const drawn = async (): Promise<void> => {
 };
 const wait = (ms: number) => new Promise<void>((r) => window.setTimeout(r, ms));
 
+/** All of it once more: another quality may need other shaders for nearly everything, hidden things too. */
+export const warmAgain = async (gl: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera): Promise<void> => {
+  await compileAll(gl, scene, camera);
+  await drawn();
+};
+
 /** `playing`: the player is in the world. `onWarm` fires once, as soon as nothing is left to build. */
 export const SceneWarmup: React.FC<{ playing: boolean; onWarm: () => void }> = ({ playing, onWarm }) => {
   const gl = useThree((s) => s.gl);
@@ -145,8 +151,7 @@ export const SceneWarmup: React.FC<{ playing: boolean; onWarm: () => void }> = (
       await warm.current;
       await wait(1000);
       if (gone) return;
-      await compileAll(gl, scene, camera);
-      await drawn();
+      await warmAgain(gl, scene, camera);
       if (!gone) window.dispatchEvent(new Event('vc-warmup-done'));
     })();
     return () => { gone = true; };

@@ -33,7 +33,7 @@ describe('Voxel GI lighting', () => {
     let caveSum = 0, caveN = 0, topSum = 0, topN = 0;
     for (let v = 0; v < mesh.positions.length / 3; v++) {
       const gridY = mesh.positions[v * 3 + 1] - MESH_Y_OFFSET + PAD;
-      const light = mesh.lightColors[v * 3] + mesh.lightColors[v * 3 + 1] + mesh.lightColors[v * 3 + 2];
+      const light = mesh.lightColors[v * 4] + mesh.lightColors[v * 4 + 1] + mesh.lightColors[v * 4 + 2];
       if (gridY > 58) { topSum += light; topN++; }
       else if (gridY > 45 && gridY < 55) { caveSum += light; caveN++; }
     }

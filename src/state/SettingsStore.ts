@@ -8,6 +8,8 @@ interface SettingsState {
   // Graphics
   resolutionScale: number; // 0.25 to 2.0 (DPR - device pixel ratio)
   qualityPreset: QualityPreset;
+  /** Who set the picture: nobody yet, the game on the first start (`QualityPicker`), or the player, whom it then leaves alone. */
+  qualityBy: 'default' | 'game' | 'player';
   shadows: boolean;
   ao: boolean;
   bloom: boolean;
@@ -42,6 +44,9 @@ interface SettingsState {
   setViewDistance: (v: number) => void;
   toggleSettings: () => void;
 
+  /** The game's own choice for this computer; does nothing once anyone has chosen. */
+  pickQuality: (preset: Exclude<QualityPreset, 'custom'>) => void;
+
   // Apply a preset (sets individual flags)
   applyPreset: (preset: QualityPreset) => void;
 }
@@ -68,12 +73,22 @@ const getInitialInputMode = (): InputMode => {
   return (isMobile && hasTouch) ? 'touch' : 'mouse';
 };
 
+/** Settings saved by an older version of the game. */
+export const migrateSettings = (persisted: unknown, version: number): SettingsState => {
+  const s = (persisted ?? {}) as Partial<SettingsState>;
+  if (version === 2) return { ...s, qualityBy: (s.qualityPreset ?? 'medium') === 'medium' && (s.resolutionScale ?? 1) === 1 ? 'default' : 'player' } as SettingsState;
+  const chosen = version < 1 && s.qualityPreset !== 'low' ? 'medium' : s.qualityPreset ?? 'medium';
+  const scale = version < 1 ? Math.min(s.resolutionScale ?? 1, 1) : s.resolutionScale ?? 1;
+  return { ...s, qualityBy: chosen === 'medium' && scale === 1 ? 'default' : 'player', resolutionScale: scale, qualityPreset: chosen, ...(chosen === 'custom' ? {} : PRESETS[chosen]) } as SettingsState;
+};
+
 export const useSettingsStore = create<SettingsState>()(
   persist(
     (set, get) => ({
       resolutionScale: 1.0, // DPR 1.0 = CSS pixel resolution (good balance for most displays)
       // Medium by default: laptops (M1 MacBooks) ran hot on High/Ultra.
       qualityPreset: 'medium',
+      qualityBy: 'default',
       ...PRESETS.medium,
       dynamicResolution: true,
       masterVolume: 0.8,
@@ -84,19 +99,20 @@ export const useSettingsStore = create<SettingsState>()(
       setMasterVolume: (v) => set({ masterVolume: Math.max(0, Math.min(1, v)) }),
       setAmbienceVolume: (v) => set({ ambienceVolume: Math.max(0, Math.min(1, v)) }),
       setMusicVolume: (v) => set({ musicVolume: Math.max(0, Math.min(1, v)) }),
-      setViewDistance: (v) => set({ viewDistance: Math.max(0.5, Math.min(1.5, v)), qualityPreset: 'custom' }),
+      setViewDistance: (v) => set({ viewDistance: Math.max(0.5, Math.min(1.5, v)), qualityPreset: 'custom', qualityBy: 'player' }),
 
-      setResolutionScale: (scale) => set({ resolutionScale: scale }),
+      setResolutionScale: (scale) => set({ resolutionScale: scale, qualityBy: 'player' }),
 
       setQualityPreset: (preset) => {
-        set({ qualityPreset: preset });
+        set({ qualityPreset: preset, qualityBy: 'player' });
         get().applyPreset(preset);
       },
+      pickQuality: (preset) => { if (get().qualityBy === 'default') set({ ...PRESETS[preset], qualityPreset: preset, qualityBy: 'game' }); },
 
-      setShadows: (enabled) => set({ shadows: enabled, qualityPreset: 'custom' }),
-      setAo: (enabled) => set({ ao: enabled, qualityPreset: 'custom' }),
-      setBloom: (enabled) => set({ bloom: enabled, qualityPreset: 'custom' }),
-      setGodRays: (enabled) => set({ godRays: enabled, qualityPreset: 'custom' }),
+      setShadows: (enabled) => set({ shadows: enabled, qualityPreset: 'custom', qualityBy: 'player' }),
+      setAo: (enabled) => set({ ao: enabled, qualityPreset: 'custom', qualityBy: 'player' }),
+      setBloom: (enabled) => set({ bloom: enabled, qualityPreset: 'custom', qualityBy: 'player' }),
+      setGodRays: (enabled) => set({ godRays: enabled, qualityPreset: 'custom', qualityBy: 'player' }),
       // Not a visual-quality knob, so it does not flip the preset to custom.
       setDynamicResolution: (enabled) => set({ dynamicResolution: enabled }),
 
@@ -109,18 +125,15 @@ export const useSettingsStore = create<SettingsState>()(
     {
       name: 'voxel-settings-storage', // name of the item in the storage (must be unique)
       // v1: one-time step down to Medium (Ultra/High ran M1 laptops hot). v2: the presets
-      // mean something else on the new renderer, so a chosen preset is applied again.
-      version: 2,
-      migrate: (persisted, version) => {
-        const s = (persisted ?? {}) as Partial<SettingsState>;
-        const chosen = version < 1 && s.qualityPreset !== 'low' ? 'medium' : s.qualityPreset ?? 'medium';
-        const scale = version < 1 ? Math.min(s.resolutionScale ?? 1, 1) : s.resolutionScale;
-        return { ...s, resolutionScale: scale ?? 1, qualityPreset: chosen, ...(chosen === 'custom' ? {} : PRESETS[chosen]) } as SettingsState;
-      },
+      // mean something else on the new renderer, so a chosen preset is applied again. v3: who chose
+      // was not noted before; anything but plain Medium was the player's doing.
+      version: 3,
+      migrate: migrateSettings,
       partialize: (state) => ({
         // Persist these fields
         resolutionScale: state.resolutionScale,
         qualityPreset: state.qualityPreset,
+        qualityBy: state.qualityBy,
         shadows: state.shadows,
         ao: state.ao,
         bloom: state.bloom,

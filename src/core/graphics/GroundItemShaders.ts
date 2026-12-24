@@ -407,6 +407,120 @@ export const STANDING_STONE_SHADER = {
   `
 };
 
+/** The small old things at the standing stones (grove/findShapes.ts): bone, antler, amber, soapstone, flint, by uKind in the order of FIND_KINDS. */
+export const FIND_SHADER = {
+  vertex: /* glsl */ `
+    ${SURFACE_VARYINGS}
+    ${LAY_GLSL}
+    uniform float uLarger;
+    void main() {
+        vSeed = 0.0;
+        vOwn = position / uLarger; // metres on the real thing
+        vCut = normal;
+        vAt = (modelMatrix * vec4(position, 1.0)).xyz;
+        vFacing = facing(normal);
+        csm_Position = position;
+        csm_Normal = normal;
+    }
+  `,
+  fragment: /* glsl */ `
+    ${SURFACE_FRAGMENT}
+    uniform float uKind;
+    uniform vec3 uSunDir;
+    float grain(vec3 p) { return texture(uNoiseTexture, p).r; }
+    float ringAt(vec2 p, vec2 c, float r, float w) { return 1.0 - smoothstep(w * 0.5, w, abs(length(p - c) - r)); }
+    void main() {
+        vec3 geo = normalize(vFacing), cut = normalize(vCut);
+        vec3 eye = normalize(cameraPosition - vAt);
+        float broad = grain(vOwn * 9.0), mid = grain(vOwn * 34.0 + 0.3), fine = grain(vOwn * 120.0 + 0.7);
+        vec3 col = vec3(0.2);
+        vec3 glow = vec3(0.0);
+        float rough = 0.6, hollow = 0.0;
+        if (uKind < 1.5) {
+            // Bone and antler: yellowed, darker where the earth got in, fine cracks along it.
+            float along = grain(vec3(vOwn.x * 14.0, vOwn.y * 90.0, vOwn.z * 90.0));
+            col = mix(vec3(0.19, 0.125, 0.060), vec3(0.36, 0.275, 0.165), smoothstep(0.35, 0.65, broad * 0.6 + mid * 0.4));
+            float crack = smoothstep(0.62, 0.68, along);
+            col *= 1.0 - crack * 0.5;
+            col = mix(col, vec3(0.15, 0.085, 0.04), smoothstep(0.54, 0.70, mid * 0.5 + broad * 0.5) * 0.65);
+            rough = mix(0.42, 0.62, fine);
+            if (uKind < 0.5) {
+                // Five finger holes, and one to blow over.
+                float d = 9.0;
+                for (int i = 0; i < 5; i++) d = min(d, length(vec2(vOwn.x - (-0.062 + float(i) * 0.0215), vOwn.z)) - 0.0033);
+                d = min(d, length(vec2((vOwn.x - 0.078) * 0.7, vOwn.z)) - 0.0042);
+                float top = step(0.0, vOwn.y);
+                hollow = (1.0 - smoothstep(-0.0005, 0.0002, d)) * top;
+                col = mix(col, vec3(0.16, 0.095, 0.05), (1.0 - smoothstep(0.0, 0.0016, d)) * top * 0.6);
+                // Rings scratched round it.
+                float ring = 1.0 - smoothstep(0.0002, 0.0006, abs(abs(abs(vOwn.x) - 0.088) - 0.0016));
+                col *= 1.0 - ring * 0.55;
+            } else {
+                // Rings with a dot, drilled in a row along the back, between two lines.
+                float marks = 0.0;
+                if (cut.y > 0.6) {
+                    vec2 p = vec2(vOwn.x, -vOwn.z);
+                    for (int i = 0; i < 6; i++) {
+                        vec2 c = vec2(-0.035 + float(i) * 0.014, 0.0165);
+                        marks = max(marks, max(ringAt(p, c, 0.0036, 0.0008), 1.0 - smoothstep(0.0007, 0.0012, length(p - c))));
+                    }
+                    marks = max(marks, 1.0 - smoothstep(0.0003, 0.0007, min(abs(p.y - 0.0075), abs(p.y - 0.0255))));
+                }
+                col = mix(col, vec3(0.06, 0.035, 0.02), marks * 0.85);
+            }
+        } else if (uKind < 2.5) {
+            // Amber: the light goes in and comes back warmer. The insides are looked at a little behind the surface.
+            vec3 look = normalize(vec3(dot(eye, vec3(1.0, 0.0, 0.0)), 1.0, dot(eye, vec3(0.0, 0.0, 1.0))));
+            vec3 in1 = vOwn - cut * 0.006 - look * 0.004;
+            float cloud = grain(in1 * 30.0), thick = clamp(dot(geo, eye), 0.0, 1.0);
+            // Dark and red where one looks through much of it, gold at the thin rim.
+            float deep = clamp(thick * thick * 0.85 + (cloud - 0.5) * 1.1, 0.0, 1.0);
+            col = mix(vec3(0.34, 0.115, 0.008), vec3(0.075, 0.012, 0.001), deep);
+            col = mix(col, vec3(0.42, 0.20, 0.03), smoothstep(0.60, 0.72, grain(in1 * 55.0 + 0.6)) * 0.45);
+            // A gnat, caught while it was still resin.
+            vec2 g = vec2(in1.x - 0.003, in1.z + 0.001);
+            float body = 1.0 - smoothstep(0.7, 1.1, length(g / vec2(0.0036, 0.0011)));
+            float head = 1.0 - smoothstep(0.7, 1.1, length((g - vec2(0.0042, 0.0)) / vec2(0.0012, 0.0011)));
+            float wing = 1.0 - smoothstep(0.75, 1.05, length(vec2(g.x + 0.0016 + abs(g.y) * 0.5, abs(g.y) - 0.0028) / vec2(0.0022, 0.0019)));
+            float legs = (1.0 - smoothstep(0.00012, 0.0003, abs(abs(g.x) - 0.0012 - abs(g.y) * 0.4))) * step(abs(g.y), 0.0042);
+            float gnat = max(max(body, head), max(wing * 0.35, legs * 0.6)) * step(0.0, cut.y);
+            col = mix(col, vec3(0.025, 0.010, 0.004), gnat);
+            glow = mix(vec3(0.27, 0.072, 0.004), vec3(0.055, 0.009, 0.0006), deep) * (1.0 - gnat) * smoothstep(-0.05, 0.3, uSunDir.y);
+            // The crust it had in the ground, in patches.
+            float crust = smoothstep(0.64, 0.74, broad * 0.5 + mid * 0.5);
+            col = mix(col, vec3(0.13, 0.062, 0.024), crust * 0.7);
+            glow *= 1.0 - crust;
+            rough = mix(0.10, 0.75, crust);
+        } else if (uKind < 3.5) {
+            // Soapstone, polished by fingers; lines cut from the hole outwards.
+            col = mix(vec3(0.048, 0.056, 0.044), vec3(0.115, 0.120, 0.098), smoothstep(0.35, 0.68, mid * 0.6 + broad * 0.4));
+            col = mix(col, vec3(0.20, 0.20, 0.17), smoothstep(0.66, 0.72, grain(vOwn * vec3(26.0, 60.0, 14.0))) * 0.6);
+            float a = atan(vOwn.z, vOwn.x + 1e-6), r = length(vOwn.xz);
+            float line = (1.0 - smoothstep(0.0004, 0.0009, abs(fract(a * 14.0 / 6.28318) - 0.5) * r * 6.28318 / 14.0)) * smoothstep(0.0095, 0.011, r) * (1.0 - smoothstep(0.021, 0.023, r));
+            col *= 1.0 - line * 0.6;
+            hollow = (1.0 - smoothstep(0.0055, 0.0078, r)) * 0.7;
+            rough = mix(0.36, 0.55, fine);
+        } else {
+            // Honey-grey flint.
+            col = mix(vec3(0.055, 0.042, 0.030), vec3(0.130, 0.098, 0.064), smoothstep(0.35, 0.65, broad));
+            col = mix(col, vec3(0.36, 0.32, 0.25), smoothstep(0.66, 0.74, mid) * 0.5);
+            float edge = 1.0 - smoothstep(0.0004, 0.0015, abs(vOwn.y));
+            col += vec3(0.07, 0.045, 0.022) * edge;
+            rough = mix(0.24, 0.40, fine);
+        }
+        // Soil in what lies lowest.
+        float soil = smoothstep(0.1, 0.8, -cut.y) * 0.5 + smoothstep(0.62, 0.72, mid) * 0.22 * step(uKind, 1.5);
+        col = mix(col, vec3(0.055, 0.040, 0.026), clamp(soil + hollow * 0.9, 0.0, 1.0));
+        csm_DiffuseColor = vec4(col * mix(1.0, 0.75, uRain * 0.6), 1.0);
+        csm_Emissive = glow;
+        csm_AO = clamp(hollow, 0.0, 1.0);
+        csm_Roughness = clamp(mix(rough, 0.95, max(soil, hollow)) * mix(1.0, 0.7, uRain), 0.08, 1.0);
+        vec3 bump = vec3(grain(vOwn * 70.0 + 0.1), grain(vOwn * 70.0 + 0.4), grain(vOwn * 70.0 + 0.8)) - 0.5;
+        csm_FragNormal = normalize((viewMatrix * vec4(normalize(geo + bump * (uKind > 1.5 && uKind < 2.5 ? 0.06 : 0.3)), 0.0)).xyz);
+    }
+  `
+};
+
 /** Twisted cord: three strands about each other, on a tube whose uv.x runs along it. */
 export const CORD_SHADER = {
   vertex: /* glsl */ `

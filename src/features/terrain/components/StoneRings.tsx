@@ -16,6 +16,7 @@ import { WorldType } from '../logic/BiomeManager';
 import type { StoneRingsMessage, StoneRingsReply } from '../workers/stoneRings.worker';
 import { RING, ringMood, stonesKey, type Stone, type StoneRing } from '../logic/stoneRings';
 import { swardWear } from '../logic/swardWear';
+import { Finds, ringsNear } from '@features/grove/FindsLying';
 import type { StoneDetail } from '../logic/stoneShape';
 import { allShaped, keepShape, STONE_SHAPES, standingStoneGeometry, standingStoneHull, standingStoneMaterial } from './standingStone';
 
@@ -141,7 +142,8 @@ export const StoneRings: React.FC<{ seed: number | undefined; worldType: string 
       }
       return { page: 'stones', state: ringMood(sharedUniforms.uSunDir.value.y, sharedUniforms.uRain.value, inside), agent: makeAgent(at.x, at.y, at.z, 0, () => 0.5) };
     });
-    return () => { placesInSight.all = () => []; };
+    ringsNear.all = () => work.close;
+    return () => { placesInSight.all = () => []; ringsNear.all = () => []; };
   }, [work]);
 
   useEffect(() => {
@@ -235,6 +237,7 @@ export const StoneRings: React.FC<{ seed: number | undefined; worldType: string 
           <instancedMesh ref={(m) => { far.current[shape] = m; }} args={[standingStoneGeometry(shape, 'far'), material, MOST]} count={0} visible={false} castShadow receiveShadow userData={{ cost: 'standing stones' }} />
         </React.Fragment>
       ))}
+      <Finds />
       {solid.flatMap((r) => r.stones.map((s) => <SolidStone key={`${r.id} ${s.n}`} stone={s} />))}
     </>
   );

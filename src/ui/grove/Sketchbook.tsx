@@ -166,8 +166,8 @@ const PAGES: Page[] = [
     title: 'Hinges and a door',
     image: doorImg,
     notes: [
-      <>Copper lies in thin veins well down in the rock. Dig: green flecks in the chips mean a vein is close.</>,
-      <>At the bench, a plank and two copper nuggets make a pair of hinges; a long log and the hinges make a door.</>,
+      <>Copper runs in veins through the rock below the soil. Look for green streaks on a cave wall, a cliff or the side of a pit, and strike there.</>,
+      <>Right click a campfire to lay two nuggets in it. When they glow, strike them with a stone: a pair of hinges. With those, a long log makes a door at the bench.</>,
       <>Stand the door beside a doorway log: it hangs from it. Right click swings it.</>,
     ],
   },

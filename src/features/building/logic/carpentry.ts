@@ -5,20 +5,20 @@ import type { Materials } from '@/state/MaterialsStore';
  * What can be shaped at the workbench (pure rules; CarpentryInterface shows
  * them). A cut takes the workpiece on the bench and turns it into new pieces
  * (and sometimes pouch materials). Cutting across needs a saw; hewing,
- * notching and splitting need an axe; hinges need copper pins.
+ * notching and splitting need an axe; hinges are beaten from copper at a fire (smithing.ts).
  */
 
 export interface CarpentryTools { saw: boolean; axe: boolean }
 
 export interface CutChoice<T extends string = string> { id: T; label: string }
 
-export type CutId = 'wall' | 'post' | 'tall' | 'short' | 'roof' | 'door' | 'cut' | 'hinges' | 'apart';
+export type CutId = 'wall' | 'post' | 'tall' | 'short' | 'roof' | 'door' | 'cut' | 'apart';
 
 export interface Cut {
   id: CutId;
   title: string;
   blurb: string;
-  needs: { saw?: boolean; axe?: boolean; copper?: number; hinges?: number; minLength?: number };
+  needs: { saw?: boolean; axe?: boolean; hinges?: number; minLength?: number };
   /** Notch formations to choose from (logs). */
   formations?: CutChoice<NotchFormation>[];
   /** How many equal lengths to cut it into. */
@@ -108,11 +108,6 @@ export function cutsFor(piece: LogData): Cut[] {
       return [
         { id: 'cut', title: 'Short planks', blurb: 'Sawn across into equal lengths.', needs: { saw: true }, lengths: lengthChoices(L).filter((c) => c.id !== '1') },
         { id: 'roof', title: 'Roof board', blurb: 'Bevelled with a lap along one edge, so the next board overlaps it.', needs: { axe: true } },
-        {
-          id: 'hinges', title: 'Hinges',
-          blurb: 'Two strap leaves carved from the board, pinned with hammered copper. A door hangs on one pair.',
-          needs: { axe: true, copper: 2 },
-        },
       ];
     case 'roof':
     case 'post':
@@ -134,8 +129,7 @@ export function missingFor(cut: Cut, piece: LogData, tools: CarpentryTools, mate
   if (cut.lengths && cut.lengths.length === 0) return 'Too short to cut';
   if (n.axe && !tools.axe) return 'Needs a flint axe';
   if (needsSawFor(cut, opts) && !tools.saw) return 'Needs a flint saw';
-  if (n.copper && materials.copper < n.copper) return `Needs ${n.copper} copper nuggets (dig for veins in the rock)`;
-  if (n.hinges && materials.hinges < n.hinges) return 'Needs a pair of hinges (carve them from a plank)';
+  if (n.hinges && materials.hinges < n.hinges) return 'Needs a pair of hinges: heat two copper nuggets in a campfire, then hammer them with a stone';
   return null;
 }
 
@@ -168,8 +162,6 @@ export function applyCut(piece: LogData, cut: Cut, opts: CutOptions = {}): CutRe
       return { pieces: [{ kind: 'door', length: DOOR_HEIGHT, radius: DOOR_HALF_WIDTH, bark }], materials: { hinges: -1 } };
     case 'cut':
       return { pieces: repeat({ kind: piece.kind, length: each, radius: piece.radius, bark }, n), materials: {} };
-    case 'hinges':
-      return { pieces: [], materials: { copper: -2, hinges: 1 } };
     case 'apart':
       return { pieces: repeat({ kind: 'plank', length: piece.length, radius: piece.radius / 3, bark }, 3), materials: { hinges: 1 } };
   }

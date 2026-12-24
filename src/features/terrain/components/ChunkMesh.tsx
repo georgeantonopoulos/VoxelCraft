@@ -114,7 +114,7 @@ export const ChunkMesh: React.FC<ChunkMeshProps> = React.memo(({
     ensureAttribute(chunk.meshWetness, 'aVoxelWetness', 1);
     ensureAttribute(chunk.meshMossiness, 'aVoxelMossiness', 1);
     ensureAttribute(chunk.meshCavity, 'aVoxelCavity', 1);
-    ensureAttribute(chunk.meshLightColors, 'aLightColor', 3);  // Per-vertex GI light
+    ensureAttribute(chunk.meshLightColors, 'aLightColor', 4);  // Per-vertex GI light, and copper
     ensureAttribute(chunk.meshBaseHumidity, 'aBaseHumidity', 1);  // Per-vertex base humidity
 
     packAttributes(geom);

@@ -54,6 +54,7 @@ import { useEnvironmentStore } from '@state/EnvironmentStore';
 import { HUD as UI } from '@ui/HUD';
 import { StaticBuilder } from '@core/physics/staticBodies';
 import { SceneWarmup } from '@features/environment/components/SceneWarmup';
+import { QualityPicker } from '@features/environment/components/QualityPicker';
 import { KeeperLight } from '@features/environment/components/KeeperLight';
 import { StartupScreen } from '@ui/StartupScreen';
 import { WorldSelectionScreen } from '@ui/WorldSelectionScreen';
@@ -169,6 +170,9 @@ const App: React.FC = () => {
   const [terrainLoaded, setTerrainLoaded] = useState(false);
   /** Every shader the game can need is built (SceneWarmup): nothing freezes after this. */
   const [warm, setWarm] = useState(false);
+  /** The picture is set for this computer (QualityPicker; at once except on the very first start). */
+  const [picked, setPicked] = useState(false);
+  const onPicked = useCallback(() => setPicked(true), []);
   const [collidersReady, setCollidersReady] = useState(false);
   const [spawnPos, setSpawnPos] = useState<[number, number, number] | null>(null);
   /** Which way the player looks at first; null keeps the camera's own. */
@@ -632,7 +636,7 @@ const App: React.FC = () => {
       ) : (
         !gameStarted && (
           <StartupScreen
-            loaded={terrainLoaded && warm}
+            loaded={terrainLoaded && warm && picked}
             onEnter={() => setGameStarted(true)}
           />
         )
@@ -651,6 +655,7 @@ const App: React.FC = () => {
         >
           <FrameLimiter />
           {TEST && <TestFrameProbe />}
+          {!TEST && !gameStarted && terrainLoaded && warm && !picked && <QualityPicker onPicked={onPicked} />}
           <AdaptiveResolution baseDpr={resolutionScale} enabled={dynamicResolution && gameStarted} />
           {gameStarted && <EnvironmentProbe />}
           {gameStarted && terrainLoaded && <AmbienceDirector />}

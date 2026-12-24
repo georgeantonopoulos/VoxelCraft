@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { isPointerCaptured } from '@core/input/pointerCapture';
 import { BiomeManager } from '@features/terrain/logic/BiomeManager';
-import { ANIMAL_PAGES, FLOWER_PAGES, journal, landName, pagesIn, PAGES, PLACE_PAGES } from '@features/grove/journal';
+import { ANIMAL_PAGES, FIND_PAGES, FLOWER_PAGES, journal, landName, pagesIn, PAGES, PLACE_PAGES } from '@features/grove/journal';
 import { useSettingsStore } from '@/state/SettingsStore';
 import { useSketchbookStore } from '@/state/SketchbookStore';
 import { WornPage } from './WornPage';
@@ -33,8 +33,8 @@ const Row: React.FC<{ ids: string[]; page: string; go: (id: string) => void }> =
 );
 
 /**
- * The field notes (N, or the pause screen): one page for every animal, flower
- * and old place. What has not been met is a bare page with a word on where to look;
+ * The field notes (N, or the pause screen): one page for every animal, flower,
+ * old place and small find. What has not been met is a bare page with a word on where to look;
  * what has not been seen of it yet is a faint line.
  */
 export const FieldJournal: React.FC = () => {
@@ -67,12 +67,12 @@ export const FieldJournal: React.FC = () => {
   if (!open) return null;
   const close = () => useSketchbookStore.getState().setOpen(false);
   const p = PAGES[page], met = journal.met(page), all = pages();
-  const rows = [ANIMAL_PAGES, FLOWER_PAGES, PLACE_PAGES].map((kind) => all.filter((id) => id in kind)).filter((ids) => ids.length > 0);
+  const rows = [ANIMAL_PAGES, FLOWER_PAGES, { ...PLACE_PAGES, ...FIND_PAGES }].map((kind) => all.filter((id) => id in kind)).filter((ids) => ids.length > 0);
   return (
     <WornPage label="Field notes" onClose={close}>
       <div className="flex items-baseline justify-between font-display text-[14px] italic">
         <span className="opacity-75">Field notes, {all.filter((id) => journal.met(id)).length} of {all.length}</span>
-        <button className="opacity-75 hover:opacity-100" onClick={close}>close (N)</button>
+        <button className="opacity-75 hover:opacity-100" onClick={close}>{useSettingsStore.getState().inputMode === 'touch' ? 'close' : 'close (N)'}</button>
       </div>
       <div className="flex min-h-[310px] flex-col items-center gap-x-7 gap-y-3 py-4 sm:flex-row">
         {met ? (
@@ -81,7 +81,7 @@ export const FieldJournal: React.FC = () => {
               style={{ filter: 'sepia(0.3) brightness(1.12) contrast(1.05)', maskImage: 'radial-gradient(closest-side, #000 72%, transparent 100%)' }} />
             <div className="min-w-0 flex-1">
               <h2 className="font-display text-[32px] font-semibold leading-tight">{p.name}</h2>
-              <p className="font-display text-[15px] italic opacity-70">{page in PLACE_PAGES ? 'First found' : 'First met'} in {landName(met.land)}</p>
+              <p className="font-display text-[15px] italic opacity-70">{page in FIND_PAGES ? 'Found' : page in PLACE_PAGES ? 'First found' : 'First met'} in {landName(met.land)}</p>
               <p className="mt-3 font-display text-[18px] leading-snug">{p.about}</p>
               <ul className="mt-3 space-y-2 font-display text-[17px] leading-snug">
                 {p.deeds.map((d) => (journal.saw(page, d.id)

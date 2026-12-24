@@ -48,6 +48,6 @@ describe('Remesh relighting', () => {
     const lightGrid = generateLightGrid(density, [], getSkyLightConfig(0.5));
     const mesh = generateMesh(density, material, undefined, undefined, lightGrid);
     expect(mesh.positions.length).toBeGreaterThan(0);
-    expect(mesh.lightColors.length).toBe(mesh.positions.length);
+    expect(mesh.lightColors.length).toBe(mesh.positions.length / 3 * 4); // light and copper
   });
 });

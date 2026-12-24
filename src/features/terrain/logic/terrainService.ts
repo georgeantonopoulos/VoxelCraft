@@ -131,6 +131,18 @@ export class TerrainService {
         return null;
     }
 
+    /**
+     * How high the land stands over a point, asked a few steps up the slope as well: in the face of a
+     * cliff there is rock behind and above, though the sky is open straight overhead. By the metre,
+     * and no further than `enough`.
+     */
+    static landOver(wx: number, wz: number, enough = Infinity, heightAt: (x: number, z: number) => number = TerrainService.getHeightAt): number {
+        const x = Math.floor(wx) + 0.5, z = Math.floor(wz) + 0.5, d = 3;
+        let top = heightAt(x, z);
+        for (const [dx, dz] of [[d, 0], [-d, 0], [0, d], [0, -d]]) if (top < enough) top = Math.max(top, heightAt(x + dx, z + dz));
+        return top;
+    }
+
     // Helper to find surface height at specific world coordinates
     // Now delegates to BiomeManager's parameter system
     // IMPORTANT: Must apply Sacred Grove terrain flattening to match generateChunk()

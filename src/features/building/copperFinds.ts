@@ -2,7 +2,21 @@ import * as THREE from 'three';
 import { useMaterialsStore } from '@/state/MaterialsStore';
 import { useGroveStore } from '@/state/GroveStore';
 import { emitImpact } from '@features/interaction/components/ImpactFX';
-import { COPPER_COLOR, COPPER_TRACE_COLOR, type CopperFind } from './logic/copperVeins';
+import { COPPER_COLOR, COPPER_TRACE_COLOR, Prospect, type CopperFind } from './logic/copperVeins';
+import type { MaterialType } from '@/types';
+import { SMITHING } from './logic/smithing';
+
+let prospect = new Prospect();
+/** Another world: what was dug in the last one does not count. */
+export const freshProspect = (): void => { prospect = new Prospect(); };
+const HINTS = { near: 'Green in the chips: copper is close. Keep striking here', look: 'No copper just here. Green streaks on a cave wall or a cliff show where it runs' };
+
+/** A blow into the ground at `hit`: what comes out of it, and a word on where to look. */
+export const digForCopper = (hit: THREE.Vector3, material: MaterialType, surfaceY: number, at: THREE.Vector3, dir: THREE.Vector3): void => {
+  const { find, hint } = prospect.strike(hit.x, hit.y, hit.z, material, surfaceY, Math.random());
+  revealCopper(find, at, dir);
+  if (hint && useMaterialsStore.getState().copper < 2) window.dispatchEvent(new CustomEvent('vc-hud-note', { detail: { text: HINTS[hint] } }));
+};
 
 /**
  * A dig turned up copper (copperVeins.copperFind): flecks of green in the
@@ -23,5 +37,5 @@ export const revealCopper = (find: CopperFind, at: THREE.Vector3, dir: THREE.Vec
   if (first) {
     useGroveStore.getState().announce({ kind: 'discovery', title: 'Copper', detail: 'Soft metal in the rock, for the hinges of a door' });
   }
-  window.dispatchEvent(new CustomEvent('vc-hud-note', { detail: { text: `A copper nugget, ${useMaterialsStore.getState().copper} in your pouch` } }));
+  window.dispatchEvent(new CustomEvent('vc-hud-note', { detail: { text: useMaterialsStore.getState().copper === SMITHING.copper ? 'Two copper nuggets: heat them in a campfire to make hinges' : `A copper nugget, ${useMaterialsStore.getState().copper} in your pouch` } }));
 };

@@ -264,8 +264,10 @@ if (opts.list) {
     console.log(summarise(res, false));
     if (!res.ready?.ok || res.failed || res.errors.length) exitCode = 1;
   }
+  const bad = results.filter((r) => !r.ready?.ok || r.failed || r.errors.length).map((r) => r.scenario);
   const sheet = await contactSheet(results, path.join(root, 'sheet.png'));
   console.log(sheet ? `sheet: ${path.relative(ROOT, sheet)} (${names.join(', ')}; left to right, top to bottom)` : 'sheet: none (ffmpeg missing)');
+  console.log(bad.length ? `FAILED: ${bad.join(', ')} (${results.length - bad.length} of ${results.length} fine)` : `all ${results.length} scenes fine`);
 } else {
   const res = await runScene(opts.scenario, path.resolve(ROOT, opts.out ?? `output/scenes/${opts.scenario}-${stamp}`), opts.steps);
   console.log(summarise(res, true));

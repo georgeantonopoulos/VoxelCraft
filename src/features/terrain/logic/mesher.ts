@@ -5,6 +5,8 @@ import { getSkyLightConfig, lightSampler } from '@core/lighting/lightPropagation
 const NO_GRID = [0.35, 0.35, 0.35];
 import { MeshData, MaterialType } from '@/types';
 import { BiomeManager } from './BiomeManager';
+import { TerrainService } from './terrainService';
+import { COPPER_ROCK, VEIN_MIN_DEPTH, veinStrength } from '@features/building/logic/copperVeins';
 
 const SIZE_X = TOTAL_SIZE_XZ;
 const SIZE_Y = TOTAL_SIZE_Y;
@@ -472,6 +474,15 @@ export function generateMesh(
 
   const light = lightGrid?.length ? lightSampler(lightGrid, density, getSkyLightConfig(0.5)) : null;
 
+  // The land's height by the metre, worked out once: many points ask for the same one.
+  const tops = new Map<number, number>();
+  const heightAt = (x: number, z: number): number => {
+    const key = (x - chunkWorldX + 16) * 128 + z - chunkWorldZ + 16;
+    let top = tops.get(key);
+    if (top === undefined) tops.set(key, top = TerrainService.getHeightAt(x, z));
+    return top;
+  };
+
   // --- Intermediate Buffers ---
   const tVerts: number[] = [];
   const tInds: number[] = [];
@@ -737,7 +748,12 @@ export function generateMesh(
 
             // Sample GI light at vertex position
             const [lr, lg, lb] = light ? light(px, py - MESH_Y_OFFSET, pz) : NO_GRID;
-            tLightColors.push(lr, lg, lb);
+            // Copper where a vein comes out of the rock (py is the height in the world).
+            let copper = 0;
+            for (const rock of COPPER_ROCK) copper += localWeights[resolveChannel(rock)];
+            if (copper > 0.05) copper *= veinStrength(chunkWorldX + px, py, chunkWorldZ + pz);
+            if (copper > 0.05) copper *= Math.max(0, Math.min(1, TerrainService.landOver(chunkWorldX + px, chunkWorldZ + pz, py + VEIN_MIN_DEPTH + 1, heightAt) - VEIN_MIN_DEPTH - py));
+            tLightColors.push(lr, lg, lb, copper);
 
             // Sample humidity field at vertex position
             // Combines: biome climate humidity + actual water voxel proximity (from BFS field)

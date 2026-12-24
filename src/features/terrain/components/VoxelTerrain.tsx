@@ -48,6 +48,7 @@ import { useItemPickup } from '@features/terrain/hooks/useItemPickup';
 import { emitImpact } from '@features/interaction/components/ImpactFX';
 import { ItemPickupFlight } from '@features/interaction/components/ItemPickupFlight';
 import { emitSpark } from '@features/interaction/components/SparkSystem';
+import { FindMesh } from '@features/grove/FindsLying';
 import type { PickupEffect } from '@features/terrain/hooks/useItemPickup';
 
 /** Shape-changing remeshes dispatched per frame (player edits must feel instant). */
@@ -1707,11 +1708,11 @@ export const VoxelTerrain: React.FC<VoxelTerrainProps> = React.memo(({
           key={fx.id}
           id={fx.id}
           from={fx.from}
-          item={fx.tool ?? fx.item ?? ItemType.STONE}
+          item={fx.tool ?? fx.item ?? (fx.find ? ItemType.SHARD : ItemType.STONE)}
           onDone={() => {
             setFloraPickups((prev) => prev.filter((p) => p.id !== fx.id));
           }}
-        />
+        >{fx.find && <FindMesh kind={fx.find} />}</ItemPickupFlight>
       ))}
     </group>
   );

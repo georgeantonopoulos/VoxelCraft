@@ -11,6 +11,7 @@ import { getNoiseTexture } from '@core/memory/sharedResources';
 import { PooledPointLight, type VirtualPointLight } from '@core/graphics/PointLightPool';
 import { TorchFlame } from './TorchFlame';
 import { sharedUniforms } from '@core/graphics/SharedUniforms';
+import { CopperInFire } from '@features/building/components/CopperInFire';
 
 /**
  * A campfire: a ring of field stones, branches leaning together over a bed of
@@ -182,7 +183,8 @@ const FLAMES: { at: [number, number, number]; width: number; height: number }[] 
   { at: [0.16, 0.06, -0.08], width: 0.17, height: 0.28 },
 ];
 
-export const Campfire: React.FC<{ intensity?: number; color?: string }> = ({ intensity = 2.5, color = '#ffaa55' }) => {
+/** `id`: the fire's own, for what is laid in it. */
+export const Campfire: React.FC<{ id?: string; intensity?: number; color?: string }> = ({ id, intensity = 2.5, color = '#ffaa55' }) => {
   const lightRef = useRef<VirtualPointLight>(null);
 
   const stones = useMemo(() => Array.from({ length: STONES }, (_, i) => {
@@ -197,6 +199,11 @@ export const Campfire: React.FC<{ intensity?: number; color?: string }> = ({ int
       s: [s * 1.12, s * 0.92, s * 0.9] as [number, number, number],
     };
   }), []);
+
+  const ring = useMemo(() => stones.map((s) => {
+    s.geo.computeBoundingBox();
+    return { angle: Math.atan2(s.pos[2], s.pos[0]), top: s.pos[1] + s.geo.boundingBox!.max.y * s.s[1] };
+  }), [stones]);
 
   const branch = useMemo(() => createGroundStickGeometry(true), []);
   const branches = useMemo(() => Array.from({ length: BRANCHES }, (_, i) => {
@@ -270,6 +277,7 @@ export const Campfire: React.FC<{ intensity?: number; color?: string }> = ({ int
         </group>
       ))}
       {FLAMES.map((f, i) => <TorchFlame key={`f${i}`} position={f.at} width={f.width} height={f.height} phase={i * 7.31 + 1.7} />)}
+      <CopperInFire fire={id} stones={ring} ring={RING} />
       <primitive object={embers} />
       <primitive object={smoke} />
       <PooledPointLight ref={lightRef} position={[0, 0.62, 0]} intensity={intensity} distance={10} color={color} decay={2} />

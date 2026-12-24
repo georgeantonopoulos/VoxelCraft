@@ -21,14 +21,14 @@ const remesh = (materialOnly: boolean) => buildRemeshedChunk({
 describe('Chunk pipeline', () => {
   it('GENERATE produces a mesh with per-vertex light and grass textures', () => {
     expect(gen.meshPositions.length).toBeGreaterThan(0);
-    expect(gen.meshLightColors.length).toBe(gen.meshPositions.length);
+    expect(gen.meshLightColors.length).toBe(gen.meshPositions.length / 3 * 4);
     expect(gen.grassHeightTex.length).toBe(32 * 32);
     expect(gen.lightGrid).toBeInstanceOf(Uint8Array);
   });
 
   it('shape REMESH rebuilds light grid, colliders and grass textures', () => {
     const r = remesh(false);
-    expect(r.meshLightColors.length).toBe(r.meshPositions.length);
+    expect(r.meshLightColors.length).toBe(r.meshPositions.length / 3 * 4);
     expect(r.lightGrid).toBeInstanceOf(Uint8Array);
     expect(r.grassHeightTex).toBeInstanceOf(Float32Array);
     expect(r.colliderPositions ?? r.colliderHeightfield).toBeDefined();
@@ -37,7 +37,7 @@ describe('Chunk pipeline', () => {
   it('material-only REMESH keeps shape-derived data (no collider, grass or light grid)', () => {
     const r = remesh(true);
     expect(r.materialOnly).toBe(true);
-    expect(r.meshLightColors.length).toBe(r.meshPositions.length);
+    expect(r.meshLightColors.length).toBe(r.meshPositions.length / 3 * 4);
     for (const k of ['lightGrid', 'grassHeightTex', 'colliderPositions', 'colliderHeightfield', 'isHeightfield']) {
       expect(k in r).toBe(false);
     }

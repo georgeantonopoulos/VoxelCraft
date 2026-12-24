@@ -135,12 +135,23 @@ export const PLACE_PAGES = {
   },
 } satisfies Record<string, JournalPage>;
 
-export const PAGES: Record<string, JournalPage> = { ...ANIMAL_PAGES, ...FLOWER_PAGES, ...PLACE_PAGES };
-/** The pages of one kind of world: animals, flowers, places. */
+const find = (name: string, about: string, hint: string): JournalPage => ({ name, about, hint, near: 0, deeds: [], notIn: ['SKY_ISLANDS'] });
+
+/** Small old things lying at the standing stones: written down when they are taken up (`finds.ts`), in the order of FIND_SHADER's uKind. */
+export const FIND_PAGES = {
+  flute: find('Bone flute', 'Cut from the wing of a large bird. Five holes, worn smooth by somebody\u2019s fingers.', 'Someone made music up there. Search the grass by the standing stones.'),
+  comb: find('Antler comb', 'Two teeth are gone. It was used for a long time after that.', 'Someone let down their hair up there. Search the grass by the standing stones.'),
+  amber: find('Amber', 'Resin from a tree nobody has ever seen. A gnat stopped in it to rest.', 'Something there is warm to the touch. Search the grass by the standing stones.'),
+  whorl: find('Spindle whorl', 'A weight for spinning wool. The lines are only there because someone liked them.', 'A round stone with a hole in it. Search the grass by the standing stones.'),
+  arrowhead: find('Flint arrowhead', 'Struck thin from both sides, and still sharp.', 'Something sharp was lost there. Search the grass by the standing stones.'),
+} satisfies Record<string, JournalPage>;
+
+export const PAGES: Record<string, JournalPage> = { ...ANIMAL_PAGES, ...FLOWER_PAGES, ...PLACE_PAGES, ...FIND_PAGES };
+/** The pages of one kind of world: animals, flowers, places, finds. */
 export const pagesIn = (worldType: string | null | undefined): string[] => Object.keys(PAGES).filter((id) => !PAGES[id].notIn?.includes(worldType ?? ''));
 
 /** A page begun, or a line on it: `deed` is missing for the first meeting. */
-export interface Note { page: string; deed?: string; land?: string; at: number }
+export interface Note { page: string; deed?: string; land?: string; at: number; /** Where a find lay: nothing lies there again. */ spot?: string }
 
 export const journalKey = (seed: number, worldType: string): string => `vc-journal-v1-${seed}:${worldType}`;
 

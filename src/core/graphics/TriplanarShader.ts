@@ -12,7 +12,7 @@ export const triplanarVertexShader = `
   attribute float aVoxelWetness;
   attribute float aVoxelMossiness;
   attribute float aVoxelCavity;
-  attribute vec3 aLightColor;  // Per-vertex GI light from light grid
+  attribute vec4 aLightColor;  // Per-vertex GI light from light grid; w: copper in the rock
   attribute float aBaseHumidity;  // Per-vertex base humidity from biome + water proximity
 
   varying vec4 vWa;
@@ -22,7 +22,7 @@ export const triplanarVertexShader = `
   varying vec4 vSoil; // wetness, moss, cavity, humidity (biome and water)
   varying vec3 vWorldPosition;
   varying vec3 vWorldNormal;
-  varying vec3 vLightColor;  // Pass GI light to fragment shader
+  varying vec4 vBaked;  // GI light; w: copper in the rock
 
   void main() {
     vWa = aMatWeightsA;
@@ -30,7 +30,7 @@ export const triplanarVertexShader = `
     vWc = aMatWeightsC;
     vWd = aMatWeightsD;
     vSoil = vec4(aVoxelWetness, aVoxelMossiness, aVoxelCavity, aBaseHumidity);
-    vLightColor = aLightColor;  // Pass GI light to fragment
+    vBaked = aLightColor;
     vWorldPosition = (modelMatrix * vec4(position, 1.0)).xyz;
     vWorldNormal = normalize(mat3(modelMatrix) * normal);
     csm_Position = position;
@@ -42,7 +42,7 @@ export const triplanarFragmentShader = `
   precision highp float;
   precision highp sampler3D;
   // The air inside a cave seen from outside is dark (core/render/airAndSun.ts).
-  #define AIR_LIGHT mix(0.03, 1.0, smoothstep(0.03, 0.45, dot(vLightColor, vec3(0.3333))))
+  #define AIR_LIGHT mix(0.03, 1.0, smoothstep(0.03, 0.45, dot(vBaked.rgb, vec3(0.3333))))
 
   uniform sampler3D uNoiseTexture;
   ${GROUND_ATLAS_GLSL}
@@ -103,9 +103,9 @@ export const triplanarFragmentShader = `
   ${BURN_GLSL}
   varying vec3 vWorldPosition;
   varying vec3 vWorldNormal;
-  varying vec3 vLightColor;  // GI light interpolated from vertices
+  varying vec4 vBaked;  // GI light interpolated from vertices; w: copper in the rock
   // Of the baked light, what the sky gave: glowing plants give almost no red.
-  #define DAYLIGHT (vLightColor.r)
+  #define DAYLIGHT (vBaked.r)
 
   vec3 safeNormalize(vec3 v) {
       float len = length(v);
@@ -118,6 +118,9 @@ export const triplanarFragmentShader = `
   uniform highp sampler2DArray uPbrA;
   uniform highp sampler2DArray uPbrB;
   uniform float uPbrScale[16];
+
+  // Ground that lies open, with nothing growing on it: dirt, sand, snow, clay, red sand.
+  float isLoose(int c) { return c == 3 || c == 5 || c == 6 || c == 7 || c == 10 ? 1.0 : 0.0; }
 
   // Triplanar PBR sample of one layer. Normals use the whiteout blend
   // (per-axis tangent normals reoriented onto the geometry normal).
@@ -138,8 +141,23 @@ export const triplanarFragmentShader = `
     }
     if (tw.y > 0.02) {
       vec2 uv = vec2(p.x * sgn.y, p.z) * sc;
-      vec4 a = texture(uPbrA, vec3(uv, fl));
-      vec4 b = texture(uPbrB, vec3(uv, fl));
+      vec4 a; vec4 b;
+      if (isLoose(layer) > 0.5) {
+        // Open ground shows a tile that comes back every few steps, its relief most of all. So the
+        // tile lies shifted in every patch of a noise, and the taller grains win where two patches meet.
+        vec2 dx = dFdx(uv), dy = dFdy(uv);
+        float patches = texture(uNoiseTexture, vec3(p.xz * 0.041, 0.37)).g * 17.0 + texture(uNoiseTexture, vec3(p.zx * 0.13, 0.71)).r * 5.0;
+        float one = floor(patches), f = patches - one;
+        vec2 ua = uv + fract(sin(vec2(12.99, 78.23) * (one + 1.0)) * 43.7), ub = uv + fract(sin(vec2(12.99, 78.23) * (one + 2.0)) * 43.7);
+        vec4 a2 = textureGrad(uPbrA, vec3(ub, fl), dx, dy);
+        a = textureGrad(uPbrA, vec3(ua, fl), dx, dy);
+        float k = smoothstep(0.3, 0.7, f + (a2.w - a.w) * 0.35);
+        a = mix(a, a2, k);
+        b = mix(textureGrad(uPbrB, vec3(ua, fl), dx, dy), textureGrad(uPbrB, vec3(ub, fl), dx, dy), k);
+      } else {
+        a = texture(uPbrA, vec3(uv, fl));
+        b = texture(uPbrB, vec3(uv, fl));
+      }
       vec2 t = (b.xy * 2.0 - 1.0) * vec2(sgn.y, 1.0);
       vec3 w = vec3(t + N.xz, sqrt(max(1.0 - dot(t, t), 0.0)) * N.y);
       albedoH += a * tw.y; nWorld += w.xzy * tw.y; rough += b.z * tw.y; ao += b.w * tw.y;
@@ -202,6 +220,22 @@ export const triplanarFragmentShader = `
     n = normalize(n - vec3(0.0, lip * 3.2, 0.0));
   }
 
+  // Copper where a vein comes out: a green crust in the hollows of the rock, threads of bare metal down the middle of it.
+  void copperVein(vec3 p, float vein, inout vec3 col, inout float rough) {
+    float broad = texture(uNoiseTexture, p * 0.31 + 0.17).g, fine = texture(uNoiseTexture, p * 2.7).r;
+    float crust = smoothstep(0.30, 0.62, vein * 0.75 + (broad - 0.5) * 0.9 + (fine - 0.5) * 0.45);
+    vec3 green = mix(vec3(0.022, 0.075, 0.055), vec3(0.075, 0.20, 0.155), smoothstep(0.3, 0.7, fine)) * mix(0.75, 1.2, broad);
+    col = mix(col, green * mix(0.8, 1.5, smoothstep(0.05, 0.3, dot(col, vec3(0.333)))), crust * 0.78);
+    // Lumps of metal in the heart of it, no lace: laid on blobs of noise, not on its lines.
+    float thread = smoothstep(0.60, 0.66, texture(uNoiseTexture, p * vec3(0.55, 1.3, 0.55) + 0.43).b + (fine - 0.5) * 0.12);
+    thread *= smoothstep(0.55, 0.9, vein + (broad - 0.5) * 0.6);
+    col = mix(col, vec3(0.50, 0.215, 0.105) * mix(0.55, 1.15, fine), thread * 0.9);
+    rough = mix(rough, 0.42, thread);
+  }
+
+  // Rock that carries copper (COPPER_ROCK in copperVeins.ts).
+  float isOre(int c) { return c == 2 || c == 9 || c == 11 ? 1.0 : 0.0; }
+
   float isTurf(int c) { return c == 4 || c == 13 ? 1.0 : 0.0; }
 
   vec2 safeNormalize2(vec2 v) {
@@ -216,8 +250,8 @@ export const triplanarFragmentShader = `
           // Fallback to simple ambient when GI is disabled
           return vec3(0.35);
       }
-      // vLightColor comes from the vertex attribute, already interpolated
-      return vLightColor * uGIIntensity;
+      // vBaked.rgb comes from the vertex attribute, already interpolated
+      return vBaked.rgb * uGIIntensity;
   }
 
   // Apply saturation adjustment (in-shader color grading)
@@ -311,6 +345,7 @@ export const triplanarFragmentShader = `
     vec4 albedoH = A0; vec3 Nm = N0; float rough = r0; float ao = ao0;
     float wSum = w0 + w1;
     float turf = isTurf(c0); // share of the surface that is turf
+    float ore = isOre(c0);
     float rock = isRock(c0);
     float kLayer1 = 0.0; // share of the second layer in the final blend (for anti-tiling)
     if (w1 > 0.02 && !(distSq > 6400.0 && w1 < 0.25 * wSum)) {
@@ -344,6 +379,7 @@ export const triplanarFragmentShader = `
       k0 *= kInv; k1 *= kInv;
       kLayer1 = k1;
       turf = isTurf(c0) * k0 + isTurf(c1) * k1;
+      ore = isOre(c0) * k0 + isOre(c1) * k1;
       rock = isRock(c0) * k0 + isRock(c1) * k1;
       albedoH = A0 * k0 + A1 * k1;
       Nm = normalize(N0 * k0 + N1 * k1);
@@ -376,6 +412,13 @@ export const triplanarFragmentShader = `
       albedoH.rgb = mix(albedoH.rgb, rc, rock);
       Nm = normalize(mix(Nm, rn, rock));
       ao = mix(ao, ra, rock);
+    }
+
+    if (vBaked.w > 0.02 && ore > 0.02) {
+      vec3 cc = albedoH.rgb; float cr = rough;
+      copperVein(P, vBaked.w, cc, cr);
+      albedoH.rgb = mix(albedoH.rgb, cc, ore);
+      rough = mix(rough, cr, ore);
     }
 
     // Turf takes the colour of the grass growing on it: thatch and shade between
@@ -425,7 +468,7 @@ export const triplanarFragmentShader = `
       // Moss settles in low texels first.
       float mossMix = smoothstep(threshold - 0.4, threshold + 0.4, organicNoise + (0.5 - albedoH.a) * 0.6);
       // Moss lives on light: thin and dark in a cave, full near its mouth.
-      float mossLight = smoothstep(0.04, 0.45, dot(vLightColor, vec3(0.3333)));
+      float mossLight = smoothstep(0.04, 0.45, dot(vBaked.rgb, vec3(0.3333)));
       mossMix *= mix(0.45, 1.0, mossLight);
       col = mix(col, uColorMoss * (0.65 + 0.5 * albedoH.a) * mix(0.4, 1.0, mossLight), mossMix);
       accRoughness = mix(accRoughness, 0.92, mossMix);
