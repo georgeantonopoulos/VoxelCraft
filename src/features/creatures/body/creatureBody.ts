@@ -126,6 +126,7 @@ const FRAGMENT = /* glsl */ `
       if (vCoat.z > 0.5 && vCoat.z < 1.5) { csm_Roughness = 0.04; colour.rgb = vec3(0.012, 0.007, 0.004); csm_AO = 0.0; }
       if (vCoat.z > 1.5) csm_Roughness = 0.55;
       if (vCoat.z > 2.5) { csm_Roughness = 0.08; csm_AO = 0.0; }
+      if (vCoat.z > 3.5) csm_Emissive = colour.rgb * colour.rgb * 1.15;
       colour.rgb *= 1.0 - 0.35 * uRain * furry;
     #else
       csm_AO = 1.0 - vLayer.z;

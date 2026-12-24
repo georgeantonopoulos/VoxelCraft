@@ -61,7 +61,7 @@ export interface Agent {
   /** Birds: where this one will sit, and whether it sits there (`high`: off the ground, on a branch). */
   spot?: { x: number; y: number; z: number; high: boolean; yaw?: number };
   sat?: boolean;
-  /** Walkers: height above the ground while leaping (metres). */
+  /** Walkers: height above the ground while leaping, below it (negative) while in the soil (metres). */
   air?: number;
   /** Birds: lean into the turn (radians). */
   roll?: number;
@@ -611,9 +611,13 @@ export function updateRootling(r: RootlingState, dt: number, player: PlayerInfo,
   let arrived = false;
   let want = 0;
 
+  // It comes up out of the soil, and only then sets off.
+  const rising = r.mode !== 'burrow' && (a.air ?? 0) < 0;
+  if (rising) a.air = Math.min(0, (a.air ?? 0) + dt * 0.6);
+
   if (r.mode === 'wait') {
     a.yaw = approachAngle(a.yaw, Math.atan2(player.x - a.x, player.z - a.z), Math.min(1, dt * 3));
-    if (pd < T.startDist) r.mode = 'lead';
+    if (pd < T.startDist && !rising) r.mode = 'lead';
   } else if (r.mode === 'lead') {
     if (pd > T.waitDist) {
       r.mode = 'wait';
@@ -637,7 +641,7 @@ export function updateRootling(r: RootlingState, dt: number, player: PlayerInfo,
     a.yaw += dt * 5;
     if (r.timer <= 0) { r.mode = 'burrow'; r.timer = 1.8; arrived = pd < 18; }
   } else if (r.mode === 'burrow') {
-    a.y -= dt * 0.5;
+    a.air = (a.air ?? 0) - dt * 0.6;
     if (r.timer <= 0) r.active = false;
   }
 

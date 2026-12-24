@@ -2,7 +2,7 @@ import { useEffect, useMemo } from 'react';
 import * as THREE from 'three';
 import { playerState } from '@core/player/PlayerState';
 import { sharedUniforms } from '@core/graphics/SharedUniforms';
-import type { Agent, Group, WildlifeWorld } from '../wildlife/wildlifeSim';
+import type { Agent, WildlifeWorld } from '../wildlife/wildlifeSim';
 import { CreatureBody, loadCreatureFile } from './creatureBody';
 import { Pose } from './pose';
 import { SPECIES, type Species, type SpeciesName } from './species';
@@ -12,6 +12,8 @@ const NEAR = 24;
 const { clamp } = THREE.MathUtils;
 
 interface Body { species: Species; body: CreatureBody }
+/** Animals drawn together: a group of the simulation, or the guide on its own. */
+interface Drawn { state: string; members: Agent[] }
 interface Slope { rise: number; lean: number; y: number }
 
 const loadColours = (url: string): Promise<THREE.Texture> => new THREE.TextureLoader().loadAsync(url).then((t) => {
@@ -55,7 +57,7 @@ export const useCreatureBodies = () => {
       return s;
     };
 
-    const draw = (groups: Group[], dt: number, world: WildlifeWorld) => {
+    const draw = (groups: Drawn[], dt: number, world: WildlifeWorld) => {
       time += dt;
       for (const { body } of ready.values()) body.begin();
       for (const g of groups) for (const a of g.members) {

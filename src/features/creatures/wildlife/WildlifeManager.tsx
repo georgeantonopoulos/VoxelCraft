@@ -14,7 +14,6 @@ import { useGroveStore } from '@state/GroveStore';
 import { PooledPointLight, VirtualPointLight } from '@core/graphics/PointLightPool';
 import { frameProfiler } from '@core/utils/FrameProfiler';
 import { useCreatureBodies } from '../body/useCreatureBodies';
-import { createCreatureMaterial, getCreatureGeometry, CreatureKind } from './wildlifeMeshes';
 import {
   Group, GroupKind, PlayerInfo, RootlingState, WildlifeWorld, makeAgent,
   updateBirds, updateBoars, updateButterflies, updateDeer, updateFish, updateHares, updateRootling,
@@ -36,7 +35,6 @@ import { groundAtlas } from '@features/terrain/logic/groundAtlas';
  * still a small instanced mesh animated in its vertex shader (wildlifeMeshes.ts).
  */
 
-const CAPACITY: Record<CreatureKind, number> = { rootling: 1 };
 const SPAWN_MIN = 35, SPAWN_MAX = 80, DESPAWN = 130;
 
 interface Kind {
@@ -191,24 +189,6 @@ function mulberry32(seed: number) {
   };
 }
 
-function useSpeciesMesh(kind: CreatureKind) {
-  return useMemo(() => {
-    const geo = getCreatureGeometry(kind).clone();
-    const anim = new THREE.InstancedBufferAttribute(new Float32Array(CAPACITY[kind] * 4), 4);
-    anim.setUsage(THREE.DynamicDrawUsage);
-    geo.setAttribute('aAnim', anim);
-    const mesh = new THREE.InstancedMesh(geo, createCreatureMaterial(), CAPACITY[kind]);
-    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    mesh.count = 0;
-    mesh.frustumCulled = false; // instances span a large area around the player
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
-    return { mesh, anim };
-  }, [kind]);
-}
-
-const SCALE: Record<CreatureKind, number> = { rootling: 1 };
-
 export const WildlifeManager: React.FC<{ enabled: boolean }> = ({ enabled }) => {
   const { world: physics, rapier } = useRapier();
   const world = useMemo(() => {
@@ -249,14 +229,11 @@ export const WildlifeManager: React.FC<{ enabled: boolean }> = ({ enabled }) => 
   const glowAnchor = useRef<THREE.Group>(null);
   const glowLight = useRef<VirtualPointLight>(null);
 
-  const roots = useSpeciesMesh('rootling');
   const bodies = useCreatureBodies();
 
   useEffect(() => () => {
-    roots.mesh.geometry.dispose();
-    (roots.mesh.material as THREE.Material).dispose();
     world.clear();
-  }, [roots, world]);
+  }, [world]);
 
   // Debug: window.__wildlife.summary() / .groups for locating creatures.
   useEffect(() => {
@@ -266,12 +243,17 @@ export const WildlifeManager: React.FC<{ enabled: boolean }> = ({ enabled }) => 
       rootling: () => rootling.current,
       perches: (x: number, z: number, n = 6) => world.perches?.(x, z, n, Math.random) ?? [],
       /** Stand creatures still for pictures (`pose` over the agent's own fields); an empty list lets the world run on. */
-      hold: (list: Array<{ kind: Group['kind']; x: number; z: number; yaw: number; state?: Group['state']; pose?: Partial<Group['members'][number]> }>) => {
-        held.current = list.length > 0;
+      hold: (all: Array<{ kind: Group['kind'] | 'rootling'; x: number; z: number; yaw: number; state?: string; pose?: Partial<Group['members'][number]> }>) => {
+        held.current = all.length > 0;
         rootling.current.active = false;
+        const list = all.flatMap((c) => {
+          if (c.kind !== 'rootling') return [{ ...c, kind: c.kind }];
+          Object.assign(rootling.current, { active: true, mode: c.state ?? 'wait', timer: 1e9, agent: Object.assign(makeAgent(c.x, world.groundAt(c.x, c.z), c.z, 0, rand), { yaw: c.yaw, seed: 0.5 }, c.pose, { species: 'rootling' }) });
+          return [];
+        });
         groups.current = list.map(({ kind, x, z, yaw, state, pose }) => {
           const a = Object.assign(makeAgent(x, world.surfaceAt?.(x, z, world.groundAt(x, z)) ?? world.groundAt(x, z), z, 0, rand), { yaw, seed: 0.5, species: KINDS[kind].body(1, rand) }, pose);
-          return { kind, state: state ?? (kind === 'bird' ? 'ground' : KINDS[kind].begins), timer: 1e9, tx: x, ty: a.y, tz: z, members: [a] };
+          return { kind, state: (state as Group['state'] | undefined) ?? (kind === 'bird' ? 'ground' : KINDS[kind].begins), timer: 1e9, tx: x, ty: a.y, tz: z, members: [a] };
         });
       },
       /** Let the held creatures live on from where they stand. */
@@ -281,12 +263,6 @@ export const WildlifeManager: React.FC<{ enabled: boolean }> = ({ enabled }) => 
     (window as unknown as { __wildlife?: typeof api }).__wildlife = api;
     return () => { delete (window as unknown as { __wildlife?: typeof api }).__wildlife; };
   }, []);
-
-  const tmpM = useMemo(() => new THREE.Matrix4(), []);
-  const tmpQ = useMemo(() => new THREE.Quaternion(), []);
-  const tmpE = useMemo(() => new THREE.Euler(0, 0, 0, 'YXZ'), []);
-  const tmpP = useMemo(() => new THREE.Vector3(), []);
-  const tmpS = useMemo(() => new THREE.Vector3(), []);
 
   useFrame((_state, delta) => {
     if (!enabled) return;
@@ -347,6 +323,7 @@ export const WildlifeManager: React.FC<{ enabled: boolean }> = ({ enabled }) => 
         if (world.waterAt(sx, sz) === null) {
           r.agent = makeAgent(sx, world.groundAt(sx, sz), sz, -1, rand);
           r.agent.yaw = dir + Math.PI;
+          r.agent.species = 'rootling'; r.agent.air = -1;
           r.active = true; r.mode = 'wait'; r.targetX = compass.x; r.targetZ = compass.z;
           rootlingCooldown.current = 90;
         }
@@ -358,47 +335,29 @@ export const WildlifeManager: React.FC<{ enabled: boolean }> = ({ enabled }) => 
     // --- Behaviour ---
     if (held.current) {
       // Posed animals only keep the speed they were given.
+      if (rootling.current.active) { const a = rootling.current.agent; a.x += a.vx * dt; a.z += a.vz * dt; }
       for (const g of groups.current) for (const a of g.members) { a.x += a.vx * dt; a.z += a.vz * dt; if (g.state !== 'fly' && g.state !== 'swim' && !a.spot?.high) a.y = world.groundAt(a.x, a.z); }
     } else for (const g of groups.current) {
       KINDS[g.kind].live(g, dt, g.kind === 'hare' ? threatTo(g, groups.current, player) : player, world, rand);
     }
     spreadAlarm(groups.current, rand);
-    if (updateRootling(rootling.current, dt, player, world)) {
+    if (!held.current && updateRootling(rootling.current, dt, player, world)) {
       const grove = useGroveStore.getState();
       grove.record('creaturesGuided');
       grove.announce({ kind: 'discovery', title: 'A rootling led you home', detail: 'The Lumina grows stronger' });
     }
 
-    // --- Upload instances ---
-    const write = (spec: ReturnType<typeof useSpeciesMesh>, kind: CreatureKind, list: Group['members'], glow = 0) => {
-      let i = 0;
-      const arr = spec.anim.array as Float32Array;
-      for (const a of list) {
-        if (i >= CAPACITY[kind]) break;
-        tmpE.set(-a.pitch, a.yaw, 0);
-        tmpQ.setFromEuler(tmpE);
-        const s = SCALE[kind] * (0.85 + a.seed * 0.3);
-        tmpM.compose(tmpP.set(a.x, a.y, a.z), tmpQ, tmpS.set(s, s, s));
-        spec.mesh.setMatrixAt(i, tmpM);
-        arr[i * 4] = a.phase; arr[i * 4 + 1] = a.amp; arr[i * 4 + 2] = a.head; arr[i * 4 + 3] = glow;
-        i++;
-      }
-      spec.mesh.count = i;
-      spec.mesh.instanceMatrix.needsUpdate = true;
-      spec.anim.needsUpdate = true;
-    };
-    bodies.draw(groups.current, dt, world);
     const r = rootling.current;
-    write(roots, 'rootling', r.active ? [r.agent] : [], 0.6 + 0.4 * (1 - daylight));
-    if (glowAnchor.current) glowAnchor.current.position.set(r.agent.x, r.agent.y + 0.8, r.agent.z);
-    if (glowLight.current) glowLight.current.intensity = r.active ? 1.2 + 2.0 * (1 - daylight) : 0;
+    bodies.draw(r.active ? [...groups.current, { state: r.mode, members: [r.agent] }] : groups.current, dt, world);
+    // Its light falls ahead of it, not on itself; by day it is barely there.
+    if (glowAnchor.current) glowAnchor.current.position.set(r.agent.x + Math.sin(r.agent.yaw) * 0.75, r.agent.y + 0.75 + (r.agent.air ?? 0), r.agent.z + Math.cos(r.agent.yaw) * 0.75);
+    if (glowLight.current) glowLight.current.intensity = r.active ? 0.08 + 0.24 * (1 - daylight) : 0;
     frameProfiler.end('wildlife');
   });
 
   return (
     <>
       <primitive object={bodies.root} />
-      <primitive object={roots.mesh} />
       <group ref={glowAnchor}>
         {/* Constant light count (pooled): dimmed to 0 when no rootling is out. */}
         <PooledPointLight ref={glowLight} color="#8ff7ff" intensity={0} distance={7} decay={2} />

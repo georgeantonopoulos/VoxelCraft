@@ -149,4 +149,21 @@ describe('wildlife behaviour', () => {
     expect(maxSink).toBeLessThan(0.05);
     expect(r.agent.head).toBeGreaterThan(0.5); // running gait
   });
+
+  it('the guide climbs out of the soil before it leads, and goes back into it', () => {
+    const rand = mulberry32(9), agent = { ...makeAgent(0, 10, 0, 0, rand), air: -1 };
+    const r: RootlingState = { active: true, agent, mode: 'wait', targetX: 14, targetZ: 0, timer: 0 };
+    const player = { x: -3, y: 10, z: 0 };
+    updateRootling(r, 0.1, player, world);
+    expect(r.mode).toBe('wait');
+    let led = false, arrivals = 0;
+    for (let i = 0; i < 600 && r.active; i++) {
+      if (r.mode === 'lead') { led = true; expect(r.agent.air).toBe(0); }
+      if (updateRootling(r, 1 / 30, player, world)) arrivals++;
+    }
+    expect(led).toBe(true);
+    expect(arrivals).toBe(1);
+    expect(r.active).toBe(false);
+    expect(r.agent.air).toBeLessThan(-0.9);
+  });
 });

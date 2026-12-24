@@ -63,6 +63,11 @@ SPECS = {
         clips={}, stand=None, reach=0.5,
         gait=dict(feet=dict(BL='IK_BL', FL='IK_FL', BR='IK_BR', FR='IK_FR'), hip='b_Hip', chest='b_Spine03', head='b_Head',
                   ground_bones=('b_Hip', 'b_Spine03', 'b_Head'))),
+    # Grown here, not taken from a file: give `-` as its source.
+    'rootling': dict(
+        length=0.8, scale=1.0, axis_meshes=['body'], level=0, tiles=1,
+        images={m: (m, 0, 0) for m in ('Bark', 'Eye', 'Leaf', 'Stem')}, clips={}, stand=None, reach=0.55,
+        gait=dict(feet=dict(BL='IK_BL', BR='IK_BR'), hip='hip', chest='chest', head='head', ground_bones=('hip', 'chest', 'head'))),
     'butterfly': dict(
         length=0.048, axis_meshes=['Butterfly'], level=0, tiles=1, uv='UVMap', images={'Butterfly': ('butterfly-skin', 0, 0)},
         clips=dict(fly=('Flying', 0, 10, 1), open=('Sitting1', 0, 1, 1), shut=('Sitting2', 0, 1, 1)), stand=None, gait=None),
@@ -76,8 +81,14 @@ if kind == 'bird':
 if kind == 'fox':
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     import fox_rig
+if kind == 'rootling':
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import rootling_rig
 
-bpy.ops.wm.open_mainfile(filepath=os.path.abspath(source), use_scripts=False)
+if kind == 'rootling':
+    rootling_rig.build()
+else:
+    bpy.ops.wm.open_mainfile(filepath=os.path.abspath(source), use_scripts=False)
 scene = bpy.context.scene
 rig = next(o for o in bpy.data.objects if o.type == 'ARMATURE')
 meshes = [o for o in bpy.data.objects if o.type == 'MESH' and o.parent == rig and o.name not in spec.get('skip', [])]
@@ -118,7 +129,7 @@ if kind == 'fox':
 main = next(o for o in meshes if o.name == spec['axis_meshes'][0])
 corners = [rig.matrix_world.inverted() @ (main.matrix_world @ Vector(c)) for c in main.bound_box]
 size = max(c.y for c in corners) - min(c.y for c in corners)
-scale = spec['length'] / size
+scale = spec.get('scale') or spec['length'] / size
 TURN = Matrix(((1, 0, 0, 0), (0, 0, 1, 0), (0, -1, 0, 0), (0, 0, 0, 1)))  # (x, y, z) -> (x, z, -y)
 if FACES > 0:
     TURN = TURN @ Matrix.Rotation(math.pi, 4, 'Z')
@@ -254,7 +265,7 @@ of_head = np.where(joint == head, weight, 0).sum(1) if head is not None else np.
 smooth = lambda a, b, x: np.clip((x - a) / (b - a), 0, 1) ** 2 * (3 - 2 * np.clip((x - a) / (b - a), 0, 1))
 length = np.zeros(len(P), np.float32)
 flow = np.zeros((len(P), 3), np.float32)
-part = np.zeros(len(P), np.float32)  # 0 coat or skin, 1 dark eye, 2 antler, 3 eye with its own colours
+part = np.zeros(len(P), np.float32)  # 0 coat or skin, 1 dark eye, 2 antler, 3 eye with its own colours, 4 one that glows
 for i, (image, mat, mesh) in enumerate(tile_of):
     if mat.startswith('Eye'):
         part[i] = 1
@@ -265,7 +276,12 @@ if kind == 'boar':  # tusks: the pale corner of its picture
     part[(UV[:, 0] > 0.14) & (UV[:, 0] < 0.265) & (UV[:, 1] > 0.835)] = 2
 if kind == 'fox':
     places = fox_rig.Places(P, N, index, joint, weight, part, L)
-if kind in ('doe', 'stag', 'hare', 'boar', 'fox'):
+if kind == 'rootling':
+    back = np.array(SPACE.inverted())
+    own_P = P @ back[:3, :3].T + back[:3, 3]
+    own_N = N @ back[:3, :3].T
+    own_mat = np.array([('Bark', 'Eye', 'Leaf', 'Stem').index(m) for _, m, _ in tile_of], np.float32)
+if kind in ('doe', 'stag', 'hare', 'boar', 'fox', 'rootling'):
     body = part == 0
     y, z = P[:, 1], P[:, 2]
     front = z.max()
@@ -283,6 +299,9 @@ if kind in ('doe', 'stag', 'hare', 'boar', 'fox'):
     elif kind == 'fox':
         length[:] = fox_rig.coat(places)
         legs = places.legs
+    elif kind == 'rootling':
+        length[:] = rootling_rig.coat(own_P, own_N, own_mat != 0)
+        legs = 0 * y
     elif kind == 'boar':
         # Bristles: short on the legs and face, a crest from the brow over the shoulders.
         spine = np.exp(-(P[:, 0] / (0.045 * L)) ** 2) * smooth(0.25, 0.75, N[:, 1])
@@ -373,7 +392,7 @@ if spec['gait']:
     if spec['stand']:
         use(bpy.data.actions[spec['stand']])
         scene.frame_set(0)
-    else:
+    elif kind == 'fox':
         fox_rig.stand(rig)
     bpy.context.view_layer.update()
     names = [*g['feet'].values(), *g['ground_bones']]
@@ -382,7 +401,7 @@ if spec['gait']:
     use(None)
     unit = 1 / scale
 
-    def gait(name, order, duty, stride, lift, bob, nod, seconds, count, rock=False):
+    def gait(name, order, duty, stride, lift, bob, nod, seconds, count, rock=False, peak=(0.35, 0.85)):
         """`rock`: a gallop, hips and shoulders rising in turn, once a round."""
         rows = []
         for f in range(count):
@@ -411,7 +430,7 @@ if spec['gait']:
             for b_, amount, phase in ((g['hip'], 1.0, 0.0), (g['chest'], 0.8, 0.25), (g['head'], 0.9, 0.25)):
                 dz = math.cos(2 * w * (t + phase)) * bob * amount
                 if rock:
-                    dz = math.cos(w * (t - (0.35 if b_ == g['hip'] else 0.85))) * bob * amount
+                    dz = math.cos(w * (t - peak[b_ != g['hip']])) * bob * amount
                 dy = 0.0
                 if b_ == g['head']:
                     dz = dz * 0.4 + math.cos(2 * w * (t + phase) + 1.2) * nod
@@ -423,8 +442,14 @@ if spec['gait']:
         add_clip(name, rows, seconds, stride)
 
     k = spec.get('reach') or L / (2.1 if kind == 'boar' else 1.62)  # a boar's legs are short for its length
-    gait('walk', dict(BL=0.0, FL=0.75, BR=0.5, FR=0.25), 0.64, 1.02 * k, 0.085 * k, 0.012 * k, 0.022 * k, 0.95, 24)
-    gait('trot', dict(BL=0.0, FL=0.5, BR=0.5, FR=0.0), 0.44, 1.75 * k, 0.15 * k, 0.03 * k, 0.012 * k, 0.56, 20)
+    if kind == 'rootling':
+        pair = dict(BL=0.0, BR=0.5)
+        gait('walk', pair, 0.60, 0.95 * k, 0.09 * k, 0.018 * k, 0.012 * k, 0.8, 24)
+        gait('trot', pair, 0.36, 2.0 * k, 0.17 * k, 0.05 * k, 0.012 * k, 0.4, 20)
+        gait('run', dict(BL=0.0, BR=0.1), 0.24, 4.0 * k, 0.34 * k, 0.17 * k, 0.0, 0.3, 24, rock=True, peak=(0.62, 0.65))
+    else:
+        gait('walk', dict(BL=0.0, FL=0.75, BR=0.5, FR=0.25), 0.64, 1.02 * k, 0.085 * k, 0.012 * k, 0.022 * k, 0.95, 24)
+        gait('trot', dict(BL=0.0, FL=0.5, BR=0.5, FR=0.0), 0.44, 1.75 * k, 0.15 * k, 0.03 * k, 0.012 * k, 0.56, 20)
     if kind in ('boar', 'fox'):
         gait('run', dict(BL=0.0, BR=0.1, FL=0.5, FR=0.62), 0.32, 2.6 * k, 0.17 * k, 0.05 * k, 0.0, 0.42, 20, rock=True)
 
@@ -434,7 +459,10 @@ atlas = np.zeros((SIDE * tiles, SIDE * tiles, 4), np.float32)
 if kind == 'fox':
     atlas[..., :3] = fox_rig.bake_paint(fox_rig.paint(places, P), UV, F, SIDE)
     atlas[..., 3] = 1
-for mat, (image, col, row) in ({} if kind == 'fox' else spec['images']).items():
+if kind == 'rootling':
+    atlas[..., :3] = rootling_rig.paint(own_P, own_N, own_mat, UV, F, SIDE)
+    atlas[..., 3] = 1
+for mat, (image, col, row) in ({} if kind in ('fox', 'rootling') else spec['images']).items():
     if image is None:
         atlas[row * SIDE:(row + 1) * SIDE, col * SIDE:(col + 1) * SIDE] = (0.035, 0.02, 0.012, 1)
         continue
@@ -533,7 +561,7 @@ arrays = dict(
     normal=to_i8(np.concatenate([N, np.zeros((len(N), 1))], 1)),
     flow=to_i8(np.concatenate([flow, open_sky[:, None]], 1)),
     skin=UV.astype(np.float32),
-    coat=np.stack([length, density, np.where(part == 1, 3, part) if kind == 'fox' else part], 1).astype(np.float32),
+    coat=np.stack([length, density, np.where(part == 1, {'fox': 3, 'rootling': 4}.get(kind, 1), part)], 1).astype(np.float32),
     joint=joint.astype(np.uint8),
     weight=w8,
     index=F.astype(np.uint16 if len(P) < 65536 else np.uint32),

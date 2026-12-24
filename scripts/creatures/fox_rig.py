@@ -12,6 +12,8 @@ import bpy
 import numpy as np
 from mathutils import Matrix, Vector
 
+from raster import rasterize
+
 FEET = dict(FL='LeftHand', FR='RightHand', BL='LeftFoot', BR='RightFoot')
 NOSE_Y, EYES_Y = -1.94, -1.46
 
@@ -205,27 +207,7 @@ def paint(p, P):
 
 def bake_paint(colour, UV, F, side):
     """Per-point colours to a picture, over every triangle, with the edges run out."""
-    out, have = np.zeros((side, side, 3), np.float32), np.zeros((side, side), bool)
-    for f in F:
-        a, b, c = UV[f] * side
-        x0, x1 = max(0, int(min(a[0], b[0], c[0])) - 1), min(side - 1, int(max(a[0], b[0], c[0])) + 1)
-        y0, y1 = max(0, int(min(a[1], b[1], c[1])) - 1), min(side - 1, int(max(a[1], b[1], c[1])) + 1)
-        xs, ys = np.meshgrid(np.arange(x0, x1 + 1) + 0.5, np.arange(y0, y1 + 1) + 0.5)
-        det = (b[1] - c[1]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[1] - c[1])
-        if abs(det) < 1e-9:
-            continue
-        u = ((b[1] - c[1]) * (xs - c[0]) + (c[0] - b[0]) * (ys - c[1])) / det
-        v = ((c[1] - a[1]) * (xs - c[0]) + (a[0] - c[0]) * (ys - c[1])) / det
-        inside = (u >= -0.02) & (v >= -0.02) & (u + v <= 1.02)
-        value = colour[f[0]] * u[..., None] + colour[f[1]] * v[..., None] + colour[f[2]] * (1 - u - v)[..., None]
-        out[y0:y1 + 1, x0:x1 + 1][inside] = value[inside]
-        have[y0:y1 + 1, x0:x1 + 1] |= inside
-    for _ in range(24):
-        near = sum(np.roll(have, d, ax).astype(np.float32) for ax in (0, 1) for d in (1, -1))
-        total = sum(np.roll(out * have[..., None], d, ax) for ax in (0, 1) for d in (1, -1))
-        fill = ~have & (near > 0)
-        out[fill] = total[fill] / near[fill][:, None]
-        have |= fill
+    out, _ = rasterize(colour, UV, F, side)
     # Hair is never one colour: fine grizzle and broader patches.
     rng = np.random.default_rng(5)
     fine = rng.normal(size=(side, side))

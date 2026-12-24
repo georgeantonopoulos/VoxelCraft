@@ -1,4 +1,4 @@
-import type { Agent, Group } from '../wildlife/wildlifeSim';
+import type { Agent } from '../wildlife/wildlifeSim';
 import type { CreatureLook } from './creatureBody';
 import type { Pose } from './pose';
 import doeFile from '@assets/creatures/doe.bin?url';
@@ -13,6 +13,8 @@ import boarFile from '@assets/creatures/boar.bin?url';
 import boarColours from '@assets/creatures/boar.webp?url';
 import foxFile from '@assets/creatures/fox.bin?url';
 import foxColours from '@assets/creatures/fox.webp?url';
+import rootlingFile from '@assets/creatures/rootling.bin?url';
+import rootlingColours from '@assets/creatures/rootling.webp?url';
 import butterflyFile from '@assets/creatures/butterfly.bin?url';
 import monarchColours from '@assets/creatures/butterfly.webp?url';
 import blueColours from '@assets/creatures/butterfly-blue.webp?url';
@@ -23,7 +25,7 @@ import fishColours from '@assets/creatures/fish.webp?url';
 /** What an animal's body needs to know to move. */
 export interface Moment {
   agent: Agent;
-  state: Group['state'];
+  state: string;
   dt: number;
   time: number;
   /** Ground speed (m/s). */
@@ -158,6 +160,40 @@ export const SPECIES = {
         pose.turn(t, 0, 1, 0, (0.05 + 0.07 * (1 - run)) * Math.sin(s * (still ? 0.8 : 5) - i * 0.9));
         pose.turn(t, 1, 0, 0, (i === 0 ? 0.42 : 0.05) * Math.max(run, leap));
       });
+    },
+  },
+  // The guide. Two lights that blink, long arms that swing late, never quite still.
+  rootling: {
+    file: rootlingFile, colours: rootlingColours, capacity: 1, size: [0.95, 1.05], look: { hair: 0.0012 },
+    move: (pose, m) => {
+      const { speed, dt, agent, time, state } = m, metres = speed * dt;
+      if (speed > 5.5) pose.play('run', dt, { metres, fade: 0.2 });
+      else if (speed > 1.6) pose.play('trot', dt, { metres, fade: 0.25 });
+      else if (speed > 0.08) pose.play('walk', dt, { metres, fade: 0.3 });
+      else pose.play('stand', dt, { fade: 0.35 });
+      const s = time + agent.seed * 40, run = clamp((speed - 3) / 4, 0, 1), go = clamp(speed / 1.5, 0, 1);
+      const dance = state === 'arrive' ? 1 : 0, dig = state === 'burrow' || (agent.air ?? 0) < 0 ? 1 : 0;
+      const idle = (1 - go) * (1 - dance) * (1 - dig);
+      const at = (pose.progress(speed > 5.5 ? 'run' : speed > 1.6 ? 'trot' : 'walk') ?? 0) * Math.PI * 2;
+      attend(pose, m, { neck: 'chest', head: 'head', ears: [] }, 30);
+      // Breathing, a slow sway, and the head on one side now and then: it is listening.
+      pose.turn('chest', 1, 0, 0, 0.3 * run + 0.06 * go + 0.02 * Math.sin(s * 1.6));
+      pose.turn('head', 1, 0, 0, -0.22 * run);
+      pose.turn('chest', 0, 0, 1, idle * 0.05 * Math.sin(s * 0.7) + go * 0.06 * Math.sin(at) + dance * 0.2 * Math.sin(s * 9));
+      pose.turn('head', 0, 0, 1, idle * 0.3 * Math.sin(s * 0.43) * clamp(Math.sin(s * 0.31) * 3, 0, 1));
+      // Now and then, waiting, it lifts an arm: this way.
+      const call = state === 'wait' ? idle * clamp(Math.sin(s * 0.9) * 4 - 2.4, 0, 1) : 0;
+      for (const [side, k] of [['L', 1], ['R', -1]] as const) {
+        const swing = go * (1 - run) * 0.55 * Math.sin(at - 0.5) * k + run * 0.9, up = side === 'L' ? call : 0;
+        pose.turn(`arm_${side}`, 1, 0, 0, swing - 2.0 * dig + 0.04 * Math.sin(s * 1.6 + k) - 1.5 * up);
+        pose.turn(`arm_${side}`, 0, 0, 1, k * (0.1 * run + 2.1 * dance + 0.3 * dance * Math.sin(s * 9) + 0.5 * up));
+        pose.turn(`fore_${side}`, 1, 0, 0, -0.35 * go * (1 - run) - 0.4 * dig * Math.sin(s * 14 + k) - up * (0.5 + 0.45 * Math.sin(s * 7)));
+        pose.turn(`eye_${side}`, 1, 0, 0, 2.7 * flick(time, agent.seed, 4, 0.16));
+      }
+      // The sprout sways after the body.
+      pose.turn('sprout', 1, 0, 0, -0.6 * run + 0.08 * Math.sin(s * 2.3) + 0.12 * go * Math.sin(at * 2 - 1));
+      pose.turn('sprout', 0, 0, 1, 0.1 * Math.sin(s * 1.7) + 0.3 * dance * Math.sin(s * 9 - 1));
+      for (const [leaf, k] of [['leaf1', 1], ['leaf2', -1]] as const) pose.turn(leaf, 0, 0, 1, k * (0.1 * Math.sin(s * 3.1 + k) - 0.35 * run));
     },
   },
   butterfly: butterfly(monarchColours),
