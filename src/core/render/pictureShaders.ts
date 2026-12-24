@@ -137,7 +137,7 @@ export const BUILD_FRAGMENT = /* glsl */ `
   varying vec2 vUv;
   uniform sampler2D uNow;
   uniform sampler2D uLast;
-  uniform sampler2D uMotion; // how far a thing moved by itself (xy), is it a moving thing (a)
+  uniform sampler2D uMotion; // how far a thing moved by itself (xy), is it a moving thing (a), how much of it is a flame (z)
   uniform sampler2D uWasFar; // how far away everything was a frame ago (m); 0: not known
   ${VIEW_GLSL}
   uniform vec2 uOut;      // picture
@@ -175,6 +175,7 @@ export const BUILD_FRAGMENT = /* glsl */ `
     vec4 back = uBack * vec4(vUv.x * 2.0 - 1.0, 1.0 - vUv.y * 2.0, near, 1.0);
     vec4 motion = texelFetch(uMotion, front, 0);
     float moving = step(0.5, motion.a);
+    float flame = clamp(texelFetch(uMotion, clamp(mid, ivec2(0), most), 0).z, 0.0, 1.0);
     vec2 uv = back.xy / back.w * vec2(0.5, -0.5) + 0.5 + motion.xy;
     float moved = length((uv - vUv) * uOut);
     vec3 result = now;
@@ -216,12 +217,15 @@ export const BUILD_FRAGMENT = /* glsl */ `
       vec3 off = (last - mean) / box;
       float far = max(abs(off.x), max(abs(off.y), abs(off.z)));
       if (far > 1.0) last = mean + (last - mean) / far;
+      trust *= 1.0 - 0.85 * flame;
       // New samples weigh by how near this pixel they fell.
       float share = mix(1.0, mix(0.045, 0.11, clamp(moved * 0.08, 0.0, 1.0)) * mix(0.35, 1.0, best), trust);
       result = mix(last, now, clamp(share, 0.0, 1.0));
       trust = min(trust + 0.14, 1.0);
       if (far > 4.0) trust *= 0.7;
     }
+    // A flame is somewhere else in the next frame: what it uncovers must not keep its glow.
+    trust = min(trust, 1.0 - 0.7 * flame);
     // A plant swaying fast (motion.a 0.25) leaves little to build on, for itself and for
     // whatever it uncovers next: else each blade smears over the ground it swept.
     if (motion.a > 0.1 && motion.a < 0.5) trust = min(trust, 1.0 - 0.6 * clamp(length(motion.xy * uOut), 0.0, 1.0));

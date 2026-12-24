@@ -6,7 +6,7 @@ export type UniformMap = Record<string, THREE.IUniform>;
 export type UniformMaterial = THREE.Material & { uniforms: UniformMap };
 
 /** An unlit material from GLSL: takes what `THREE.ShaderMaterial` takes. */
-export const shaderMaterial = (options: THREE.ShaderMaterialParameters): UniformMaterial =>
+export const shaderMaterial = (options: THREE.ShaderMaterialParameters & { fleeting?: boolean }): UniformMaterial =>
   gpuEngine().createText(options as never) as unknown as UniformMaterial;
 
 export type LitOptions = THREE.MeshPhysicalMaterialParameters & {

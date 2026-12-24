@@ -25,6 +25,19 @@ describe('a felled trunk', () => {
     });
   }
 
+  it('is closed: the cut face ends on the very edge of the bark', () => {
+    for (const type of [TreeType.OAK, TreeType.JUNGLE]) {
+      const { wood, face } = getFelledTrunk(type, 1), { topAt } = felledCut(type);
+      const corners = (g: THREE.BufferGeometry) => {
+        const p = g.getAttribute('position') as THREE.BufferAttribute;
+        return Array.from({ length: p.count }, (_, i) => new THREE.Vector3().fromBufferAttribute(p, i));
+      };
+      const edge = corners(wood).filter((v) => Math.abs(v.y - topAt(Math.atan2(v.z, v.x))) < 0.001), rim = corners(face!);
+      expect(edge.length).toBeGreaterThan(20);
+      for (const e of edge) expect(Math.min(...rim.map((r) => r.distanceTo(e)))).toBeLessThan(0.004);
+    }
+  });
+
   it('keeps the attributes the bark shader reads, so no new shader is needed', () => {
     const shape = (g: THREE.BufferGeometry) => Object.keys(g.attributes).sort().map((n) => `${n}:${g.getAttribute(n).itemSize}`);
     expect(shape(getFelledTrunk(TreeType.OAK, 1).wood)).toEqual(shape(TreeGeometryFactory.getTreeGeometry(TreeType.OAK, 1).wood));

@@ -156,6 +156,7 @@ const CARD_VERTEX = /* glsl */ `
   attribute vec2 aKind;  // sheet row, turn
   uniform vec4 uFrames[${FAR_TREE_ROWS.length}];
   uniform float uSurvey; // 1: trees from the far survey, hidden where the real chunk is loaded
+  uniform float uAlone;  // 1: no real tree stands there to take over near by
   varying vec2 vCard;
   flat varying float vRow;
   flat varying float vViewA;
@@ -173,7 +174,7 @@ const CARD_VERTEX = /* glsl */ `
     vTreeDist = length(off);
     float hide = 0.0;
     if (uSurvey > 0.5 && max(abs(off.x), abs(off.y)) < 124.0 && groundTexel(ivec2(floor(aTree.xz))).x > -900.0) hide = 1.0;
-    if (vTreeDist < airEye.w - 1.0) hide = 1.0;
+    if (uAlone < 0.5 && vTreeDist < airEye.w - 1.0) hide = 1.0;
     // Toward the eye; in the shadow maps, toward the light.
     #ifdef CARD_SHADOW
       vec3 back = vec3(viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2]);
@@ -225,6 +226,7 @@ const CARD_FRAGMENT = /* glsl */ `
   // A card is flat, the tree is not: look for shadow from the crown's sunny side.
   #define SUN_PUSH vPush
   uniform float uRain;
+  uniform float uAlone;
   ${AIR_BLOCK_GLSL}
   ${TREE_SWAP_GLSL}
   ${CARD_SAMPLE}
@@ -232,7 +234,7 @@ const CARD_FRAGMENT = /* glsl */ `
   #define LEAF_TRANSMIT (diffuseColor.rgb * vec3(1.5, 1.55, 0.45) * vCardLeaf)
   void main() {
     float n = swapNoise();
-    if (n >= treeSwap(vTreeDist)) discard;
+    if (n >= max(treeSwap(vTreeDist), uAlone)) discard;
     vec2 uv = cardUv(fract(n * 7.7 + 0.3) < vBlend ? vViewB : vViewA);
     vec2 one = vec2(${VIEWS}.0, ${FAR_TREE_ROWS.length}.0);
     vec2 gx = dFdx(vCard) * 0.5 / one, gy = dFdy(vCard) * 0.5 / one;
@@ -262,13 +264,16 @@ const CARD_DEPTH_FRAGMENT = /* glsl */ `
   }
 `;
 
-/** `survey`: trees known only from the far survey (they give way to loaded chunks). */
-export const createFarTreeMaterial = (from: FarTreeSheet, survey: boolean): THREE.Material => litMaterial({
+/**
+ * `survey`: trees known only from the far survey (they give way to loaded chunks). `alone`: their real
+ * trees are not mounted, so they are whole however near they stand.
+ */
+export const createFarTreeMaterial = (from: FarTreeSheet, survey: boolean, alone = survey): THREE.Material => litMaterial({
   baseMaterial: THREE.MeshStandardMaterial, vertexShader: CARD_VERTEX, fragmentShader: CARD_FRAGMENT, side: THREE.DoubleSide, metalness: 0,
   shadow: { vertexShader: `#define CARD_SHADOW\n${CARD_VERTEX}`, fragmentShader: CARD_DEPTH_FRAGMENT },
   uniforms: {
     uSheetColor: { value: from.color }, uSheetShape: { value: from.shape }, uFrames: { value: from.frames },
-    uSurvey: { value: survey ? 1 : 0 }, uGround: { value: groundAtlas.texture }, uRain: sharedUniforms.uRain,
+    uSurvey: { value: survey ? 1 : 0 }, uAlone: { value: alone ? 1 : 0 }, uGround: { value: groundAtlas.texture }, uRain: sharedUniforms.uRain,
   },
 });
 

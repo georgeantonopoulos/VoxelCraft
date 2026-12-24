@@ -66,6 +66,14 @@ export const sceneMaps: Nd = (TSL as Nd).mrt({ output: TSL.output, motion: still
   .setBlendMode('motion', new (THREE as Nd).BlendMode(THREE.MaterialBlending))
   .setClearColor('motion', 0x000000, 0);
 
-/** For materials that write their own colour whole. */
-export const withStill = (builder: Nd, colour: Nd): Nd =>
-  (builder.renderer.getMRT() && builder.renderer.getRenderTarget() ? (TSL as Nd).outputStruct(colour, still) : colour);
+/**
+ * For materials that write their own colour whole. `fleeting`: another shape every frame (a flame).
+ * Nothing of it can be built upon, or last frame's grass shows through it; the picture is told
+ * by how much it covers (z). Its material must add (`blendSrc: OneFactor`), or this is lost.
+ */
+export const withStill = (builder: Nd, colour: Nd, fleeting = false): Nd => {
+  if (!builder.renderer.getMRT() || !builder.renderer.getRenderTarget()) return colour;
+  if (!fleeting) return (TSL as Nd).outputStruct(colour, still);
+  const own: Nd = colour.toVar();
+  return (TSL as Nd).outputStruct(own, TSL.vec4(0, 0, own.a, 0));
+};

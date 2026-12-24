@@ -6,7 +6,7 @@ import { simulationManager, SimUpdate } from '@features/flora/logic/SimulationMa
 import { useInventoryStore } from '@state/InventoryStore';
 import { useInputStore } from '@/state/InputStore';
 import { useWorldStore, FloraHotspot, GroundHotspot } from '@state/WorldStore';
-import { CHUNK_SIZE_XZ, RENDER_DISTANCE, ISO_LEVEL } from '@/constants';
+import { CHUNK_SIZE_XZ, RENDER_DISTANCE, ISO_LEVEL, LOD_DISTANCE_TREES_REAL } from '@/constants';
 import { MaterialType, ChunkState, ItemType } from '@/types';
 import { ChunkMesh } from '@features/terrain/components/ChunkMesh';
 import { FarLand } from './FarLand';
@@ -1658,7 +1658,7 @@ export const VoxelTerrain: React.FC<VoxelTerrainProps> = React.memo(({
 
         return (
           <React.Fragment key={chunk.key}>
-            <ChunkTreeCards cx={chunk.cx} cz={chunk.cz} trees={chunk.treePositions} />
+            <ChunkTreeCards cx={chunk.cx} cz={chunk.cz} trees={chunk.treePositions} real={(chunk.lodLevel ?? 0) <= LOD_DISTANCE_TREES_REAL} />
             <ChunkMesh
               key={chunk.key}
               chunk={chunk}

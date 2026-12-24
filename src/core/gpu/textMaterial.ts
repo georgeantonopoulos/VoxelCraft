@@ -10,6 +10,8 @@ export interface TextOptions extends THREE.MaterialParameters {
   fragmentShader: string;
   uniforms?: Uniforms;
   defines?: Record<string, unknown>;
+  /** Looks different every frame, so the picture builds nothing upon it (`motion.ts`). */
+  fleeting?: boolean;
 }
 
 /** The once-a-frame values every shader may read (`airBlock.ts`), one copy on the graphics chip. */
@@ -71,11 +73,13 @@ const programFor = (o: TextOptions, uniforms: Uniforms): Program => {
 export class TextMaterial extends THREE.NodeMaterial {
   readonly uniforms: Uniforms;
   private readonly _colour: Nd;
+  private readonly _fleeting: boolean;
 
-  constructor({ vertexShader, fragmentShader, uniforms = {}, defines, ...rest }: TextOptions) {
+  constructor({ vertexShader, fragmentShader, uniforms = {}, defines, fleeting = false, ...rest }: TextOptions) {
     super();
     this.uniforms = uniforms;
     this.fog = false;
+    this._fleeting = fleeting;
     const program = programFor({ vertexShader, fragmentShader, defines }, uniforms);
     this.vertexNode = program.vertex;
     this.fragmentNode = this._colour = program.fragment;
@@ -83,7 +87,7 @@ export class TextMaterial extends THREE.NodeMaterial {
   }
 
   setup(builder: Nd): void {
-    this.fragmentNode = withStill(builder, this._colour);
+    this.fragmentNode = withStill(builder, this._colour, this._fleeting);
     super.setup(builder);
     this.fragmentNode = this._colour;
   }

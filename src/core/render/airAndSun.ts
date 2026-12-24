@@ -40,6 +40,10 @@ vec3 applyAir(vec3 col, vec3 ray, float light) {
   // Air under the trees is in shade; sunlit haze only starts where the forest opens.
   vec3 shaded = pow(T, vec3(min(1.0, airShade.y / max(dist, 1e-3))));
   vec3 lit = (1.0 - shaded) * airShade.z * mix(vec3(1.0), vec3(0.92, 1.04, 0.74), airShade.x) + (shaded - T);
+  // Air close by is lit by the whole dome and the dark ground under it, about half as bright as the
+  // far rim of the sky; only a long way through it takes on that colour. Lit by the rim all along,
+  // dusk mist glowed before trees ten steps away and turned them flat and mauve.
+  lit *= mix(0.38, 1.0, smoothstep(15.0, 230.0, dist));
   return col * T + airInscatter(dir) * lit * airSun.w * light;
 }
 #endif

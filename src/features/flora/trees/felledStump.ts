@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { TreeType } from '@features/terrain/logic/VegetationConfig';
 import { speciesFoot } from './treeGrowth';
-import { FOOT_BOTTOM, footRadius, type TrunkFootSpec } from './trunkFoot';
+import { footBottom, footRadius, type TrunkFootSpec } from './trunkFoot';
 
 /**
  * The stump a felled tree leaves: the foot of its trunk (the same surface as
@@ -46,7 +46,7 @@ export const getFelledStumpGeometry = (type: TreeType): FelledStumpGeometry => {
     for (let j = 0; j <= ROWS; j++) {
       for (let i = 0; i <= COLS; i++) {
         const a = ((i % COLS) / COLS) * TAU;
-        const h = j === 0 ? FOOT_BOTTOM : topAt(a) * Math.pow((j - 1) / (ROWS - 1), 1.7);
+        const h = j === 0 ? footBottom(foot) : topAt(a) * Math.pow((j - 1) / (ROWS - 1), 1.7);
         const r = radiusAt(a, h);
         pos.push(Math.cos(a) * r, h, Math.sin(a) * r);
         uv.push((i / COLS) * circ, 0);

@@ -39,7 +39,7 @@ export const LOD_DISTANCE_VEGETATION = 1; // Start fading small vegetation beyon
 export const LOD_DISTANCE_PHYSICS = 1;    // >1: No colliders on valid entities
 export const LOD_DISTANCE_SIMPLIFIED = 1; // >1: Trees use simplified geometry (opaque/low-poly)
 export const LOD_DISTANCE_VEGETATION_ANY = 2; // >2: No vegetation at all
-export const LOD_DISTANCE_TREES_REAL = 1; // >1: trees are cards (ChunkTreeCards); airEye.w + swap band must stay under 48 m
+export const LOD_DISTANCE_TREES_REAL = 1; // >1: trees are cards (ChunkTreeCards)
 export const LOD_DISTANCE_TREES_ANY = 3;  // >3: no stumps of felled trees
 export const WATER_LEVEL = 4.5;
 

@@ -175,12 +175,12 @@ const SMOKE_FRAG = /* glsl */ `
 
 /** The tall one where the branches meet, small ones licking around their feet. */
 const FLAMES: { at: [number, number, number]; width: number; height: number }[] = [
-  { at: [0, 0.1, 0], width: 0.42, height: 0.82 },
-  { at: [0.07, 0.08, 0.05], width: 0.3, height: 0.55 },
-  { at: [-0.09, 0.08, -0.03], width: 0.28, height: 0.48 },
-  { at: [0.02, 0.06, 0.15], width: 0.2, height: 0.3 },
-  { at: [-0.15, 0.06, 0.09], width: 0.17, height: 0.26 },
-  { at: [0.16, 0.06, -0.08], width: 0.17, height: 0.28 },
+  { at: [0, 0.1, 0], width: 0.62, height: 1.18 },
+  { at: [0.10, 0.07, 0.07], width: 0.44, height: 0.80 },
+  { at: [-0.12, 0.07, -0.05], width: 0.42, height: 0.70 },
+  { at: [0.03, 0.05, 0.19], width: 0.32, height: 0.44 },
+  { at: [-0.19, 0.05, 0.12], width: 0.28, height: 0.38 },
+  { at: [0.21, 0.05, -0.10], width: 0.28, height: 0.40 },
 ];
 
 /** `id`: the fire's own, for what is laid in it. */
