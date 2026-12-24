@@ -113,6 +113,8 @@ export class Painter {
   private w = 1; private h = 1; private dpr = 1;
   private land: { canvas: HTMLCanvasElement; view: View } | null = null;
   private over: { canvas: HTMLCanvasElement; view: View; of: Sketch } | null = null;
+  /** Two sheets that are used again and again: the next picture, and the bare paper under it. */
+  private next: HTMLCanvasElement | null = null; private bare: HTMLCanvasElement | null = null;
   private work: Generator<void, void, void> | null = null;
   private stale = true;
   private rested = 0;
@@ -135,7 +137,7 @@ export class Painter {
   size(w: number, h: number, dpr: number): void {
     this.w = w; this.h = h; this.dpr = dpr;
     this.canvas.width = Math.round(w * dpr); this.canvas.height = Math.round(h * dpr);
-    this.land = this.over = this.work = null;
+    this.land = this.over = this.work = this.next = this.bare = null;
     this.stale = true;
   }
   /** Something of the land has changed: paint it again. */
@@ -235,12 +237,12 @@ export class Painter {
   }
 
   private *paint(): Generator<void, void, void> {
-    const w = Math.round(this.canvas.width * SPARE), h = Math.round(this.canvas.height * SPARE), view = { ...this.view }, [canvas, ctx] = canvasOf(w, h);
+    const w = Math.round(this.canvas.width * SPARE), h = Math.round(this.canvas.height * SPARE), view = { ...this.view }, canvas = (this.next ??= canvasOf(w, h)[0]), ctx = canvas.getContext('2d')!;
     this.paper(ctx, view, w, h);
     yield;
     // What a picture hides is covered with the very paper it stands on, stains and all.
-    const [bare, on] = canvasOf(w, h);
-    on.drawImage(canvas, 0, 0);
+    const bare = (this.bare ??= canvasOf(w, h)[0]);
+    bare.getContext('2d')!.drawImage(canvas, 0, 0);
     this.set(ctx, view, w, h);
     const clean = ctx.createPattern(bare, 'no-repeat')!;
     clean.setTransform(ctx.getTransform().inverse());
@@ -256,6 +258,7 @@ export class Painter {
     }
     for (const d of dabs) { this.dab(ctx, d.tone, d.x, d.z, d.r, d.much); if (++n % 200 === 0) yield; }
     for (const p of pictures) for (const d of p.dabs ?? []) { this.dab(ctx, d.tone, p.x + d.x, p.z + d.z, d.r, d.much); if (++n % 200 === 0) yield; }
+    this.next = this.land?.canvas ?? null;
     this.land = { canvas, view };
   }
 
@@ -316,6 +319,12 @@ export class Painter {
     ctx.drawImage(canvas, this.canvas.width / 2 + (view.x - this.view.x) * s - (canvas.width * k) / 2, this.canvas.height / 2 + (view.z - this.view.z) * s - (canvas.height * k) / 2, canvas.width * k, canvas.height * k);
   }
 
+  /** Whether a picture painted for `view` still fills the whole window. */
+  private fills({ x, z, zoom }: View): boolean {
+    const k = SPARE / 2 / zoom, m = 0.5 / this.view.zoom;
+    return Math.abs(x - this.view.x) + this.w * m < this.w * k && Math.abs(z - this.view.z) + this.h * m < this.h * k;
+  }
+
   /** One frame. `busy`: a hand is moving the sheet. Returns whether another is needed. */
   frame(now: number, busy: boolean): boolean {
     const { ctx } = this, at = this.land?.view, moved = !at || at.x !== this.view.x || at.z !== this.view.z || at.zoom !== this.view.zoom;
@@ -326,7 +335,7 @@ export class Painter {
     if (!busy || !this.over) { if (!this.over || this.over.of !== this.sketch || (now - this.rested > 90 && (this.over.view.x !== this.view.x || this.over.view.z !== this.view.z || this.over.view.zoom !== this.view.zoom))) this.paintSketch(); }
 
     const { width: w, height: h } = this.canvas;
-    if (moved || !this.land) this.paper(ctx, this.view, w, h);
+    if (!this.land || (moved && !this.fills(this.land.view))) this.paper(ctx, this.view, w, h);
     if (this.land) this.lay(ctx, this.land);
     this.set(ctx, this.view, w, h);
     this.paintArriving(ctx);

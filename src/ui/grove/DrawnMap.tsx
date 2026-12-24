@@ -197,7 +197,7 @@ const Sheet: React.FC<{ seed: number; worldType: WorldType }> = ({ seed, worldTy
         }
       }
       // New tiles are painted in together, a few times a second.
-      if (came > painted && (!waiting || now - painted > 400)) { painted = now; p.again(); }
+      if (came > painted && (!waiting || now - painted > 700)) { painted = now; p.again(); }
       const more = p.frame(now, now < busyUntil || (fingers.size > 0 && moving));
       if (more || p.arriving.size || waiting || now < busyUntil) wake.current();
     };

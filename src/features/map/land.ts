@@ -200,7 +200,7 @@ export const drawTile = (tx: number, tz: number): Tile => {
     if (flowing) {
       // Pulled along with the current.
       const [ux, uz] = acrossRiver(x, z), wide = read(half, x, z) * 1.25 + 4;
-      for (const by of [-6.5, 0, 6.5]) tile.dabs.push({ cell: cellAt(x, z), tone: 'water', x: px - uz * by, z: pz + ux * by, r: wide * (0.9 + r() * 0.3), much: 0.24 + r() * 0.16 });
+      for (const by of [-6.5, 0, 6.5]) tile.dabs.push({ cell: cellAt(x, z), tone: 'water', x: px - uz * by, z: pz + ux * by, r: wide * (0.9 + r() * 0.3), much: 0.17 + r() * 0.13 });
     } else if (r() < 0.55 + 0.45 * far) tile.dabs.push({ cell: cellAt(x, z), tone: 'water', x: px, z: pz, r: 17 + r() * 13, much: 0.1 + 0.42 * far });
     if (flowing) {
       const [gx, gz] = acrossRiver(x, z), side = (r() - 0.5) * 5, long = 5 + r() * 4, ux = -gz, uz = gx;

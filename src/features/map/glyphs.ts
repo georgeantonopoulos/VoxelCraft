@@ -34,7 +34,7 @@ const crown = (r: Luck, x: number, z: number, rx: number, rz: number, bumps: num
   return curve((t) => {
     const a = (from + t * run) * Math.PI * 2, bump = Math.abs(Math.sin(t * run * Math.PI * bumps)), k = 0.84 + 0.24 * bump;
     return [x + Math.cos(a) * rx * k, z + Math.sin(a) * rz * k];
-  }, bumps * 5);
+  }, bumps * (rx > 8 ? 11 : 5));
 };
 
 /** Colour goes on after the ink, with a big brush, and never quite where the line is. */
@@ -126,13 +126,13 @@ export const tuft = (r: Luck): Picture => ({ pulls: [bowed(-0.4, 0, -1.7 - r(), 
 /** A scatter of sand. */
 export const dots = (r: Luck, many: number, tone: Tone | null): Picture => {
   const pulls: Pull[] = [];
-  for (let i = 0; i < many; i++) { const x = (r() - 0.5) * 13, z = (r() - 0.5) * 13; pulls.push({ line: [x, z, x + 0.55 + r() * 0.35, z + 0.2], w: 0.85 + r() * 0.35, rise: false, fall: false }); }
+  for (let i = 0; i < many; i++) { const x = (r() - 0.5) * 13, z = (r() - 0.5) * 13; const l = 0.32 + r() * 0.22; pulls.push({ line: [x - l * 1.3, z, x - l * 0.5, z + 0.05, x + l * 0.6, z + 0.12, x + l * 1.5, z + 0.2], w: 1.05 + r() * 0.4 }); }
   return { pulls, dabs: tone ? [{ tone, x: 0, z: 0, r: 13, much: 0.35 }] : [] };
 };
 /** The lee of a dune. */
 export const dune = (r: Luck): Picture => { const w = 7 + r() * 5; return { pulls: [pull(curve((t) => [(t - 0.5) * w * 2, -2.6 * Math.sin(Math.PI * Math.pow(t, 1.5))], 9), 0.75), ...[0.62, 0.72, 0.82].map((t) => bowed((t - 0.5) * w * 2, -2.6 * Math.sin(Math.PI * Math.pow(t, 1.5)) + 0.9, (t - 0.5) * w * 2 - 1, 1.2, 0.2, 0.4))] }; };
 /** Snow lies here: a few flat strokes of the pen. */
-export const drifted = (r: Luck): Picture => ({ pulls: [bowed(-4 - r() * 2, 0, 2 + r() * 3, -0.2, -0.9, 0.6), ...(r() < 0.6 ? [bowed(0, 2, 5 + r() * 2, 1.8, -0.6, 0.5)] : [])], dabs: [{ tone: 'snow', x: 0, z: 1, r: 11, much: 0.35 }] });
+export const drifted = (r: Luck): Picture => ({ pulls: [bowed(-4 - r() * 2, 0, 2 + r() * 3, -0.2, -0.9, 0.6), ...(r() < 0.6 ? [bowed(0, 2, 5 + r() * 2, 1.8, -0.6, 0.5)] : [])], dabs: r() < 0.5 ? [{ tone: 'snow', x: (r() - 0.5) * 9, z: (r() - 0.5) * 7, r: 13 + r() * 9, much: 0.2 + r() * 0.12 }] : [] });
 
 /** Old stones on their hill. */
 export const stones = (r: Luck): Picture => {
