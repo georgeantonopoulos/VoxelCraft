@@ -130,6 +130,18 @@ describe('World types', () => {
     }
   });
 
+  it('hollows also stand in the desert, with drained ground that can heal', () => {
+    // Seed 4, far in the south; the picture of it is what the rule was made for.
+    BiomeManager.reinitialize(4);
+    initializeNoise(4);
+    try {
+      const x = -184, z = -2616, { temp, humid } = BiomeManager.getClimate(x, z);
+      expect(temp).toBeGreaterThan(0.55);
+      expect(humid).toBeLessThan(-0.3);
+      expect(BiomeManager.getSacredGroveInfo(x, z).inGrove).toBe(true);
+    } finally { BiomeManager.reinitialize(SEED); initializeNoise(SEED); }
+  });
+
   it('LUSH worlds contain hot biomes', () => {
     expect(coldShare(WorldType.LUSH).hot).toBeGreaterThan(0.05);
   });
