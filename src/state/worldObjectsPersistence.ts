@@ -103,6 +103,7 @@ export const bindWorldObjects = (type: string, seed: number): (() => void) => {
   const unsubWorld = useWorldStore.subscribe((s, prev) => { if (s.entities !== prev.entities) soon(); });
   const timer = window.setInterval(save, 8000);
   window.addEventListener('beforeunload', save);
+  window.addEventListener('pagehide', save); // a phone says only this
   // Leaving the world: save now, then ignore the store resets that follow.
   const flush = () => { save(); closed = true; };
   flushCurrent = flush;
@@ -111,6 +112,7 @@ export const bindWorldObjects = (type: string, seed: number): (() => void) => {
     if (pending) clearTimeout(pending);
     window.clearInterval(timer);
     window.removeEventListener('beforeunload', save);
+    window.removeEventListener('pagehide', save);
     if (flushCurrent === flush) flushCurrent = null;
     save();
   };

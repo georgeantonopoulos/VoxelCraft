@@ -741,7 +741,8 @@ const App: React.FC = () => {
               {gameStarted && <RainFX />}
               {gameStarted && <DousingDirector />}
               {gameStarted && worldType && <ForageLying seed={worldSeed} worldType={worldType} />}
-              <MadeThings />
+              {/* From the moment the world is entered: what it finds then was there before. */}
+              {gameStarted && <MadeThings />}
               <InteractionHandler />
             </Physics>
             <FirstPersonTools />

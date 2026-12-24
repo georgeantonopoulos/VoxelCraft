@@ -19,8 +19,11 @@ export const inWords = (text: string): string => {
 };
 
 const TOLD = 'vc-made-told-v1';
+const spoken = new Set<string>(); // asked every frame by some: the browser's store is slow to read
 /** Said once per browser. */
 export const tellOnce = (id: string, text: string): void => {
+  if (spoken.has(id)) return;
+  spoken.add(id);
   try {
     const told = (window.localStorage.getItem(TOLD) ?? '').split(' ');
     if (told.includes(id)) return;
