@@ -175,9 +175,14 @@ export const FallenLeaves: React.FC = () => {
     for (let j = d0; j <= d1; j++) for (let i = c0; i <= c1; i++) {
       const px = i * PATCH, pz = j * PATCH, mx = px + PATCH / 2, mz = pz + PATCH / 2, away = Math.hypot(mx - x, mz - z);
       if (away > FAR + PATCH || Math.max(woodShade.at(mx, mz), woodShade.at(px, pz), woodShade.at(px + PATCH, pz + PATCH), woodShade.at(px + PATCH, pz), woodShade.at(px, pz + PATCH)) < 0.05) continue;
-      const o = groundAtlas.at(mx, mz);
-      if (o < 0) continue;
-      sphere.center.set(mx, groundAtlas.data[o], mz); sphere.radius = PATCH * 1.2;
+      let lo = Infinity, hi = -Infinity;
+      for (let a = 0; a <= PATCH; a++) for (let b = 0; b <= PATCH; b++) {
+        const o = groundAtlas.at(px + a, pz + b);
+        if (o < 0) continue;
+        lo = Math.min(lo, groundAtlas.data[o]); hi = Math.max(hi, groundAtlas.data[o]);
+      }
+      if (hi < lo) continue;
+      sphere.center.set(mx, (lo + hi) / 2, mz); sphere.radius = Math.hypot(PATCH * 0.75, (hi - lo) / 2 + 0.2);
       if (!frustum.intersectsSphere(sphere)) continue;
       const set = away < NEAR ? 0 : 1, n = counts[set];
       if (n >= ROOM) continue;
