@@ -157,6 +157,10 @@ export const WATER_FRAGMENT = /* glsl */ `
     return skyClear(d) * cl.a + cl.rgb;
   }
 
+  // Beyond its sides the picture is folded back on itself: a bank carries on much as it was. (Cut off
+  // there, the bright sky stood in the water beside the mirrored bank with a hard upright edge.)
+  vec2 folded(vec2 uv) { return vec2(1.0 - abs(1.0 - abs(uv.x)), uv.y); }
+
   // The banks and trees as they stand in the picture. a: how sure.
   float wentFar = 0.0; // how far the mirrored thing is from the surface
   vec4 mirrored(vec3 from, vec3 r, float grain) {
@@ -169,20 +173,21 @@ export const WATER_FRAGMENT = /* glsl */ `
       vec4 c = uViewProjection * vec4(from + r * t, 1.0);
       if (c.w < 0.1) break;
       vec2 uv = onPicture(c.xy / c.w);
-      if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) break;
+      if (uv.y < 0.0 || uv.y > 1.0 || abs(uv.x - 0.5) > 1.1) break;
+      uv = folded(uv);
       float behind = c.w - viewZ(textureLod(uBehindDepth, uv, 0.0).r);
       if (behind > 0.0) {
         float lo = last, hi = t;
         for (int j = 0; j < 5; j++) {
           float mid = 0.5 * (lo + hi);
           c = uViewProjection * vec4(from + r * mid, 1.0);
-          uv = onPicture(c.xy / c.w);
+          uv = folded(onPicture(c.xy / c.w));
           if (c.w > viewZ(textureLod(uBehindDepth, uv, 0.0).r)) hi = mid; else lo = mid;
         }
         // Passing far behind something near is not a hit.
         if (c.w - viewZ(textureLod(uBehindDepth, uv, 0.0).r) > 0.4 + hi * 0.08) continue;
-        vec2 edge = smoothstep(vec2(0.0), vec2(0.07), uv) * smoothstep(vec2(0.0), vec2(0.07), 1.0 - uv);
-        found = vec4(textureLod(uBehind, uv, 0.0).rgb, edge.x * edge.y);
+        float beside = abs(onPicture(c.xy / c.w).x - 0.5), sure = 1.0 - smoothstep(0.7, 1.1, beside);
+        found = vec4(textureLod(uBehind, uv, 0.0).rgb, sure * smoothstep(0.0, 0.07, uv.y) * smoothstep(0.0, 0.07, 1.0 - uv.y));
         wentFar = hi;
         break;
       }
