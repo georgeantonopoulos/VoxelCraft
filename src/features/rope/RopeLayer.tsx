@@ -7,6 +7,8 @@ import { ROPE_SHADER } from '@core/graphics/GroundItemShaders';
 import { cordUniforms } from '@core/graphics/scans';
 import { ITEM_COLORS } from '@core/items/ItemGeometry';
 import { MaterialType, ItemType } from '@/types';
+import { CHUNK_SIZE_XZ } from '@/constants';
+import { standsSolid } from '@core/physics/staticBodies';
 import { playerState } from '@core/player/PlayerState';
 import { useInventoryStore } from '@/state/InventoryStore';
 import { useLogStore } from '@/state/LogStore';
@@ -141,7 +143,7 @@ export const RopeLayer: React.FC<{ seed: number; worldType: string }> = ({ seed,
 
   useEffect(() => ropes.bind(seed, worldType), [seed, worldType]);
   useEffect(() => {
-    const ball = new rapier.Ball(0.3), none = { x: 0, y: 0, z: 0, w: 1 };
+    const ball = new rapier.Ball(0.3), near = new rapier.Ball(0.56), none = { x: 0, y: 0, z: 0, w: 1 };
     const kind = (x: number, y: number, z: number) => terrainRuntime.getMaterialAtWorld(x, y, z);
     const way = new THREE.Vector3();
     ropes.around = {
@@ -149,6 +151,12 @@ export const RopeLayer: React.FC<{ seed: number; worldType: string }> = ({ seed,
       soft: (x, y, z) => SOFT.has(kind(x, y, z) as MaterialType),
       loose: (x, y, z) => LOOSE.has(kind(x, y, z) as MaterialType),
       knows: (x, z) => terrainRuntime.knows(x, z),
+      solid: (x, z) => standsSolid(`${Math.floor(x / CHUNK_SIZE_XZ)},${Math.floor(z / CHUNK_SIZE_XZ)}`),
+      thing: (x, y, z) => {
+        let on: 'fixed' | 'loose' | null = null;
+        world.intersectionsWithShape({ x, y: y + 0.1, z }, none, near, (c) => { on = c.parent()!.isFixed() ? 'fixed' : on ?? 'loose'; return on !== 'fixed'; }, undefined, undefined, undefined, undefined, (c) => STRIKES.has(typeOf(c)));
+        return on;
+      },
       upright: (x, y, z) => {
         let any = false;
         world.intersectionsWithShape({ x, y: y + 0.35, z }, none, ball, () => { any = true; return false; }, undefined, undefined, undefined, undefined, (c) => {

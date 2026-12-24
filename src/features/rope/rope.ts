@@ -40,6 +40,8 @@ export interface Land {
   loose: (x: number, y: number, z: number) => boolean;
   /** Something upright stands here for the rope to go round: a trunk, a standing stone, a post. */
   upright: (x: number, y: number, z: number) => boolean;
+  /** Something lies or stands right here that is not the land: a boulder, a roof, a wall. `fixed` if it cannot give way. */
+  thing: (x: number, y: number, z: number) => 'fixed' | 'loose' | null;
 }
 
 /** Out of the ground, from the way the density falls off. */
@@ -78,6 +80,11 @@ const BITE = 0.7;
 export const tug = (from: THREE.Vector3, hand: THREE.Vector3, land: Land): Tug => {
   const p = from.clone(), path = [p.clone()], n = new THREE.Vector3(), pull = new THREE.Vector3(), way = new THREE.Vector3(), probe = new THREE.Vector3();
   let bitten = 0;
+  // On a boulder or a roof, no ground under it: caught on that, unless it rolls away.
+  if (land.density(p.x, p.y - 0.12, p.z) < ISO_LEVEL && land.density(p.x, p.y - 0.35, p.z) < ISO_LEVEL) {
+    const on = land.thing(p.x, p.y, p.z);
+    if (on) return { hold: on === 'fixed' ? 'upright' : null, path };
+  }
   for (let gone = 0; gone < LONGEST_DRAG; gone += STEP) {
     if (land.upright(p.x, p.y, p.z)) return { hold: 'upright', path };
     outward(land, p, n);

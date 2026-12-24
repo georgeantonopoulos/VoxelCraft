@@ -110,6 +110,9 @@ export const ANIMAL_PAGES = {
 
 const flower = (name: string, about: string, hint: string): JournalPage => ({ name, about, hint, near: 2.6, deeds: [] });
 
+/** Worlds without a desert. */
+const NO_DESERT = ['SKY_ISLANDS', 'FROZEN', 'LUSH'];
+
 export const FLOWER_PAGES = {
   daisy: flower('Daisy', 'Closes its petals at night and in the rain.', 'Small and white, in the open meadow.'),
   buttercup: flower('Buttercup', 'Shines as if it were wet, even when it is dry.', 'Small and yellow, in the open meadow.'),
@@ -118,8 +121,8 @@ export const FLOWER_PAGES = {
   knapweed: { ...flower('Knapweed', 'A purple brush on a hard dark bud.', 'Purple, in rough grass.'), notIn: ['SKY_ISLANDS'] },
   bluebell: flower('Bluebell', 'All its bells hang to one side.', 'Blue, but only under trees.'),
   anemone: flower('Wood anemone', 'Flowers before the wood gets too dark, and shuts at night.', 'White, on the floor of the woods.'),
-  brittlebush: { ...flower('Brittlebush', 'Its leaves wear a coat of white felt against the sun.', 'A silvery bush with yellow flowers, in the desert.'), notIn: ['SKY_ISLANDS'] },
-  needlegrass: { ...flower('Needlegrass', 'Looks dead. It is only waiting for rain.', 'Dry tufts, where nothing else will grow.'), notIn: ['SKY_ISLANDS'] },
+  brittlebush: { ...flower('Brittlebush', 'Its leaves wear a coat of white felt against the sun.', 'A silvery bush with yellow flowers, in the desert.'), notIn: NO_DESERT },
+  needlegrass: { ...flower('Needlegrass', 'Looks dead. It is only waiting for rain.', 'Dry tufts, where nothing else will grow.'), notIn: NO_DESERT },
   fern: flower('Fern', 'No flowers at all. It likes the shade more than the sun.', 'Green and feathered, under trees.'),
 } satisfies Record<string, JournalPage>;
 

@@ -19,7 +19,7 @@ interface Stem { rings: Ring[]; ribs: number }
 const SUNK = 0.4;
 /** How deep the pleats go, as a share of the stem's radius. */
 const PLEAT = 0.2;
-const SPINE_LENGTH = 0.042;
+export const SPINE_LENGTH = 0.042;
 
 /** How many arms the individuals have: a young bare column, then older ones. */
 const ARMS = [0, 2, 3, 1];

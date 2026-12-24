@@ -44,6 +44,12 @@ export class Climber {
 
   letGo(): void { this.line = null; this.over = null; this.hanging = false; }
 
+  /** Off the rock with a push. */
+  private leapOff(asked: Asked, walk: Wish): Wish {
+    this.letGo();
+    return { ...walk, jump: false, kick: { x: -asked.aheadX * 1.6, y: 3.2, z: -asked.aheadZ * 1.6 } };
+  }
+
   handsAt(at: THREE.Vector3): THREE.Vector3 { return this.hands.set(at.x, at.y + ROPE.grip, at.z); }
 
   /** The wish for this frame: `walk` is what it would be without a rope. */
@@ -54,6 +60,7 @@ export class Climber {
     line.follow(hands, land);
     const pivot = line.pivot, far = hands.distanceTo(pivot);
 
+    if (this.over && asked.leap) return this.leapOff(asked, walk);
     if (this.over) {
       const o = this.over;
       o.time += dt;
@@ -94,10 +101,7 @@ export class Climber {
     }
 
     this.hanging = true;
-    if (asked.leap) {
-      this.letGo();
-      return { ...walk, jump: false, kick: { x: -asked.aheadX * 1.6, y: 3.2, z: -asked.aheadZ * 1.6 } };
-    }
+    if (asked.leap) return this.leapOff(asked, walk);
     if (up) {
       // No tighter than the body can follow: wedged under a ledge, the hands stop.
       const next = Math.max(line.out - ROPE.up * dt, line.above + far - 0.12);

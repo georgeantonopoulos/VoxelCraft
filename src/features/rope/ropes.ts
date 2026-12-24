@@ -29,6 +29,8 @@ export interface Around extends Land {
   strike: (from: THREE.Vector3, to: THREE.Vector3) => { at: THREE.Vector3; normal: THREE.Vector3 } | null;
   /** The land is loaded here. */
   knows: (x: number, z: number) => boolean;
+  /** Trunks, boulders and the like can be felt here: only near the player. */
+  solid: (x: number, z: number) => boolean;
 }
 
 /** From the middle of the hook to where its rope is tied, and to its flints (m, along the shaft). */
@@ -44,12 +46,15 @@ const TAKE_REACH = 4, OFF_ROPE = 0.32, OFF_HOOK = 0.45;
 const note = (text: string): void => { window.dispatchEvent(new CustomEvent('vc-hud-note', { detail: { text } })); };
 const touch = (): boolean => useSettingsStore.getState().inputMode === 'touch';
 /** Said once, the first time it is needed. */
+const told = new Set<string>();
 const tellOnce = (what: string, text: string): boolean => {
   const key = `vc-rope-told-${what}`;
+  if (told.has(key)) return false;
+  told.add(key);
   try {
     if (window.localStorage.getItem(key)) return false;
     window.localStorage.setItem(key, '1');
-  } catch { /* storage blocked: said again next time */ }
+  } catch { /* storage blocked: said again the next time the game is opened */ }
   note(text);
   return true;
 };
@@ -79,6 +84,8 @@ export class RopeOut {
   slack = 0;
   touched = 0;
   spin = 0;
+  /** Looks in a row that found nothing where it holds: what stands there may be made anew this moment. */
+  doubts = 0;
   /** Its rope was laid once: after a reload that waits for the land. */
   laid = true;
   /** Where its foot hung when it was saved. */
@@ -257,8 +264,7 @@ class Ropes {
   /** Q: shaken loose and hauled in, wherever its hook is. */
   takeBack(r: RopeOut): void {
     if (r.state === 'returning' || r.state === 'thrown') return;
-    if (this.inHand === r) this.climber.letGo();
-    this.inHand = null;
+    if (this.inHand === r) { this.climber.letGo(); this.inHand = null; }
     r.speed.set(0, r.state === 'held' ? 2.2 : 1.2, 0).addScaledVector(r.out, 1);
     r.become('returning');
     this.show();
@@ -323,10 +329,14 @@ class Ropes {
 
   /** Is what it holds on to still there? */
   private test(r: RopeOut, land: Around): void {
-    const p = this.s.a.copy(r.at).addScaledVector(r.out, -0.25);
-    if (land.density(p.x, p.y, p.z) > ISO_LEVEL - 0.02) return;
-    if (r.hold === 'upright' && land.upright(r.at.x, r.at.y, r.at.z)) return;
     if (r.state !== 'held' && r.state !== 'loose') return;
+    const p = this.s.a.copy(r.at).addScaledVector(r.out, -0.25), ground = land.density(p.x, p.y, p.z) > ISO_LEVEL - 0.02;
+    /** Far off nothing can be felt: then it is taken to be there. */
+    const on = land.solid(r.at.x, r.at.z) ? land.thing(r.at.x, r.at.y, r.at.z) : 'fixed';
+    const well = r.state === 'loose' ? ground || on !== null : r.hold === 'upright' ? on === 'fixed' : ground;
+    r.doubts = well ? 0 : r.doubts + 1;
+    if (r.doubts < (r.hold === 'edge' || r.hold === 'earth' ? 1 : 3)) return;
+    r.doubts = 0;
     if (r.state === 'held') {
       const mine = this.inHand === r;
       if (mine) { this.climber.letGo(); this.inHand = null; }
@@ -377,7 +387,11 @@ class Ropes {
       r.turn.slerp(q, 1 - Math.exp(-dt / 0.05));
     }
     if (r.age < LONGEST_FLIGHT) return;
-    if (!mine) { r.become('loose'); return; }
+    if (!mine) {
+      // Never came down: over the void there is no ground to look for it on.
+      if (r.touched === 0) this.home(r); else r.become('loose');
+      return;
+    }
     r.become('lying');
     this.show();
     tellOnce('pull', touch() ? 'Tap Pull to pull it tight' : 'Right click again to pull it tight');

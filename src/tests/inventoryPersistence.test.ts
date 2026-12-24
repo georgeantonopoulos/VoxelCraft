@@ -2,7 +2,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ItemType } from '@/types';
 
 const store = new Map<string, string>();
+const listening = new Map<string, () => void>();
 vi.stubGlobal('window', {
+  addEventListener: (what: string, f: () => void) => { listening.set(what, f); },
+  removeEventListener: (what: string) => { listening.delete(what); },
   location: { search: '' },
   localStorage: {
     getItem: (k: string) => store.get(k) ?? null,
@@ -27,6 +30,15 @@ describe('inventory per world', () => {
     expect(useInventoryStore.getState().stoneCount).toBe(0);
     expect(useInventoryStore.getState().inventorySlots.filter(Boolean)).toHaveLength(0);
     leaveB();
+  });
+
+  it('is written at once when the page closes', () => {
+    const leave = bindInventoryToWorld('DEFAULT', 3);
+    useInventoryStore.getState().addItem(ItemType.STICK, 2);
+    listening.get('pagehide')!();
+    expect(JSON.parse(store.get('vc-inventory-v1-3:DEFAULT')!).stickCount).toBe(2);
+    leave();
+    expect(listening.size).toBe(0);
   });
 
   it('gives a world back what the player carried there', () => {

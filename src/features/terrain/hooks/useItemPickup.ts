@@ -87,6 +87,13 @@ export function useItemPickup({
       // Arm's reach (it was 10 m: things vanished from across a clearing).
       const maxDist = 4.0;
 
+      // Both hands are on a rope: Q is for that.
+      if (ropes.inHand) {
+        const mine = ropes.forTaking(origin, dir);
+        if (mine) ropes.takeBack(mine.rope);
+        return;
+      }
+
       // Building pieces are carried in the arms, not pocketed. Q takes up the
       // piece looked at and adds it to the load while it fits (CARRY_CAPACITY);
       // with arms already full of wood only loose pieces are taken, never a

@@ -1,4 +1,4 @@
-import { CACTUS_GLSL, CACTUS_SPINES } from './cactusGrowth';
+import { CACTUS_FLESH, CACTUS_GLSL, CACTUS_SPINES, SPINE_LENGTH } from './cactusGrowth';
 import { AIR_BLOCK_GLSL } from '@core/render/airBlock';
 import * as THREE from 'three';
 import { litMaterial } from '@core/render/materials';
@@ -181,6 +181,10 @@ const WOOD_VERTEX = /* glsl */ `
     vWoodNormal = normalize(toWorld * normal);
     vTurn = toWorld[0].xz / max(length(toWorld[0].xz), 1e-4);
     vec3 here = position;
+    #if defined(CACTUS_SKIN) && defined(SHADOW_PASS)
+      // The comb of spines is cut out of a strip by the picture only: in a shadow it would be a wall.
+      if (uv.x > ${CACTUS_SPINES}.5 && uv.x < ${CACTUS_FLESH}.0) here -= normal * ${(SPINE_LENGTH + 0.002).toFixed(3)};
+    #endif
     #ifdef LUMINA
       here = grownWood(position, aBranchDepth, aBranchAxis, aBranchOrigin);
       vNewWood = 1.0 - grownPart(aBranchDepth, position.y);
@@ -234,7 +238,7 @@ const WOOD_FRAGMENT = /* glsl */ `
     float broad = texture(uNoiseTexture, vPos * 0.32 + vec3(7.0) + vTreeSeed * 5.0).r;
     float fine = texture(uNoiseTexture, vPos * 2.6).g;
     #ifdef CACTUS_SKIN
-      if (vBarkUv.x > ${CACTUS_SPINES + 50}.0) cactusFlesh(vPos, vBarkUv.y, fine);
+      if (vBarkUv.x > ${CACTUS_FLESH - 50}.0) cactusFlesh(vPos, vBarkUv.y, fine);
       else if (vBarkUv.x > 50.0) {
         if (spineComb(vBarkUv.x - ${CACTUS_SPINES}.0, vBarkUv.y) < 0.06 + 0.9 * swapNoise()) discard;
         csm_DiffuseColor = vec4(SPINE * mix(0.75, 1.15, fine), 1.0);
@@ -323,7 +327,7 @@ function createWood(type: number, { moss = 1, around = 0, fade = 0, lumina }: Wo
   const dry = type === TreeType.ACACIA || type === TreeType.PALM;
   return litMaterial({
     baseMaterial: THREE.MeshStandardMaterial,
-    vertexShader: glsl(WOOD_VERTEX, lumina),
+    vertexShader: glsl((type === TreeType.CACTUS ? '#define CACTUS_SKIN\n' : '') + WOOD_VERTEX, lumina),
     fragmentShader: glsl((type === TreeType.CACTUS ? '#define CACTUS_SKIN\n' : '') + WOOD_FRAGMENT, lumina),
     uniforms: {
       ...lumina,

@@ -37,8 +37,15 @@ describe('meadow flowers', () => {
     expect(squares.filter((n) => n <= 1).length).toBeGreaterThan(40);
     expect(land(ground({ cover: new Uint8Array(N) })).meadow.near(0, 0, 50)).toHaveLength(0);
     // Desert: bushes and dry tufts, and room between them.
-    const dry = land(ground({ biome: new Uint8Array(N).fill(BIOME_IDS.DESERT) })).meadow.near(0, 0, 50);
+    const dry = land(ground({ biome: new Uint8Array(N).fill(BIOME_IDS.DESERT), cover: new Uint8Array(N) })).meadow.near(0, 0, 50);
     expect(dry.length).toBeGreaterThan(60);
+    const red = { biome: new Uint8Array(N).fill(BIOME_IDS.RED_DESERT), cover: new Uint8Array(N) };
+    expect(land(ground({ ...red, height: new Float32Array(N).fill(3) })).meadow.near(0, 0, 50)).toHaveLength(0); // the bed of a river
+    expect(land(ground({ ...red, cover: new Uint8Array(N).fill(1) })).meadow.near(0, 0, 50)).toHaveLength(0); // dead ground round a hollow
+    // Dug out, they are gone, and nowhere else.
+    const dug = land(ground({ ...red, height: new Float32Array(N).fill(12).fill(10, 0, N / 2) })), pit = new MeadowFlowers(dug.atlas, () => 12).near(0, 0, 50);
+    expect(pit.length).toBeGreaterThan(20);
+    for (const f of pit) expect(f.y).toBeGreaterThan(11.4);
     expect(dry.length).toBeLessThan(2500);
     expect(dry.every((f) => (FLOWERS[f.kind] as FlowerKind).bare)).toBe(true);
   });

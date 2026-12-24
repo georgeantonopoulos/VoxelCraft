@@ -3,7 +3,7 @@
 // face, pulls it tight, climbs over the top, takes it back; then a throw that
 // catches on nothing, a hold that is dug away, and a rope that is still there
 // after a reload. Says what the game says, and what went wrong.
-//   node scripts/check-rope.mjs [out dir] [url] [only: make|climb|slip|dig|save] [seed]
+//   node scripts/check-rope.mjs [out dir] [url] [only: make|climb|slip|dig|save|tree] [seed]
 import { chromium } from 'playwright-core';
 import { mkdirSync } from 'node:fs';
 
@@ -187,6 +187,40 @@ if (wants('dig') || wants('save')) {
   check('dug away, it falls', now.state === 'loose' || now.state === 'falling', `${now.state} | ${(await said()).join(' | ')}`);
   await run(`const r = __ropes.all[0]; if (r) t.lookAt(r.at.x, r.at.y, r.at.z); await t.wait(400);`);
   await shot('fallen');
+}
+
+if (wants('tree')) {
+  // Thrown at a trunk on level ground: it goes round it.
+  await go(`seed=${seed}&give=hook`, 'forest');
+  const far = await run(`const s = __inventoryStore.getState(); s.setSelectedSlotIndex(s.inventorySlots.findIndex((i) => i && s.customTools[i])); await t.wait(1500);
+    const p = t.player(), all = [];
+    for (const [key, held] of __chunkDataManager.chunks) { const c = held.chunk ?? held.data ?? held; const [cx, cz] = key.split(',').map(Number), a = c.treePositions; if (a) for (let i = 0; i + 3 < a.length; i += 5) { const x = cx * 32 + a[i], z = cz * 32 + a[i + 2], d = Math.hypot(x - p.x, z - p.z); if (a[i + 3] !== 5) all.push({ x, y: a[i + 1], z, d }); } }
+    for (const o of all.sort((a, b) => a.d - b.d).slice(0, 12)) {
+      const d = o.d || 1; t.teleport(o.x + (p.x - o.x) / d * 6, o.y + 2.5, o.z + (p.z - o.z) / d * 6); await t.wait(1200);
+      t.lookAt(o.x, o.y + 1.6, o.z); await t.frames(5);
+      const seen = t.aim(); if (seen?.owner?.type === 'flora_tree' && seen.distance > 3.5) { __said.length = 0; return +seen.distance.toFixed(1); }
+    }
+    return 0;`);
+  check('a trunk to throw at', far > 0, `${far} m`);
+  // On hard ground, so that nothing but the trunk can hold it; past its left, past its right.
+  await run('__ropes.around.soft = () => false;');
+  const { yawDeg } = await run('return t.camera();'), tried = [];
+  let s = await state();
+  for (const [turn, pitch] of [[9, 8], [-9, 8], [14, 6], [-14, 6], [5, 12], [-5, 12], [19, 6], [-19, 6], [0, 5]]) {
+    await run(`const v = __inventoryStore.getState(); v.setSelectedSlotIndex(v.inventorySlots.findIndex((i) => i && v.customTools[i])); await t.wait(700); t.look(${yawDeg} + ${turn}, ${pitch}); await t.wait(200);`);
+    await click('right', 500);
+    await until(['lying']);
+    await click('right', 100);
+    s = await until(['held', 'none']);
+    tried.push(s.hold ?? 'slid off');
+    if (s.hold === 'upright') break;
+    if (s.n) { await key('KeyQ', 80, 300); await until(['none']); }
+  }
+  check('it holds round a trunk', s.state === 'held' && s.hold === 'upright', tried.join(', '));
+  await page.waitForTimeout(4500);
+  check('and goes on holding', (await state()).state === 'held');
+  await run(`const r = __ropes.all[0]; if (r) t.lookAt(r.at.x, r.at.y, r.at.z); await t.wait(400);`);
+  await shot('round-a-trunk');
 }
 
 console.log(`errors: ${errors}, failed: ${failed}`);

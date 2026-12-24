@@ -145,6 +145,8 @@
 .worn-paper .grove-choice svg { filter: brightness(0.35) saturate(1.4); }
 .work-actions { position: absolute; left: 0; right: 0; bottom: 142px; display: flex; align-items: center; justify-content: center; gap: calc(var(--menu) * 2); pointer-events: none; }
 .work-actions-between { left: 370px; right: 410px; bottom: 116px; flex-wrap: wrap; row-gap: 4px; }
+/* The tool lies slanting across the middle: its lower end is on the left. */
+.work-actions-beside { left: 47%; justify-content: flex-start; }
 .work-actions > * { pointer-events: auto; margin-top: 0; }
 .work-actions .carved-sign { width: max(220px, calc(var(--menu) * 38)); }
 .work-note .work-note-sign { width: 100%; margin-top: 10px; }
@@ -157,6 +159,7 @@
 @media (max-width: 780px) {
   .work-note { left: 10px; right: 10px; width: auto; bottom: auto; top: 10px; margin: 0; max-height: 34%; }
   .work-note ~ .work-note { top: auto; bottom: 200px; }
+  .work-actions-beside { left: 0; justify-content: center; }
 }
 
 /* --- Settings --- */

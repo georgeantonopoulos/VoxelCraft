@@ -8,7 +8,7 @@ import { Walker, type Mover } from '@features/player/walker';
 /** Solid where the ground is higher than y: densities fall off over a metre, like the game's. */
 const land = (height: (x: number, z: number) => number, more: Partial<Land> = {}): Land => ({
   density: (x, y, z) => THREE.MathUtils.clamp(0.5 + height(x, z) - y, 0, 1),
-  soft: () => false, loose: () => false, upright: () => false, ...more,
+  soft: () => false, loose: () => false, upright: () => false, thing: () => null, ...more,
 });
 const v = (x: number, y: number, z = 0) => new THREE.Vector3(x, y, z);
 

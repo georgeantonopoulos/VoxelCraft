@@ -363,14 +363,14 @@ export const CraftingInterface: React.FC = () => {
       <ToolStatsPanel attachedItems={attachedItems} />
 
       {/* Action Buttons (above the hotbar, which stays usable for dragging) */}
-      <div className="work-actions">
-        <button type="button" onClick={cancelCrafting} className="menu-back">Set aside</button>
+      <div className="work-actions work-actions-beside">
         <Sign
           onClick={handleFinish}
           disabled={!editingToolId && Object.keys(attachedItems).length === 0}
         >
           {editingToolId && Object.keys(attachedItems).length === 0 ? 'Take it apart' : 'Bind the tool'}
         </Sign>
+        <button type="button" onClick={cancelCrafting} className="menu-back">Set aside</button>
       </div>
     </div>
   );

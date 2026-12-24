@@ -37,6 +37,7 @@ const tellOfFire = () => {
   } catch { return; }
   window.dispatchEvent(new CustomEvent('vc-hud-note', { detail: { text: 'Lay four sticks round the stone and strike it with another stone to light a fire' } }));
 };
+import { useCraftingStore } from '@/state/CraftingStore';
 import { getToolCapabilities } from './ToolCapabilities';
 import { isPointerCaptured } from '@core/input/pointerCapture';
 import { STRIKE_CONTACT_MS } from '@features/terrain/hooks/useTerrainInteraction';
@@ -77,6 +78,13 @@ export const InteractionHandler: React.FC<InteractionHandlerProps> = () => {
 
   // Mouse Input Logic
   useEffect(() => {
+    /** Ground (or a floor) to lay a thing on, within arm's reach along this look. */
+    const groundInReach = (direction: THREE.Vector3) => {
+      const hit = world.castRayAndGetNormal(new rapier.Ray(camera.position, direction), SET_DOWN_REACH, true, undefined, undefined, undefined, undefined,
+        (c: { parent: () => { userData?: unknown } | null }) => ['terrain', 'log'].includes((c.parent()?.userData as { type?: string } | undefined)?.type ?? ''));
+      return hit && hit.normal.y > 0.5 ? hit : null;
+    };
+
     const tryThrowSelected = (): boolean => {
       const selectedItem = inventorySlots[selectedSlotIndex];
       if (!selectedItem) return false;
@@ -105,11 +113,9 @@ export const InteractionHandler: React.FC<InteractionHandlerProps> = () => {
       flat.normalize();
       const spawnPos = origin.addScaledVector(flat, THROW_SPAWN_CLEARANCE).addScaledVector(direction, 0.25);
       // Ground within arm's reach: the thing is laid there, not flung at it.
-      const reach = direction.y < SET_DOWN_LOOK ? world.castRayAndGetNormal(new rapier.Ray(camera.position, direction), SET_DOWN_REACH, true, undefined, undefined, undefined, undefined,
-        (c: { parent: () => { userData?: unknown } | null }) => ['terrain', 'log'].includes((c.parent()?.userData as { type?: string } | undefined)?.type ?? '')) : null;
-      const layDown = !!reach && reach.normal.y > 0.5;
+      const reach = direction.y < SET_DOWN_LOOK ? groundInReach(direction) : null;
       const velocity = new THREE.Vector3();
-      if (layDown) {
+      if (reach) {
         const at = camera.position.clone().addScaledVector(direction, reach.timeOfImpact);
         // Not into the player's own feet.
         const out = Math.max(0, THROW_SPAWN_CLEARANCE - ((at.x - camera.position.x) * flat.x + (at.z - camera.position.z) * flat.z));
@@ -404,11 +410,11 @@ export const InteractionHandler: React.FC<InteractionHandlerProps> = () => {
         // Empty-handed use of a build: swing a door, return to a workbench.
         if (tryUseBuildPiece(world, rapier, camera.position.clone(), new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion), !inventorySlots[selectedSlotIndex])) return;
         // A hook is thrown, its rope running out behind it. (At one's feet it is laid down like any tool.)
-        if (resolvedItem && typeof resolvedItem === 'object' && isHook(resolvedItem) && look.y > SET_DOWN_LOOK) {
+        if (resolvedItem && typeof resolvedItem === 'object' && isHook(resolvedItem) && (look.y > SET_DOWN_LOOK || !groundInReach(look))) {
           window.dispatchEvent(new CustomEvent('vc-throw'));
           const tool = resolvedItem;
           window.setTimeout(() => {
-            if (!useInventoryStore.getState().customTools[tool.id]) return;
+            if (!useInventoryStore.getState().customTools[tool.id] || useCraftingStore.getState().isOpen) return;
             ropes.throw(tool, camera.position.clone(), new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion));
           }, STRIKE_CONTACT_MS);
           return;

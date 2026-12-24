@@ -49,7 +49,14 @@ export const bindInventoryToWorld = (type: string, seed: number): (() => void) =
   const unsubscribe = useInventoryStore.subscribe(() => {
     if (!timer) timer = setTimeout(save, 1000);
   });
+  // Closed right after a change: other things of the world are written at that moment, and a thing that
+  // went from one to the other must not be lost between them.
+  const now = () => { if (timer) { clearTimeout(timer); save(); } };
+  window.addEventListener('beforeunload', now);
+  window.addEventListener('pagehide', now);
   return () => {
+    window.removeEventListener('beforeunload', now);
+    window.removeEventListener('pagehide', now);
     unsubscribe();
     if (timer) clearTimeout(timer);
     save();
