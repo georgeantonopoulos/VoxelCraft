@@ -1,4 +1,4 @@
-import { updateDeer, type Agent, type Group, type PlayerInfo, type WildlifeWorld } from './wildlifeSim';
+import { updateDeer, type Agent, type Group, type GroupKind, type PlayerInfo, type WildlifeWorld } from './wildlifeSim';
 
 /**
  * The fox: hunter of small things. Fed, it trots about and noses the ground.
@@ -27,13 +27,13 @@ const G = 9.8;
 /** How a leaping fox points: up as it leaves, down on the mouse as it lands (radians, nose up +). */
 export const leapPitch = (vy: number): number => Math.max(-1.05, Math.min(0.5, vy * 0.24 - (vy < 0 ? 0.1 : 0)));
 
-const turnTo = (a: Agent, x: number, z: number, k: number): void => {
+export const turnTo = (a: Agent, x: number, z: number, k: number): void => {
   const d = Math.atan2(x - a.x, z - a.z) - a.yaw;
   a.yaw += Math.atan2(Math.sin(d), Math.cos(d)) * Math.min(1, k);
 };
 
 /** Straight on at `speed`, unless there is water. */
-const go = (a: Agent, speed: number, accel: number, dt: number, world: WildlifeWorld): boolean => {
+export const go = (a: Agent, speed: number, accel: number, dt: number, world: WildlifeWorld): boolean => {
   const now = Math.hypot(a.vx, a.vz), v = now + Math.sign(speed - now) * Math.min(Math.abs(speed - now), accel * dt);
   a.vx = Math.sin(a.yaw) * v; a.vz = Math.cos(a.yaw) * v;
   if (world.waterAt(a.x + a.vx * (dt + 0.25), a.z + a.vz * (dt + 0.25)) !== null) { a.vx = a.vz = 0; return false; }
@@ -113,14 +113,21 @@ export function updateFox(g: Group, dt: number, player: PlayerInfo, world: Wildl
   }
 }
 
-/** What a hare runs from: whoever is nearer, the player or a fox on the move. */
-export const threatTo = (hares: Group, groups: Group[], player: PlayerInfo): PlayerInfo => {
-  const to = (x: number, z: number) => Math.min(...hares.members.map((h) => Math.hypot(x - h.x, z - h.z)));
+/** Who is afraid of whom. */
+const FEARS: Partial<Record<GroupKind, readonly GroupKind[]>> = { hare: ['fox', 'wolf'], deer: ['wolf'], fox: ['wolf'] };
+
+/** What a herd runs from: whoever is nearest, the player or an animal that hunts it. */
+export const threatTo = (herd: Group, groups: Group[], player: PlayerInfo): PlayerInfo => {
+  const fears = FEARS[herd.kind];
+  if (!fears) return player;
+  const to = (x: number, z: number) => Math.min(...herd.members.map((h) => Math.hypot(x - h.x, z - h.z)));
   let best = player, near = to(player.x, player.z);
   for (const g of groups) {
-    if (g.kind !== 'fox') continue;
-    const [f] = g.members, d = to(f.x, f.z);
-    if (d < near) { near = d; best = { x: f.x, y: f.y, z: f.z, speed: Math.hypot(f.vx, f.vz), beast: true }; }
+    if (!fears.includes(g.kind)) continue;
+    for (const f of g.members) {
+      const d = to(f.x, f.z);
+      if (d < near) { near = d; best = { x: f.x, y: f.y, z: f.z, speed: Math.hypot(f.vx, f.vz), beast: true }; }
+    }
   }
   return best;
 };

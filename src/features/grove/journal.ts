@@ -73,6 +73,16 @@ export const ANIMAL_PAGES = {
       { id: 'pounce', seen: 'Listens for mice, then leaps and comes down nose first.', hint: 'It eats smaller things as well.', when: (s) => s.state === 'pounce' && (s.agent.air ?? 0) > 0.15 },
     ],
   },
+  wolf: {
+    name: 'Wolf', near: 60, notIn: ['SKY_ISLANDS', 'LUSH'], hint: 'Listen at dusk in cold country.',
+    about: 'Never alone. It has seen you long before you see it.',
+    deeds: [
+      { id: 'file', seen: 'Walks in single file, each in the steps of the one before.', hint: 'See how they travel.', when: (s) => s.state === 'walk' && Math.hypot(s.agent.vx, s.agent.vz) > 0.8 },
+      { id: 'howl', seen: 'One begins to howl at dusk, and the others join in.', hint: 'Stay near until the light goes.', when: (s) => s.agent.call !== undefined },
+      { id: 'shadow', seen: 'Follows you in the dark to see who you are. Fire keeps it away.', hint: 'What does it do when you walk at night?', when: inState('shadow') },
+      { id: 'hunt', seen: 'Runs after deer until it is spent, and mostly goes hungry.', hint: 'Watch them when deer are about.', when: inState('hunt') },
+    ],
+  },
   bird: {
     name: 'Songbird', near: 24, hint: 'Listen by day, and look up.',
     about: 'Flies in a small flock and lands all together.',

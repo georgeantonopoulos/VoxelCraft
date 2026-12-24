@@ -13,6 +13,8 @@ import boarFile from '@assets/creatures/boar.bin?url';
 import boarColours from '@assets/creatures/boar.webp?url';
 import foxFile from '@assets/creatures/fox.bin?url';
 import foxColours from '@assets/creatures/fox.webp?url';
+import wolfFile from '@assets/creatures/wolf.bin?url';
+import wolfColours from '@assets/creatures/wolf.webp?url';
 import rootlingFile from '@assets/creatures/rootling.bin?url';
 import rootlingColours from '@assets/creatures/rootling.webp?url';
 import butterflyFile from '@assets/creatures/butterfly.bin?url';
@@ -159,6 +161,36 @@ export const SPECIES = {
       ['b_Tail01', 'b_Tail02', 'b_Tail03'].forEach((t, i) => {
         pose.turn(t, 0, 1, 0, (0.05 + 0.07 * (1 - run)) * Math.sin(s * (still ? 0.8 : 5) - i * 0.9));
         pose.turn(t, 1, 0, 0, (i === 0 ? 0.42 : 0.05) * Math.max(run, leap));
+      });
+    },
+  },
+  wolf: {
+    file: wolfFile, colours: wolfColours, capacity: 5, size: [0.9, 1.08], look: { hair: 0.0024, grizzle: 0.45 },
+    move: (pose, m) => {
+      const { speed, dt, agent, time, state } = m, metres = speed * dt;
+      if (speed > 5.2) pose.play('run', dt, { metres, fade: 0.2 });
+      else if (speed > 2) pose.play('trot', dt, { metres, fade: 0.28 });
+      else if (speed > 0.1) pose.play('walk', dt, { metres, fade: 0.35 });
+      else pose.play('stand', dt, { fade: 0.45 });
+      const watches = state === 'alert' || state === 'shadow', call = agent.call;
+      attend(pose, m, { neck: 'b_Neck', head: 'b_Head', ears: [] }, call !== undefined || state === 'howl' ? 0 : watches ? 75 : 16);
+      const s = time + agent.seed * 40, still = speed < 0.1, run = clamp((speed - 2) / 6, 0, 1);
+      // Nose to the snow; watching or creeping, the head goes low before the shoulders.
+      const low = agent.head * 0.72 + (state === 'stalk' ? 0.3 : 0) + (state === 'shadow' ? 0.16 : 0);
+      pose.turn('b_Neck', 1, 0, 0, low * 0.8);
+      pose.turn('b_Head', 1, 0, 0, low * 0.3 - (watches ? 0.1 : 0) + agent.head * 0.05 * Math.sin(s * 8));
+      pose.turn('b_Head', 0, 1, 0, agent.head * 0.25 * Math.sin(s * 0.8));
+      if (call !== undefined) {
+        // Head back, muzzle to the sky, the mouth a little open; it sinks as the breath runs out.
+        const up = clamp(call / 0.7, 0, 1) * clamp(((agent.breath ?? 4) - call) / 0.9, 0, 1), k = up * up * (3 - 2 * up);
+        pose.turn('b_Neck', 1, 0, 0, -0.42 * k);
+        pose.turn('b_Head', 1, 0, 0, -0.62 * k);
+        pose.turn('b_Jaw', 1, 0, 0, 0.26 * k);
+      }
+      // The tail hangs; it streams at a run and sways with the walk.
+      ['b_Tail01', 'b_Tail02', 'b_Tail03'].forEach((t, i) => {
+        pose.turn(t, 0, 1, 0, (still ? 0.05 : 0.09 * (1 - run)) * Math.sin(s * (still ? 0.9 : 4.4) - i * 0.8));
+        pose.turn(t, 1, 0, 0, (i === 0 ? 0.55 : 0.08) * run);
       });
     },
   },

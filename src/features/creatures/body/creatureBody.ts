@@ -17,6 +17,8 @@ export interface CreatureLook {
   roughness?: number;
   /** Hair width at the skin (metres). */
   hair?: number;
+  /** 0..1: how many of the long hairs have dark tips. */
+  grizzle?: number;
   /** Wet, scaly shine. */
   scales?: boolean;
 }
@@ -38,6 +40,7 @@ const VERTEX = /* glsl */ `
   varying vec3 vCoat;
   varying vec4 vLayer; // layer, has it layers, sky seen, height above the ground
   varying vec3 vLie;
+  varying vec3 vAt;
 
   uniform float uRows;
 
@@ -72,6 +75,7 @@ const VERTEX = /* glsl */ `
     vCoat = aCoat;
     vLayer = vec4(layer, aOne.z, aFlow.w, at.y - aOne.w);
     vLie = lie;
+    vAt = at;
     csm_Position = at;
     csm_Normal = n;
   }
@@ -80,7 +84,10 @@ const VERTEX = /* glsl */ `
 const FRAGMENT = /* glsl */ `
   uniform sampler2D uColours;
   uniform float uHair;
+  uniform float uGrizzle;
   uniform float uRain;
+  uniform float uEyeshine;
+  varying vec3 vAt;
   varying vec2 vSkin;
   varying vec3 vCoat;
   varying vec4 vLayer;
@@ -117,6 +124,9 @@ const FRAGMENT = /* glsl */ `
       float lock = cell3(floor(where * 0.14)).x;
       float deep = mix(1.0, mix(0.42, 1.12, layer), furry * vLayer.y);
       colour.rgb *= deep * mix(1.0, 0.78 + 0.34 * one.x + 0.14 * lock, furry);
+      // Guard hairs with dark tips, in locks.
+      float tipped = step(one.x * 0.6 + lock * 0.4, uGrizzle) * smoothstep(0.25, 0.75, layer) * smoothstep(0.012, 0.03, vCoat.x);
+      colour.rgb *= mix(vec3(1.0), vec3(0.34, 0.31, 0.29), tipped);
       // Each hair catches light its own way.
       vec3 lie = (viewMatrix * vec4(vLie, 0.0)).xyz;
       n = normalize(n + ((one.xyz - 0.5) * 0.7 + lie * (0.25 + 0.35 * layer)) * furry);
@@ -128,6 +138,11 @@ const FRAGMENT = /* glsl */ `
       if (vCoat.z > 0.5 && vCoat.z < 1.5) { csm_Roughness = 0.04; colour.rgb = vec3(0.012, 0.007, 0.004); csm_AO = 0.0; }
       if (vCoat.z > 1.5) csm_Roughness = 0.55;
       if (vCoat.z > 2.5) { csm_Roughness = 0.08; csm_AO = 0.0; }
+      if (uEyeshine > 0.0 && (vCoat.z > 2.5 || (vCoat.z > 0.5 && vCoat.z < 1.5)) && vCoat.z < 3.5) {
+        // In the dark an eye that looks at the light sends it straight back.
+        vec3 to = normalize((viewMatrix * vec4(cameraPosition - vAt, 0.0)).xyz);
+        csm_Emissive = vec3(0.62, 0.95, 0.55) * uEyeshine * pow(clamp(dot(n, to), 0.0, 1.0), 5.0);
+      }
       if (vCoat.z > 3.5) csm_Emissive = colour.rgb * colour.rgb * 1.15;
       colour.rgb *= 1.0 - 0.35 * uRain * furry;
     #else
@@ -174,7 +189,7 @@ export class CreatureBody {
       roughness: look.roughness ?? 0.8, metalness: look.scales ? 0.35 : 0,
       side: look.cutout ? THREE.DoubleSide : THREE.FrontSide,
       vertexShader: VERTEX, fragmentShader: FRAGMENT,
-      uniforms: { uBones: { value: this.bones }, uRows: { value: capacity }, uColours: { value: colours }, uHair: { value: look.hair ?? 0.0016 }, uRain: uniforms.uRain },
+      uniforms: { uBones: { value: this.bones }, uRows: { value: capacity }, uColours: { value: colours }, uHair: { value: look.hair ?? 0.0016 }, uGrizzle: { value: look.grizzle ?? 0 }, uRain: uniforms.uRain, uEyeshine: uniforms.uEyeshine },
     };
     this.mesh = new THREE.Mesh(g, litMaterial({ ...form, defines: coat ? { ...defines, FOUND: '1' } : defines, ...(coat ? { depthFunc: THREE.EqualDepth, depthWrite: false } : {}) }));
     if (coat) {

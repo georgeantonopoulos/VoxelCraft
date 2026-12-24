@@ -8,7 +8,7 @@ import { headOf, inShade, MeadowFlowers } from '@features/flora/flowers/meadowFl
 import { SOWN, sownFlowers } from '@features/flora/flowers/sownFlowers';
 import { woodShade } from '@features/terrain/logic/woodShade';
 import { TreeType } from '@features/terrain/logic/VegetationConfig';
-import { BIOME_IDS } from '@features/terrain/logic/farLand';
+import { BIOME_IDS } from '@features/terrain/logic/biomeIds';
 import { makeAgent, updateButterflies, type Group, type WildlifeWorld } from '@features/creatures/wildlife/wildlifeSim';
 import { mulberry32 } from './random';
 

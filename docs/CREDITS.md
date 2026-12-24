@@ -11,7 +11,7 @@ OpenGameArt. The coats, extra bones, gaits, flight and behaviour are made here
 | Hare | opengameart.org/content/rabbit-0 | Čestmír Dammer (cdmir) | CC0 |
 | Fish | opengameart.org/content/fish-animated | Čestmír Dammer (cdmir) | CC0 |
 | Boar | opengameart.org/content/boar | Teh_Bucket | CC0 |
-| Fox | opengameart.org/content/3d-wolf (reshaped and repainted, `scripts/creatures/fox_rig.py`) | NewDLC | CC0 |
+| Fox, wolf | opengameart.org/content/3d-wolf (reshaped and repainted, `scripts/creatures/fox_rig.py`, `wolf_rig.py`) | NewDLC | CC0 |
 | Butterflies | opengameart.org/content/butterfly-animated | Čestmír Dammer (cdmir) | CC0 |
 | Bird | opengameart.org/content/bird-yellow-billed-shrike | pistachio | CC0 |
 

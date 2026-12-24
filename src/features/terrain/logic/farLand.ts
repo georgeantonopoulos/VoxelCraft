@@ -2,6 +2,7 @@ import { CHUNK_SIZE_XZ, WATER_LEVEL } from '@/constants';
 import { MaterialType } from '@/types';
 import { TREE_VARIANTS, treeRotationY, treeVariant } from '@features/flora/logic/treeInstance';
 import { BiomeManager, type BiomeType } from './BiomeManager';
+import { BIOME_IDS } from './biomeIds';
 import { TerrainService } from './terrainService';
 import { columnInfo } from './terrainShape';
 import { MAX_TREES_PER_CHUNK, TREE_CELL, rollTreeCell, treeRank, treeScale, treeSink, treeSlopeLimit, treeVariety } from './treePlacement';
@@ -27,11 +28,6 @@ const TINT: Partial<Record<MaterialType, readonly [number, number, number]>> = {
 };
 /** Bedded rock (beddedRock in TriplanarShader darkens the scan). */
 const ROCK = TINT[MaterialType.STONE]!;
-
-/** Same numbers as the ground atlas (chunkPipeline's biome texture). */
-export const BIOME_IDS: Record<BiomeType, number> = {
-  PLAINS: 0, THE_GROVE: 1, DESERT: 2, RED_DESERT: 3, JUNGLE: 4, SNOW: 5, ICE_SPIKES: 6, MOUNTAINS: 7, BEACH: 8, SAVANNA: 9, SKY_ISLANDS: 10,
-};
 
 /** Which picture of a tree stands for (type, variant): a row of the far-tree sheet. */
 export const FAR_TREE_ROWS: ReadonlyArray<{ type: TreeType; variant: number }> = Object.entries(TREE_VARIANTS)

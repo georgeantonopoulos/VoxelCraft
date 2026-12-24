@@ -2,7 +2,7 @@ import { hash01 } from '@core/math/noise';
 import { burntAt } from '@core/graphics/burns';
 import { swardWear } from '@features/terrain/logic/swardWear';
 import { SHADED_HEIGHT, woodShade } from '@features/terrain/logic/woodShade';
-import { BIOME_IDS } from '@features/terrain/logic/farLand';
+import { BIOME_IDS } from '@features/terrain/logic/biomeIds';
 import { groundAtlas, type GroundAtlas } from '@features/terrain/logic/groundAtlas';
 import { gustAt, swardHeight } from '@features/terrain/logic/meadowMap';
 import { TerrainService } from '@features/terrain/logic/terrainService';

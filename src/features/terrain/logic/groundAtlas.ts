@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { BARREN } from './biomeIds';
 import { healedLand } from './healedLand';
 
 /**
@@ -29,9 +30,6 @@ export interface GroundSource {
   open: Uint8Array;
   lightGrid?: Uint8Array;
 }
-
-/** Biomes where grass does not grow: deserts, snow, ice, beach. */
-const BARREN = new Set([2, 3, 5, 6, 8]);
 
 /** Room for biome ids below the repeat number. */
 const IDS = 32;
@@ -123,7 +121,7 @@ export class GroundAtlas {
         const o = GroundAtlas.index(cx * CHUNK + x, cz * CHUNK + z);
         const h = src.height[i];
         const biome = src.biome[i];
-        const grows = h > 5 && !BARREN.has(biome);
+        const grows = h > 5 && (src.cover[i] === 255 || !BARREN.has(biome));
         this.data[o] = h > -900 ? h : NO_GROUND;
         // A woken hollow greens its ground whatever the land around it: an oasis in the desert, a green place in the snow.
         const drained = src.cover[i] > 0 && src.cover[i] < 255, life = drained && healing && h > 5 ? healedLand.at(cx * CHUNK + x + 0.5, cz * CHUNK + z + 0.5, now) : 0;
