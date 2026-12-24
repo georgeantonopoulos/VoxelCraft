@@ -39,8 +39,12 @@ export const roomToSetDown = (
         const s = spot(turn, across, away);
         const middle = s.at.clone().setY(s.at.y + size.height / 2);
         if (world.intersectionWithShape(middle, s.rotation, shape, undefined, undefined, undefined, undefined, solid)) continue;
-        // Nor on the far side of a thin wall.
-        if (world.castRay(new rapier.Ray(eye, s.way), away, true, undefined, undefined, undefined, undefined, solid)) continue;
+        // Nor on the far side of a thin wall, nor under the ground (which is only a skin).
+        const seen = [new THREE.Vector3(s.at.x, eye.y, s.at.z), middle].every((to) => {
+          const way = to.sub(eye);
+          return !world.castRay(new rapier.Ray(eye, way), 1, true, undefined, undefined, undefined, undefined, solid);
+        });
+        if (!seen) continue;
         return s;
       }
     }

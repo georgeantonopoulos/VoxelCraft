@@ -14,6 +14,8 @@ interface WeatherState {
   remaining: number;
   overcast: number;
   rain: number;
+  /** How heavy the present shower gets (showerStrength). */
+  heavy: number;
   /** The player has cover overhead (RainFX checks a few times a second). */
   sheltered: boolean;
   setPhase: (phase: WeatherPhase, seconds: number) => void;
@@ -25,6 +27,7 @@ export const useWeatherStore = create<WeatherState>((set) => ({
   remaining: 360,
   overcast: 0,
   rain: 0,
+  heavy: 1,
   sheltered: false,
   setPhase: (phase, seconds) => set({ phase, remaining: seconds }),
   setLevels: (overcast, rain) => set({ overcast, rain }),
@@ -45,8 +48,11 @@ export const NEXT_PHASE: Record<WeatherPhase, WeatherPhase> = {
   clearing: 'clear',
 };
 
-/** How heavy a shower is, from a roll of 0..1: one in four is a real downpour, the rest are light. */
-export const showerStrength = (roll: number): number => (roll < 0.25 ? 1 : 0.3 + ((roll - 0.25) / 0.75) * 0.3);
+/** Rain this heavy puts out what burns in the open. */
+export const DOUSING_RAIN = 0.5;
+
+/** How heavy a shower is, from a roll of 0..1: one in four is a real downpour, the rest are light and spare a fire. */
+export const showerStrength = (roll: number): number => (roll < 0.25 ? 1 : 0.25 + ((roll - 0.25) / 0.75) * 0.2);
 
 /** Target overcast / rain levels a phase eases toward. */
 export const PHASE_TARGETS: Record<WeatherPhase, { overcast: number; rain: number }> = {

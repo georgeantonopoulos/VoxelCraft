@@ -16,7 +16,7 @@ const RAIN_TOLD_KEY = 'vc-rain-told-v1';
 const pick = ([a, b]: [number, number]) => a + Math.random() * (b - a);
 
 export const WeatherDirector: React.FC = () => {
-  const levels = useRef({ overcast: 0, rain: 0, sync: 0 });
+  const levels = useRef({ overcast: useWeatherStore.getState().overcast, rain: useWeatherStore.getState().rain, sync: 0 });
 
   useEffect(() => {
     const api = {
@@ -24,6 +24,7 @@ export const WeatherDirector: React.FC = () => {
       set: (phase: WeatherPhase, opts: { hold?: boolean; instant?: boolean } = {}) => {
         const remaining = opts.hold ? 1e9 : pick(WEATHER_PHASES[phase]);
         useWeatherStore.getState().setPhase(phase, remaining);
+        useWeatherStore.setState({ heavy: 1 });
         // Directly too: the frame loop only notices a store change of phase.
         clock.current = { phase, remaining, heavy: 1 };
         if (opts.instant) {
@@ -56,7 +57,7 @@ export const WeatherDirector: React.FC = () => {
     const dt = Math.min(delta, 0.1);
     const c = clock.current;
     const w = useWeatherStore.getState();
-    if (w.phase !== c.phase && w.remaining !== c.remaining) { c.phase = w.phase; c.remaining = w.remaining; } // set externally (debug)
+    if (w.phase !== c.phase && w.remaining !== c.remaining) { c.phase = w.phase; c.remaining = w.remaining; c.heavy = w.heavy; } // set externally (debug)
     c.remaining -= dt;
     if (c.remaining <= 0) {
       c.phase = NEXT_PHASE[c.phase];
@@ -73,7 +74,7 @@ export const WeatherDirector: React.FC = () => {
     l.sync += dt;
     if (c.phase !== w.phase || l.sync > 0.25) {
       l.sync = 0;
-      useWeatherStore.setState({ phase: c.phase, remaining: c.remaining, overcast: l.overcast, rain: l.rain });
+      useWeatherStore.setState({ phase: c.phase, remaining: c.remaining, heavy: c.heavy, overcast: l.overcast, rain: l.rain });
     }
   });
 
