@@ -1,8 +1,8 @@
 import { create } from 'zustand';
 
 /**
- * Weather: long clear spells, then clouds gather and a slow rain falls for a
- * few minutes before clearing. `overcast` and `rain` are smooth 0..1 levels
+ * Weather: long clear spells (about half an hour), then clouds gather and a
+ * rain of a minute or three falls, light more often than not, before clearing. `overcast` and `rain` are smooth 0..1 levels
  * read every frame (sky, light, ground wetness, rain streaks, audio) and by
  * the fire/torch dousing logic. Phases advance in WeatherDirector.
  */
@@ -32,9 +32,9 @@ export const useWeatherStore = create<WeatherState>((set) => ({
 
 /** Phase lengths in seconds [min, max]. */
 export const WEATHER_PHASES: Record<WeatherPhase, [number, number]> = {
-  clear: [420, 900],
+  clear: [1500, 2700],
   gathering: [50, 80],
-  rain: [150, 260],
+  rain: [90, 180],
   clearing: [60, 90],
 };
 
@@ -44,6 +44,9 @@ export const NEXT_PHASE: Record<WeatherPhase, WeatherPhase> = {
   rain: 'clearing',
   clearing: 'clear',
 };
+
+/** How heavy a shower is, from a roll of 0..1: one in four is a real downpour, the rest are light. */
+export const showerStrength = (roll: number): number => (roll < 0.25 ? 1 : 0.3 + ((roll - 0.25) / 0.75) * 0.3);
 
 /** Target overcast / rain levels a phase eases toward. */
 export const PHASE_TARGETS: Record<WeatherPhase, { overcast: number; rain: number }> = {

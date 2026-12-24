@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
+import { doorFrame, openAngle } from '../logic/pieceFrame';
 import { useFrame } from '@react-three/fiber';
 import { RigidBody, CylinderCollider, CuboidCollider, type RapierRigidBody } from '@react-three/rapier';
 import { useLogStore, lastPlaced, PLANK_THICKNESS, ROOF_THICKNESS, DOOR_THICKNESS, BENCH_SIZE, type LogData } from '@/state/LogStore';
@@ -10,7 +11,6 @@ import { PieceMesh } from './PieceMeshes';
 import { playerState } from '@core/player/PlayerState';
 import { GEN_VERSION } from '@/constants';
 import { logsKey } from '@state/resettle';
-import { TerrainService } from '@features/terrain/logic/terrainService';
 import { findBenches, type Bench } from '../logic/benches';
 import { LEGS } from '../logic/workbench';
 
@@ -26,8 +26,6 @@ export { LogMesh, PlankMesh, PieceMesh } from './PieceMeshes';
 export const logBodies = new Map<string, RapierRigidBody>();
 
 /** How far a door swings open (rad). */
-const DOOR_OPEN_ANGLE = 1.75;
-const Y_AXIS = new THREE.Vector3(0, 1, 0);
 
 const PieceCollider: React.FC<{ log: LogData }> = ({ log }) => {
   switch (log.kind) {
@@ -53,28 +51,20 @@ const PieceCollider: React.FC<{ log: LogData }> = ({ log }) => {
 
 /** Swings a placed door about its hinge edge (local -X) toward its open or shut angle. */
 const useDoorSwing = (log: LogData, body: React.RefObject<RapierRigidBody | null>) => {
-  const angle = useRef(log.open ? -(log.swing ?? 1) * DOOR_OPEN_ANGLE : 0);
+  const angle = useRef(openAngle(log));
   // The body starts at the shut pose (its props): write the real pose once.
   const applied = useRef(false);
-  const tmp = useMemo(() => ({ q: new THREE.Quaternion(), turn: new THREE.Quaternion(), hinge: new THREE.Vector3(), p: new THREE.Vector3() }), []);
   useFrame((_, dt) => {
     if (log.kind !== 'door' || log.state !== 'placed') return;
     const b = body.current;
     if (!b || !b.isValid()) return;
-    const target = log.open ? -(log.swing ?? 1) * DOOR_OPEN_ANGLE : 0;
+    const target = openAngle(log);
     if (applied.current && Math.abs(target - angle.current) < 1e-4) return;
     applied.current = true;
     angle.current += (target - angle.current) * Math.min(1, dt * 6);
     if (Math.abs(target - angle.current) < 0.002) angle.current = target;
-    const base = tmp.q.set(log.rotation[0], log.rotation[1], log.rotation[2], log.rotation[3]);
-    const width = new THREE.Vector3(1, 0, 0).applyQuaternion(base);
-    const center = tmp.p.set(log.position[0], log.position[1], log.position[2]);
-    tmp.hinge.copy(center).addScaledVector(width, -log.radius);
-    tmp.turn.setFromAxisAngle(Y_AXIS, angle.current);
-    const offset = center.clone().sub(tmp.hinge).applyQuaternion(tmp.turn);
-    const pos = tmp.hinge.clone().add(offset);
+    const { center: pos, q } = doorFrame(log, angle.current);
     b.setNextKinematicTranslation({ x: pos.x, y: pos.y, z: pos.z });
-    const q = tmp.turn.clone().multiply(base);
     b.setNextKinematicRotation({ x: q.x, y: q.y, z: q.z, w: q.w });
   });
 };

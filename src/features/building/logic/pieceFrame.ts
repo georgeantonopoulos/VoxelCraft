@@ -29,6 +29,21 @@ export const frameOf = (l: Pick<LogData, 'position' | 'rotation'>): PieceFrame =
   };
 };
 
+/** How far a door swings open (radians). */
+const DOOR_OPEN_ANGLE = 1.75;
+
+/** How far round its hinges a door is turned: 0 when shut. */
+export const openAngle = (l: Pick<LogData, 'open' | 'swing'>): number => (l.open ? -(l.swing ?? 1) * DOOR_OPEN_ANGLE : 0);
+
+/** Where a door is, turned round its hinge edge. Its saved place is the shut one. */
+export const doorFrame = (l: LogData, angle = openAngle(l)): PieceFrame => {
+  const f = frameOf(l);
+  const turn = new THREE.Quaternion().setFromAxisAngle(UP, angle);
+  const hinge = f.center.clone().addScaledVector(f.width, -l.radius);
+  const center = f.center.clone().sub(hinge).applyQuaternion(turn).add(hinge);
+  return frameOf({ position: [center.x, center.y, center.z], rotation: turn.multiply(f.q).toArray() as LogData['rotation'] });
+};
+
 /** Long axis within ~37 degrees of vertical: a post or a standing board. */
 export const isUpright = (f: PieceFrame): boolean => Math.abs(f.axis.y) > 0.8;
 

@@ -26,10 +26,10 @@ import {
 } from '@features/terrain/logic/raycastUtils';
 import { ChunkState, ItemType, CustomTool, MaterialType } from '@/types';
 import { useLogStore, pieceHalfDepth } from '@/state/LogStore';
-import { lyingQuat } from '@features/building/logic/pieceFrame';
 import { loadSummary } from '@features/building/buildModeStore';
 import { collapseUnsupportedNear } from '@features/building/collapse';
 import { makeGroundProbe } from '@features/building/groundProbe';
+import { roomToSetDown } from '@features/building/setDown';
 import { isPointerCaptured } from '@core/input/pointerCapture';
 import { hand, lyingOnGround, weightOf, type Lying } from '@features/interaction/logic/pickup';
 import { emitImpact } from '@features/interaction/components/ImpactFX';
@@ -122,10 +122,18 @@ export function useItemPickup({
         const flat = new THREE.Vector3(dir.x, 0, dir.z);
         if (flat.lengthSq() < 1e-6) flat.set(0, 0, -1);
         flat.normalize();
-        const at = origin.clone().addScaledVector(flat, 1.3);
-        at.y -= 0.6;
-        // A neat pile across the view, faces up, the first taken up at the bottom.
-        const q = lyingQuat(new THREE.Vector3(-flat.z, 0, flat.x));
+        // A neat pile, faces up, the first taken up at the bottom.
+        const load = logs.carried.map((id) => logs.logs[id]).filter(Boolean);
+        const room = roomToSetDown(world, rapier, origin, flat, {
+          width: Math.max(...load.map((l) => l.radius)),
+          length: Math.max(...load.map((l) => l.length)) / 2,
+          height: load.reduce((sum, l) => sum + pieceHalfDepth(l) * 2 + 0.03, 0),
+        });
+        if (!room) {
+          window.dispatchEvent(new CustomEvent('vc-hud-note', { detail: { text: 'No room to set it down here' } }));
+          return;
+        }
+        const { at, rotation: q } = room;
         let lift = 0;
         for (const id of [...logs.carried]) {
           const piece = logs.logs[id];

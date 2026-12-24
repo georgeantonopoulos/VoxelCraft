@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { BENCH_SIZE, pieceHalfDepth, type LogData } from '@/state/LogStore';
-import { frameOf, isFlatFace, lyingQuat, type PieceFrame } from './pieceFrame';
+import { doorFrame, frameOf, isFlatFace, lyingQuat, type PieceFrame } from './pieceFrame';
 import type { Placement, SnapInput } from './buildSnap';
 
 /**
@@ -69,7 +69,7 @@ const floorAt = (i: Pick<SnapInput, 'placed' | 'groundAt' | 'point'>, x: number,
 /** A piece as the box it fills: its middle, its three directions, half its size along each. */
 interface Box { center: THREE.Vector3; axes: [THREE.Vector3, THREE.Vector3, THREE.Vector3]; half: [number, number, number] }
 const boxOf = (l: LogData): Box => {
-  const f = frameOf(l);
+  const f = l.kind === 'door' ? doorFrame(l) : frameOf(l);
   return { center: f.center, axes: [f.width, f.axis, f.normal], half: [l.radius, l.length / 2, pieceHalfDepth(l)] };
 };
 
@@ -97,14 +97,14 @@ const overlap = (a: Box, b: Box): boolean => {
 
 /** Does anything built stand where the bench would, or between it and the player? */
 const isBlocked = (f: PieceFrame, i: SnapInput): boolean => {
-  const bench: Box = { center: f.center, axes: [f.width, f.axis, f.normal], half: [W, L / 2, H / 2 - 0.02] };
-  const boxes = i.placed.map((l) => ({ l, box: boxOf(l) }));
-  if (boxes.some(({ box }) => overlap(bench, box))) return true;
+  // From a hand above the feet: an uneven floor board passes between the legs.
+  const bench: Box = { center: f.center.clone().setY(f.center.y + 0.04), axes: [f.width, f.axis, f.normal], half: [W, L / 2, H / 2 - 0.06] };
+  const boxes = i.placed.map(boxOf);
+  if (boxes.some((box) => overlap(bench, box))) return true;
   if (!i.eye) return false;
   // Pushed clear of the player it must not end up behind a wall.
   const way = f.center.clone().setY(f.center.y + H / 2).sub(i.eye);
-  return boxes.some(({ l, box }) => {
-    if (l.kind === 'door' && l.open) return false;
+  return boxes.some((box) => {
     const cut = throughBox(i.eye!, way, box);
     return !!cut && cut[0] < 1;
   });

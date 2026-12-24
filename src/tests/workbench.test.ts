@@ -7,7 +7,7 @@ import { computePlacement, type Placement, type SnapInput } from '@features/buil
 import { findBenches } from '@features/building/logic/benches';
 import { isHeld, supportedSet } from '@features/building/logic/support';
 import { settleLogs } from '@features/building/logic/settleLogs';
-import { basisQuat, lyingQuat } from '@features/building/logic/pieceFrame';
+import { basisQuat, doorFrame, lyingQuat } from '@features/building/logic/pieceFrame';
 import { placeModeOf, turnPiece, useBuildModeStore } from '@features/building/buildModeStore';
 
 let n = 0;
@@ -61,6 +61,11 @@ describe('a workbench out of the boards in the arms', () => {
     expect(place({ placed: wall.map((l) => ({ ...l, position: [l.position[0], 1, 1] })), point: new THREE.Vector3(0, 0, -0.42) }).valid).toBe(true);
     expect(place({ placed: [upright(0.95, -2.5, X, 'plank', 0.2)] }).valid).toBe(false);
     expect(place({ placed: [upright(0.95, -2.5, X, 'door', 0.46)] }).valid).toBe(false);
+    // An open door is where it has swung to, and leaves its doorway free.
+    const door: LogData = { ...upright(0.4, -1.4, X, 'door', 0.46), open: true };
+    const into = doorFrame(door).center.z < -1.4 ? 1 : -1;
+    expect(place({ placed: [{ ...door, swing: into as 1 | -1 }] }).valid).toBe(false);
+    expect(place({ placed: [{ ...door, swing: -into as 1 | -1 }] }).valid).toBe(true);
   });
 
   it('holds up no wall that stands beside it', () => {
@@ -86,6 +91,9 @@ describe('a workbench out of the boards in the arms', () => {
     expect(p.valid).toBe(true);
     expect(p.position.y).toBeCloseTo(0.53 + BENCH_SIZE.height / 2, 5);
     expect(isHeld(benchFrom(p), floor, () => 0)).toBe(true);
+    // One board of it lies a little proud.
+    const uneven = floor.map((l, k) => (k === 1 ? { ...l, position: [0, 0.55, l.position[2]] as [number, number, number] } : l));
+    expect(place({ placed: uneven, point: new THREE.Vector3(0, 0.53, -2.5) }).valid).toBe(true);
   });
 
   it('is found by a look between its legs, and takes a log to shape', () => {
