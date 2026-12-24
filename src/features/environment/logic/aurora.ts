@@ -17,8 +17,8 @@ export const AURORA = {
   /** What is left of it there. */
   farGlow: 0.16,
   /** Ground climate: all of it at or below `cold`, none of its own above `mild`. */
-  cold: -0.5,
-  mild: -0.2,
+  cold: -0.42,
+  mild: -0.05,
 } as const;
 
 const NONE: AuroraSky = { strength: 0, reach: 0 };

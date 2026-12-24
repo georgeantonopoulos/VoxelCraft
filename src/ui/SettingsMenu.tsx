@@ -64,7 +64,7 @@ const Tick: React.FC<{ label: string; value: boolean; onChange: (v: boolean) => 
 );
 
 /** Without a pause plank (touch) the papers are opened from here. */
-const PAPERS: [PaperKind, string][] = [['notes', 'Field notes'], ['sketches', 'Sketchbook'], ['verses', 'Old verses']];
+const PAPERS: [PaperKind, string][] = [['map', 'Map'], ['notes', 'Field notes'], ['sketches', 'Sketchbook'], ['verses', 'Old verses']];
 
 const percent = (v: number) => (v === 0 ? 'off' : `${Math.round(v * 100)}%`);
 

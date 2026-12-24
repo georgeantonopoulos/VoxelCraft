@@ -297,3 +297,41 @@ body {
 *::-webkit-scrollbar-track { background: transparent; }
 *::-webkit-scrollbar-thumb { background: rgba(215, 220, 182, 0.2); border-radius: 999px; border: 2px solid transparent; background-clip: padding-box; }
 *::-webkit-scrollbar-thumb:hover { background-color: rgba(215, 220, 182, 0.35); }
+
+/* The map the player draws: a loose sheet, ragged and browned at its edge, the drawing fading out under the words. */
+.grove-map {
+  background: #e4d5b1;
+  transform: rotate(-0.35deg);
+  clip-path: polygon(0.2% 1%, 4% 0.2%, 19% 0.8%, 37% 0.1%, 58% 0.9%, 79% 0.2%, 94% 0.8%, 99.7% 0.3%, 99.3% 16%, 99.9% 38%, 99.2% 61%, 99.8% 83%, 99.4% 99.4%, 84% 99.8%, 66% 99.1%, 45% 99.9%, 23% 99.2%, 7% 99.9%, 0.3% 99.2%, 0.8% 77%, 0.1% 54%, 0.7% 29%);
+}
+.grove-map-edge {
+  background:
+    linear-gradient(to bottom, rgba(228, 213, 177, 0.96) 0, rgba(228, 213, 177, 0.55) 34px, rgba(228, 213, 177, 0) 66px),
+    linear-gradient(to top, rgba(228, 213, 177, 0.98) 0, rgba(228, 213, 177, 0.92) 72px, rgba(228, 213, 177, 0) 124px);
+  box-shadow: inset 0 0 70px rgba(96, 62, 28, 0.42), inset 0 0 9px rgba(60, 38, 16, 0.55);
+}
+.grove-map-hold {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 1px;
+  min-width: 58px;
+  height: 46px;
+  padding: 0 5px 3px;
+  font-family: var(--font-display);
+  font-size: 14px;
+  line-height: 1.1;
+  color: #3a2a1b;
+  opacity: 0.72;
+  touch-action: manipulation;
+  transition: transform 160ms ease, opacity 160ms ease;
+}
+.grove-map-hold svg { transition: transform 160ms ease; }
+.grove-map-hold:hover { opacity: 1; }
+.grove-map-hold[aria-pressed='true'] { opacity: 1; font-weight: 700; }
+.grove-map-hold[aria-pressed='true'] svg { transform: translateY(-4px) rotate(-5deg); filter: drop-shadow(0 3px 2px rgba(60, 38, 16, 0.4)); }
+.grove-map-hold[aria-pressed='true'] span { border-bottom: 1.5px solid rgba(58, 42, 27, 0.65); }
+.grove-map-hold:disabled { opacity: 0.32; }
+.grove-map-hold:focus-visible { outline: 2px solid #3a2a1b; outline-offset: -2px; }
+@media (max-width: 560px) { .grove-map-hold { min-width: 44px; font-size: 12.5px; padding: 0 2px 3px; } }

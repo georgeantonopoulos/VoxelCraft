@@ -30,6 +30,7 @@ import { useCarpentryStore } from '@state/CarpentryStore';
 import { useSketchbookStore } from '@state/SketchbookStore';
 import { BookOfTheGrove } from '@ui/grove/BookOfTheGrove';
 import { FieldJournal } from '@ui/grove/FieldJournal';
+import { DrawnMap } from '@ui/grove/DrawnMap';
 import { Sketchbook } from '@/ui/grove/Sketchbook';
 import { CommandLine } from '@/ui/CommandLine';
 import { useCraftingStore } from '@state/CraftingStore';
@@ -781,6 +782,7 @@ const App: React.FC = () => {
       {gameStarted && <CommandLine />}
       {gameStarted && <BookOfTheGrove />}
       {gameStarted && <FieldJournal />}
+      {gameStarted && worldType && <DrawnMap seed={worldSeed} worldType={worldType} />}
 
       {gameStarted && <TouchControls />}
       <SettingsMenu onRestartWorld={worldType ? handleRestartWorld : undefined} />
