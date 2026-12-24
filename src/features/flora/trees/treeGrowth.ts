@@ -112,7 +112,7 @@ const SPECIES: Record<number, Species> = {
     children: [4, 6], childStart: 0.5, angle: 48 * DEG, angleJitter: 14 * DEG,
     lengthRatio: 0.48, radiusRatio: 0.55, gravitropism: 0.02, wobble: 0.3,
     crown: { limbs: [7, 9], radius: [3.2, 4.4], center: 1.0, tall: 0.45 },
-    crownCenter: 0.7, crownFlatten: 0.7, leafSize: [1.1, 1.1], leafDensity: 7, leafFlat: 0.55, buttress: 0.2,
+    crownCenter: 0.7, crownFlatten: 0.7, leafSize: [1.1, 1.1], leafDensity: 5.5, leafFlat: 0.55, buttress: 0.2,
   },
   [TreeType.CACTUS]: {
     trunkLength: [3.0, 4.2], trunkRadius: 0.3, taper: 0.85, step: 0.22, depth: 1,
@@ -577,7 +577,12 @@ export function growTree(type: TreeType, variant = 0, lod: Lod = 'high', stage?:
           // Anchored at the cut end: the middle of the card sits half a spray out.
           center.addScaledVector(tangent.clone().addScaledVector(normal, -tangent.dot(normal)).normalize(), lh * s * 0.46);
           addCard(center, normal, tangent, lw * s, (sp.leafAlong ? lh : lw) * s, 0);
-          // A second, crossed card for volume (not for flat acacia crowns).
+          // Sprays that lie flat (acacia) are nothing seen from the side: some lean over.
+          if (sp.leafFlat && rand() < 0.45) {
+            const lean = rr(0.6, 1.1) * (rand() < 0.5 ? -1 : 1);
+            addCard(center, normal.clone().applyAxisAngle(tangent, lean).normalize(), tangent, lw * s * 0.85, lw * s * 0.85, 0);
+          }
+          // A second, crossed card for volume.
           if (!sp.leafFlat && rand() < 0.5) {
             addCard(center, tangent.clone().cross(normal).normalize(), tangent, lw * s * 0.9, (sp.leafAlong ? lh : lw) * s * 0.9, 0);
           }

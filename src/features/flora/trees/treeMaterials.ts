@@ -377,6 +377,13 @@ const LEAF_FRAGMENT = /* glsl */ `
     #endif
     // With the face among the leaves they part: one card would fill the view.
     if (swapNoise() > smoothstep(0.55, 1.5, 1.0 / max(gl_FragCoord.w, 1e-4))) discard;
+    // A flat spray seen along its edge smears its picture into long streaks: near the eye it
+    // gives way. How squashed the picture lies on the screen says how far it is turned away.
+    vec2 ux = dFdx(vLeafUv), uy = dFdy(vLeafUv);
+    float spread = dot(ux, ux) + dot(uy, uy), face = abs(ux.x * uy.y - ux.y * uy.x);
+    float turned = 2.0 * face / max(spread + sqrt(max(spread * spread - 4.0 * face * face, 0.0)), 1e-12);
+    float close = 1.0 - smoothstep(9.0, 18.0, 1.0 / max(gl_FragCoord.w, 1e-4));
+    if (swapNoise() < close * (1.0 - smoothstep(0.10, 0.30, turned))) discard;
     // Alpha sharpened by its screen derivative: crisp up close, and coverage
     // survives mipmapping far away.
     vec4 leaf = texture(uLeafMap, vLeafUv);
