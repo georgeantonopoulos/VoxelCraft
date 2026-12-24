@@ -13,6 +13,7 @@
  * - Handles tree damage and destruction
  */
 
+import { bleed } from '@features/making/resin';
 import { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 import { useThree } from '@react-three/fiber';
@@ -353,6 +354,7 @@ export function useTerrainInteraction(
 
               // Visuals
               const woodPos = trunkStrikePoint(x, y, z, origin);
+              bleed(type, x, z, woodPos);
               shudderTree(x, y, z);
               const woodDir = origin.clone().sub(woodPos).normalize();
               emitParticle({
@@ -831,6 +833,7 @@ export function useTerrainInteraction(
                 } else {
                   // CHOP Animation
                   const woodPos = trunkStrikePoint(x, y, z, origin);
+                  bleed(type, x, z, woodPos);
                   shudderTree(x, y, z);
                   const woodDir = origin.clone().sub(woodPos).normalize();
                   emitParticle({

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { ITEM_DIMENSIONS } from '@core/items/ItemGeometry';
 import { CustomTool, ItemType } from '@/types';
+import { isMade, MADE } from '@features/making/makings';
 
 /**
  * Taking something up, without showing an arm: the thing starts exactly as it
@@ -29,6 +30,7 @@ export const hand: {
 /** 0 (a leaf) .. 1 (as much as one hand takes). */
 export const weightOf = (item: ItemType | CustomTool): number => {
   if (typeof item === 'object') return 0.7;
+  if (isMade(item)) return MADE[item].weight;
   switch (item) {
     case ItemType.STONE: return 1;
     case ItemType.PICKAXE: case ItemType.AXE: return 0.7;

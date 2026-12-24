@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { useFrame, useThree } from '@react-three/fiber';
 import { ItemType, CustomTool } from '@/types';
 import { UniversalTool } from './UniversalTool';
+import { isTorch } from '@features/making/makings';
 import { LOOSEN, along, drawTime, hand, sag, weightOf, type Lying } from '../logic/pickup';
 
 /**
@@ -26,7 +27,7 @@ export const ItemPickupFlight: React.FC<{
   const weight = weightOf(item);
   const s = useMemo(() => {
     // Into the pack: down past the lower right of the view; long things upright, so that no end stays in sight.
-    const long = typeof item === 'object' || item === ItemType.STICK || item === ItemType.PICKAXE || item === ItemType.AXE || item === ItemType.TORCH;
+    const long = typeof item === 'object' || item === ItemType.STICK || item === ItemType.PICKAXE || item === ItemType.AXE || isTorch(item) || item === ItemType.MARKER;
     const pack = new THREE.Matrix4().compose(
       new THREE.Vector3(0.3, long ? -1.15 : -0.66, -0.6),
       new THREE.Quaternion().setFromEuler(new THREE.Euler(long ? -0.35 : 0.5, 0.5, long ? 0.12 : -0.3)),
@@ -79,7 +80,7 @@ export const ItemPickupFlight: React.FC<{
   // Torches and flora-bound tools carry raw point lights in their full
   // versions; mounting one would change the light count and recompile every
   // lit shader, so they fly as their light-free versions.
-  const lightFree = item === ItemType.TORCH
+  const lightFree = isTorch(item)
     || (typeof item === 'object' && Object.values(item.attachments).includes(ItemType.FLORA));
 
   return (

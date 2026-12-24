@@ -1,3 +1,5 @@
+import { FORAGE_KINDS, MADE_ITEMS } from '@features/making/makings';
+import { ForageMesh } from '@features/making/MadeMeshes';
 import React, { Suspense, useEffect, useRef } from 'react';
 import * as THREE from 'three';
 import { useThree } from '@react-three/fiber';
@@ -69,6 +71,8 @@ const Prototypes: React.FC = React.memo(() => (
     <DoorMesh height={1.85} halfWidth={0.46} />
     <RopeSample />
     <UniversalTool item={ItemType.ROPE} />
+    {MADE_ITEMS.map((t) => <UniversalTool key={t} item={t} isThumbnail />)}
+    {FORAGE_KINDS.map((k) => <ForageMesh key={k} kind={k} />)}
     <WorkbenchMesh bark="#5b4a38" />
     {[ItemType.STICK, ItemType.STONE, ItemType.SHARD, ItemType.BLADE, ItemType.FLORA].map((t) => <UniversalTool key={t} item={t} />)}
     <TreeLayer data={ONE_OF_EACH_TREE} collidersEnabled={false} chunkKey="warmup" />

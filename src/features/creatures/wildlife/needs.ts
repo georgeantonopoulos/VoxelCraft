@@ -82,7 +82,7 @@ export const wantsCover = (world: WildlifeWorld, kind?: GroupKind): boolean => {
   return !!c && (c.rain > NEEDS.rain || (c.daylight < NEEDS.dusk && kind !== 'wolf'));
 };
 
-const dryWay = (x: number, z: number, tx: number, tz: number, world: WildlifeWorld): boolean => {
+export const dryWay = (x: number, z: number, tx: number, tz: number, world: WildlifeWorld): boolean => {
   const d = Math.hypot(tx - x, tz - z);
   for (let r = 3; r < d + 3; r += 3) { const k = Math.min(1, r / d); if (world.waterAt(x + (tx - x) * k, z + (tz - z) * k) !== null) return false; }
   return true;

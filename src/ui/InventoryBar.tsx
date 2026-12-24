@@ -49,6 +49,7 @@ import { COUNT_KEYS, getItemMetadata, ITEM_REGISTRY } from '@/features/interacti
 import { ItemType } from '@/types';
 import { useHudPresence } from '@/state/HudPresenceStore';
 import { ItemPicture } from '@/ui/grove/ItemPicture';
+import { Pouch } from '@/ui/grove/Pouch';
 import { noteSeconds } from '@/ui/hudNote';
 
 export const InventoryBar: React.FC = React.memo(() => {
@@ -105,6 +106,8 @@ export const InventoryBar: React.FC = React.memo(() => {
         <div className={`absolute bottom-5 left-1/2 flex -translate-x-1/2 flex-col items-center pointer-events-auto transition-all duration-300 ${isCraftingOpen ? 'z-[60] -translate-y-3 scale-110' : 'z-50'}`}>
             <HudNote />
             <SelectedName name={selectedName} slot={selectedSlotIndex} />
+            <div className="grove-rack-row">
+            {!paused && <Pouch awake={hudAwake || isCraftingOpen} />}
             {/* A rack of lashed branches; at rest only what lies in it shows, faintly. */}
             <div className="grove-rack" data-awake={hudAwake || isCraftingOpen} style={{ visibility: paused ? 'hidden' : undefined }}>
             {inventorySlots.map((item, index) => {
@@ -143,6 +146,7 @@ export const InventoryBar: React.FC = React.memo(() => {
                     </div>
                 );
             })}
+            </div>
             </div>
         </div>
     );

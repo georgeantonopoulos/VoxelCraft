@@ -1,3 +1,5 @@
+import { ForageLying } from '@features/making/ForageLying';
+import { MadeThings } from '@features/making/MadeThings';
 import React, { useState, Suspense, useEffect, useCallback, useMemo, useRef } from 'react';
 import { Canvas, useThree } from '@react-three/fiber';
 import { PointerLockControls, KeyboardControls } from '@react-three/drei';
@@ -738,6 +740,8 @@ const App: React.FC = () => {
               <PhysicsItemRenderer />
               {gameStarted && <RainFX />}
               {gameStarted && <DousingDirector />}
+              {gameStarted && worldType && <ForageLying seed={worldSeed} worldType={worldType} />}
+              <MadeThings />
               <InteractionHandler />
             </Physics>
             <FirstPersonTools />

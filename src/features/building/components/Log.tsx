@@ -4,7 +4,7 @@ import { doorFrame, openAngle } from '../logic/pieceFrame';
 import { useFrame } from '@react-three/fiber';
 import { RigidBody, CylinderCollider, CuboidCollider, type RapierRigidBody } from '@react-three/rapier';
 import { useLogStore, lastPlaced, PLANK_THICKNESS, ROOF_THICKNESS, DOOR_THICKNESS, BENCH_SIZE, type LogData } from '@/state/LogStore';
-import { useMaterialsStore, MATERIALS_PREFIX } from '@/state/MaterialsStore';
+import { useMaterialsStore, savedMaterials, MATERIALS_PREFIX } from '@/state/MaterialsStore';
 import { useGroveStore } from '@/state/GroveStore';
 import { BuildPreview } from './BuildPreview';
 import { freshProspect } from '../copperFinds';
@@ -192,8 +192,7 @@ export const LogsLayer: React.FC = () => {
       useMaterialsStore.getState().load(raw ? JSON.parse(raw) : null);
     } catch { useMaterialsStore.getState().load(null); }
     const save = () => {
-      const { copper, hinges, fibre, mined } = useMaterialsStore.getState();
-      try { window.localStorage.setItem(key, JSON.stringify({ copper, hinges, fibre, mined })); } catch { /* ignore */ }
+      try { window.localStorage.setItem(key, JSON.stringify(savedMaterials(useMaterialsStore.getState()))); } catch { /* ignore */ }
     };
     const unsubscribe = useMaterialsStore.subscribe(save);
     return () => { unsubscribe(); save(); };

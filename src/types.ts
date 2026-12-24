@@ -184,7 +184,14 @@ export enum ItemType {
   AXE = 'axe',
   ROPE = 'rope',
   /** A blade beaten out of copper: does what a flint does, twice over. */
-  BLADE = 'blade'
+  BLADE = 'blade',
+  // Made on the stump of what lies about (features/making/makings.ts).
+  /** A torch coated with resin: rain does not put it out. */
+  PITCH = 'pitch',
+  MARKER = 'marker',
+  CHIME = 'chime',
+  WHISTLE = 'whistle',
+  LANTERN = 'lantern'
 }
 
 export interface ActivePhysicsItem {

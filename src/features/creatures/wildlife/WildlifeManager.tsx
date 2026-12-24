@@ -1,3 +1,5 @@
+import { answerCall } from './called';
+import { isTorch } from '@features/making/makings';
 import { GIFT } from '@features/grove/gifts';
 import { FLOWERS } from '@features/flora/flowers/flowerKinds';
 import { headOf, meadowFlowers } from '@features/flora/flowers/meadowFlowers';
@@ -127,6 +129,8 @@ const KINDS: Record<GroupKind, Kind> = {
     body: () => 'pike', spread: 0, begins: 'lurk', height: (y) => y + 0.5, live: updatePike,
   },
 };
+/** How well a place suits a kind of animal (0..1), healed land aside. */
+export const suitsAnimal = (kind: GroupKind, x: number, z: number): number => KINDS[kind].suits(BiomeManager.getBiomeAt(x, z), -1);
 const KIND_LIST = Object.entries(KINDS) as [GroupKind, Kind][];
 
 /** The nearest tree big enough to stand under, and a place beside its trunk. */
@@ -166,14 +170,14 @@ const grazeAt: NonNullable<WildlifeWorld['graze']> = (kind, x, z, dt) => {
 /** Hooves and paws leave their tracks in long grass: how wide, and how flat. */
 const HOOVES: Partial<Record<GroupKind, { reach: number; most: number }>> = { deer: { reach: 0.05, most: 0.45 }, boar: { reach: 0.15, most: 0.6 }, fox: { reach: 0, most: 0.3 }, wolf: { reach: 0.05, most: 0.45 } };
 
-const torchInHand = (): boolean => { const { inventorySlots, selectedSlotIndex } = useInventoryStore.getState(); return inventorySlots[selectedSlotIndex] === ItemType.TORCH; };
+const torchInHand = (): boolean => { const { inventorySlots, selectedSlotIndex } = useInventoryStore.getState(); return isTorch(inventorySlots[selectedSlotIndex]); };
 
 /** Fires and torches that burn, and the torch in the player's hand. */
 const fireNear: NonNullable<WildlifeWorld['fire']> = (x, z, reach) => {
   let best: { x: number; z: number } | null = null, near = reach;
   const ask = (fx: number, fz: number) => { const d = Math.hypot(fx - x, fz - z); if (d < near) { near = d; best = { x: fx, z: fz }; } };
   for (const it of usePhysicsItemStore.getState().items) if (it.type === ItemType.FIRE) ask(it.position[0], it.position[2]);
-  for (const e of useWorldStore.getState().entities.values()) if (e.type === ItemType.TORCH && e.position) ask(e.position.x, e.position.z);
+  for (const e of useWorldStore.getState().entities.values()) if (isTorch(e.type) && e.position) ask(e.position.x, e.position.z);
   if (torchInHand()) ask(playerState.x, playerState.z);
   return best;
 };
@@ -317,6 +321,21 @@ export const WildlifeManager: React.FC<{ enabled: boolean }> = ({ enabled }) => 
     };
     return () => { wildlifeInSight.all = () => []; };
   }, []);
+
+  // The whistle: who hears it, comes or answers.
+  useEffect(() => {
+    const blown = () => {
+      const daylight = world.conditions?.daylight ?? 1, near = { x: playerState.x, z: playerState.z };
+      for (const { who, x, z, away } of answerCall(groups.current, near, daylight, suitsAnimal('bird', near.x, near.z), rand)) {
+        if (who === 'wolves') { if (away > 0) heard('answer', groups.current[0]?.members[0] ?? makeAgent(near.x, 0, near.z, 0, rand), 0); continue; }
+        // Left or right of where the player looks.
+        const side = Math.sin(Math.atan2(x - near.x, -(z - near.z)) + playerState.rotation);
+        window.dispatchEvent(new CustomEvent('vc-audio-bird', { detail: { pan: side * 0.85, night: who === 'owl', after: 1.5 + rand() * 1.1, loudness: 0.75 + 0.6 / (1 + away / 25) } }));
+      }
+    };
+    window.addEventListener('vc-audio-whistle', blown);
+    return () => window.removeEventListener('vc-audio-whistle', blown);
+  }, [world, rand]);
 
   useEffect(() => () => {
     world.clear();

@@ -1,5 +1,8 @@
 import React, { useEffect } from 'react';
 import { WornPage } from './WornPage';
+import { MADE_PICTURES } from './ItemPicture';
+import type { MaterialId } from '@/state/MaterialsStore';
+import { FORAGE, FORAGE_KINDS, MADE, MAKINGS, amountOf, isMade, type ForageKind, type MadeItem } from '@features/making/makings';
 import { useSketchbookStore } from '@/state/SketchbookStore';
 import { isPointerCaptured } from '@core/input/pointerCapture';
 import { useSettingsStore } from '@/state/SettingsStore';
@@ -101,7 +104,7 @@ const Tick: React.FC<{ x: number; y: number; ok: boolean }> = ({ x, y, ok }) => 
  * A page: its drawing is either an ink-and-wash illustration (generated from
  * screenshots of the real pieces, in src/assets/sketches) or an SVG sketch.
  */
-interface Page { title: string; image?: string; drawing?: React.ReactNode; notes: React.ReactNode[] }
+interface Page { title: string; image?: string; drawing?: React.ReactNode; /** Laid out on the paper as it is. */ picture?: React.ReactNode; notes: React.ReactNode[] }
 
 const K: React.FC<{ children: React.ReactNode }> = ({ children }) => (
   <span className="mx-0.5 inline-block rounded-[3px] border border-[#3a2a1b]/40 px-1 font-body text-[12px] not-italic leading-tight">{children}</span>
@@ -204,6 +207,41 @@ const PAGES: Page[] = [
   },
 ];
 
+/** Finds and what is made of them, drawn from the game's own pictures; the lines come from the one table (makings.ts). */
+const Pic: React.FC<{ of: MadeItem | ForageKind; size?: number }> = ({ of, size = 54 }) => (
+  <img src={MADE_PICTURES[of]} alt="" draggable={false} style={{ width: size, height: size, filter: 'sepia(0.75) saturate(0.75) contrast(1.05)', mixBlendMode: 'multiply' }} />
+);
+const LIES: Record<ForageKind, string> = { resin: 'bleeds from a pine where an edge cuts it', feather: 'falls under the trees birds sit in', shell: 'the water leaves it on the shore', antler: 'a stag sheds it where the herd rests' };
+PAGES.push({
+  title: 'What lies about',
+  picture: (
+    <div className="mt-2 grid grid-cols-2 gap-x-5 gap-y-2 font-display text-[15.5px] italic leading-tight">
+      {FORAGE_KINDS.map((k) => <div key={k} className="flex items-center gap-2.5"><Pic of={k} size={62} /><span>{FORAGE[k].name}: {LIES[k]}</span></div>)}
+    </div>
+  ),
+  notes: [
+    <><K>Q</K> takes up what you look at, into the pouch.</>,
+    <>With a stick in hand, <K>C</K> opens the stump. The paper there shows what your finds can become.</>,
+    <>A place you have emptied has something new after a while.</>,
+  ],
+}, {
+  title: 'Things made of finds',
+  picture: (
+    <div className="mt-2 grid gap-y-1 font-display text-[15.5px] italic leading-tight">
+      {MAKINGS.filter((m) => isMade(m.gives)).map((m) => (
+        <div key={m.gives} className="flex items-center gap-2.5">
+          <Pic of={m.gives as MadeItem} />
+          <span><b className="font-semibold">{MADE[m.gives as MadeItem].name}</b>, of {[...(m.from ? [`a ${m.from.item}`] : []), ...Object.entries(m.of).map(([id, n]) => amountOf(id as MaterialId, n ?? 0)), ...(m.carved ? ['a flint to carve it'] : [])].join(' and ')}. {m.does}.</span>
+        </div>
+      ))}
+    </div>
+  ),
+  notes: [
+    <><K>Right click</K> sets a thing up, hangs it or blows it; <K>Q</K> takes it down again.</>,
+    <>What hangs needs a beam, a wall or a trunk. If that is taken away, it falls.</>,
+  ],
+});
+
 // --- The book ----------------------------------------------------------------
 
 
@@ -256,7 +294,7 @@ export const Sketchbook: React.FC = () => {
               maskImage: 'radial-gradient(ellipse 75% 75% at 50% 50%, #000 70%, transparent 100%)',
             }}
           />
-        ) : (
+        ) : p.picture ?? (
         <svg viewBox="0 0 440 250" className="mt-1 w-full" aria-hidden="true">
           <defs>
             <filter id="sk-ink">

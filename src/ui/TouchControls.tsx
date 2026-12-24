@@ -1,3 +1,4 @@
+import { MADE, isMade, type MadeUse } from '@features/making/makings';
 import { isEdge } from '@features/crafting/CraftingData';
 import React, { useRef, useState } from 'react';
 import { useInputStore } from '@/state/InputStore';
@@ -15,6 +16,8 @@ import { openCraftingForSelected } from '@features/crafting/openCrafting';
 const touchAction = (button: number, pressed: boolean) => {
   window.dispatchEvent(new CustomEvent('vc-touch-action', { detail: { button, pressed } }));
 };
+
+const USE_WORD: Record<MadeUse, string> = { stand: 'Plant', hang: 'Hang', burn: 'Place', blow: 'Blow' };
 
 export const TouchControls: React.FC = () => {
   const inputMode = useSettingsStore(s => s.inputMode);
@@ -42,7 +45,7 @@ export const TouchControls: React.FC = () => {
   const caps = getToolCapabilities(selectedTool ?? (selected as ItemType | null));
   const primaryLabel = caps.canSaw ? 'Saw' : caps.canChop && !caps.canDig ? 'Chop' : caps.canSmash ? 'Strike' : isEdge(selected) ? 'Cut' : 'Dig';
   const onRope = useRopeHands((s) => s.hands);
-  const useLabel = carrying ? 'Place' : onRope === 'gripped' ? 'Let go' : onRope === 'thrown' ? 'Pull' : isHook(selectedTool) ? 'Throw' : 'Use';
+  const useLabel = carrying ? 'Place' : onRope === 'gripped' ? 'Let go' : onRope === 'thrown' ? 'Pull' : isHook(selectedTool) ? 'Throw' : isMade(selected) ? USE_WORD[MADE[selected].use] : 'Use';
   const showCraft = !carrying && (selected === ItemType.STICK || !!selectedTool);
 
   if (inputMode !== 'touch') return null;

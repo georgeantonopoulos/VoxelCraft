@@ -1,4 +1,5 @@
 import { ItemType } from '@/types';
+import { MADE, MADE_ITEMS, madeKey, type MadeItem, type MadeKey } from '@features/making/makings';
 import torchImg from '@/assets/images/torch_gemini.png';
 import floraImg from '@/assets/images/flora_icon.png';
 import stickImg from '@/assets/images/stick.svg';
@@ -7,8 +8,9 @@ import pickaxeImg from '@/assets/images/pickaxe_icon.png';
 import axeImg from '@/assets/images/axe_icon.png';
 
 /** Everything that is carried by number, by its name in the inventory: declared here, and nowhere else. */
-export const COUNT_KEYS = ['inventoryCount', 'torchCount', 'stickCount', 'stoneCount', 'shardCount', 'ropeCount', 'bladeCount'] as const;
-export type CountKey = typeof COUNT_KEYS[number];
+const GATHERED = ['inventoryCount', 'torchCount', 'stickCount', 'stoneCount', 'shardCount', 'ropeCount', 'bladeCount'] as const;
+export type CountKey = typeof GATHERED[number] | MadeKey;
+export const COUNT_KEYS: readonly CountKey[] = [...GATHERED, ...MADE_ITEMS.map(madeKey)];
 
 export interface ItemMetadata {
     name: string;
@@ -20,7 +22,11 @@ export interface ItemMetadata {
     emissiveIntensity?: number;
 }
 
+/** What is made of finds is declared in makings.ts. */
+const made = Object.fromEntries(MADE_ITEMS.map((i) => [i, { name: MADE[i].name, color: MADE[i].color, isStackable: true, stateKey: madeKey(i) }])) as Record<MadeItem, ItemMetadata>;
+
 export const ITEM_REGISTRY: Record<ItemType, ItemMetadata> = {
+    ...made,
     [ItemType.STONE]: {
         name: 'Stone',
         color: '#cfcfd6',

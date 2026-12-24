@@ -1,3 +1,4 @@
+import { isTorch } from '@features/making/makings';
 import { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 import { useFrame, useThree } from '@react-three/fiber';
@@ -21,7 +22,8 @@ import { audioManager } from '@core/audio/AudioManager';
  * seconds in the open it goes out with a hiss and a puff of steam. A fire
  * leaves its sticks and stone (rebuild it under a roof); a torch leaves a
  * plain stick. Covered ones keep burning: that is what shelter is for.
- * One that stands in water goes out at once.
+ * One that stands in water goes out at once; a torch coated with resin minds
+ * only that.
  */
 const EXPOSURE_TO_DOUSE = 25;
 const RECHECK_COVER_S = 8;
@@ -46,7 +48,7 @@ export const DousingDirector: React.FC = () => {
     const now = state.clock.elapsedTime;
 
     /** `flame`: where it burns, which is what must stay out of the water. */
-    const burning: { id: string; kind: 'fire' | 'torch'; p: THREE.Vector3; flame: THREE.Vector3 }[] = [];
+    const burning: { id: string; kind: 'fire' | 'torch'; /** Coated with resin: only the river puts it out. */ pitch?: boolean; p: THREE.Vector3; flame: THREE.Vector3 }[] = [];
     for (const it of usePhysicsItemStore.getState().items) {
       if (it.type !== ItemType.FIRE) continue;
       // Where it sits now: it follows the ground it stands on, the record does not.
@@ -56,10 +58,10 @@ export const DousingDirector: React.FC = () => {
       burning.push({ id: it.id, kind: 'fire', p, flame: new THREE.Vector3(0, 0.1, 0).add(p) });
     }
     for (const e of useWorldStore.getState().entities.values()) {
-      if (e.type !== ItemType.TORCH || !e.position) continue;
+      if (!isTorch(e.type) || !e.position) continue;
       const flame = new THREE.Vector3(0, 0.53, 0);
       if (e.rotation) flame.applyQuaternion(e.rotation);
-      burning.push({ id: e.id, kind: 'torch', p: e.position.clone(), flame: flame.add(e.position) });
+      burning.push({ id: e.id, kind: 'torch', pitch: e.type === ItemType.PITCH, p: e.position.clone(), flame: flame.add(e.position) });
     }
 
     const alive = new Set(burning.map((b) => b.id));
@@ -73,7 +75,7 @@ export const DousingDirector: React.FC = () => {
       }
       const prev = exposure.current.get(b.id) ?? 0;
       const wet = terrainRuntime.depthOfEye(b.flame.x, b.flame.y, b.flame.z) > 0;
-      const next = wet ? EXPOSURE_TO_DOUSE : raining && !c.sheltered ? prev + dt : Math.max(0, prev - dt * 0.5);
+      const next = wet ? EXPOSURE_TO_DOUSE : raining && !c.sheltered && !b.pitch ? prev + dt : Math.max(0, prev - dt * 0.5);
       exposure.current.set(b.id, next);
       if (next < EXPOSURE_TO_DOUSE) continue;
 

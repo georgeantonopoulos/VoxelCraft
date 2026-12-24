@@ -1,0 +1,33 @@
+import React from 'react';
+import { MATERIAL_IDS, useMaterialsStore, type MaterialId } from '@/state/MaterialsStore';
+import { FORAGE_KINDS, type ForageKind } from '@features/making/makings';
+import { MADE_PICTURES } from './ItemPicture';
+import copper from '@assets/items/copper.webp';
+import hinges from '@assets/items/hinges.webp';
+import fibre from '@assets/items/fibre.webp';
+
+type Kept = Exclude<MaterialId, 'mined'>;
+
+const finds = Object.fromEntries(FORAGE_KINDS.map((k) => [k, MADE_PICTURES[k]])) as Record<ForageKind, string>;
+/** Everything in the pouch has a picture; a new name in it does not compile without one. */
+export const POUCH_PICTURES: Record<Kept, string> = { copper, hinges, fibre, ...finds };
+/** `mined` is a tally, not a thing. */
+const KEPT = MATERIAL_IDS.filter((id): id is Kept => id !== 'mined');
+
+/** What is in the pouch, small beside the hotbar: only what is there, copper and hinges first. */
+export const Pouch: React.FC<{ awake: boolean }> = ({ awake }) => {
+  useMaterialsStore((s) => KEPT.map((id) => s[id]).join()); // drawn again when a count changes
+  const m = useMaterialsStore.getState(), held = KEPT.filter((id) => m[id] > 0);
+  if (!held.length) return null;
+  return (
+    <div className="grove-pouch" data-awake={awake} data-testid="pouch">
+      {held.map((id) => (
+        // The count in the key: a change is a new element, and that one lights up for a moment.
+        <div key={`${id}${m[id]}`} className="grove-pouch-thing" data-thing={id}>
+          <img src={POUCH_PICTURES[id]} alt="" draggable={false} />
+          <span className="grove-num">{m[id]}</span>
+        </div>
+      ))}
+    </div>
+  );
+};

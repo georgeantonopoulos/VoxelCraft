@@ -13,6 +13,8 @@ import { CHUNK_SIZE_XZ, WATER_LEVEL } from '@/constants';
 import { useLogStore, type LogData } from '@/state/LogStore';
 import { usePhysicsItemStore } from '@/state/PhysicsItemStore';
 import { ItemType } from '@/types';
+import { useWorldStore } from '@/state/WorldStore';
+import { HOOK, type ForageKind } from '@features/making/makings';
 import { lyingQuat, uprightQuat } from '@features/building/logic/pieceFrame';
 import type { WeatherPhase } from '@/state/WeatherStore';
 import type { VcTestApi } from './TestHarness';
@@ -457,6 +459,28 @@ export const SCENARIOS: Record<string, Scenario> = {
     description: 'The usual spawn at night with a torch.',
     time: 23,
     give: ['torch:3'],
+  },
+  making: {
+    description: 'What is made of finds: a chime and a firefly cage under a beam, a way marker, a torch coated with resin; finds before them (more with __forage.lay)',
+    time: 16,
+    spawn: () => searchOut(400, 6, (x, z) => (BiomeManager.getBiomeAt(x, z) === 'THE_GROVE' || BiomeManager.getBiomeAt(x, z) === 'PLAINS') && TerrainService.getHeightAt(x, z) > WATER_LEVEL + 2
+      && DIRS.every((a) => Math.abs(TerrainService.getHeightAt(x + Math.cos(a) * 3, z + Math.sin(a) * 3) - TerrainService.getHeightAt(x, z)) < 0.35) && sees(x, z, x, z - 5) ? { x, z, yaw: 0, pitch: -0.12 } : null),
+    setup: async (t) => {
+      const p = t.player(), at = (dx: number, dz: number): [number, number, number] => [p.x + dx, t.groundAt(p.x + dx, p.z + dz), p.z + dz];
+      const ground = Math.max(at(-1.1, -3)[1], at(1.1, -3)[1]), up = uprightQuat(new THREE.Vector3(1, 0, 0)), bark = '#5b4a38';
+      const post = (id: string, dx: number): LogData => ({ id, kind: 'post', state: 'placed', length: 2.4, radius: 0.12, bark, position: [p.x + dx, ground + 1.1, p.z - 3], rotation: [up.x, up.y, up.z, up.w] });
+      const beam = lyingQuat(new THREE.Vector3(1, 0, 0));
+      useLogStore.getState().addLogs([post('mk-a', -1.1), post('mk-b', 1.1), { id: 'mk-beam', kind: 'log', state: 'placed', length: 2.9, radius: 0.13, bark, position: [p.x, ground + 2.43, p.z - 3], rotation: [beam.x, beam.y, beam.z, beam.w] }]);
+      const world = useWorldStore.getState(), turn = new THREE.Quaternion(), low = ground + 2.3 - HOOK;
+      world.addEntity({ id: 'mk-chime', type: ItemType.CHIME, position: new THREE.Vector3(p.x - 0.45, low, p.z - 3), rotation: turn.clone(), held: 'under' });
+      world.addEntity({ id: 'mk-cage', type: ItemType.LANTERN, position: new THREE.Vector3(p.x + 0.4, low, p.z - 3), rotation: turn.clone(), held: 'under' });
+      world.addEntity({ id: 'mk-marker', type: ItemType.MARKER, position: new THREE.Vector3(...at(-1.9, -2.6)), rotation: turn.clone(), held: 'ground' });
+      world.addEntity({ id: 'mk-pitch', type: ItemType.PITCH, position: new THREE.Vector3(...at(1.9, -2.7)), rotation: turn.clone(), held: 'ground' });
+      const { __forage } = window as unknown as { __forage?: { lay: (kind: ForageKind, x: number, z: number, turn?: number, over?: boolean) => void } };
+      __forage?.lay('feather', p.x - 0.5, p.z - 1.7, 0.5); __forage?.lay('antler', p.x + 0.35, p.z - 2.0, 0.4);
+      __forage?.lay('shell', p.x - 0.1, p.z - 1.5, 1.2); __forage?.lay('shell', p.x + 0.08, p.z - 1.42, 2.6, true);
+      await t.wait(1500);
+    },
   },
   fire: {
     description: 'A campfire two steps ahead at dusk, a torch in hand.',

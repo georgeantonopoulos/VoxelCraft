@@ -1,3 +1,7 @@
+import { FORAGE, MADE, isMade, isTorch, type ForageKind, type MadeItem } from '@features/making/makings';
+import { forageAhead, forageLying } from '@features/making/ForageLying';
+import { gain, tellOnce } from '@features/making/atHand';
+import { setThingAhead } from '@features/making/setting';
 import { benchInSight } from '@features/building/logic/workbench';
 import { findBenches } from '@features/building/logic/benches';
 import { useEffect } from 'react';
@@ -50,6 +54,8 @@ export interface PickupEffect {
   tool?: CustomTool;
   /** A small old thing, for the field notes. */
   find?: FindKind;
+  /** A find for the pouch. */
+  forage?: ForageKind;
 }
 
 interface UseItemPickupArgs {
@@ -91,6 +97,45 @@ export function useItemPickup({
       if (ropes.inHand) {
         const mine = ropes.forTaking(origin, dir);
         if (mine) ropes.takeBack(mine.rope);
+        return;
+      }
+
+      const packed = useInventoryStore.getState();
+      const heldBefore = packed.inventorySlots[packed.selectedSlotIndex] ?? null;
+
+      /** Everything that follows once the thing is taken: into an empty hand, else into the pack. */
+      const take = (from: Lying, item: ItemType | CustomTool, name: string, color: string, fromGround = false) => {
+        const id = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+        const slotItem = typeof item === 'object' ? item.id : item;
+        const st = useInventoryStore.getState();
+        if (!heldBefore) {
+          const slot = st.inventorySlots.findIndex((s) => s === slotItem);
+          if (slot !== -1) st.setSelectedSlotIndex(slot);
+        }
+        const after = useInventoryStore.getState();
+        // The torch rises in the other hand by itself.
+        if (!isTorch(item) && heldBefore !== slotItem && after.inventorySlots[after.selectedSlotIndex] === slotItem) hand.incoming = id;
+        hand.stoop = THREE.MathUtils.clamp((origin.y - from.position.y - 0.4) / 1.4, 0, 1) * (0.6 + 0.4 * weightOf(item));
+        if (fromGround && item === ItemType.STONE) {
+          // It sat in the soil: a few crumbs come up with it.
+          const soil = sampleMaterialAtWorldPoint(chunkDataRef.current, from.position.clone().add(new THREE.Vector3(0, -0.4, 0)));
+          emitImpact({ position: from.position.clone(), kind: 'earth', color: getMaterialColor(soil === MaterialType.GRASS ? MaterialType.DIRT : soil), strength: 0.2, dust: false, floorY: from.position.y - 0.03 });
+        }
+        setPickupEffects((prev) => [...prev, typeof item === 'object' ? { id, from, tool: item } : { id, from, item }]);
+        window.dispatchEvent(new CustomEvent('vc-audio-gather', { detail: { what: typeof item === 'object' ? 'tool' : item, fromGround } }));
+        window.dispatchEvent(new CustomEvent('vc-item-picked-up', { detail: { name, color, amount: 1 } }));
+      };
+
+      // What is hung on a build is looked at before the build.
+      const set = useLogStore.getState().carried.length ? null : setThingAhead(origin, dir, maxDist);
+      const wall = set && world.castRay(new rapier.Ray(origin, dir), maxDist, true, undefined, undefined, undefined, undefined,
+        (c) => BEFORE_IT.has((c.parent()?.userData as { type?: string } | undefined)?.type ?? ''));
+      if (set && isMade(set.thing.type) && !(wall && wall.timeOfImpact < set.t - 0.25)) {
+        const { id, type, position, rotation } = set.thing as { id: string; type: MadeItem; position: THREE.Vector3; rotation?: THREE.Quaternion };
+        useWorldStore.getState().removeEntity(id);
+        packed.addItem(type, 1);
+        take(standing(position.clone(), rotation?.clone()), type, MADE[type].name, MADE[type].color);
+        if (type === ItemType.LANTERN) tellOnce('cage-open', 'The fireflies go free when the cage is moved. Others will come');
         return;
       }
 
@@ -281,32 +326,6 @@ export function useItemPickup({
         saveGroundPickup(chunk.cx, chunk.cz, itemType, hit.index);
       };
 
-      const before = useInventoryStore.getState();
-      const heldBefore = before.inventorySlots[before.selectedSlotIndex] ?? null;
-
-      /** Everything that follows once the thing is taken: into an empty hand, else into the pack. */
-      const take = (from: Lying, item: ItemType | CustomTool, name: string, color: string, fromGround = false) => {
-        const id = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
-        const slotItem = typeof item === 'object' ? item.id : item;
-        const st = useInventoryStore.getState();
-        if (!heldBefore) {
-          const slot = st.inventorySlots.findIndex((s) => s === slotItem);
-          if (slot !== -1) st.setSelectedSlotIndex(slot);
-        }
-        const after = useInventoryStore.getState();
-        // The torch rises in the other hand by itself.
-        if (item !== ItemType.TORCH && heldBefore !== slotItem && after.inventorySlots[after.selectedSlotIndex] === slotItem) hand.incoming = id;
-        hand.stoop = THREE.MathUtils.clamp((origin.y - from.position.y - 0.4) / 1.4, 0, 1) * (0.6 + 0.4 * weightOf(item));
-        if (fromGround && item === ItemType.STONE) {
-          // It sat in the soil: a few crumbs come up with it.
-          const soil = sampleMaterialAtWorldPoint(chunkDataRef.current, from.position.clone().add(new THREE.Vector3(0, -0.4, 0)));
-          emitImpact({ position: from.position.clone(), kind: 'earth', color: getMaterialColor(soil === MaterialType.GRASS ? MaterialType.DIRT : soil), strength: 0.2, dust: false, floorY: from.position.y - 0.03 });
-        }
-        setPickupEffects((prev) => [...prev, typeof item === 'object' ? { id, from, tool: item } : { id, from, item }]);
-        window.dispatchEvent(new CustomEvent('vc-audio-gather', { detail: { what: typeof item === 'object' ? 'tool' : item, fromGround } }));
-        window.dispatchEvent(new CustomEvent('vc-item-picked-up', { detail: { name, color, amount: 1 } }));
-      };
-
       let fromGround = false;
       let picked: Lying | null = null;
       let pickedItem: ItemType | null = null;
@@ -326,7 +345,7 @@ export function useItemPickup({
       const rope = ropes.forTaking(origin, dir), others = Math.min(tPhysics, tTorch, tPlaced, tLumina, tGround);
       if (rope && (rope.off < 0.12 || rope.t <= others)) { ropes.takeBack(rope.rope); return; }
 
-      const ahead = findAhead(origin, dir, maxDist);
+      const ahead = findAhead(origin, dir, maxDist), forage = forageAhead(origin, dir, maxDist);
       /** Neither earth nor stone nor a build between the eye and it. */
       const open = (to: THREE.Vector3): boolean => {
         const way = to.clone().sub(origin), far = way.length();
@@ -342,6 +361,17 @@ export function useItemPickup({
         setPickupEffects((prev) => [...prev, { id: `find-${spot}`, from: at, find: kind }]);
         window.dispatchEvent(new CustomEvent('vc-audio-gather', { detail: { what: ItemType.SHARD, fromGround: true } }));
         useGroveStore.getState().announce({ kind: 'discovery', title: PAGES[kind].name, detail: 'New in your field notes' });
+        return;
+      }
+
+      if (forage && (forage.off < 0.14 || forage.t <= Math.min(tPhysics, tTorch, tPlaced, tLumina, tGround)) && open(forage.lies.at.position.clone().add(new THREE.Vector3(0, 0.08, 0)))) {
+        const { place: { key, kind }, at } = forage.lies;
+        forageLying.take(key);
+        hand.stoop = THREE.MathUtils.clamp((origin.y - at.position.y - 0.4) / 1.4, 0, 1) * 0.6;
+        setPickupEffects((prev) => [...prev, { id: `${key}-${Date.now()}`, from: at, forage: kind }]);
+        window.dispatchEvent(new CustomEvent('vc-audio-gather', { detail: { what: kind, fromGround: true } }));
+        window.dispatchEvent(new CustomEvent('vc-item-picked-up', { detail: { name: FORAGE[kind].name, color: FORAGE[kind].color, amount: 1 } }));
+        gain(kind);
         return;
       }
 
