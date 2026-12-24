@@ -165,7 +165,7 @@ export const SPECIES = {
     },
   },
   wolf: {
-    file: wolfFile, colours: wolfColours, capacity: 5, size: [0.9, 1.08], look: { hair: 0.0024, grizzle: 0.45 },
+    file: wolfFile, colours: wolfColours, capacity: 5, size: [0.9, 1.08], look: { hair: 0.003, grizzle: 0.6 },
     move: (pose, m) => {
       const { speed, dt, agent, time, state } = m, metres = speed * dt;
       if (speed > 5.2) pose.play('run', dt, { metres, fade: 0.2 });

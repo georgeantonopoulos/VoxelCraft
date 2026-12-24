@@ -40,9 +40,9 @@ def shape(v, eye):
     if c.y > 1.9:
         c.y = 1.9 + (c.y - 1.9) * 0.80
         c.x *= 0.85
-    # Narrow through the chest.
-    if 0.9 < c.z < 2.3 and -1.3 < c.y < 1.6:
-        c.x *= 0.93
+    # Deep in the chest, drawn up at the loins.
+    k = float(smooth(1.75, 1.15, c.z) * smooth(0.75, -0.35, c.y) * smooth(-1.45, -1.0, c.y)) if c.z > 0.95 else 0.0
+    c.z -= 0.13 * k * (1 - min(1.0, abs(c.x) / 0.42))
 
 
 def stretch(z):
@@ -69,11 +69,11 @@ def stand(rig):
 
 def coat(p):
     """Length of the hair (metres)."""
-    hair = 0.040 * (1 - 0.70 * p.legs)
+    hair = 0.056 * (1 - 0.74 * p.legs)
     back = smooth(0.45, 0.95, p.n[:, 1]) * (1 - p.head) * (1 - p.tail)
-    hair = hair + 0.050 * p.neck * (1 - p.head) * (1 - p.legs) + 0.012 * p.tail + 0.012 * back
+    hair = hair + 0.062 * p.neck * (1 - p.head) * (1 - p.legs) + 0.016 * p.tail + 0.014 * back + 0.014 * p.under * (1 - p.legs) * (1 - p.head)
     ruff = p.head * smooth(0.02, 0.05, np.abs(p.x)) * (1 - p.muzzle) * (1 - smooth(0.44, 0.48, p.y))
-    hair = hair * (1 - 0.74 * p.head) + 0.055 * ruff
+    hair = hair * (1 - 0.80 * p.head) + 0.075 * ruff
     hair = hair * (1 - 0.76 * p.muzzle) * (1 - 0.55 * p.ear) * (1 - p.nose) * smooth(0.008, 0.03, p.y)
     hair[p.eye] = 0
     return hair
@@ -82,7 +82,7 @@ def coat(p):
 def paint(p, P):
     """Colour of each point (as seen on screen, 0..1)."""
     mix = lambda c, tint, k: c + (np.array(tint) - c) * np.clip(k, 0, 1)[:, None]
-    grey, saddle, buff, cream, black = (0.52, 0.45, 0.37), (0.20, 0.175, 0.155), (0.60, 0.52, 0.42), (0.82, 0.78, 0.71), (0.055, 0.05, 0.048)
+    grey, saddle, buff, cream, black = (0.47, 0.42, 0.36), (0.155, 0.14, 0.13), (0.58, 0.51, 0.43), (0.86, 0.83, 0.77), (0.055, 0.05, 0.048)
     c = np.tile(np.array(grey), (len(P), 1))
     # A dark saddle that runs from the neck to the tail, buff legs, a pale belly and throat.
     c = mix(c, saddle, smooth(0.05, 0.85, p.n[:, 1]) * (1 - p.head) * (1 - p.legs) * 0.92)
@@ -90,8 +90,10 @@ def paint(p, P):
     throat = p.neck * smooth(0.35, 0.85, p.n[:, 2] * 0.8 - p.n[:, 1] * 0.7) * (1 - p.legs)
     c = mix(c, cream, np.maximum(p.under * (1 - p.legs) * (1 - p.tail) * 0.85, throat * 0.8))
     # Face: a dark brow and bridge, white along the lips and cheeks.
-    c = mix(c, (0.36, 0.32, 0.28), p.head * smooth(0.0, 0.7, p.n[:, 1]) * (1 - p.muzzle) * 0.8)
-    c = mix(c, (0.42, 0.35, 0.28), p.muzzle * 0.75)
+    c = mix(c, (0.25, 0.22, 0.20), p.head * smooth(0.0, 0.6, p.n[:, 1]) * (1 - p.muzzle) * 0.9)
+    cheek = p.head * (1 - p.muzzle) * (1 - p.ear) * smooth(0.35, 0.8, np.abs(p.n[:, 0])) * (1 - smooth(0.455, 0.475, p.y))
+    c = mix(c, (0.80, 0.77, 0.71), cheek * 0.85)
+    c = mix(c, (0.33, 0.27, 0.22), p.muzzle * smooth(-0.1, 0.7, p.n[:, 1]) * 0.85)
     low = 1 - smooth(0.418, 0.440, p.y + 0.10 * (p.z - p.z.max() + 0.1))
     c = mix(c, (0.86, 0.83, 0.77), p.head * low)
     c = mix(c, (0.36, 0.28, 0.21), p.ear * smooth(0.0, 0.4, -p.n[:, 2]))
@@ -113,6 +115,9 @@ def paint(p, P):
         ring = np.hypot(np.abs(d @ (across / np.linalg.norm(across))), np.abs(d @ up))
         iris = np.where(ring[:, None] < 0.30, (0.015, 0.012, 0.01), np.where(ring[:, None] < 0.76, (0.56, 0.36, 0.11), (0.05, 0.038, 0.03)))
         near = np.linalg.norm(P - centre, axis=1) / (np.ptp(q[:, 1]) / 2)
+        # A pale spot over each eye.
+        brow = np.linalg.norm(P - centre - np.array((side * 0.004, np.ptp(q[:, 1]) * 1.25, 0)), axis=1) / np.ptp(q[:, 1])
+        c = mix(c, (0.78, 0.74, 0.67), p.head * (1 - smooth(0.35, 0.85, brow)) * 0.8)
         c = mix(c, (0.05, 0.04, 0.035), p.head * (1 - smooth(1.15, 1.9, near)) * 0.95)
         c[e] = iris
     # Guard hairs: locks with dark tips, over the back, neck and flanks.
