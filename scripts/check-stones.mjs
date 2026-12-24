@@ -60,8 +60,24 @@ for (const hour of [18, 23]) await page.evaluate(async (h) => { const t = window
 const all = await pages();
 check('every line of the page earned', ['found', 'inside', 'low', 'night'].every((d) => all.includes(d)), all);
 
-// Dug out: it goes down with its ground, and lies solid there.
+// Earth set down at the feet of the others: they stay where they are.
 await page.evaluate(() => window.__vcTest.setTime(10));
+const heaped = await page.evaluate(async () => {
+  const t = window.__vcTest, great = window.__great(), { chunkDataManager: m } = await import('/src/core/terrain/ChunkDataManager.ts');
+  const edits = (s) => m.getChunk(`${Math.floor(s.x / 32)},${Math.floor(s.z / 32)}`).terrainVersion;
+  const out = [];
+  for (const s of window.__ring().stones.filter((o) => o !== great && !o.fallen).slice(0, 4)) {
+    const y = s.y, was = edits(s);
+    await t.goto(s.x + 2.4, s.z + 0.6);
+    for (let i = 0; i < 6; i++) { t.lookAt(s.x + 0.5 - (i % 3) * 0.3, s.y + 0.1 + i * 0.15, s.z + 0.3); await t.click('right', 60); await t.wait(350); }
+    await t.wait(1200);
+    out.push({ edits: edits(s) - was, sank: +(y - s.y).toFixed(2) });
+  }
+  return out;
+});
+check('earth set down at its foot leaves a stone standing', heaped.some((h) => h.edits > 0) && heaped.every((h) => h.sank === 0), heaped);
+
+// Dug out: it goes down with its ground, and lies solid there.
 const dug = await page.evaluate(async () => {
   const t = window.__vcTest, s = window.__great(), y = s.y, { TerrainService } = await import('/src/features/terrain/logic/terrainService.ts');
   void TerrainService;
@@ -82,6 +98,8 @@ const beside = await page.evaluate(async () => {
   return { n: window.__ring().stones.length };
 });
 await open('&keep=1');
+const stays = await page.evaluate(({ x, z }) => window.__ring().stones.find((s) => s.x === x && s.z === z)?.y, dug);
+check('a sunken stone is still down at the next visit', Math.abs(stays - dug.y) < 0.02, { was: dug.y, is: stays });
 const again = await page.evaluate(() => ({ n: window.__ring().stones.length, log: !!window.__logStore.getState().logs['by-the-stone'] }));
 check('building beside a stone keeps the stone', again.log && again.n === beside.n, { before: beside.n, ...again });
 await page.evaluate(() => { for (const k of Object.keys(localStorage)) if (k.startsWith('vc-stones-v1')) localStorage.removeItem(k); });
@@ -89,6 +107,29 @@ await page.goto('about:blank'); // leaving writes what is waiting to be saved
 await open('&keep=1');
 const old = await page.evaluate(() => ({ n: window.__ring().stones.length, log: !!window.__logStore.getState().logs['by-the-stone'] }));
 check('a build older than the ring is left alone', old.log && old.n < beside.n, { before: beside.n, ...old });
+
+// A torch, and a player, from before the stones: both keep their place.
+const spots = await page.evaluate(() => {
+  for (const k of Object.keys(localStorage)) if (k.startsWith('vc-stones-v1') || k.startsWith('vc-logs-v1')) localStorage.removeItem(k);
+  const [a, b] = window.__ring().stones.filter((s) => !s.fallen), k = Object.keys(localStorage).find((n) => n.startsWith('vc-objects-v1'));
+  return { torch: { x: a.x, y: a.y, z: a.z }, me: { x: b.x, z: b.z }, key: k ?? null };
+});
+await page.goto('about:blank');
+await page.addInitScript((torch) => {
+  const { __torch } = window; if (__torch) return;
+  window.__torch = true;
+  if (location.search.includes('torch')) localStorage.setItem('vc-objects-v1-1337:DEFAULT', JSON.stringify({ items: [], entities: [{ id: 'old-torch', type: 'torch', p: [torch.x, torch.y, torch.z] }] }));
+}, spots.torch);
+await open(`&keep=1&torch=1&at=${spots.me.x},${spots.me.z}`);
+await page.waitForTimeout(1500);
+const kept = await page.evaluate(({ torch, me }) => {
+  const has = (o) => window.__stoneRings.found().some((r) => r.stones.some((s) => Math.hypot(s.x - o.x, s.z - o.z) < 0.01));
+  const p = window.__vcTest.player(), g = window.__stoneRings.found().flatMap((r) => r.stones).find((o) => Math.hypot(o.x - me.x, o.z - me.z) < 0.01);
+  return { atTorch: has(torch), atMe: has(me), player: g && { off: +Math.hypot(p.x - g.x, p.z - g.z).toFixed(2), up: +(p.y - g.y).toFixed(2), tall: +g.tall.toFixed(2) } };
+}, spots);
+check('a torch from before keeps its place', !kept.atTorch, kept);
+check('nobody wakes up inside a stone', !kept.atMe, kept);
+await shot('woke');
 
 check('no errors', errors.length === 0, errors.slice(0, 4));
 await browser.close();

@@ -543,7 +543,9 @@ export function useTerrainInteraction(
 
           // --- GREAT STONES --- they ring, throw sparks and stay; the ground behind them is not reached.
           const reached = (physicsHit as any).timeOfImpact ?? Infinity;
-          if ((userData.type === 'large_rock' || userData.type === 'standing_stone') && reached <= STRIKE_REACH && reached < (terrainHit?.timeOfImpact ?? Infinity)) {
+          if ((userData.type === 'large_rock' || userData.type === 'standing_stone') && reached <= STRIKE_REACH && reached < (terrainHit?.timeOfImpact ?? Infinity)
+            // A small stone lying before it is struck first (0.7 below).
+            && (rayHitsGeneratedGroundPickup(chunkDataRef.current!, origin, direction, STRIKE_REACH, 0.55)?.position.distanceTo(origin) ?? Infinity) > reached) {
             const raw = ray.pointAt(reached), at = new THREE.Vector3(raw.x, raw.y, raw.z);
             emitSpark(at);
             emitParticle({ pos: at, dir: direction.clone().multiplyScalar(-1), kind: 'debris', fx: 'stone', color: '#8a867c' });

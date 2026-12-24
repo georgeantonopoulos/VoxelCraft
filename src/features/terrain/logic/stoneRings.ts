@@ -27,6 +27,8 @@ export const RING = {
 };
 
 export interface Stone {
+  /** Its number in the ring, whichever others are gone. */
+  n: number;
   x: number;
   z: number;
   /** Height of the ground it stands on. */
@@ -101,6 +103,7 @@ const stonesOf = (x: number, z: number, radius: number): Stone[] => {
     const a = turn + ((i + (roll(i, 9106) - 0.5) * 0.35) / count) * Math.PI * 2, r = radius * (0.95 + roll(i, 9107) * 0.1);
     const sx = x + Math.cos(a) * r, sz = z + Math.sin(a) * r, down = i === fallen && i !== great;
     stones.push({
+      n: i,
       x: sx, z: sz, y: TerrainService.getHeightAt(sx, sz),
       shape: Math.floor(roll(i, 9108) * RING.shapes),
       tall: i === great ? 3.6 + roll(i, 9109) * 0.6 : 1.3 + roll(i, 9109) ** 1.4 * 1.9,
