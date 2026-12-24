@@ -237,10 +237,10 @@ export const WATER_FRAGMENT = /* glsl */ `
       if (uRain > 0.01) slope += rainSlope(xz, uTime) * uRain * near;
       rough += uRain * 0.006;
       if (uHasFlow > 0.5) {
-        vec3 fl = texture2D(uFlow, (vLocal / ${FLOW_STEP.toFixed(1)} + 0.5) / ${FLOW_GRID.toFixed(1)}).rgb;
+        vec4 fl = texture2D(uFlow, (vLocal / ${FLOW_STEP.toFixed(1)} + 0.5) / ${FLOW_GRID.toFixed(1)});
         vec2 fdir = fl.rg * 2.0 - 1.0;
         float flen = length(fdir);
-        silt = fl.b * smoothstep(0.2, 0.6, flen);
+        silt = fl.a;
         current = fl.b * smoothstep(0.2, 0.6, flen) * (1.0 - smoothstep(3.5, 6.0, depth));
         if (current > 0.01) {
           vec3 cs = currentSlope(vLocal, uTime, under);

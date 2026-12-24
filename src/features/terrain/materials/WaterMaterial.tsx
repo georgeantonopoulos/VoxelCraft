@@ -93,18 +93,18 @@ export const createSeabedTexture = (heights: Float32Array | undefined): THREE.Da
   return tex;
 };
 
-/** River current texture for a chunk, or null when no river runs through it. */
+/** River current (and in alpha the silt it carries) for a chunk, or null when no river runs through it. */
 export const createFlowTexture = (cx: number, cz: number): THREE.DataTexture | null => {
-  const flow = computeRiverFlow(cx, cz);
+  const silt = new Float32Array(FLOW_GRID * FLOW_GRID), flow = computeRiverFlow(cx, cz, silt);
   const data = new Uint8Array(FLOW_GRID * FLOW_GRID * 4);
   let any = false;
   for (let i = 0; i < FLOW_GRID * FLOW_GRID; i++) {
     const strength = flow[i * 3 + 2];
-    if (strength > 0.01) any = true;
+    if (strength > 0.01 || silt[i] > 0.01) any = true;
     data[i * 4] = Math.round((flow[i * 3] * 0.5 + 0.5) * 255);
     data[i * 4 + 1] = Math.round((flow[i * 3 + 1] * 0.5 + 0.5) * 255);
     data[i * 4 + 2] = Math.round(strength * 255);
-    data[i * 4 + 3] = 255;
+    data[i * 4 + 3] = Math.round(silt[i] * 255);
   }
   if (!any) return null;
   const tex = new THREE.DataTexture(data, FLOW_GRID, FLOW_GRID, THREE.RGBAFormat, THREE.UnsignedByteType);

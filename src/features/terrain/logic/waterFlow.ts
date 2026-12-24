@@ -21,11 +21,14 @@ const smoothstep = (a: number, b: number, x: number) => {
 /** 1 in the channel, fading toward the valley's rim (`across`: distance from the middle, in half widths). */
 const share = (across: number): number => 1 - smoothstep(0.5, 1.0, Math.abs(across) / 1.8);
 
-/** How much of a river the water at a place is: 0 the sea .. 1 the channel. */
-export const riverShare = (x: number, z: number): number => { const c = columnInfo(x, z); return share(c.river / c.riverHalf); };
+/** The silt it carries, from bank to bank, thinning out in the sea beyond its mouth. */
+const siltAt = (across: number): number => 1 - smoothstep(2.5, 6, Math.abs(across));
 
-/** Per grid point: flow direction x, z (unit) and strength 0..1; length FLOW_GRID^2 * 3. */
-export function computeRiverFlow(cx: number, cz: number): Float32Array {
+/** How silty the water at a place is: 0 the clear sea .. 1 a river. */
+export const riverSilt = (x: number, z: number): number => { const c = columnInfo(x, z); return siltAt(c.river / c.riverHalf); };
+
+/** Per grid point: flow direction x, z (unit) and strength 0..1; length FLOW_GRID^2 * 3. `silt` (FLOW_GRID^2) is filled in too when given. */
+export function computeRiverFlow(cx: number, cz: number, silt?: Float32Array): Float32Array {
   const N = FLOW_GRID + 2; // one extra ring for the gradient
   const n = new Float32Array(N * N);
   const x0 = cx * CHUNK_SIZE_XZ, z0 = cz * CHUNK_SIZE_XZ;
@@ -42,6 +45,7 @@ export function computeRiverFlow(cx: number, cz: number): Float32Array {
       const c = (i + 1) + (j + 1) * N;
       const gx = n[c + 1] - n[c - 1];
       const gz = n[c + N] - n[c - N];
+      if (silt) silt[i + j * FLOW_GRID] = siltAt(n[c]);
       const len = Math.hypot(gx, gz);
       const o = (i + j * FLOW_GRID) * 3;
       if (len < 1e-9) continue;

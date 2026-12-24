@@ -10,7 +10,7 @@ import { Picture } from '@core/render/picture';
 import { sharedUniforms } from '@core/graphics/SharedUniforms';
 import { WATER_LEVEL } from '@/constants';
 import { terrainRuntime } from '@features/terrain/logic/TerrainRuntime';
-import { riverShare } from '@features/terrain/logic/waterFlow';
+import { riverSilt } from '@features/terrain/logic/waterFlow';
 
 /** Seconds the restoration pulse takes to sweep across the screen. */
 const PULSE_DURATION = 3.5;
@@ -123,7 +123,7 @@ export const GrovePicture: React.FC<GrovePictureProps> = (props) => {
     water.wet = wet;
     if (wet > 0) {
       water.top = WATER_LEVEL;
-      water.silt = riverShare(x, z);
+      water.silt = riverSilt(x, z);
       water.key.copy(sharedUniforms.uKeyLight.value);
       water.cloudy = sharedUniforms.uOvercast.value;
       water.sky.copy(sharedUniforms.uSkyTop.value).multiplyScalar(1.25);
