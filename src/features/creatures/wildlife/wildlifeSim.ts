@@ -21,6 +21,7 @@
  * terrain or a flat test world.
  */
 
+import type { PackMind } from './pack';
 import { NEEDS, newNeeds, nextPlace, seekWater, wantsCover, wariness, type Needs } from './needs';
 
 export interface WildlifeWorld {
@@ -40,8 +41,12 @@ export interface WildlifeWorld {
   eaten?(x: number, z: number): number;
   /** A mouth at (x, z) feeds for `dt` seconds. */
   graze?(kind: GroupKind, x: number, z: number, dt: number): void;
-  /** The nearest animal a fox would hunt. */
-  prey?(x: number, z: number, reach: number): Agent | null;
+  /** The nearest animal of a kind that is hunted (hares, if not said). */
+  prey?(x: number, z: number, reach: number, kind?: GroupKind): Agent | null;
+  /** The nearest burning fire or torch, one in the player's hand too. */
+  fire?(x: number, z: number, reach: number): { x: number; z: number } | null;
+  /** Something is heard: a wolf that howls for so many seconds, or another pack far away that answers. */
+  voice?(what: 'howl' | 'answer', from: Agent, seconds: number): void;
   /** An open flower to feed on near (x, z), of the same kind as `like` if it can be. */
   flower?(x: number, z: number, reach: number, rand: Rand, like?: string): { x: number; z: number; kind: string; head(): { x: number; y: number; z: number }; stands(): boolean } | null;
   /** Pollen from one flower has reached another of its kind. */
@@ -79,6 +84,8 @@ export interface Agent {
   pollen?: string;
   /** Walkers: height above the ground while leaping, below it (negative) while in the soil (metres). */
   air?: number;
+  /** Wolves: seconds into its howl, and how long this one lasts. */
+  call?: number; breath?: number;
   /** Grazing: the way it will turn for its next pace. */
   turn?: number;
   /** Birds: lean into the turn (radians). */
@@ -87,9 +94,9 @@ export interface Agent {
 }
 
 export type FlockState = 'fly' | 'landing' | 'ground' | 'takeoff';
-export type HerdState = 'graze' | 'walk' | 'alert' | 'flee' | 'charge' | 'drink' | 'rest' | 'stalk' | 'hunt' | 'pounce';
+export type HerdState = 'graze' | 'walk' | 'alert' | 'flee' | 'charge' | 'drink' | 'rest' | 'stalk' | 'hunt' | 'pounce' | 'howl' | 'shadow';
 
-export type GroupKind = 'bird' | 'deer' | 'fish' | 'hare' | 'boar' | 'butterfly' | 'fox';
+export type GroupKind = 'bird' | 'deer' | 'fish' | 'hare' | 'boar' | 'butterfly' | 'fox' | 'wolf';
 
 export interface Group {
   kind: GroupKind;
@@ -104,6 +111,8 @@ export interface Group {
   hunger?: number;
   /** Hunters: seconds until it tries for a hare again. */
   leave?: number;
+  /** Wolves: what the pack has in mind. */
+  pack?: PackMind;
   /** Has just taken fright (read and cleared by `spreadAlarm`). */
   alarm?: boolean;
   /** Birds: someone else's fright reached them. */
@@ -314,7 +323,7 @@ export function updateBirds(g: Group, dt: number, player: PlayerInfo, world: Wil
 // ---------------------------------------------------------------------------
 
 /** The whole herd runs from the player. */
-function takeFlight(g: Group, player: PlayerInfo, rand: Rand): void {
+export function takeFlight(g: Group, player: PlayerInfo, rand: Rand): void {
   const n = g.members.length, cx = g.members.reduce((s, a) => s + a.x, 0) / n, cz = g.members.reduce((s, a) => s + a.z, 0) / n;
   const ax = cx - player.x, az = cz - player.z, al = Math.hypot(ax, az) + 1e-3;
   g.state = 'flee'; g.alarm = true; g.timer = 6 + rand() * 3;
@@ -355,6 +364,7 @@ export function updateDeer(g: Group, dt: number, player: PlayerInfo, world: Wild
     takeFlight(g, player, rand);
   } else if (g.state === 'flee') {
     if (g.timer <= 0 && pd > T.calmDist) { g.state = 'alert'; g.timer = 3; }
+    else if (g.timer <= 0 && pd < alertDist) takeFlight(g, player, rand); // still after them
   } else if (pd < alertDist && g.state !== 'alert') {
     g.state = 'alert'; g.timer = 4 + rand() * 4;
   } else if (g.state === 'alert' && g.timer <= 0) {
@@ -378,7 +388,7 @@ export function updateDeer(g: Group, dt: number, player: PlayerInfo, world: Wild
     const passing = there && needs.aim === 'haven' && !world.haven?.(cx, cz, 0);
     g.timer = passing ? 2 + rand() * 4 : g.state === 'drink' ? 14 + rand() * 10 : 10 + rand() * 18;
   } else if ((g.state === 'drink' || g.state === 'rest') && g.timer <= 0) {
-    if (g.state === 'rest' && wantsCover(world)) g.timer = 8 + rand() * 12;
+    if (g.state === 'rest' && wantsCover(world, g.kind)) g.timer = 8 + rand() * 12;
     else { g.state = 'graze'; g.timer = 1 + rand() * 4; }
   }
 

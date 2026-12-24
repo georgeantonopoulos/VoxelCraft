@@ -13,7 +13,7 @@ const load = (name: string) => {
 const CLIPS: Record<string, string[]> = {
   doe: ['idle', 'look', 'graze', 'run', 'stand', 'walk', 'trot'], stag: ['idle', 'look', 'graze', 'run', 'stand', 'walk', 'trot'],
   hare: ['idle', 'look', 'run', 'hop'], boar: ['stand', 'walk', 'trot', 'run'], butterfly: ['fly', 'open', 'shut'], bird: ['fly', 'glide', 'land', 'stand', 'look', 'peck', 'hop'], fish: ['swim'],
-  fox: ['stand', 'walk', 'trot', 'run'], rootling: ['stand', 'walk', 'trot', 'run'],
+  fox: ['stand', 'walk', 'trot', 'run'], wolf: ['stand', 'walk', 'trot', 'run'], rootling: ['stand', 'walk', 'trot', 'run'],
 };
 
 describe('creature bodies', () => {
@@ -44,11 +44,11 @@ describe('creature bodies', () => {
       pose.turn = (bone, ...rest) => { turned++; expect(bones.has(bone), `${name}: bone ${bone}`).toBe(true); turn(bone, ...rest); };
       pose.play = (clip, ...rest) => { expect(file.clips[clip], `${name}: clip ${clip}`).toBeDefined(); play(clip, ...rest); };
       const agent = makeAgent(0, 0, 0, 0, () => 0.4);
-      for (const state of ['graze', 'alert', 'flee', 'drink', 'rest', 'stalk', 'hunt', 'pounce', 'wait', 'lead', 'arrive', 'burrow', 'fly', 'ground', 'swim']) for (const speed of [0, 0.5, 2, 4, 9]) for (let i = 0; i < 4; i++) {
+      for (const state of ['graze', 'alert', 'flee', 'drink', 'rest', 'stalk', 'hunt', 'pounce', 'howl', 'shadow', 'wait', 'lead', 'arrive', 'burrow', 'fly', 'ground', 'swim']) for (const speed of [0, 0.5, 2, 4, 9]) for (let i = 0; i < 4; i++) {
         species.move(pose, { agent, state, dt: 1 / 30, time: i * 1.7, speed, watch: { distance: 6, angle: 0.4, up: 0.2 } });
       }
       expect(pose.now.every(Number.isFinite), name).toBe(true);
-      if (name === 'fox' || name === 'rootling') expect(turned).toBeGreaterThan(0);
+      if (name === 'fox' || name === 'wolf' || name === 'rootling') expect(turned).toBeGreaterThan(0);
     }
   });
 

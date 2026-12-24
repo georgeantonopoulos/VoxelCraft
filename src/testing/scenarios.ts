@@ -210,6 +210,19 @@ const placeAnimals = (t: VcTestApi, cast: Cast[]): void => {
   cast.forEach((c, i) => { if (c.up !== undefined) life.groups[i].members[0].y = t.player().y + c.up; });
 };
 
+/** A pack across the view, on its way from left to right, and living on from there. */
+const placePack = (t: VcTestApi, metres: number, state: string, count: number, right: number): void => {
+  const { at, fwd } = frameAt(t), yaw = Math.atan2(fwd.x, fwd.z) - Math.PI / 2;
+  const life = (window as unknown as { __wildlife?: { hold: Hold; release: () => void; groups: { members: object[]; tx: number; tz: number; timer: number; hunger?: number }[] } }).__wildlife;
+  if (!life) throw new Error('no wildlife in this scene');
+  life.hold(Array.from({ length: count }, (_, i) => { const p = at(metres, right - i * 2.1); return { kind: 'wolf', x: p.x, z: p.z, yaw, state, pose: { species: 'wolf', seed: (i * 0.37 + 0.2) % 1 } }; }));
+  const [pack] = life.groups, to = at(metres, 40);
+  pack.members = life.groups.flatMap((g) => g.members);
+  life.groups.length = 1;
+  life.release();
+  Object.assign(pack, { tx: to.x, tz: to.z, timer: 60, hunger: 0 });
+};
+
 const q4 = (q: THREE.Quaternion): [number, number, number, number] => [q.x, q.y, q.z, q.w];
 
 export const SCENARIOS: Record<string, Scenario> = {
@@ -511,6 +524,31 @@ export const SCENARIOS: Record<string, Scenario> = {
       const mid = at(2.6, 0);
       (window as unknown as { __wb?: unknown }).__wb = { fwd: [fwd.x, fwd.z], right: [right.x, right.z], site: [mid.x, mid.z] };
       t.lookAt(mid.x, t.groundAt(mid.x, mid.z), mid.z);
+    },
+  },
+  wolves: {
+    description: 'Snow country at dusk, a pack of wolves some way off (`__wildlife.summary()`; `__pack(metres)` puts them down again, `state` as wished).',
+    world: WorldType.FROZEN,
+    time: 17.6,
+    spawn: () => searchOut(1400, 10, (x, z) => {
+      const h = TerrainService.getHeightAt(x, z);
+      if (h < WATER_LEVEL + 3 || BiomeManager.getGround(x, z).climate.temp > -0.64 || BiomeManager.getBiomeAt(x, z) !== 'SNOW') return null;
+      const yaw = openViewYaw(x, z);
+      for (const d of [8, 16, 26, 38]) for (const s of [-0.25, 0, 0.25]) {
+        const y = TerrainService.getHeightAt(x - Math.sin(yaw + s) * d, z - Math.cos(yaw + s) * d);
+        if (y > h + 1 || y < h - 0.16 * d || y < WATER_LEVEL + 1) return null;
+      }
+      // A clearing: no tree near, nor between here and the pack.
+      const tree = (wx: number, wz: number) => rollTreeCell(Math.floor(wx / TREE_CELL) * TREE_CELL - 2, Math.floor(wz / TREE_CELL) * TREE_CELL - 2) !== null;
+      for (let d = 0; d <= 32; d += 4) for (const s of d < 8 ? DIRS : [-0.45, -0.3, -0.15, 0, 0.15, 0.3, 0.45]) if (tree(x - Math.sin(yaw + s) * d, z - Math.cos(yaw + s) * d)) return null;
+      return { x, z, yaw };
+    }),
+    setup: async (t) => {
+      const put = (metres = 30, state = 'walk', count = 4, right = -4) => placePack(t, metres, state, count, right);
+      (window as unknown as { __pack: typeof put }).__pack = put;
+      await t.wait(1200); // their files
+      put();
+      await t.wait(4000);
     },
   },
   desert: {

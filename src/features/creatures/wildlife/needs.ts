@@ -76,10 +76,10 @@ export const seekWater = (needs: Needs, x: number, z: number, world: WildlifeWor
   s.bank = bankAt(s.x, s.z, s.r, s.turn, world);
 };
 
-/** Should they stay under the trees now? */
-export const wantsCover = (world: WildlifeWorld): boolean => {
+/** Should they stay under the trees now? (To wolves the night is the day.) */
+export const wantsCover = (world: WildlifeWorld, kind?: GroupKind): boolean => {
   const c = world.conditions;
-  return !!c && (c.rain > NEEDS.rain || c.daylight < NEEDS.dusk);
+  return !!c && (c.rain > NEEDS.rain || (c.daylight < NEEDS.dusk && kind !== 'wolf'));
 };
 
 const dryWay = (x: number, z: number, tx: number, tz: number, world: WildlifeWorld): boolean => {
@@ -95,7 +95,7 @@ export const nextPlace = (kind: GroupKind, needs: Needs, x: number, z: number, b
     const bank = needs.search?.bank;
     if (bank && free(bank)) return { ...bank, aim: 'drink' };
   }
-  if (wantsCover(world)) {
+  if (wantsCover(world, kind)) {
     const tree = world.cover?.(x, z, NEEDS.coverReach);
     if (tree && free(tree)) return { ...tree, aim: 'shelter' };
   }

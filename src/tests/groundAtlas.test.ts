@@ -1,4 +1,10 @@
 import { describe, expect, it } from 'vitest';
+import { ISO_LEVEL, PAD, TOTAL_SIZE_XZ, TOTAL_SIZE_Y } from '@/constants';
+import { MaterialType } from '@/types';
+import { initializeNoise } from '@core/math/noise';
+import { BARREN, BIOME_IDS } from '@features/terrain/logic/biomeIds';
+import { BiomeManager, WorldType } from '@features/terrain/logic/BiomeManager';
+import { buildGeneratedChunk } from '@features/terrain/logic/chunkPipeline';
 import { ATLAS_SIZE, GroundAtlas, NO_GROUND, type GroundSource } from '@features/terrain/logic/groundAtlas';
 
 const ground = (height: number): GroundSource => ({
@@ -35,4 +41,36 @@ describe('ground atlas', () => {
     atlas.clear(far, 1);
     expect(heightAt(atlas, far, 1)).toBe(NO_GROUND);
   });
+
+  it('grows blades on turf whatever the land is called, and none on drained ground in barren land', () => {
+    const at = (cover: number, biome: number) => {
+      const atlas = new GroundAtlas(), src = ground(20);
+      src.cover.fill(cover); src.biome.fill(biome);
+      atlas.write(0, 0, src);
+      return atlas.data[atlas.at(5, 5) + 1];
+    };
+    expect(at(255, BIOME_IDS.SNOW)).toBe(1);
+    expect(at(120, BIOME_IDS.SNOW)).toBe(0);
+    expect(at(0, BIOME_IDS.PLAINS)).toBe(0);
+    expect(at(120, BIOME_IDS.PLAINS)).toBeGreaterThan(0.4);
+  });
+
+  it('is told of all turf at the edge of snow, and of no grass on bare earth in it', () => {
+    BiomeManager.reinitialize(1337); initializeNoise(1337); BiomeManager.setWorldType(WorldType.FROZEN);
+    let turfInSnow = 0;
+    for (const [cx, cz] of [[0, 0], [1, 0], [0, 1], [-1, 0]]) {
+      const c = buildGeneratedChunk(cx, cz, []).payload as unknown as { density: Float32Array; material: Uint8Array; grassMaterialTex: Uint8Array; grassBiomeTex: Uint8Array };
+      for (let z = 0; z < 32; z++) for (let x = 0; x < 32; x++) {
+        let y = TOTAL_SIZE_Y - 2;
+        const v = () => x + PAD + y * TOTAL_SIZE_XZ + (z + PAD) * TOTAL_SIZE_XZ * TOTAL_SIZE_Y;
+        while (y > 0 && c.density[v()] <= ISO_LEVEL) y--;
+        const m = c.material[v()], cover = c.grassMaterialTex[x + z * 32], snow = BARREN.has(c.grassBiomeTex[x + z * 32]);
+        if (m === MaterialType.GRASS) { expect(cover).toBeGreaterThan(0); if (snow) turfInSnow++; }
+        else if (snow && m === MaterialType.DIRT) expect(cover).toBeLessThan(255);
+        else if (m === MaterialType.SNOW) expect(cover).toBe(0);
+      }
+    }
+    BiomeManager.setWorldType(WorldType.DEFAULT);
+    expect(turfInSnow).toBeGreaterThan(50);
+  }, 60_000);
 });

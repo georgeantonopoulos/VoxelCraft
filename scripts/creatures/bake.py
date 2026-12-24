@@ -63,6 +63,11 @@ SPECS = {
         clips={}, stand=None, reach=0.5,
         gait=dict(feet=dict(BL='IK_BL', FL='IK_FL', BR='IK_BR', FR='IK_FR'), hip='b_Hip', chest='b_Spine03', head='b_Head',
                   ground_bones=('b_Hip', 'b_Spine03', 'b_Head'))),
+    'wolf': dict(
+        length=1.68, axis_meshes=['dog2'], level=1, tiles=1, images={'dog2Mat': ('Texture1', 0, 0), 'Eye': ('Texture1', 0, 0)},
+        clips={}, stand=None, reach=0.84,
+        gait=dict(feet=dict(BL='IK_BL', FL='IK_FL', BR='IK_BR', FR='IK_FR'), hip='b_Hip', chest='b_Spine03', head='b_Head',
+                  ground_bones=('b_Hip', 'b_Spine03', 'b_Head'))),
     # Grown here, not taken from a file: give `-` as its source.
     'rootling': dict(
         length=0.8, scale=1.0, axis_meshes=['body'], level=0, tiles=1,
@@ -78,9 +83,10 @@ PLAIN = kind in ('fish', 'bird', 'butterfly')  # pictures with holes, no coat
 if kind == 'bird':
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     import bird_rig
-if kind == 'fox':
+canine = None
+if kind in ('fox', 'wolf'):
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-    import fox_rig
+    canine = __import__(f'{kind}_rig')
 if kind == 'rootling':
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     import rootling_rig
@@ -121,8 +127,8 @@ for o in bpy.data.objects:
     o.hide_set(False)
 if kind == 'bird':
     bird_rig.add_fan(rig, meshes[0])
-if kind == 'fox':
-    fox_rig.prepare(rig, meshes[0])
+if canine:
+    canine.prepare(rig, meshes[0])
     bpy.context.view_layer.update()
 
 # ---- space: Blender's metres to the game's ----
@@ -274,14 +280,14 @@ for i, (image, mat, mesh) in enumerate(tile_of):
 top = P[:, 1].max()
 if kind == 'boar':  # tusks: the pale corner of its picture
     part[(UV[:, 0] > 0.14) & (UV[:, 0] < 0.265) & (UV[:, 1] > 0.835)] = 2
-if kind == 'fox':
-    places = fox_rig.Places(P, N, index, joint, weight, part, L)
+if canine:
+    places = canine.Places(P, N, index, joint, weight, part, L)
 if kind == 'rootling':
     back = np.array(SPACE.inverted())
     own_P = P @ back[:3, :3].T + back[:3, 3]
     own_N = N @ back[:3, :3].T
     own_mat = np.array([('Bark', 'Eye', 'Leaf', 'Stem').index(m) for _, m, _ in tile_of], np.float32)
-if kind in ('doe', 'stag', 'hare', 'boar', 'fox', 'rootling'):
+if kind in ('doe', 'stag', 'hare', 'boar', 'fox', 'wolf', 'rootling'):
     body = part == 0
     y, z = P[:, 1], P[:, 2]
     front = z.max()
@@ -296,8 +302,8 @@ if kind in ('doe', 'stag', 'hare', 'boar', 'fox', 'rootling'):
         length *= 1 - 0.75 * np.clip(ears, 0, 1)
         nose = smooth(front - 0.025 * L, front - 0.002 * L, z)
         length *= 1 - 0.9 * nose
-    elif kind == 'fox':
-        length[:] = fox_rig.coat(places)
+    elif canine:
+        length[:] = canine.coat(places)
         legs = places.legs
     elif kind == 'rootling':
         length[:] = rootling_rig.coat(own_P, own_N, own_mat != 0)
@@ -392,8 +398,8 @@ if spec['gait']:
     if spec['stand']:
         use(bpy.data.actions[spec['stand']])
         scene.frame_set(0)
-    elif kind == 'fox':
-        fox_rig.stand(rig)
+    elif canine:
+        canine.stand(rig)
     bpy.context.view_layer.update()
     names = [*g['feet'].values(), *g['ground_bones']]
     base = {n: rig.pose.bones[n].matrix.copy() for n in names}
@@ -450,19 +456,19 @@ if spec['gait']:
     else:
         gait('walk', dict(BL=0.0, FL=0.75, BR=0.5, FR=0.25), 0.64, 1.02 * k, 0.085 * k, 0.012 * k, 0.022 * k, 0.95, 24)
         gait('trot', dict(BL=0.0, FL=0.5, BR=0.5, FR=0.0), 0.44, 1.75 * k, 0.15 * k, 0.03 * k, 0.012 * k, 0.56, 20)
-    if kind in ('boar', 'fox'):
+    if kind == 'boar' or canine:
         gait('run', dict(BL=0.0, BR=0.1, FL=0.5, FR=0.62), 0.32, 2.6 * k, 0.17 * k, 0.05 * k, 0.0, 0.42, 20, rock=True)
 
 # ---- colours ----
 SIDE = 1024
 atlas = np.zeros((SIDE * tiles, SIDE * tiles, 4), np.float32)
-if kind == 'fox':
-    atlas[..., :3] = fox_rig.bake_paint(fox_rig.paint(places, P), UV, F, SIDE)
+if canine:
+    atlas[..., :3] = canine.bake_paint(canine.paint(places, P), UV, F, SIDE)
     atlas[..., 3] = 1
 if kind == 'rootling':
     atlas[..., :3] = rootling_rig.paint(own_P, own_N, own_mat, UV, F, SIDE)
     atlas[..., 3] = 1
-for mat, (image, col, row) in ({} if kind in ('fox', 'rootling') else spec['images']).items():
+for mat, (image, col, row) in ({} if canine or kind == 'rootling' else spec['images']).items():
     if image is None:
         atlas[row * SIDE:(row + 1) * SIDE, col * SIDE:(col + 1) * SIDE] = (0.035, 0.02, 0.012, 1)
         continue
@@ -561,7 +567,7 @@ arrays = dict(
     normal=to_i8(np.concatenate([N, np.zeros((len(N), 1))], 1)),
     flow=to_i8(np.concatenate([flow, open_sky[:, None]], 1)),
     skin=UV.astype(np.float32),
-    coat=np.stack([length, density, np.where(part == 1, {'fox': 3, 'rootling': 4}.get(kind, 1), part)], 1).astype(np.float32),
+    coat=np.stack([length, density, np.where(part == 1, {'fox': 3, 'wolf': 3, 'rootling': 4}.get(kind, 1), part)], 1).astype(np.float32),
     joint=joint.astype(np.uint8),
     weight=w8,
     index=F.astype(np.uint16 if len(P) < 65536 else np.uint32),

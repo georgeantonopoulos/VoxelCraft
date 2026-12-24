@@ -36,7 +36,27 @@ def pieces(bm):
         yield piece
 
 
-def prepare(rig, mesh):
+def fox_shape(v, eye):
+    if v.co.z > 2.1 and v.co.y < EYES_Y:
+        k = min(1.0, (EYES_Y - v.co.y) / (EYES_Y - NOSE_Y))
+        k = k * k * (3 - 2 * k)
+        v.co.x *= 1 - 0.36 * k
+        v.co.z += (2.40 - v.co.z) * 0.24 * k
+        v.co.y -= 0.10 * k
+    # Eyes open: the dog's lids hang half shut.
+    if v.co.y < -1.38 and v.co.z > 2.5 and not eye:
+        across = 1 - min(1.0, abs(abs(v.co.x) - 0.165) / 0.13) ** 2
+        over = max(0.0, 1 - abs(v.co.z - 2.69) / 0.07)
+        below = max(0.0, 1 - abs(v.co.z - 2.61) / 0.05)
+        v.co.z += across * (0.042 * over - 0.012 * below)
+    # Paws: neat, not a puppy's.
+    if v.co.z < 0.3:
+        side = math.copysign(0.29, v.co.x)
+        v.co.x += (side - v.co.x) * 0.3
+
+
+def prepare(rig, mesh, shape=fox_shape, stretch=lambda z: z):
+    """`shape` moves one point of the skin; `stretch` gives skin and bones another height (longer legs)."""
     # Everything into plain metres with Z up, or the gaits would push the feet sideways.
     mesh.data.transform(mesh.matrix_world)
     rig.data.transform(rig.matrix_world)
@@ -69,25 +89,11 @@ def prepare(rig, mesh):
         w = v[group].get(jaw, 0)
         if w:
             v.co = v.co.lerp(hinge + Matrix.Rotation(math.radians(-7), 3, 'X') @ (v.co - hinge), w)
-        if v.co.z > 2.1 and v.co.y < EYES_Y:
-            k = min(1.0, (EYES_Y - v.co.y) / (EYES_Y - NOSE_Y))
-            k = k * k * (3 - 2 * k)
-            v.co.x *= 1 - 0.36 * k
-            v.co.z += (2.40 - v.co.z) * 0.24 * k
-            v.co.y -= 0.10 * k
-        # Eyes open: the dog's lids hang half shut.
-        if v.co.y < -1.38 and v.co.z > 2.5 and v not in eyes:
-            across = 1 - min(1.0, abs(abs(v.co.x) - 0.165) / 0.13) ** 2
-            over = max(0.0, 1 - abs(v.co.z - 2.69) / 0.07)
-            below = max(0.0, 1 - abs(v.co.z - 2.61) / 0.05)
-            v.co.z += across * (0.042 * over - 0.012 * below)
         # The bare end of the tail, drawn back into its fur.
         if v.co.y > 3.6:
             v.co = v.co.lerp(Vector((0, 3.42, 1.70)), 0.95)
-        # Paws: neat, not a puppy's.
-        if v.co.z < 0.3:
-            side = math.copysign(0.29, v.co.x)
-            v.co.x += (side - v.co.x) * 0.3
+        shape(v, v in eyes)
+        v.co.z = stretch(v.co.z)
     bm.to_mesh(mesh.data)
     bm.free()
 
@@ -97,6 +103,8 @@ def prepare(rig, mesh):
     bones = rig.data.edit_bones
     for b in bones:
         b.use_connect = False
+    for b in bones:
+        b.head.z, b.tail.z = stretch(b.head.z), stretch(b.tail.z)
     for leg, name in FEET.items():
         paw = bones[f'b_{name}02']
         h = bones.new(f'IK_{leg}')
@@ -135,9 +143,9 @@ smooth = lambda a, b, x: np.clip((x - a) / (b - a), 0, 1) ** 2 * (3 - 2 * np.cli
 class Places:
     """Where each point of the body is, 0..1 per place. Built once, used by the coat and the paint."""
 
-    def __init__(self, P, N, index, joint, weight, part, L):
+    def __init__(self, P, N, index, joint, weight, part, L, shrink=lambda y: y):
         of = lambda *names: np.clip(sum(np.where(joint == index[n], weight, 0).sum(1) for n in names if n in index), 0, 1)
-        x, y, z = P[:, 0] / L, P[:, 1] / L, P[:, 2] / L
+        x, y, z = P[:, 0] / L, shrink(P[:, 1] / L), P[:, 2] / L
         self.eye = part == 1
         self.head = of('b_Head', 'b_Jaw')
         self.neck = of('b_Neck', 'b_Spine03')

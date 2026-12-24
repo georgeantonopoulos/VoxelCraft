@@ -10,6 +10,7 @@ import { MeshData } from '@/types';
 import type { ChunkModification } from '@/state/WorldDB';
 import { buildTreeBatches } from '@features/flora/logic/treeInstance';
 import { BiomeManager } from './BiomeManager';
+import { BARREN, BIOME_IDS } from './biomeIds';
 import { getVegetationForBiome } from './VegetationConfig';
 import { noise, noiseToUniform } from '@core/math/noise';
 import { CHUNK_SIZE_XZ, TOTAL_SIZE_XZ, TOTAL_SIZE_Y, ISO_LEVEL } from '@/constants';
@@ -167,6 +168,8 @@ const generateMaterialMaskTexture = (
     const tex = new Uint8Array(32 * 32);
     // Grass-friendly materials: GRASS=4, DIRT=3, JUNGLE_GRASS=14, MOSSY_STONE=10
     const grassMats = new Set([3, 4, 10, 14]);
+    // Grass on bare earth and mossy rock only where the land is not barren; turf has it everywhere.
+    const turf = new Set([4, 14]);
 
     for (let z = 0; z < 32; z++) {
         for (let x = 0; x < 32; x++) {
@@ -181,7 +184,8 @@ const generateMaterialMaskTexture = (
                 const idx = dx + y * sizeX + dz * sizeX * sizeY;
                 if (density[idx] > ISO_LEVEL) {
                     const mat = material[idx];
-                    tex[x + z * 32] = grassMats.has(mat) ? grass : 0;
+                    const bare = grass === 255 && !turf.has(mat) && BARREN.has(BIOME_IDS[BiomeManager.getBiomeAt(cx * CHUNK_SIZE_XZ + x, cz * CHUNK_SIZE_XZ + z)]);
+                    tex[x + z * 32] = grassMats.has(mat) && !bare ? grass : 0;
                     break;
                 }
             }
@@ -249,12 +253,6 @@ const generateNormalTexture = (
  */
 const generateBiomeTexture = (cx: number, cz: number): Uint8Array => {
     const tex = new Uint8Array(32 * 32);
-    const BIOME_IDS: Record<string, number> = {
-        'PLAINS': 0, 'THE_GROVE': 1, 'DESERT': 2, 'RED_DESERT': 3,
-        'JUNGLE': 4, 'SNOW': 5, 'ICE_SPIKES': 6, 'MOUNTAINS': 7,
-        'BEACH': 8, 'SAVANNA': 9, 'SKY_ISLANDS': 10
-    };
-
     for (let z = 0; z < 32; z++) {
         for (let x = 0; x < 32; x++) {
             const worldX = cx * CHUNK_SIZE_XZ + x;

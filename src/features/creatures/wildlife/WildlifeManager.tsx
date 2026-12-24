@@ -16,6 +16,10 @@ import { treeRotationY, treeVariant } from '@features/flora/logic/treeInstance';
 import { playerState } from '@core/player/PlayerState';
 import { sharedUniforms } from '@core/graphics/SharedUniforms';
 import { gifted, useGroveStore } from '@state/GroveStore';
+import { useInventoryStore } from '@state/InventoryStore';
+import { usePhysicsItemStore } from '@state/PhysicsItemStore';
+import { useWorldStore } from '@state/WorldStore';
+import { ItemType } from '@/types';
 import { PooledPointLight, VirtualPointLight } from '@core/graphics/PointLightPool';
 import { frameProfiler } from '@core/utils/FrameProfiler';
 import { useCreatureBodies } from '../body/useCreatureBodies';
@@ -25,6 +29,7 @@ import {
 } from './wildlifeSim';
 import { NEEDS, spreadAlarm } from './needs';
 import { threatTo, updateFox } from './hunting';
+import { updatePack } from './pack';
 import { groundAtlas } from '@features/terrain/logic/groundAtlas';
 import { swardWear } from '@features/terrain/logic/swardWear';
 import { healedLand } from '@features/terrain/logic/healedLand';
@@ -82,12 +87,12 @@ const KINDS: Record<GroupKind, Kind> = {
   },
   deer: {
     most: 24, together: [1, 3], groups: (life) => Math.max(1, Math.round(2 * life)),
-    suits: lands({ THE_GROVE: 1, PLAINS: 1, SAVANNA: 0.6, MOUNTAINS: 0.3, JUNGLE: 0.3 }),
+    suits: lands({ THE_GROVE: 1, PLAINS: 1, SAVANNA: 0.6, MOUNTAINS: 0.3, JUNGLE: 0.3, SNOW: 0.45 }),
     body: (n, rand) => (n === 0 && rand() < 0.5 ? 'stag' : 'doe'), travels: true, gathers: true, spread: 8, begins: 'graze', height: onGround, live: updateDeer,
   },
   hare: {
     most: 12, together: [1, 3], groups: (life) => Math.max(1, Math.round(3 * life)),
-    suits: lands({ PLAINS: 1, THE_GROVE: 0.8, SAVANNA: 0.7, MOUNTAINS: 0.4, BEACH: 0.2 }),
+    suits: lands({ PLAINS: 1, THE_GROVE: 0.8, SAVANNA: 0.7, MOUNTAINS: 0.4, BEACH: 0.2, SNOW: 0.5, ICE_SPIKES: 0.2 }),
     body: () => 'hare', gathers: true, spread: 6, begins: 'graze', height: onGround, live: updateHares,
   },
   boar: {
@@ -97,8 +102,14 @@ const KINDS: Record<GroupKind, Kind> = {
   },
   fox: {
     most: 2, together: [1, 1], groups: () => 1,
-    suits: lands({ THE_GROVE: 0.7, PLAINS: 0.7, SAVANNA: 0.4, MOUNTAINS: 0.5, JUNGLE: 0.3, BEACH: 0.15 }),
+    suits: lands({ THE_GROVE: 0.7, PLAINS: 0.7, SAVANNA: 0.4, MOUNTAINS: 0.5, JUNGLE: 0.3, BEACH: 0.15, SNOW: 0.5, ICE_SPIKES: 0.2 }),
     body: () => 'fox', travels: true, spread: 0, begins: 'graze', height: onGround, live: updateFox,
+  },
+  // Wide country: they are met far off, and let go further than the rest.
+  wolf: {
+    most: 5, together: [3, 5], groups: () => 1, ring: [62, 96, 165],
+    suits: lands({ SNOW: 0.3, ICE_SPIKES: 0.2, MOUNTAINS: 0.12 }),
+    body: () => 'wolf', spread: 5, begins: 'graze', height: onGround, live: updatePack,
   },
   butterfly: {
     most: 24, together: [2, 5], groups: (life, day, rain) => (day > 0.5 && rain < 0.15 ? Math.max(2, Math.round(5 * life)) : 0), ring: [9, 28, 45],
@@ -134,8 +145,9 @@ const findCover: NonNullable<WildlifeWorld['cover']> = (x, z, reach) => {
 /** Deer and hares eat grass; boars dig for acorns and roots under the trees. */
 const foodAt: NonNullable<WildlifeWorld['food']> = (kind, x, z) => {
   if (kind === 'boar') return findCover(x, z, 7) ? 1 : 0.35;
-  const o = groundAtlas.at(x, z);
-  return o < 0 ? 0.5 : 0.2 + 0.8 * groundAtlas.data[o + 1] * (1 - swardWear.at(x, z).eaten);
+  const o = groundAtlas.at(x, z), land = BiomeManager.getBiomeAt(x, z);
+  const grass = o < 0 ? 0.5 : 0.2 + 0.8 * groundAtlas.data[o + 1] * (1 - swardWear.at(x, z).eaten);
+  return land === 'SNOW' || land === 'ICE_SPIKES' ? Math.max(0.45, grass) : grass; // lichen, and mice, under the snow
 };
 
 /** How wide a mouth reaches (m), and how much of the grass there it takes in a second. */
@@ -147,7 +159,33 @@ const grazeAt: NonNullable<WildlifeWorld['graze']> = (kind, x, z, dt) => {
 };
 
 /** Hooves and paws leave their tracks in long grass: how wide, and how flat. */
-const HOOVES: Partial<Record<GroupKind, { reach: number; most: number }>> = { deer: { reach: 0.05, most: 0.45 }, boar: { reach: 0.15, most: 0.6 }, fox: { reach: 0, most: 0.3 } };
+const HOOVES: Partial<Record<GroupKind, { reach: number; most: number }>> = { deer: { reach: 0.05, most: 0.45 }, boar: { reach: 0.15, most: 0.6 }, fox: { reach: 0, most: 0.3 }, wolf: { reach: 0.05, most: 0.45 } };
+
+const torchInHand = (): boolean => { const { inventorySlots, selectedSlotIndex } = useInventoryStore.getState(); return inventorySlots[selectedSlotIndex] === ItemType.TORCH; };
+
+/** Fires and torches that burn, and the torch in the player's hand. */
+const fireNear: NonNullable<WildlifeWorld['fire']> = (x, z, reach) => {
+  let best: { x: number; z: number } | null = null, near = reach;
+  const ask = (fx: number, fz: number) => { const d = Math.hypot(fx - x, fz - z); if (d < near) { near = d; best = { x: fx, z: fz }; } };
+  for (const it of usePhysicsItemStore.getState().items) if (it.type === ItemType.FIRE) ask(it.position[0], it.position[2]);
+  for (const e of useWorldStore.getState().entities.values()) if (e.type === ItemType.TORCH && e.position) ask(e.position.x, e.position.z);
+  if (torchInHand()) ask(playerState.x, playerState.z);
+  return best;
+};
+
+/** Answers still on their way. */
+const answers = new Set<ReturnType<typeof setTimeout>>();
+
+/** A howl is heard from where the wolf stands; an answer from far away, a while later. */
+const heard: NonNullable<WildlifeWorld['voice']> = (what, from, seconds) => {
+  const howl = (x: number, y: number, z: number, seed: number, lasts: number) => window.dispatchEvent(new CustomEvent('vc-audio-howl', { detail: { x, y, z, seed, seconds: lasts, away: Math.hypot(x - playerState.x, z - playerState.z) } }));
+  if (what === 'howl') { howl(from.x, from.y, from.z, from.seed, seconds); return; }
+  const way = Math.random() * Math.PI * 2, far = 190 + Math.random() * 60;
+  for (let i = 0; i < 3; i++) {
+    const one = setTimeout(() => { answers.delete(one); howl(playerState.x + Math.sin(way) * far, playerState.y + 10, playerState.z + Math.cos(way) * far, Math.random(), 3.6 + Math.random() * 1.8); }, 5000 + i * 1500 + Math.random() * 900);
+    answers.add(one);
+  }
+};
 
 /** Up to n places on the boughs of the nearest tree that has any, not all in one spot. */
 const findPerches: NonNullable<WildlifeWorld['perches']> = (x, z, n, rand) => {
@@ -226,7 +264,7 @@ export const WildlifeManager: React.FC<{ enabled: boolean }> = ({ enabled }) => 
       return f && { x: f.x, z: f.z, kind: f.kind, head: () => headOf(f, sharedUniforms.uTime.value, sharedUniforms.uRain.value), stands: () => meadowFlowers.stands(f) };
     };
     w.pollinated = (f, rand) => { meadowFlowers.setSeed(f, rand); };
-    w.perches = findPerches; w.plantSeed = (type, x, z) => { youngTrees.sow(type, x, z, 'bird'); }; w.cover = findCover; w.food = foodAt; w.graze = grazeAt; w.eaten = (x, z) => swardWear.at(x, z).eaten; w.conditions = { daylight: 1, rain: 0 };
+    w.perches = findPerches; w.plantSeed = (type, x, z) => { youngTrees.sow(type, x, z, 'bird'); }; w.cover = findCover; w.food = foodAt; w.graze = grazeAt; w.eaten = (x, z) => swardWear.at(x, z).eaten; w.conditions = { daylight: 1, rain: 0 }; w.fire = fireNear; w.voice = heard;
     // The rootling walks right beside the player: stand it on the real terrain
     // collider (digs included). The 1 m analytic grid sat it up to half a metre
     // into slopes. A hit far above the creature is a roof overhead: ignore it.
@@ -242,9 +280,9 @@ export const WildlifeManager: React.FC<{ enabled: boolean }> = ({ enabled }) => 
     return w;
   }, [physics, rapier]);
   const groups = useRef<Group[]>([]);
-  world.prey = (x, z, reach) => {
+  world.prey = (x, z, reach, kind = 'hare') => {
     let best: Group['members'][number] | null = null, near = reach;
-    for (const g of groups.current) if (g.kind === 'hare') for (const a of g.members) {
+    for (const g of groups.current) if (g.kind === kind) for (const a of g.members) {
       const d = Math.hypot(a.x - x, a.z - z);
       if (d < near) { near = d; best = a; }
     }
@@ -276,6 +314,7 @@ export const WildlifeManager: React.FC<{ enabled: boolean }> = ({ enabled }) => 
 
   useEffect(() => () => {
     world.clear();
+    answers.forEach(clearTimeout); answers.clear();
   }, [world]);
 
   // Debug: window.__wildlife.summary() / .groups for locating creatures.
@@ -320,6 +359,7 @@ export const WildlifeManager: React.FC<{ enabled: boolean }> = ({ enabled }) => 
     const daylight = THREE.MathUtils.smoothstep(sharedUniforms.uSunDir.value.y, -0.1, 0.15);
     const rain = sharedUniforms.uRain.value;
     if (world.conditions) { world.conditions.daylight = daylight; world.conditions.rain = rain; }
+    sharedUniforms.uEyeshine.value = (1 - daylight) ** 2 * (torchInHand() ? 6 : 1.6);
     const vitality = useGroveStore.getState().vitality;
     const life = 0.35 + 0.65 * vitality;
 
@@ -355,7 +395,8 @@ export const WildlifeManager: React.FC<{ enabled: boolean }> = ({ enabled }) => 
         if (members(kind) + n > k.most) continue;
         const g: Group = { kind, state: k.begins, timer: 2 + rand() * 6, tx: x, ty: world.groundAt(x, z) + 15, tz: z, members: [] };
         for (let i = 0; i < n; i++) {
-          const mx = x + (rand() - 0.5) * k.spread, mz = z + (rand() - 0.5) * k.spread;
+          let mx = x + (rand() - 0.5) * k.spread, mz = z + (rand() - 0.5) * k.spread;
+          if (k.begins === 'graze' && world.waterAt(mx, mz) !== null) { mx = x + (rand() - 0.5) * 0.8; mz = z + (rand() - 0.5) * 0.8; } // not in the shallows
           const a = makeAgent(mx, k.height(world.groundAt(mx, mz), rand), mz, groups.current.length, rand);
           a.species = k.body(i, rand);
           g.members.push(a);
@@ -388,7 +429,7 @@ export const WildlifeManager: React.FC<{ enabled: boolean }> = ({ enabled }) => 
       if (rootling.current.active) { const a = rootling.current.agent; a.x += a.vx * dt; a.z += a.vz * dt; }
       for (const g of groups.current) for (const a of g.members) { a.x += a.vx * dt; a.z += a.vz * dt; if (g.state !== 'fly' && g.state !== 'swim' && !a.spot?.high) a.y = world.groundAt(a.x, a.z); }
     } else for (const g of groups.current) {
-      KINDS[g.kind].live(g, dt, g.kind === 'hare' ? threatTo(g, groups.current, player) : player, world, rand);
+      KINDS[g.kind].live(g, dt, threatTo(g, groups.current, player), world, rand);
     }
     for (const g of groups.current) {
       const h = HOOVES[g.kind];

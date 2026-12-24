@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HEAL, HealedLand, healedLand } from '@features/terrain/logic/healedLand';
 import { GroundAtlas, type GroundSource } from '@features/terrain/logic/groundAtlas';
-import { BIOME_IDS, FAR_TILE, buildFarTile, healTile } from '@features/terrain/logic/farLand';
+import { BIOME_IDS } from '@features/terrain/logic/biomeIds';
+import { FAR_TILE, buildFarTile, healTile } from '@features/terrain/logic/farLand';
 import { MeadowFlowers } from '@features/flora/flowers/meadowFlowers';
 import { BiomeManager } from '@features/terrain/logic/BiomeManager';
 import { findNearestGroveCenter } from '@features/grove/hollowSense';
