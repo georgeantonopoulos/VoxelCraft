@@ -30,7 +30,9 @@ const WET = { fish: 0.7, pike: 1.3, ribbonweed: 2.6 };
 const WHOLE = { fern: 1.1, brittlebush: 1.15, needlegrass: 0.75 };
 /** The finds, and how many metres of ground the picture shows. */
 const FINDS = { flute: 0.36, comb: 0.32, amber: 0.22, whorl: 0.22, arrowhead: 0.22 };
-const wanted = args.length ? args : [...Object.keys(ANIMALS), ...Object.keys(WET), ...FLOWERS, 'stones', ...Object.keys(FINDS)];
+/** What lives in the caves, and how wide the picture is. */
+const DARK = { bat: 0.5, glowworm: 0.5 };
+const wanted = args.length ? args : [...Object.keys(ANIMALS), ...Object.keys(DARK), ...Object.keys(WET), ...FLOWERS, 'stones', ...Object.keys(FINDS)];
 const out = new URL('../../src/assets/journal/', import.meta.url).pathname;
 fs.mkdirSync(out, { recursive: true });
 
@@ -154,6 +156,32 @@ for (const name of wet) {
     return { x: best.x + Math.cos(a) * 0.4, y: best.y + best.tall * 0.4, z: best.z - Math.sin(a) * 0.4 };
   }, name);
   await shoot(name, spot, WET[name]);
+}
+const dark = wanted.filter((n) => DARK[n]);
+if (dark.length) await open('bats');
+for (const name of dark) {
+  const spot = await page.evaluate(async (name) => {
+    const t = window.__vcTest, land = window.__terrainRuntime, all = [...window.__caves.known.values()];
+    // The thickest crowd with room before it to stand in and look a little upward.
+    const things = name === 'bat'
+      ? all.flatMap((k) => k.colony?.bats ?? []).map((b) => ({ x: b.perch.x, y: b.perch.y - 0.07, z: b.perch.z }))
+      : all.flatMap(({ growth: g }) => { const o = []; for (let i = 0; i < (g?.worms.length ?? 0); i += 11) o.push({ x: g.worms[i], y: g.worms[i + 1] - 0.12, z: g.worms[i + 2] }); return o; });
+    const crowd = (o) => things.filter((q) => Math.hypot(q.x - o.x, q.y - o.y, q.z - o.z) < 0.25).length;
+    t.fly(true);
+    for (const o of things.map((o) => ({ ...o, n: crowd(o) })).sort((a, b) => b.n - a.n).slice(0, 60)) for (let k = 0; k < 16; k++) for (const down of [0.25, 0.5]) {
+      const a = k * 0.3927, e = { x: o.x + Math.cos(a) * 1.9, y: o.y - down, z: o.z + Math.sin(a) * 1.9 };
+      let clear = true;
+      for (let s = 0; s <= 0.94 && clear; s += 0.06) clear = land.isSolidAtWorld(e.x + (o.x - e.x) * s, e.y + (o.y - e.y) * s, e.z + (o.z - e.z) * s) === false;
+      for (const [x, y, z] of [[0.4, 0, 0], [-0.4, 0, 0], [0, 0, 0.4], [0, 0, -0.4], [0, -1.5, 0]]) if (land.isSolidAtWorld(e.x + x, e.y + y, e.z + z) !== false) clear = false;
+      if (!clear) continue;
+      t.teleport(e.x, e.y - 0.7, e.z);
+      await t.wait(2500);
+      return o;
+    }
+    return null;
+  }, name);
+  if (spot) await shoot(name, spot, DARK[name]);
+  else console.log(`${name}: no room to stand`);
 }
 await browser.close();
 for (const [name, picture] of taken) fs.writeFileSync(`${out}${name}.webp`, picture);

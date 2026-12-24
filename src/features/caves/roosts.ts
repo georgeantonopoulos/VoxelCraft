@@ -10,10 +10,9 @@ export const chosenByBats = (cx: number, cz: number): boolean => hash01(cx, 5, c
 
 /**
  * Where the bats of a chunk hang: under a high roof with a little daylight on
- * it, for that is near a way out. Close together, thickest in the middle.
+ * it, for that is near a way out. Close together, in bunches.
  */
 export function roostIn(c: CaveChunk, spots: readonly CaveSpot[], natural: (x: number, y: number, z: number) => boolean): Perch[] {
-  if (!chosenByBats(c.cx, c.cz)) return [];
   let best: CaveSpot | null = null, most = -Infinity;
   for (const s of spots) {
     const high = s.roof - s.floor;
@@ -24,8 +23,10 @@ export function roostIn(c: CaveChunk, spots: readonly CaveSpot[], natural: (x: n
   if (!best) return [];
   const { x, z, roof } = best, h = (i: number, n: number) => hash01(x + i, roof, z - i, 980 + n);
   const want = Math.round(BATS.many[0] + (BATS.many[1] - BATS.many[0]) * h(0, 0)), out: Perch[] = [];
-  for (let i = 1; i < 260 && out.length < want; i++) {
-    const a = h(i, 1) * 6.283, r = BATS.wide * h(i, 2) ** 0.9, at = settle(c, x + Math.cos(a) * r, roof - 0.7, z + Math.sin(a) * r, 1);
+  for (let i = 1; i < 420 && out.length < want; i++) {
+    // In a few tight bunches, and here and there one by itself.
+    const bunch = Math.floor(h(i, 3) * 5), b = h(bunch, 4) * 6.283, off = bunch === 4 ? 0 : BATS.wide * (0.15 + 0.5 * h(bunch, 5));
+    const a = h(i, 1) * 6.283, r = (bunch === 4 ? BATS.wide : 0.34) * h(i, 2) ** 0.7, at = settle(c, x + Math.cos(b) * off + Math.cos(a) * r, roof - 0.7, z + Math.sin(b) * off + Math.sin(a) * r, 1);
     if (at && at.ny < -0.6 && Math.abs(at.y - roof) < 1.3 && out.every((p) => Math.hypot(p.x - at.x, p.y - at.y, p.z - at.z) > BATS.apart)) out.push(at);
   }
   return out.length < 14 ? [] : out;

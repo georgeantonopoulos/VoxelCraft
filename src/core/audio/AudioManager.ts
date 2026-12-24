@@ -20,7 +20,7 @@
 import { SoundCategory } from './types';
 import { ProceduralAmbience, type FootstepSurface, type WoodworkSound } from './ambience/ProceduralAmbience';
 import type { WaterSoundKind } from './ambience/WaterSounds';
-import type { Howl } from './ambience/AnimalVoices';
+import type { BatsHeard, Howl } from './ambience/AnimalVoices';
 import type { MusicCue } from './ambience/GroveMusic';
 import type {
   SoundDefinition,
@@ -85,6 +85,11 @@ export class AudioManager {
   private readonly handleHowl = (e: Event) => {
     const d = (e as CustomEvent<Omit<Howl, 'loudness'>>).detail;
     if (d && Number.isFinite(d.x) && Number.isFinite(d.away)) this.ambience.howl({ ...d, loudness: 1 });
+  };
+  /** vc-audio-bats: { x, y, z, wings, voices }, bats taking wing, passing by or quarrelling. */
+  private readonly handleBats = (e: Event) => {
+    const d = (e as CustomEvent<BatsHeard>).detail;
+    if (d && Number.isFinite(d.x)) this.ambience.bats(d);
   };
   private readonly handleMusicCue = (e: Event) => {
     const kind = (e as CustomEvent<{ kind?: MusicCue }>).detail?.kind;
@@ -188,6 +193,7 @@ export class AudioManager {
     window.addEventListener('vc-audio-woodwork', this.handleWoodwork);
     window.addEventListener('vc-audio-gather', this.handleGather);
     window.addEventListener('vc-audio-howl', this.handleHowl);
+    window.addEventListener('vc-audio-bats', this.handleBats);
     window.addEventListener('vc-audio-water', this.handleWater);
     window.addEventListener('pointerdown', this.startAmbience);
     window.addEventListener('keydown', this.startAmbience);
@@ -471,6 +477,7 @@ export class AudioManager {
     window.removeEventListener('vc-audio-woodwork', this.handleWoodwork);
     window.removeEventListener('vc-audio-gather', this.handleGather);
     window.removeEventListener('vc-audio-howl', this.handleHowl);
+    window.removeEventListener('vc-audio-bats', this.handleBats);
     window.removeEventListener('vc-audio-water', this.handleWater);
     window.removeEventListener('pointerdown', this.startAmbience);
     window.removeEventListener('keydown', this.startAmbience);

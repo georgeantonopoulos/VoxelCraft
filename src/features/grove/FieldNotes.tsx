@@ -17,6 +17,9 @@ export const wildlifeInSight: { all: () => Seen[] } = { all: () => [] };
 /** The same for old things in the land (set by StoneRings); a place one stands in is seen whichever way one looks. */
 export const placesInSight: { all: (eye: THREE.Vector3, dir: THREE.Vector3) => Seen[] } = { all: () => [] };
 
+/** The same for what lives in the dark (set by CaveLife). */
+export const cavesInSight: { all: (eye: THREE.Vector3, dir: THREE.Vector3) => Seen[] } = { all: () => [] };
+
 /** Lines waiting to be read. */
 const lines: string[] = [];
 /** A line for the player, shown once the ones before it have been read. */
@@ -72,7 +75,7 @@ export const FieldNotes: React.FC<{ seed: number; worldType: string }> = ({ seed
       if (first) note(useSettingsStore.getState().inputMode === 'touch' ? 'Your field notes are in the settings.' : 'Press N to read your field notes.');
     };
 
-    for (const s of [...wildlifeInSight.all(), ...placesInSight.all(eye, dir)]) {
+    for (const s of [...wildlifeInSight.all(), ...placesInSight.all(eye, dir), ...cavesInSight.all(eye, dir)]) {
       const a = s.agent, y = a.y + (a.air ?? 0) + 0.4;
       const page = PAGES[s.page];
       if (!page || !inView(eye, dir, { x: a.x, y, z: a.z }, page.near)) continue;

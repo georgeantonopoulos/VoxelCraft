@@ -12,14 +12,19 @@ import type { ChunkState } from '@/types';
 import { TerrainService } from '@features/terrain/logic/terrainService';
 import { groundAtlas } from '@features/terrain/logic/groundAtlas';
 import { woodShade } from '@features/terrain/logic/woodShade';
+import { swardWear } from '@features/terrain/logic/swardWear';
 import { playerState } from '@core/player/PlayerState';
-import { findWay, makeColony, updateColony, type BatWorld, type Colony, type P3, type Perch } from './bats';
+import { findWay, makeColony, updateColony, type BatWorld, type Colony, type Way, type Perch } from './bats';
 import { BatPicture } from './batPicture';
 import { chosenByBats, roostIn } from './roosts';
+import { crackMany, cracksOf } from './crackPicture';
 import { growCaves, STRIDE, WORM_STRIDE, type CaveGrowth } from './caveGrowth';
 import { scanRows, type CaveSpot } from './caveSpots';
 import { alight, dripstoneMany, mushroomMany, wormMany, type Many } from './growthPicture';
 import { lampsNear } from './lamps';
+import { cavesInSight, type Seen } from '@features/grove/FieldNotes';
+import { journal } from '@features/grove/journal';
+import { makeAgent } from '@features/creatures/wildlife/wildlifeSim';
 
 /** Rows of a chunk looked through in one frame. */
 const ROWS = 4;
@@ -34,12 +39,17 @@ const SHY = { body: 1.7, light: 7.5 };
 /** Bats drawn at most, how far off they are drawn, and how far off they still fly (metres). */
 const BATS_DRAWN = 220, BATS_SEEN = 100, BATS_LIVE = 130;
 
-interface Known { cx: number; cz: number; version: number; growth: CaveGrowth | null; colony: Colony | null; perches: Perch[] }
-interface Scan { key: string; chunk: ChunkState; row: number; spots: CaveSpot[]; perches: Perch[] | null; way: Generator<void, P3[] | null> | null; colony: Colony | null }
+interface Known { cx: number; cz: number; version: number; growth: CaveGrowth | null; colony: Colony | null; perches: Perch[]; /** Seconds until the way out is looked for again, after somebody has dug. */ again: number }
+interface Scan { key: string; chunk: ChunkState; row: number; spots: CaveSpot[]; perches: Perch[] | null; way: Generator<void, Way | null> | null; colony: Colony | null; /** Known already: only the way is looked for. */ growth?: CaveGrowth | null }
+
+/** Metres within which bats are heard, and seconds between two sounds of them at least. */
+const HEARD = 26, HEARD_EVERY = 0.13;
 
 const solidAt = (x: number, y: number, z: number): boolean => terrainRuntime.isSolidAtWorld(x, y, z) ?? true;
 /** Top of the land or the water. */
 const topAt = (x: number, z: number): number => { const o = groundAtlas.at(x, z); return Math.max(WATER_LEVEL, o < 0 ? TerrainService.getHeightAt(x, z) : groundAtlas.data[o]); };
+/** Dry, open and not a cliff: there bats may come out of the ground. */
+const landAt = (x: number, z: number): boolean => { const y = topAt(x, z); return y > WATER_LEVEL + 0.8 && Math.abs(topAt(x + 1.5, z) - y) < 1.2 && Math.abs(topAt(x, z + 1.5) - y) < 1.2 && woodShade.at(x, z) < 0.2; };
 /** Insects dance over water and open grass, less over bare ground, and hardly where trees stand close. */
 const insectsAt = (x: number, z: number): number => { const o = groundAtlas.at(x, z); return (o < 0 ? 0.3 : groundAtlas.data[o] < WATER_LEVEL ? 1.1 : 0.35 + 0.6 * groundAtlas.data[o + 1]) - 1.2 * woodShade.at(x, z); };
 
@@ -64,15 +74,15 @@ const stillThere = (list: number[], stride: number): number[] => {
 /** Everything that lives or grows in the caves round the player. */
 export const CaveLife: React.FC<{ seed: number; worldType: string }> = ({ seed, worldType }) => {
   const picture = useMemo(() => {
-    const close = dripstoneMany(MOST.close, true), stone = dripstoneMany(MOST.stone, false), mushrooms = mushroomMany(MOST.mushrooms), worms = wormMany(MOST.worms), bats = new BatPicture(BATS_DRAWN), root = new THREE.Group();
-    root.add(close.mesh, stone.mesh, mushrooms.mesh, worms.mesh, bats.mesh);
-    return { root, close, stone, mushrooms, worms, bats };
+    const close = dripstoneMany(MOST.close, true), stone = dripstoneMany(MOST.stone, false), mushrooms = mushroomMany(MOST.mushrooms), worms = wormMany(MOST.worms), bats = new BatPicture(BATS_DRAWN), cracks = crackMany(), root = new THREE.Group();
+    root.add(close.mesh, stone.mesh, mushrooms.mesh, worms.mesh, bats.mesh, cracks.root);
+    return { root, close, stone, mushrooms, worms, bats, cracks };
   }, []);
-  useEffect(() => () => { picture.close.dispose(); picture.stone.dispose(); picture.mushrooms.dispose(); picture.worms.dispose(); picture.bats.dispose(); }, [picture]);
+  useEffect(() => () => { picture.close.dispose(); picture.stone.dispose(); picture.mushrooms.dispose(); picture.worms.dispose(); picture.bats.dispose(); picture.cracks.dispose(); }, [picture]);
 
   const work = useMemo(() => ({
     known: new Map<string, Known>(), scan: null as Scan | null,
-    from: new THREE.Vector3(Infinity, 0, 0), fresh: true, shy: 0, lampsIn: 0,
+    from: new THREE.Vector3(Infinity, 0, 0), fresh: true, shy: 0, lampsIn: 0, hush: 0,
     /** What is drawn of the glow-worms: chunk and place in its list. */
     drawn: [] as { list: number[]; at: number }[],
     /** The player a frame ago, for how fast they go. */
@@ -82,9 +92,34 @@ export const CaveLife: React.FC<{ seed: number; worldType: string }> = ({ seed, 
 
   useEffect(() => {
     const w = window as unknown as { __caves?: unknown };
-    w.__caves = { known: work.known, again: () => { work.known.clear(); work.fresh = true; }, picture };
+    w.__caves = { known: work.known, world: () => ({ daylight: work.world.daylight, rain: work.world.rain, lamps: work.world.lamps.length }), again: () => { work.known.clear(); work.fresh = true; }, picture };
     return () => { delete w.__caves; };
   }, [work, picture]);
+
+  // For the field notes: the bat and the glow-worm most nearly looked at.
+  useEffect(() => {
+    const seen = (page: string, state: string, x: number, y: number, z: number): Seen => ({ page, state, agent: Object.assign(makeAgent(x, y, z, 0, () => 0.5), { air: -0.4 }) });
+    cavesInSight.all = (eye, dir) => {
+      const out: Seen[] = [], now = sharedUniforms.uTime.value as number;
+      /** How far from the middle of the view, or nothing beyond `far`. */
+      const off = (x: number, y: number, z: number, far: number): number => { const d = Math.hypot(x - eye.x, y - eye.y, z - eye.z); return d > far ? Infinity : 1 - ((x - eye.x) * dir.x + (y - eye.y) * dir.y + (z - eye.z) * dir.z) / Math.max(d, 0.01); };
+      const best = new Map<string, { o: number; s: () => Seen }>();
+      for (const { colony } of work.known.values()) for (const b of colony?.bats ?? []) {
+        const o = off(b.x, b.y, b.z, 14);
+        if (o < (best.get(b.state)?.o ?? 0.3)) best.set(b.state, { o, s: () => seen('bat', b.state, b.x, b.y - 0.1, b.z) });
+      }
+      for (const { list, at } of work.drawn) {
+        const [x, y, z] = [list[at], list[at + 1], list[at + 2]], o = off(x, y, z, 7), dark = alight(now, list[at + STRIDE], list[at + 8]) < 0.2;
+        const key = dark ? 'dark' : 'worm';
+        if (o < (best.get(key)?.o ?? 0.3)) best.set(key, { o, s: () => seen('glowworm', key, x, y - 0.1, z) });
+      }
+      // One that has gone dark is not met: only known already does it tell anything.
+      if (!journal.met('glowworm')) best.delete('dark');
+      for (const { s } of best.values()) out.push(s());
+      return out;
+    };
+    return () => { cavesInSight.all = () => []; };
+  }, [work]);
 
   useFrame(({ camera, gl }, delta) => {
     if (worldType === WorldType.SKY_ISLANDS) return;
@@ -102,17 +137,17 @@ export const CaveLife: React.FC<{ seed: number; worldType: string }> = ({ seed, 
       const s = work.scan;
       if (s.row < CHUNK_SIZE_XZ) { scanRows(s.chunk, s.row, s.row + ROWS, s.spots); s.row += ROWS; }
       else if (!s.perches) {
-        s.perches = roostIn(s.chunk, s.spots, natural);
+        s.perches = chosenByBats(s.chunk.cx, s.chunk.cz) ? roostIn(s.chunk, s.spots, natural) : [];
         const under = s.perches[0];
-        if (under) s.way = findWay({ x: under.x, y: under.y - 1.4, z: under.z }, solidAt, topAt);
+        if (under) s.way = findWay({ x: under.x, y: under.y - 1.4, z: under.z }, solidAt, topAt, landAt);
       } else if (s.way) {
         const step = s.way.next();
-        if (step.done) { s.way = null; if (step.value) s.colony = makeColony(s.perches, step.value, w); else s.perches = []; }
+        if (step.done) { s.way = null; if (s.colony) { if (step.value) Object.assign(s.colony, step.value); } else if (step.value) s.colony = makeColony(s.perches, step.value, w); else s.perches = []; }
       } else {
         const near = Math.max(Math.abs(s.chunk.cx - pcx), Math.abs(s.chunk.cz - pcz)) <= AROUND;
         work.known.set(s.key, {
-          cx: s.chunk.cx, cz: s.chunk.cz, version: s.chunk.terrainVersion, colony: s.colony, perches: s.perches,
-          growth: near ? growCaves(s.chunk, s.spots, natural, s.colony ? [s.colony] : []) : null,
+          cx: s.chunk.cx, cz: s.chunk.cz, version: s.chunk.terrainVersion, colony: s.colony, perches: s.perches, again: 0,
+          growth: s.growth !== undefined ? s.growth : near ? growCaves(s.chunk, s.spots, natural, s.colony ? [s.colony] : []) : null,
         });
         work.scan = null; work.fresh = true;
       }
@@ -126,9 +161,15 @@ export const CaveLife: React.FC<{ seed: number; worldType: string }> = ({ seed, 
         // Somebody has been digging: what hung there has come down.
         known.version = chunk.terrainVersion;
         const g = known.growth;
+        known.again = 2.5;
         if (known.colony) known.colony.bats = known.colony.bats.filter((b) => terrainRuntime.isSolidAtWorld(b.perch.x - b.perch.nx * 0.3, b.perch.y - b.perch.ny * 0.3, b.perch.z - b.perch.nz * 0.3) !== false);
         if (g) known.growth = { hanging: stillThere(g.hanging, STRIDE), standing: stillThere(g.standing, STRIDE), worms: stillThere(g.worms, WORM_STRIDE), mushrooms: stillThere(g.mushrooms, STRIDE) };
         looked = work.fresh = true;
+      } else if (known.again > 0 && known.colony && (known.again -= delta) <= 0) {
+        // They try the way anew: perhaps there is an opening now.
+        const p = known.colony.bats[0]?.perch;
+        if (p) work.scan = { key, chunk, row: CHUNK_SIZE_XZ, spots: [], perches: known.perches, way: findWay({ x: p.x, y: p.y - 1.4, z: p.z }, solidAt, topAt, landAt), colony: known.colony, growth: known.growth };
+        looked = true;
       }
     }
 
@@ -161,6 +202,7 @@ export const CaveLife: React.FC<{ seed: number; worldType: string }> = ({ seed, 
         take(picture.stone, 'stone', g.hanging, STRIDE); take(picture.stone, 'stone', g.standing, STRIDE);
         take(picture.worms, 'worms', g.worms, WORM_STRIDE); take(picture.mushrooms, 'mushrooms', g.mushrooms, STRIDE);
       }
+      picture.cracks.show([...work.known.values()].flatMap(({ colony: c }) => (c && c.crack >= 0 ? cracksOf(c.way[c.crack], c.way[c.crack - 1], topAt) : [])));
       picture.close.fill(n.close); picture.stone.fill(n.stone); picture.worms.fill(n.worms); picture.mushrooms.fill(n.mushrooms);
     }
 
@@ -186,13 +228,29 @@ export const CaveLife: React.FC<{ seed: number; worldType: string }> = ({ seed, 
     }
     // --- Bats ---
     picture.bats.begin();
-    if ((work.lampsIn -= delta) <= 0) { work.lampsIn = 0.3; w.lamps = lampsNear(eye.x, eye.y, eye.z, BATS_LIVE); }
+    let bare = false, wings = 0, voices = 0, least = HEARD, from: { x: number; y: number; z: number } | null = null;
+    work.hush -= dt;
+    if ((work.lampsIn -= delta) <= 0) { work.lampsIn = 0.3; w.lamps = lampsNear(eye.x, eye.y, eye.z, BATS_LIVE); bare = true; }
     for (const { colony } of work.known.values()) {
       if (!colony || Math.hypot(colony.x - eye.x, colony.z - eye.z) > BATS_LIVE) continue;
-      updateColony(colony, dt, w);
-      for (const b of colony.bats) if ((b.x - eye.x) ** 2 + (b.y - eye.y) ** 2 + (b.z - eye.z) ** 2 < BATS_SEEN ** 2) picture.bats.put(b, dt, now);
+      const heard = updateColony(colony, dt, w);
+      // Nothing grows round the crack.
+      const p = bare && colony.crack >= 0 ? colony.way[colony.crack] : null;
+      if (p && swardWear.at(p.x, p.z).eaten < 0.85) swardWear.graze(p.x, p.z, 1.1, 0.95);
+      for (const b of colony.bats) {
+        const d = Math.hypot(b.x - eye.x, b.y - eye.y, b.z - eye.z);
+        if (d < BATS_SEEN) picture.bats.put(b, dt, now, b.y < topAt(b.x, b.z) - 0.6);
+        // One that comes close is heard to pass.
+        if (d < 4 && b.state !== 'asleep' && Math.random() < dt * 1.5) wings++;
+        if (d < least) { least = d; from = b; }
+      }
+      wings += heard.wings; voices += heard.voices;
     }
     picture.bats.end();
+    if (from && wings + voices > 0 && work.hush <= 0) {
+      work.hush = HEARD_EVERY;
+      window.dispatchEvent(new CustomEvent('vc-audio-bats', { detail: { x: from.x, y: from.y, z: from.z, wings, voices } }));
+    }
 
     const lens = (camera as THREE.PerspectiveCamera).projectionMatrix.elements[5];
     picture.worms.material.uniforms.uPixel.value = 2 / (lens * Math.max(1, gl.domElement.height));

@@ -170,8 +170,30 @@ export const FIND_PAGES = {
   arrowhead: find('Flint arrowhead', 'Struck thin from both sides, and still sharp.', 'Something sharp was lost there. Search the grass by the standing stones.'),
 } satisfies Record<string, JournalPage>;
 
-export const PAGES: Record<string, JournalPage> = { ...ANIMAL_PAGES, ...FLOWER_PAGES, ...PLACE_PAGES, ...FIND_PAGES };
-/** The pages of one kind of world: animals, flowers, places, finds. */
+/** What lives in the dark (shown by CaveLife). */
+export const CAVE_PAGES = {
+  bat: {
+    name: 'Bat', near: 14, hint: 'Something hangs in the dark, under the ground.',
+    about: 'They sleep head down, close together, wrapped in their own hands.',
+    deeds: [
+      { id: 'flit', seen: 'A light, or a loud step, and the whole roof takes wing. They settle again when it is quiet.', hint: 'Come near with a torch.', when: inState('flit') },
+      { id: 'leave', seen: 'At dusk they stream out of a crack in the ground, one after another.', hint: 'Look for a crack between low stones, and wait there for dusk.', when: inState('leave') },
+      { id: 'hunt', seen: 'All night they catch what dances over grass and water, and round a flame.', hint: 'Where do they go at night?', when: inState('hunt') },
+    ],
+    notIn: ['SKY_ISLANDS'],
+  },
+  glowworm: {
+    name: 'Glow-worm', near: 7, hint: 'There are stars where no sky is.',
+    about: 'Each lets down threads with drops of glue on them, and shines. What flies to the light stays.',
+    deeds: [
+      { id: 'dark', seen: 'They put out their light when a flame or a body comes near, the nearest first.', hint: 'Hold a torch up to them.', when: inState('dark') },
+    ],
+    notIn: ['SKY_ISLANDS'],
+  },
+} satisfies Record<string, JournalPage>;
+
+export const PAGES: Record<string, JournalPage> = { ...ANIMAL_PAGES, ...FLOWER_PAGES, ...CAVE_PAGES, ...PLACE_PAGES, ...FIND_PAGES };
+/** The pages of one kind of world: animals, flowers, cave life, places, finds. */
 export const pagesIn = (worldType: string | null | undefined): string[] => Object.keys(PAGES).filter((id) => !PAGES[id].notIn?.includes(worldType ?? ''));
 
 /** A page begun, or a line on it: `deed` is missing for the first meeting. */

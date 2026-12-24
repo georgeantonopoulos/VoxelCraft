@@ -18,7 +18,7 @@
  * Everything passes a master low-pass that closes when the camera is underwater.
  */
 
-import { playHowl, type Howl } from './AnimalVoices';
+import { playBats, playHowl, type BatsHeard, type Howl } from './AnimalVoices';
 import { GroveMusic, type MusicCue } from './GroveMusic';
 import { playWaterSound, type WaterSoundKind } from './WaterSounds';
 
@@ -366,6 +366,13 @@ export class ProceduralAmbience {
     const ctx = this.ctx;
     if (!ctx || ctx.state !== 'running' || !this.stepNoise) return;
     playHowl({ ctx, out: this.muffle, reverb: this.reverbSend, noise: this.stepNoise, rand: this.rand }, h);
+  }
+
+  /** Wings and voices of bats, from where they are. */
+  bats(h: BatsHeard): void {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== 'running' || !this.stepNoise) return;
+    playBats({ ctx, out: this.muffle, reverb: this.reverbSend, noise: this.stepNoise, rand: this.rand }, h);
   }
 
   /** Moves the listener to the camera (call every frame; cheap). */

@@ -3,7 +3,9 @@
  * away, wings folded. Come close, or bring a light, and they stir, then take to
  * the air inside the cave until it is quiet again. At dusk they stream out, one
  * behind another, and hunt over water, meadow and round any fire, where the
- * insects are. Before the sun is up they are home, each at its own place. A
+ * insects are. Where a cave has no mouth they squeeze through a crack in its
+ * thinnest roof, so whoever sees them rise from the ground knows what lies under
+ * it; dig there, and they take the opening instead. Before the sun is up they are home, each at its own place. A
  * heavy rain keeps them in. Pure: the world is asked through `BatWorld`.
  */
 
@@ -59,6 +61,8 @@ export interface Bat extends P3 {
 export interface Colony extends P3 {
   /** From the roost to the open, corner by corner; the last is outside. */
   way: readonly P3[];
+  /** The stop that lies on the ground over a crack in the rock, or -1: between it and the one before there is only rock. */
+  crack: number;
   bats: Bat[];
   /** What the colony is about: at home, or out for the night. */
   out: boolean;
@@ -84,8 +88,8 @@ const clamp = (v: number, a: number, b: number): number => Math.min(b, Math.max(
 const between = ([a, b]: readonly [number, number], rand: () => number): number => a + (b - a) * rand();
 const far = (a: P3, b: P3): number => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
 
-export function makeColony(perches: readonly Perch[], way: readonly P3[], w: BatWorld): Colony {
-  const c: Colony = { x: 0, y: 0, z: 0, way, bats: [], out: w.daylight < BATS.dusk && w.rain < BATS.rain, trouble: 0 }, mouth = way[way.length - 1];
+export function makeColony(perches: readonly Perch[], { way, crack }: Way, w: BatWorld): Colony {
+  const c: Colony = { x: 0, y: 0, z: 0, way, crack, bats: [], out: w.daylight < BATS.dusk && w.rain < BATS.rain, trouble: 0 }, mouth = way[way.length - 1];
   for (const p of perches) {
     c.x += p.x / perches.length; c.y += p.y / perches.length; c.z += p.z / perches.length;
     const b: Bat = {
@@ -149,6 +153,14 @@ const letGo = (b: Bat): void => { b.y -= 0.12; b.vy = -1.4; b.vx = (b.own - 0.5)
 function follow(b: Bat, c: Colony, step: 1 | -1, dt: number, w: BatWorld): boolean {
   const p = c.way[b.leg];
   if (!p) return true;
+  if (c.crack >= 0 && b.leg === (step === 1 ? c.crack : c.crack - 1)) {
+    // Through the crack, on foot more than on the wing.
+    const d = far(b, p), go = Math.min(1, dt * 3 / Math.max(d, 1e-3));
+    b.x += (p.x - b.x) * go; b.y += (p.y - b.y) * go; b.z += (p.z - b.z) * go;
+    b.vx = b.vz = 0; b.vy = step * 2.5; b.beat += dt * 50; b.fold = Math.max(0, b.fold - dt * 5);
+    if (d < 0.15) { b.leg += step; b.turn = 0; }
+    return b.leg < 0 || b.leg >= c.way.length;
+  }
   flyTo(b, p.x + b.ox, p.y + b.oy, p.z + b.oz, BATS.stream, 5, dt, w);
   if (far(b, { x: p.x + b.ox, y: p.y + b.oy, z: p.z + b.oz }) < 1.1) { b.leg += step; b.turn = 0; }
   // Caught behind an edge: back to the middle of the way.
@@ -243,24 +255,38 @@ export function updateColony(c: Colony, dt: number, w: BatWorld): Heard {
   return heard;
 }
 
+/** The way out: its corners, the first under the roost and the last in the open; `crack` as in a colony. */
+export interface Way { way: P3[]; crack: number }
+
 /** Side of the squares of air a way is looked for in (metres), how many of them it may lead away, and how many are tried. */
 const CELL = 1.6, REACH = 26, ENOUGH = 9000;
+/** The thickest roof bats find a crack in (metres), and how many squares more are tried for a real mouth once one is known. */
+const CRACKED = 6, MORE = 2500;
 
 /**
  * Looks for the way from a roost to the open air, through air alone. Yields now
  * and then, so that it can be spread over frames; returns the corners of the
- * way (the first under the roost, the last outside), or null.
+ * way, or null. A mouth is better than a crack, a crack better than nothing.
+ * `land` says whether bats could come out of the ground at a place.
  */
-export function* findWay(from: P3, solid: (x: number, y: number, z: number) => boolean, ground: (x: number, z: number) => number): Generator<void, P3[] | null> {
+export function* findWay(from: P3, solid: (x: number, y: number, z: number) => boolean, ground: (x: number, z: number) => number, land: (x: number, z: number) => boolean = () => true): Generator<void, Way | null> {
   const n = REACH * 2 + 1, came = new Int32Array(n * n * n).fill(-1), id = (i: number, j: number, k: number) => i + REACH + (j + REACH) * n + (k + REACH) * n * n;
   const at = (c: number): P3 => ({ x: from.x + (c % n - REACH) * CELL, y: from.y + (Math.floor(c / n) % n - REACH) * CELL, z: from.z + (Math.floor(c / (n * n)) - REACH) * CELL });
   const clear = (p: P3): boolean => !solid(p.x, p.y, p.z) && !solid(p.x, p.y + 0.5, p.z) && !solid(p.x, p.y - 0.5, p.z) && !solid(p.x + 0.5, p.y, p.z) && !solid(p.x - 0.5, p.y, p.z) && !solid(p.x, p.y, p.z + 0.5) && !solid(p.x, p.y, p.z - 0.5);
   const start = id(0, 0, 0), queue = [start];
   came[start] = start;
-  let found = -1;
+  /** Where the roof over a place begins and ends, if it is thin enough. */
+  const thin = (p: P3): { from: number; to: number } | null => {
+    const top = ground(p.x, p.z);
+    if (top - p.y > CRACKED + 2.5 || top <= p.y || !land(p.x, p.z)) return null;
+    let y = p.y + 0.4;
+    while (y < top && !solid(p.x, y, p.z)) y += 0.2;
+    return top - y < CRACKED && top - y > 0.3 ? { from: y - 0.35, to: top } : null;
+  };
+  let found = -1, known = -1, roof: { from: number; to: number } | null = null, least = Infinity, until = ENOUGH;
   for (let q = 0; q < queue.length && found < 0; q++) {
     if (q % 120 === 119) yield;
-    if (q > ENOUGH) return null;
+    if (q > until) break;
     const c = queue[q], i = c % n - REACH, j = Math.floor(c / n) % n - REACH, k = Math.floor(c / (n * n)) - REACH;
     for (const [di, dj, dk] of [[1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1], [0, 1, 0], [0, -1, 0]]) {
       if (Math.max(Math.abs(i + di), Math.abs(j + dj), Math.abs(k + dk)) > REACH) continue;
@@ -270,9 +296,14 @@ export function* findWay(from: P3, solid: (x: number, y: number, z: number) => b
       if (!clear(p)) { came[next] = start; continue; }
       came[next] = c;
       queue.push(next);
+      const t = known < 0 || q < until - MORE * 0.7 ? thin(p) : null;
+      // The thinnest of the first few.
+      if (t && t.to - t.from < least) { if (known < 0) until = Math.min(ENOUGH, q + MORE); known = next; roof = t; least = t.to - t.from; }
       if (p.y > ground(p.x, p.z) + 1.5) { found = next; break; }
     }
   }
+  const open = found >= 0;
+  if (!open) found = known;
   if (found < 0) return null;
   const all: P3[] = [];
   for (let c = found; c !== start; c = came[c]) all.push(at(c));
@@ -287,7 +318,7 @@ export function* findWay(from: P3, solid: (x: number, y: number, z: number) => b
     way.push(all[j]); i = j;
   }
   const last = way[way.length - 1];
-  way.push({ x: last.x, y: last.y + 2.2, z: last.z });
-  return way;
+  if (open || !roof) return { way: [...way, { x: last.x, y: last.y + 2.2, z: last.z }], crack: -1 };
+  return { way: [...way, { ...last, y: roof.from }, { ...last, y: roof.to + 0.25 }, { ...last, y: roof.to + 3 }], crack: way.length + 1 };
 }
 const low = (p: P3): P3 => ({ x: p.x, y: p.y - 0.45, z: p.z });

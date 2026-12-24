@@ -31,6 +31,48 @@ export const howlPitch = (seed: number, rand: () => number, n = 96): Float32Arra
   });
 };
 
+/** Bats near by: how many wings are let loose or go past, and how many of them have something to say. */
+export interface BatsHeard { x: number; y: number; z: number; wings: number; voices: number }
+
+/** Leathery wings, a flutter of soft beats; and their quarrels, high and thin (the calls they hunt by nobody can hear). */
+export function playBats(v: AnimalVoice, h: BatsHeard): void {
+  const { ctx, rand } = v, t = ctx.currentTime + 0.01;
+  const from = ctx.createPanner(), ring = ctx.createGain();
+  from.panningModel = 'HRTF'; from.distanceModel = 'inverse'; from.refDistance = 2.2; from.rolloffFactor = 1.3; from.maxDistance = 60;
+  from.positionX.value = h.x; from.positionY.value = h.y; from.positionZ.value = h.z;
+  ring.gain.value = 1.2;
+  from.connect(v.out); from.connect(ring).connect(v.reverb);
+  let last: AudioScheduledSourceNode | null = null, end = 0;
+  const keep = (n: AudioScheduledSourceNode, stop: number): void => { n.stop(stop); if (stop > end) { end = stop; last = n; } };
+  for (let i = 0; i < Math.min(3, h.wings); i++) {
+    const skin = ctx.createBufferSource(), body = ctx.createBiquadFilter(), beat = ctx.createGain(), at = t + rand() * 0.12, gap = 0.075 + rand() * 0.03, beats = 4 + Math.floor(rand() * 5);
+    skin.buffer = v.noise; skin.loop = true;
+    body.type = 'bandpass'; body.frequency.value = 420 + rand() * 380; body.Q.value = 0.8;
+    beat.gain.setValueAtTime(0.0001, at);
+    for (let k = 0; k < beats; k++) {
+      const loud = 0.085 * Math.sin(((k + 0.7) / beats) * Math.PI) * (0.7 + 0.5 * rand()) + 0.001;
+      beat.gain.linearRampToValueAtTime(loud, at + k * gap + 0.016);
+      beat.gain.exponentialRampToValueAtTime(0.0008, at + (k + 0.86) * gap);
+    }
+    skin.connect(body).connect(beat).connect(from);
+    skin.start(at, rand() * 0.2); keep(skin, at + beats * gap + 0.03);
+  }
+  for (let i = 0; i < Math.min(3, h.voices); i++) {
+    let at = t + rand() * 0.3;
+    for (let k = 1 + Math.floor(rand() * 4); k > 0; k--) {
+      const o = ctx.createOscillator(), g = ctx.createGain(), high = 6200 + rand() * 2600, long = 0.018 + rand() * 0.03;
+      o.type = 'triangle';
+      o.frequency.setValueAtTime(high, at); o.frequency.exponentialRampToValueAtTime(high * (0.62 + rand() * 0.2), at + long);
+      g.gain.setValueAtTime(0.0001, at); g.gain.linearRampToValueAtTime(0.010 + rand() * 0.008, at + 0.004); g.gain.exponentialRampToValueAtTime(0.0002, at + long);
+      o.connect(g).connect(from);
+      o.start(at); keep(o, at + long + 0.01);
+      at += long + 0.02 + rand() * 0.05;
+    }
+  }
+  if (last) (last as AudioScheduledSourceNode).onended = () => { from.disconnect(); ring.disconnect(); };
+  else { from.disconnect(); ring.disconnect(); }
+}
+
 export function playHowl(v: AnimalVoice, h: Howl): void {
   const { ctx, rand } = v, t = ctx.currentTime + 0.02, far = Math.min(1, h.away / 160);
   const voice = ctx.createOscillator();
