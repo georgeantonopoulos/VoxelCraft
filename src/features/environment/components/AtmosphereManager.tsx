@@ -10,6 +10,8 @@ import { calculateOrbitAngle, getOrbitOffset } from '@core/graphics/celestial';
 import { frameProfiler } from '@core/utils/FrameProfiler';
 import { sharedUniforms } from '@core/graphics/SharedUniforms';
 import { landColour } from '@features/environment/logic/landColour';
+import { auroraAt, coldness, nightOf } from '@features/environment/logic/aurora';
+import { BiomeManager } from '@features/terrain/logic/BiomeManager';
 import { canopyAt } from '@features/environment/logic/canopy';
 import { airBlock } from '@core/render/airBlock';
 import { SUN_ILLUMINANCE, skyRadiance, sunTransmittance } from '@core/render/atmosphereModel';
@@ -32,6 +34,16 @@ import { SKY_LOOKUP_GLSL, SkyRenderer, type SkyState } from '@core/render/skyRen
 const MOON_ILLUMINANCE = 0.08;
 /** How much more the night sky lights the shade than it would: eyes used to the dark see into it. The sky itself stays as it is. */
 const NIGHT_SHADE = 5;
+/** Light of the northern lights at their strongest, in the sky's own measure. */
+const AURORA_LIGHT = 0.075;
+/** For looking at them at any time: `__aurora.set(0..1, reach?)`, `set(null)` gives them back to the night. */
+const auroraDebug = { held: null as number | null, reach: 1, now: { strength: 0, reach: 0, night: 0, hour: 0, cold: 0 } };
+if (typeof window !== 'undefined') {
+  (window as unknown as { __aurora: unknown }).__aurora = {
+    set: (strength: number | null, reach = 1) => { auroraDebug.held = strength; auroraDebug.reach = reach; },
+    get: () => ({ ...auroraDebug.now }),
+  };
+}
 /** Image based light left when the camera is deep underground. */
 const SKY_LIGHT_CAVE = 0.03;
 /** Distance of the shadow cameras from what they look at; they see twice as far. */
@@ -102,7 +114,7 @@ const SKY_FRAGMENT = /* glsl */ `
     vec4 cl = skyClouds(up);
     vec3 col = skyClear(up);
     float mist = smoothstep(0.0, 0.22, d.y);
-    if (uStars > 0.001) col += stars(d) * uStars * mist;
+    if (uStars > 0.001) col += stars(d) * uStars * mist / (1.0 + col.g * 60.0); // the small ones drown in the northern lights
     // Sun disc with darker limb; the glow around it comes from the air itself.
     float cs = dot(d, uSun);
     float disc = smoothstep(0.999955, 0.99997, cs);
@@ -166,6 +178,7 @@ export const AtmosphereManager: React.FC<AtmosphereProps> = ({ sunDirection, sun
     right: new THREE.Vector3(), up: new THREE.Vector3(), a: new THREE.Color(), b: new THREE.Color(),
     sunColor: new THREE.Color(), moonColor: new THREE.Color(), lastSun: new THREE.Vector3(0, -2, 0),
     lastSky: -Infinity, lastEnv: -Infinity, lastCanopy: -Infinity, canopy: 0, lastCover: -1, frame: 0, started: false,
+    cold: -1, lastCold: -Infinity, coldNow: 0,
     land: [0, 0, 0], landNow: [0, 0, 0], landAt: [NaN, NaN], landAsked: 0,
     keyDir: new THREE.Vector3(0, 1, 0), snapped: new THREE.Vector3(0, -2, 0),
   }), []);
@@ -264,8 +277,23 @@ export const AtmosphereManager: React.FC<AtmosphereProps> = ({ sunDirection, sun
       sky.updateAir(state);
     }
 
+    // --- Northern lights: on clear nights over cold land ---
+    const { night, hour } = nightOf(angle);
+    if (hour > 0 || w.cold < 0) {
+      if (t - w.lastCold > 1 || t < w.lastCold) {
+        w.lastCold = t;
+        w.coldNow = coldness(BiomeManager.getGround(camera.position.x, camera.position.z).climate.temp);
+      }
+      w.cold = w.cold < 0 || jumped ? w.coldNow : w.cold + (w.coldNow - w.cold) * (1 - Math.exp(-Math.min(delta, 0.1) / 8));
+    }
+    const show = auroraAt(BiomeManager.getSeed(), night, hour, overcast, Math.max(0, w.cold));
+    const shown = auroraDebug.held ?? show.strength;
+    const reach = auroraDebug.held === null ? show.reach : auroraDebug.reach;
+    auroraDebug.now = { strength: shown, reach, night, hour, cold: w.cold };
+    sky.updateAurora(shown * AURORA_LIGHT, reach, t, ((night % 97) + 97) % 97);
+
     // --- Clouds and the light of the whole sky ---
-    state.cover = THREE.MathUtils.lerp(0.26, 0.97, overcast);
+    state.cover = THREE.MathUtils.lerp(0.26 - 0.13 * shown, 0.97, overcast); // a fine show has a fine sky
     state.rain = Math.max(rain, overcast * 0.6);
     if (!w.started || jumped || Math.abs(state.cover - w.lastCover) > 0.2) {
       sky.rebuildClouds(state);
