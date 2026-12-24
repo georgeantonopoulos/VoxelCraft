@@ -98,6 +98,13 @@ export const wayOff = (a: { x: number; z: number }, from: { x: number; z: number
     const worth = Math.min(d, far) - far * 0.45 * (1 - Math.cos(turn));
     if (worth > most) { most = worth; best = { x: a.x + sin * Math.min(d, far), z: a.z + cos * Math.min(d, far) }; }
   }
+  // Cornered, with somebody close: past them, on the side with more room.
+  const d = away(a, from);
+  if (d < 14 && away(a, best) < 12) {
+    const sin = Math.cos(straight), cos = -Math.sin(straight), room = (s: number): number => { let r = 0; while (r < 10 && world.waterAt(from.x + sin * s * (r + 2), from.z + cos * s * (r + 2)) === null) r += 1; return r; };
+    const left = room(-1), right = room(1), by = right > left ? right : -left;
+    return { x: from.x + sin * by - Math.sin(straight) * 9, z: from.z + cos * by - Math.cos(straight) * 9 };
+  }
   return best;
 };
 

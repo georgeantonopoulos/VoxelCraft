@@ -1,6 +1,7 @@
 import { WATER_LEVEL } from '@/constants';
 import { BiomeManager } from '@features/terrain/logic/BiomeManager';
 import { TerrainService } from '@features/terrain/logic/terrainService';
+import { healedLand } from '@features/terrain/logic/healedLand';
 import { TINT } from '@features/terrain/logic/tint';
 import { MaterialType } from '@/types';
 
@@ -16,7 +17,9 @@ function colourAt(x: number, z: number): Readonly<Rgb> {
   const h = TerrainService.getHeightAt(x, z);
   if (h < WATER_LEVEL - 0.3) return WATER;
   const slope = Math.hypot(TerrainService.getHeightAt(x + 2, z) - h, TerrainService.getHeightAt(x, z + 2) - h) / 2;
-  const cover = BiomeManager.getGroundCover(BiomeManager.getBiomeAt(x, z), BiomeManager.getGround(x, z).climate.temp, slope, 0);
+  const land = BiomeManager.getBiomeAt(x, z);
+  if (land === 'SAVANNA') return TURF; // earth under tall grass
+  const cover = BiomeManager.getGroundCover(land, BiomeManager.getGround(x, z).climate.temp, slope, 0);
   return cover === MaterialType.GRASS || cover === MaterialType.JUNGLE_GRASS ? TURF : TINT[cover] ?? TURF;
 }
 
@@ -24,8 +27,8 @@ function colourAt(x: number, z: number): Readonly<Rgb> {
 export function landColour(x: number, z: number): Rgb {
   const out: Rgb = [0, 0, 0];
   for (const { r, n, w } of RINGS) for (let i = 0; i < n; i++) {
-    const a = (i / n) * Math.PI * 2 + r, c = colourAt(x + Math.cos(a) * r, z + Math.sin(a) * r);
-    for (let k = 0; k < 3; k++) out[k] += (c[k] * w) / n;
+    const a = (i / n) * Math.PI * 2 + r, px = x + Math.cos(a) * r, pz = z + Math.sin(a) * r, c = colourAt(px, pz), green = c === WATER ? 0 : healedLand.at(px, pz);
+    for (let k = 0; k < 3; k++) out[k] += ((c[k] + (TURF[k] - c[k]) * green) * w) / n;
   }
   return out;
 }

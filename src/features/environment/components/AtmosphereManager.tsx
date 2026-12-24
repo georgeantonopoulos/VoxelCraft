@@ -164,7 +164,7 @@ export const AtmosphereManager: React.FC<AtmosphereProps> = ({ sunDirection, sun
     right: new THREE.Vector3(), up: new THREE.Vector3(), a: new THREE.Color(), b: new THREE.Color(),
     sunColor: new THREE.Color(), moonColor: new THREE.Color(), lastSun: new THREE.Vector3(0, -2, 0),
     lastSky: -Infinity, lastEnv: -Infinity, lastCanopy: -Infinity, canopy: 0, lastCover: -1, frame: 0, started: false,
-    land: [0, 0, 0], landNow: [0, 0, 0], landAt: [NaN, NaN],
+    land: [0, 0, 0], landNow: [0, 0, 0], landAt: [NaN, NaN], landAsked: 0,
     keyDir: new THREE.Vector3(0, 1, 0), snapped: new THREE.Vector3(0, -2, 0),
   }), []);
 
@@ -247,8 +247,8 @@ export const AtmosphereManager: React.FC<AtmosphereProps> = ({ sunDirection, sun
       const skyIrr = state.ambientTop;
       // The land throws light back in its own colour: under snow and sand, whatever stands there is lit from below.
       const { x, z } = camera.position, moved = Math.hypot(x - w.landAt[0], z - w.landAt[1]);
-      if (!(moved < 5)) { w.landAt = [x, z]; w.landNow = landColour(x, z); }
-      const k = moved < 60 && w.started ? 0.25 : 1;
+      if (!(moved < 5) || Math.abs(t - w.landAsked) > 4) { w.landAt = [x, z]; w.landAsked = t; w.landNow = landColour(x, z); }
+      const k = moved < 60 && w.started ? 0.06 : 1; // slowly: the sky's light is only made anew every few seconds
       w.land.forEach((v, i) => { w.land[i] = v + (w.landNow[i] - v) * k; });
       state.ground.setRGB(
         w.land[0] * (state.keyColor.r * sunUp / Math.PI + skyIrr.r * 1.2),

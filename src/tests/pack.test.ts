@@ -105,6 +105,20 @@ describe('a pack of wolves', () => {
     }
   });
 
+  it('cornered on a spit of land, it slips past whoever is there', () => {
+    for (let seed = 1; seed <= 12; seed++) for (const half of [7, 14]) {
+      const player = { x: 16, y: 10, z: 1, speed: 3 };
+      let on = 0, all = 0;
+      live(seed, 60, makeWorld({ waterAt: (x, z) => (x < -20 || Math.abs(z) > half ? 4.5 : null) }), player, (g, t) => {
+        const [lead] = g.members, d = Math.max(0.1, apart(lead, player));
+        player.x += ((lead.x - player.x) / d) * 3 * DT; player.z += ((lead.z - player.z) / d) * 3 * DT;
+        if (t < 3) return;
+        all++; if (Math.min(...g.members.map((a) => apart(a, player))) < 2.5) on++;
+      });
+      expect(on / all, `seed ${seed} half ${half}`).toBeLessThan(0.08);
+    }
+  });
+
   it('gets away from a fire by the water', () => {
     for (let seed = 1; seed <= 10; seed++) {
       const at = { x: 20, z: 0 };
