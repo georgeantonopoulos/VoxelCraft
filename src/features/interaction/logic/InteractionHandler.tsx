@@ -1,3 +1,6 @@
+import { isSet } from '@features/making/makings';
+import { setInPlace } from '@features/making/setting';
+import { blowWhistle } from '@features/making/whistle';
 import { terrainRuntime } from '@features/terrain/logic/TerrainRuntime';
 import { isEdge } from '@features/crafting/CraftingData';
 import React, { useEffect, useRef } from 'react';
@@ -364,6 +367,7 @@ export const InteractionHandler: React.FC<InteractionHandlerProps> = () => {
         }
 
         if (isEdge(selectedItem)) { cutFibre(); return; }
+        if (selectedItem === ItemType.WHISTLE) { blowWhistle(); return; }
 
         // 2. Tool Interaction (Standard or Custom Tool)
         if (capabilities && (capabilities.canChop || capabilities.canSmash || capabilities.canDig || capabilities.canSaw)) {
@@ -427,6 +431,8 @@ export const InteractionHandler: React.FC<InteractionHandlerProps> = () => {
           return;
         }
         // BUILD with pickaxe or digging tools
+        if (isSet(selectedItem)) { setInPlace(selectedItem, world, rapier, camera.position.clone(), look); return; }
+        if (selectedItem === ItemType.WHISTLE) { blowWhistle(); return; }
         if (pickaxeSelected || capabilities.canDig) {
           setInteractionAction('BUILD');
           return;

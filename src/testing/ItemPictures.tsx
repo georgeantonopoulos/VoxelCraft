@@ -4,6 +4,8 @@ import { useFrame } from '@react-three/fiber';
 import { ItemStage } from '@ui/grove/ItemStage';
 import { UniversalTool } from '@features/interaction/components/UniversalTool';
 import { ItemType, type CustomTool } from '@/types';
+import { ForageMesh } from '@features/making/MadeMeshes';
+import type { ForageKind } from '@features/making/makings';
 
 /**
  * ?debug=items&item=<name>: one item on nothing, posed for the hotbar.
@@ -13,7 +15,7 @@ const S = ItemType.SHARD, C = ItemType.BLADE;
 const tool = (attachments: CustomTool['attachments']): CustomTool => ({ id: 'tool_picture', baseType: ItemType.STICK, attachments });
 
 /** What it is, and how it lies in its place: turned in the picture, then towards the eye. */
-const PICTURES: Record<string, { item: ItemType | CustomTool; roll: number; yaw?: number; pitch?: number }> = {
+const PICTURES: Record<string, { item?: ItemType | CustomTool; find?: ForageKind; roll: number; yaw?: number; pitch?: number }> = {
   stick: { item: ItemType.STICK, roll: -0.8, yaw: 0.5 },
   stone: { item: ItemType.STONE, roll: 0.3, yaw: 0.6, pitch: 0.5 },
   shard: { item: ItemType.SHARD, roll: -0.65, yaw: 3.5, pitch: 0.2 },
@@ -31,6 +33,15 @@ const PICTURES: Record<string, { item: ItemType | CustomTool; roll: number; yaw?
   copperaxe: { item: tool({ side_left: C, tip_center: C }), roll: -0.7, yaw: Math.PI + 0.25 },
   copperpick: { item: tool({ side_left: C, side_right: C }), roll: -0.7, yaw: 0.25 },
   copperspear: { item: tool({ tip_center: C }), roll: -0.78, yaw: 0.3 },
+  pitch: { item: ItemType.PITCH, roll: -0.7 },
+  marker: { item: ItemType.MARKER, roll: -0.35, yaw: 0.4 },
+  chime: { item: ItemType.CHIME, roll: 0, yaw: 0.35, pitch: 0.1 },
+  whistle: { item: ItemType.WHISTLE, roll: -0.7, yaw: 0.5, pitch: 0.2 },
+  lantern: { item: ItemType.LANTERN, roll: 0, yaw: 0.6, pitch: 0.3 },
+  resin: { find: 'resin', roll: 0.5, pitch: 1.0 },
+  feather: { find: 'feather', roll: 0.75, pitch: 1.15 },
+  shell: { find: 'shell', roll: 0.6, pitch: 1.0 },
+  antler: { find: 'antler', roll: 0.5, pitch: 1.1 },
   staff: { item: tool({ side_right: ItemType.STICK }), roll: -0.75, yaw: 0.3 },
 };
 
@@ -61,7 +72,7 @@ export const ItemPictures: React.FC = () => {
       <style>{'html, body, #root { background: transparent !important; }'}</style>
       <ItemStage camera={{ position: [0, 0, 4], fov: 20 }} near={1} far={9} light={1.25} shadow={{ y: -50, size: 0.01 }}>
         <Framed>
-          <group rotation={[p.pitch ?? 0, 0, 0]}><group rotation={[0, 0, p.roll]}><group rotation={[0, p.yaw ?? 0, 0]}><UniversalTool item={p.item} /></group></group></group>
+          <group rotation={[p.pitch ?? 0, 0, 0]}><group rotation={[0, 0, p.roll]}><group rotation={[0, p.yaw ?? 0, 0]}>{p.find ? <ForageMesh kind={p.find} /> : <UniversalTool item={p.item!} />}</group></group></group>
         </Framed>
       </ItemStage>
     </div>

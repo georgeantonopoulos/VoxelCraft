@@ -13,7 +13,8 @@ import { TorchModel } from './TorchModel';
 export const PlacedTorch: React.FC<{
   position: THREE.Vector3;
   rotation: THREE.Quaternion;
-}> = ({ position, rotation }) => {
+  pitch?: boolean;
+}> = ({ position, rotation, pitch = false }) => {
   const groupRef = useRef<THREE.Group>(null);
   const lightRef = useRef<VirtualPointLight>(null);
 
@@ -36,7 +37,7 @@ export const PlacedTorch: React.FC<{
   return (
     <group ref={groupRef}>
       {/* Handle: local +Y points out of the wall/floor based on placement quaternion */}
-      <TorchModel length={0.44} flameScale={0.9} />
+      <TorchModel length={0.44} flameScale={0.9} pitch={pitch} />
 
       {/* Warm point light */}
       <PooledPointLight

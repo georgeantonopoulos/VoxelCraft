@@ -20,7 +20,17 @@ import blade from '@assets/items/blade.webp';
 import copperAxe from '@assets/items/copperaxe.webp';
 import copperPick from '@assets/items/copperpick.webp';
 import copperSpear from '@assets/items/copperspear.webp';
+import pitch from '@assets/items/pitch.webp';
+import marker from '@assets/items/marker.webp';
+import chime from '@assets/items/chime.webp';
+import whistle from '@assets/items/whistle.webp';
+import lantern from '@assets/items/lantern.webp';
+import resin from '@assets/items/resin.webp';
+import feather from '@assets/items/feather.webp';
+import shell from '@assets/items/shell.webp';
+import antler from '@assets/items/antler.webp';
 import { isHook } from '@features/rope/rope';
+import type { ForageKind, MadeItem } from '@features/making/makings';
 
 /**
  * What lies in a hotbar place: a photograph of the game's own item, taken by
@@ -43,7 +53,11 @@ const pictureOf = (tool: CustomTool): string => {
   return has(ItemType.FLORA) ? lamp : staff;
 };
 
+/** What is made of finds, and the finds themselves (they show in the sketchbook, not in the hotbar). */
+export const MADE_PICTURES: Record<MadeItem | ForageKind, string> = { pitch, marker, chime, whistle, lantern, resin, feather, shell, antler };
+
 const PLAIN: Partial<Record<string, string>> = {
+  ...MADE_PICTURES,
   [ItemType.STICK]: stick, [ItemType.STONE]: stone, [ItemType.SHARD]: shard, [ItemType.FLORA]: flora,
   [ItemType.TORCH]: torch, [ItemType.PICKAXE]: pickaxe, [ItemType.AXE]: axe, [ItemType.ROPE]: rope, [ItemType.BLADE]: blade,
 };

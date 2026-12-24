@@ -7,7 +7,9 @@ import { Vector2, AdditiveBlending, CanvasTexture } from 'three';
 import { useCraftingStore } from '@/state/CraftingStore';
 import { useInventoryStore } from '@/state/InventoryStore';
 import { STICK_SLOTS, slotTurn } from '../CraftingData';
-import { useMaterialsStore } from '@/state/MaterialsStore';
+import { StumpList } from '@features/making/StumpList';
+import { make } from '@features/making/atHand';
+import type { Making } from '@features/making/makings';
 import { isHook, ROPE } from '@features/rope/rope';
 import { netAttachmentDebit, resolveFinish } from '../craftingTransaction';
 import { ItemType, CustomTool } from '@/types';
@@ -38,7 +40,7 @@ const getSlotGlowTexture = (): CanvasTexture => {
  * ToolStatsPanel - Shows preview of tool capabilities before crafting is complete.
  * Helps players understand what they're building.
  */
-const ToolStatsPanel: React.FC<{ attachedItems: Record<string, ItemType> }> = ({ attachedItems }) => {
+const ToolStatsPanel: React.FC<{ attachedItems: Record<string, ItemType>; onMake: (m: Making) => void }> = ({ attachedItems, onMake }) => {
   // Create a mock tool to compute capabilities
   const previewTool: CustomTool = useMemo(() => ({
     id: 'preview',
@@ -102,35 +104,8 @@ const ToolStatsPanel: React.FC<{ attachedItems: Record<string, ItemType> }> = ({
           <p className="mt-3 text-[14px] text-lichen">Click a bound part to take it off.</p>
         </>
       )}
-      <RopeMaking hasRope={roped} />
+      <StumpList onMake={onMake} />
     </Paper>
-  );
-};
-
-
-/** Fibre cut from long grass and bark, and the rope it makes. */
-const RopeMaking: React.FC<{ hasRope: boolean }> = ({ hasRope }) => {
-  const fibre = useMaterialsStore((s) => s.fibre);
-  if (fibre === 0) return null;
-  const enough = fibre >= ROPE.fibre;
-  const twist = () => {
-    if (!useMaterialsStore.getState().spend('fibre', ROPE.fibre)) return;
-    useInventoryStore.getState().addItem(ItemType.ROPE, 1);
-    window.dispatchEvent(new CustomEvent('vc-audio-woodwork', { detail: { kind: 'rope', loudness: 1 } }));
-    // In hand at once: the foot of the stick glows for it.
-    if (!hasRope) useCraftingStore.getState().setDraggedItem(ItemType.ROPE);
-  };
-  return (
-    <div className="mt-3 border-t border-lichen/15 pt-3 text-[16px]">
-      <div className="flex items-baseline gap-3">
-        <span className="h-2 w-2 translate-y-[-1px] rounded-[0_70%]" style={{ background: '#7d5f2e' }} />
-        <span className="text-parchment/90">Fibre</span>
-        <span className="grove-num ml-auto text-lichen/75">{enough ? fibre : `${fibre} of ${ROPE.fibre}`}</span>
-      </div>
-      {enough
-        ? <Sign className="work-note-sign" onClick={twist}>Twist a rope</Sign>
-        : <p className="mt-1 text-[14px] text-lichen">Cut long grass or bark with a flint for more.</p>}
-    </div>
   );
 };
 
@@ -263,6 +238,16 @@ export const CraftingInterface: React.FC = () => {
     detach(slotId);
   };
 
+  /** Something of what lies in the pouch. A rope is tied to the stick at once; anything else goes into the hand, and the stump is left. */
+  const handleMake = (m: Making) => {
+    if (m.gives === ItemType.ROPE) {
+      if (make(m) && attachedItems.tail !== ItemType.ROPE) useCraftingStore.getState().setDraggedItem(ItemType.ROPE);
+      return;
+    }
+    cancelCrafting(); // what was tied on goes back into the pack
+    make(m);
+  };
+
   const handleFinish = () => {
     const base = baseItem || ItemType.STICK;
     const outcome = resolveFinish(editingToolId, baseItem, attachedItems, useInventoryStore.getState().getItemCount(base));
@@ -355,7 +340,7 @@ export const CraftingInterface: React.FC = () => {
         </ItemStage>
       </div>
 
-      <ToolStatsPanel attachedItems={attachedItems} />
+      <ToolStatsPanel attachedItems={attachedItems} onMake={handleMake} />
 
       {/* Action Buttons (above the hotbar, which stays usable for dragging) */}
       <div className="work-actions work-actions-beside">

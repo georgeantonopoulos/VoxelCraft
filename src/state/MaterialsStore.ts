@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { FORAGE_KINDS, type ForageKind } from '@features/making/makings';
 
 /**
  * The builder's pouch: small things that are never held in the hand, only
@@ -7,7 +8,7 @@ import { create } from 'zustand';
  * pair of hinges (smithing.ts), which a door hangs on. Saved per world seed (`vc-materials-v1-<seed>`), bound by
  * LogsLayer alongside the logs.
  */
-export interface Materials {
+export interface Materials extends Record<ForageKind, number> {
   copper: number;
   hinges: number;
   /** Handfuls of long grass and bark, to twist rope from. */
@@ -25,7 +26,11 @@ interface MaterialsState extends Materials {
   load: (saved: Partial<Materials> | null) => void;
 }
 
-const EMPTY: Materials = { copper: 0, hinges: 0, fibre: 0, mined: 0 };
+/** Every name in the pouch: what is saved, and what a new world begins without. */
+export const MATERIAL_IDS: readonly MaterialId[] = ['copper', 'hinges', 'fibre', 'mined', ...FORAGE_KINDS];
+const EMPTY = Object.fromEntries(MATERIAL_IDS.map((k) => [k, 0])) as unknown as Materials;
+/** What of the store belongs in a save. */
+export const savedMaterials = (s: Materials): Materials => Object.fromEntries(MATERIAL_IDS.map((k) => [k, s[k]])) as unknown as Materials;
 
 export const MATERIALS_PREFIX = 'vc-materials-v1-';
 
@@ -38,9 +43,7 @@ export const useMaterialsStore = create<MaterialsState>((set, get) => ({
     return true;
   },
   load: (saved) => set({
-    copper: Math.max(0, Math.floor(saved?.copper ?? 0)),
-    hinges: Math.max(0, Math.floor(saved?.hinges ?? 0)),
-    fibre: Math.max(0, Math.floor(saved?.fibre ?? 0)),
+    ...(Object.fromEntries(MATERIAL_IDS.map((k) => [k, Math.max(0, Math.floor(saved?.[k] ?? 0))])) as unknown as Materials),
     mined: Math.max(0, Math.floor(saved?.mined ?? (saved?.copper || saved?.hinges ? 1 : 0))),
   }),
 }));

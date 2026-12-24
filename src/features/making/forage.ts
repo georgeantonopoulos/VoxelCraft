@@ -1,0 +1,120 @@
+import { WATER_LEVEL } from '@/constants';
+import { SavedList } from '@/state/savedList';
+import { hash01 } from '@core/math/noise';
+import { TreeType } from '@features/terrain/logic/VegetationConfig';
+import type { ForageKind } from './makings';
+
+/**
+ * Where finds lie, and why: feathers under the boughs birds sit on, mussel
+ * shells at the water's edge, shed antlers under the trees where deer rest.
+ * (Resin is not here: a pine gives it where it is cut, `wounds.ts`.)
+ * Pure rules, one chunk at a time: the same seed always lays them in the same
+ * places. A place that was emptied gets something new after a while, somewhere
+ * else nearby.
+ */
+export interface ForagePlace { key: string; kind: ForageKind; x: number; z: number; turn: number; /** Fell on its back. */ over: boolean }
+
+export interface ForageLand {
+  /** x, y, z, kind, size of every tree of the chunk, x and z from its corner. */
+  trees: Float32Array | undefined;
+  height: (x: number, z: number) => number;
+  /** 0..1: how well birds and deer like it there. */
+  birds: (x: number, z: number) => number;
+  deer: (x: number, z: number) => number;
+}
+
+const CHUNK = 32;
+export const FORAGE_TUNING = {
+  /** Emptied, a place stays bare this long (ms of real time). */
+  bare: 15 * 60 * 1000,
+  feathers: 2, featherChance: 0.6,
+  shells: 3, shellChance: 0.85,
+  /** Metres above the water where it leaves shells, and how near the water has to be. */
+  shore: [0.05, 0.75] as [number, number], reach: 4,
+  /** One antler in a block of this many chunks a side. */
+  antlerBlock: 3,
+};
+
+/** The tree of a chunk that comes first for this place and turn; felling another does not change it. */
+const pickTree = (trees: Float32Array, cx: number, cz: number, salt: number, fits: (type: number, size: number) => boolean): { x: number; z: number; size: number } | null => {
+  let best: { x: number; z: number; size: number } | null = null, most = -1;
+  for (let o = 0; o + 4 < trees.length; o += 5) {
+    if (!fits(trees[o + 3], trees[o + 4])) continue;
+    const x = cx * CHUNK + trees[o], z = cz * CHUNK + trees[o + 2], like = hash01(x, salt, z, 9301);
+    if (like > most) { most = like; best = { x, z, size: trees[o + 4] }; }
+  }
+  return best;
+};
+
+/** What lies in this chunk; `times`: how often a place has been emptied. */
+export const placesIn = (cx: number, cz: number, land: ForageLand, times: (key: string) => number): ForagePlace[] => {
+  const T = FORAGE_TUNING, out: ForagePlace[] = [];
+  const lay = (kind: ForageKind, key: string, x: number, z: number, n: number): void => {
+    out.push({ key, kind, x, z, turn: hash01(x, n, z, 9310) * Math.PI * 2, over: hash01(x, n, z, 9311) < 0.45 });
+  };
+
+  if (land.trees) {
+    for (let i = 0; i < T.feathers; i++) {
+      const key = `feather:${cx},${cz}:${i}`, n = times(key), salt = n * 8 + i;
+      const tree = pickTree(land.trees, cx, cz, salt, (type, size) => type !== TreeType.CACTUS && size >= 0.7);
+      if (!tree || hash01(cx, salt, cz, 9302) > T.featherChance * land.birds(tree.x, tree.z)) continue;
+      const a = hash01(tree.x, salt, tree.z, 9303) * Math.PI * 2, r = 1 + hash01(tree.x, salt, tree.z, 9304) * 1.5;
+      const x = tree.x + Math.cos(a) * r, z = tree.z + Math.sin(a) * r;
+      if (land.height(x, z) > WATER_LEVEL + 0.1) lay('feather', key, x, z, n);
+    }
+    const B = T.antlerBlock, bx = Math.floor(cx / B), bz = Math.floor(cz / B), key = `antler:${bx},${bz}`, n = times(key);
+    const here = Math.floor(hash01(bx, n, bz, 9305) * B * B);
+    if (cx - bx * B === here % B && cz - bz * B === Math.floor(here / B)) {
+      const tree = pickTree(land.trees, cx, cz, n * 8 + 5, (type, size) => type !== TreeType.CACTUS && type !== TreeType.PALM && size >= 0.8);
+      if (tree && land.deer(tree.x, tree.z) >= 0.3) {
+        const a = hash01(tree.x, n, tree.z, 9306) * Math.PI * 2, x = tree.x + Math.cos(a) * 1.7, z = tree.z + Math.sin(a) * 1.7;
+        if (land.height(x, z) > WATER_LEVEL + 0.1) lay('antler', key, x, z, n);
+      }
+    }
+  }
+
+  // The water leaves its shells together.
+  const group = `shell:${cx},${cz}`, n = 0;
+  if (hash01(cx, n, cz, 9307) < T.shellChance) {
+    const onShore = (x: number, z: number): boolean => {
+      const h = land.height(x, z) - WATER_LEVEL;
+      return h >= T.shore[0] && h <= T.shore[1];
+    };
+    const wet = (x: number, z: number): boolean => {
+      for (let k = 0; k < 8; k++) { const a = (k / 8) * Math.PI * 2; if (land.height(x + Math.cos(a) * T.reach, z + Math.sin(a) * T.reach) < WATER_LEVEL - 0.15) return true; }
+      return false;
+    };
+    for (let k = 0; k < 28; k++) {
+      const x = (cx + hash01(cx * 31 + k, n, cz, 9308)) * CHUNK, z = (cz + hash01(cx, n, cz * 31 + k, 9309)) * CHUNK;
+      if (!onShore(x, z) || !wet(x, z)) continue;
+      for (let i = 0; i < T.shells; i++) {
+        const key = `${group}:${i}`, m = times(key), a = hash01(x, m * 8 + i, z, 9312) * Math.PI * 2, r = i + m === 0 ? 0 : 0.35 + hash01(x, m * 8 + i, z, 9313) * 0.8;
+        const sx = x + Math.cos(a) * r, sz = z + Math.sin(a) * r;
+        if (i + m === 0 || onShore(sx, sz)) lay('shell', key, sx, sz, m);
+      }
+      break;
+    }
+  }
+  return out;
+};
+
+interface Emptied { key: string; n: number; at: number }
+export const forageKey = (seed: number, worldType: string): string => `vc-forage-v1-${seed}:${worldType}`;
+
+/** Places the player has emptied, per world. */
+class Taken {
+  readonly kept = new SavedList<Emptied>(forageKey, (s) => (typeof s.key === 'string' && Number.isFinite(s.n) && Number.isFinite(s.at) ? { key: s.key, n: s.n!, at: s.at! } : null), 600);
+  private by = new Map<string, Emptied>();
+  private seen = -1;
+  private get(key: string): Emptied | undefined {
+    if (this.seen !== this.kept.version) { this.by = new Map(this.kept.all.map((e) => [e.key, e])); this.seen = this.kept.version; }
+    return this.by.get(key);
+  }
+  times(key: string): number { return this.get(key)?.n ?? 0; }
+  bare(key: string, now: number): boolean { const e = this.get(key); return !!e && now - e.at < FORAGE_TUNING.bare; }
+  take(key: string, now: number): void {
+    const n = this.times(key) + 1;
+    this.kept.set([...this.kept.all.filter((e) => e.key !== key), { key, n, at: now }].slice(-this.kept.most));
+  }
+}
+export const taken = new Taken();

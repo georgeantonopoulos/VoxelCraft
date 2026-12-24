@@ -1,3 +1,4 @@
+import { ForageMesh } from '@features/making/MadeMeshes';
 import React, { useEffect, useRef, useState, useMemo, startTransition, useLayoutEffect, useCallback } from 'react';
 import * as THREE from 'three';
 import { useThree, useFrame } from '@react-three/fiber';
@@ -1708,11 +1709,11 @@ export const VoxelTerrain: React.FC<VoxelTerrainProps> = React.memo(({
           key={fx.id}
           id={fx.id}
           from={fx.from}
-          item={fx.tool ?? fx.item ?? (fx.find ? ItemType.SHARD : ItemType.STONE)}
+          item={fx.tool ?? fx.item ?? (fx.find || fx.forage ? ItemType.SHARD : ItemType.STONE)}
           onDone={() => {
             setFloraPickups((prev) => prev.filter((p) => p.id !== fx.id));
           }}
-        >{fx.find && <FindMesh kind={fx.find} />}</ItemPickupFlight>
+        >{fx.find ? <FindMesh kind={fx.find} /> : fx.forage && <ForageMesh kind={fx.forage} />}</ItemPickupFlight>
       ))}
     </group>
   );

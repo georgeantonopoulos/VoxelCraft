@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { ItemType, CustomTool } from '@/types';
+import { MADE_ITEMS, madeKey } from '@features/making/makings';
 import { COUNT_KEYS, ITEM_REGISTRY, type CountKey } from '@features/interaction/logic/ItemRegistry';
 
 export type InventoryItemId = ItemType | string | null;
@@ -17,7 +18,7 @@ export type AnyNonNullInventoryItemId = Exclude<InventoryItemId, null>;
 // 6: sticks (if stickCount > 0)
 // 7: stones (if stoneCount > 0)
 // 8: shards (if shardCount > 0)
-// 9+: Custom Tools, then rope and copper blades, if there are any
+// 9+: Custom Tools, then rope, copper blades and what is made of finds, if there are any
 const FIXED_SLOT_COUNT = 8;
 const PICKAXE_SLOT_INDEX = 1;
 const AXE_SLOT_INDEX = 2;
@@ -57,7 +58,8 @@ const computeSlots = (state: Counts & {
 
   // Keep every documented hotkey stable even while its item is unavailable.
   // Custom tools always start at slot 9, so gathering cannot silently move them; rope and blades come after them.
-  return [...slots, ...state.customToolIds, ...(state.ropeCount > 0 ? [ItemType.ROPE] : []), ...(state.bladeCount > 0 ? [ItemType.BLADE] : [])];
+  return [...slots, ...state.customToolIds, ...(state.ropeCount > 0 ? [ItemType.ROPE] : []), ...(state.bladeCount > 0 ? [ItemType.BLADE] : []),
+    ...MADE_ITEMS.filter((i) => state[madeKey(i)] > 0)];
 };
 
 const isSlotSelectable = (index: number, item: InventoryItemId | undefined): boolean => {

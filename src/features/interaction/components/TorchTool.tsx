@@ -20,9 +20,10 @@ export interface TorchToolProps {
    * light count, so hiding it recompiled all materials on each equip.
    */
   active: boolean;
+  pitch?: boolean;
 }
 
-export const TorchTool: React.FC<TorchToolProps> = ({ active }) => {
+export const TorchTool: React.FC<TorchToolProps> = ({ active, pitch = false }) => {
 
   const torchRef = useRef<THREE.Group>(null);
   const flameLightRef = useRef<THREE.SpotLight>(null);
@@ -200,7 +201,7 @@ export const TorchTool: React.FC<TorchToolProps> = ({ active }) => {
       {/* Always rendered (parked below the view when not held) so the load-time
           shader warm-up compiles it: hiding it made the first light-up stall. */}
       <group position={[0, -0.4, 0]}>
-        <TorchModel length={0.78} />
+        <TorchModel length={0.78} pitch={pitch} />
       </group>
 
       {/* Spotlight for forward cave visibility (outside the visibility toggle; see TorchToolProps) */}

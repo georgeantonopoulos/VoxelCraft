@@ -521,6 +521,125 @@ export const FIND_SHADER = {
   `
 };
 
+/** Finds of the living world (features/making/forageShapes.ts); uv says where on the thing a point is. */
+export const FORAGE_SHADER = {
+  vertex: /* glsl */ `
+    ${SURFACE_VARYINGS}
+    varying vec2 vPart;
+    void main() {
+        vSeed = 0.0;
+        vPart = uv;
+        vOwn = position;
+        vCut = normal;
+        vAt = (modelMatrix * vec4(position, 1.0)).xyz;
+        vFacing = normalize(mat3(modelMatrix) * normal);
+        csm_Position = position;
+        csm_Normal = normal;
+    }
+  `,
+  fragment: /* glsl */ `
+    ${SURFACE_FRAGMENT}
+    uniform float uKind;
+    uniform vec3 uSunDir;
+    varying vec2 vPart;
+    float grain(vec3 p) { return texture(uNoiseTexture, p).r; }
+    void main() {
+        vec3 geo = normalize(vFacing);
+        vec3 eye = normalize(cameraPosition - vAt);
+        if (dot(geo, eye) < 0.0) geo = -geo;
+        float broad = grain(vOwn * 7.0), mid = grain(vOwn * 26.0 + 0.3), fine = grain(vOwn * 95.0 + 0.7);
+        vec3 col = vec3(0.2), glow = vec3(0.0), lean = vec3(0.0);
+        float rough = 0.6, shut = 0.0;
+        if (uKind < 0.5) {
+            // Resin: clear where it is thin, dusty where it has begun to set.
+            float thick = clamp(dot(geo, eye), 0.0, 1.0);
+            float cloud = grain((vOwn - geo * 0.006) * 24.0);
+            float deep = clamp(thick * 0.8 + (cloud - 0.5) * 0.9, 0.0, 1.0);
+            col = mix(vec3(0.42, 0.175, 0.020), vec3(0.150, 0.036, 0.003), deep);
+            float set = smoothstep(0.56, 0.70, broad * 0.5 + mid * 0.5);
+            col = mix(col, vec3(0.40, 0.265, 0.115), set * 0.75);
+            glow = vec3(0.16, 0.052, 0.004) * (1.0 - deep) * (1.0 - set) * smoothstep(-0.05, 0.3, uSunDir.y);
+            rough = mix(0.14, 0.62, set);
+        } else if (uKind < 1.5) {
+            // A wing feather: x from the quill to the tip, y across, 0 at the shaft. Beyond 2 is the shaft itself.
+            float t = vPart.x, side = vPart.y;
+            if (side > 1.5) {
+                col = mix(vec3(0.42, 0.36, 0.27), vec3(0.13, 0.095, 0.065), smoothstep(0.25, 0.9, t));
+                rough = 0.42;
+            } else {
+                float out1 = abs(side);
+                // Barbs run outwards and to the tip.
+                float barb = t * 150.0 - out1 * 13.0;
+                float strand = abs(fract(barb) - 0.5) * 2.0;
+                float hold = 1.0 - smoothstep(0.35, 0.9, fwidth(barb));
+                // Here and there they have let go of each other.
+                float parted = grain(vec3((t * 20.0 - out1 * 1.8) * 0.5, side > 0.0 ? 0.2 : 0.7, 0.4));
+                float gap = smoothstep(0.665, 0.70, parted) * smoothstep(0.35, 0.8, out1);
+                float rim = 0.96 - 0.10 * grain(vec3(barb * 0.11, 0.5, side > 0.0 ? 0.1 : 0.6));
+                if (gap > 0.5 || out1 > rim) discard;
+                float down = 1.0 - smoothstep(0.02, 0.16, t);
+                float bars = smoothstep(0.42, 0.58, 0.5 + 0.5 * sin((t * 5.6 - out1 * 0.35 + (broad - 0.5) * 0.25) * 6.28318));
+                col = mix(vec3(0.074, 0.050, 0.034), vec3(0.250, 0.185, 0.125), bars * (side > 0.0 ? 0.75 : 1.0));
+                col = mix(col, vec3(0.46, 0.42, 0.35), max(down, smoothstep(0.90, 0.95, t) * 0.85));
+                col *= mix(1.0, mix(0.72, 1.12, strand), hold) * mix(0.85, 1.15, fine);
+                rough = 0.72;
+                // The sun comes through the vane a little.
+                glow = col * 0.10 * smoothstep(-0.05, 0.3, uSunDir.y);
+            }
+        } else if (uKind < 2.5) {
+            // A mussel: x from the beak to the rim, y 0 outside, 1 inside.
+            float t = vPart.x;
+            if (vPart.y < 0.5) {
+                float rings = t * 15.0 + (broad - 0.5) * 1.6, ring = abs(fract(rings) - 0.5) * 2.0;
+                float hold = 1.0 - smoothstep(0.4, 1.0, fwidth(rings));
+                col = mix(vec3(0.020, 0.024, 0.036), vec3(0.085, 0.078, 0.068), smoothstep(0.35, 0.65, broad));
+                col = mix(col, vec3(0.115, 0.075, 0.034), smoothstep(0.62, 1.0, t) * 0.55);
+                col *= mix(1.0, mix(0.6, 1.25, ring), hold);
+                // Worn to the white at the beak.
+                col = mix(col, vec3(0.36, 0.37, 0.39), (1.0 - smoothstep(0.03, 0.18, t + (mid - 0.5) * 0.12)) * 0.85);
+                rough = mix(0.28, 0.5, fine);
+            } else {
+                // Mother of pearl: its colours change with the way one looks.
+                float turn = dot(geo, eye) * 2.4 + t * 1.7 + broad * 1.3;
+                vec3 play = 0.5 + 0.5 * cos(6.28318 * (turn + vec3(0.0, 0.33, 0.67)));
+                col = mix(vec3(0.40, 0.43, 0.46), vec3(0.50, 0.49, 0.47), broad);
+                col = mix(col, col * (0.62 + 0.76 * play), 0.42);
+                col = mix(col, vec3(0.085, 0.080, 0.125), smoothstep(0.80, 0.97, t + (mid - 0.5) * 0.08) * 0.85);
+                rough = 0.24;
+            }
+        } else {
+            // Antler: x from the burr to a tip, y round it. Furrowed and brown below, rubbed pale at the points.
+            float t = vPart.x;
+            float furrow = grain(vec3(vPart.y * 3.0, vOwn.x * 5.0, vOwn.z * 5.0) + vec3(0.0, vOwn.y * 5.0, 0.0));
+            float cut = smoothstep(0.36, 0.60, furrow);
+            col = mix(vec3(0.070, 0.042, 0.022), vec3(0.235, 0.160, 0.092), cut);
+            float pale = smoothstep(0.62, 0.97, t + (mid - 0.5) * 0.18);
+            col = mix(col, vec3(0.50, 0.41, 0.28), pale);
+            col *= mix(0.82, 1.15, fine);
+            shut = (1.0 - cut) * 0.45 * (1.0 - pale);
+            lean = (vec3(grain(vOwn * 48.0 + 0.1), grain(vOwn * 48.0 + 0.4), grain(vOwn * 48.0 + 0.8)) - 0.5) * 0.7 * (1.0 - pale * 0.8);
+            rough = mix(0.72, 0.36, pale);
+            if (uKind > 3.5) {
+                // Carved: scraped smooth, a blow hole and two lines round it.
+                float along = vPart.x;
+                col = mix(vec3(0.33, 0.245, 0.150), vec3(0.50, 0.41, 0.28), smoothstep(0.3, 0.7, mid * 0.5 + broad * 0.5));
+                float line = 1.0 - smoothstep(0.006, 0.011, min(abs(along - 0.30), abs(along - 0.345)));
+                float hole = 1.0 - smoothstep(0.75, 1.0, length(vec2((along - 0.68) / 0.055, (abs(vPart.y - 0.25)) / 0.10)));
+                col = mix(col, vec3(0.045, 0.028, 0.016), max(line * 0.8, hole));
+                shut = max(line * 0.4, hole);
+                lean *= 0.35;
+                rough = 0.42;
+            }
+        }
+        csm_DiffuseColor = vec4(col * mix(1.0, 0.72, uRain * 0.7), 1.0);
+        csm_Emissive = glow;
+        csm_AO = clamp(shut, 0.0, 1.0);
+        csm_Roughness = clamp(rough * mix(1.0, 0.65, uRain), 0.08, 1.0);
+        csm_FragNormal = normalize((viewMatrix * vec4(normalize(geo + lean), 0.0)).xyz);
+    }
+  `
+};
+
 /** Twisted cord: three strands about each other, on a tube whose uv.x runs along it. */
 export const CORD_SHADER = {
   vertex: /* glsl */ `

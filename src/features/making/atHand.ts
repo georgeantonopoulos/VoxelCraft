@@ -1,0 +1,61 @@
+import { ItemType } from '@/types';
+import { useInventoryStore } from '@/state/InventoryStore';
+import { useMaterialsStore } from '@/state/MaterialsStore';
+import { useSettingsStore } from '@state/SettingsStore';
+import { tellInTurn } from '@features/grove/FieldNotes';
+import { FORAGE, MADE, MAKINGS, isMade, missing, type AtHand, type ForageKind, type Making } from './makings';
+
+/** Pouch and pack as they are now. */
+export const atHand = (): AtHand => {
+  const pouch = useMaterialsStore.getState(), pack = useInventoryStore.getState();
+  return { pouch: (id) => pouch[id], pack: (item) => pack.getItemCount(item), edge: pack.shardCount + pack.bladeCount > 0 };
+};
+
+const touch = (): boolean => useSettingsStore.getState().inputMode === 'touch';
+/** `{use}` in a line is the player's own button for it. */
+export const inWords = (text: string): string => {
+  const said = text.replace('{use}', touch() ? 'Use' : 'right click');
+  return said[0].toUpperCase() + said.slice(1);
+};
+
+const TOLD = 'vc-made-told-v1';
+/** Said once per browser. */
+export const tellOnce = (id: string, text: string): void => {
+  try {
+    const told = (window.localStorage.getItem(TOLD) ?? '').split(' ');
+    if (told.includes(id)) return;
+    window.localStorage.setItem(TOLD, [...told, id].join(' ').trim());
+  } catch { /* storage blocked: said again next time */ }
+  tellInTurn(inWords(text));
+};
+
+const nameOf = (m: Making): string => (isMade(m.gives) ? MADE[m.gives].name.toLowerCase() : m.gives);
+
+/** A find goes into the pouch: what it is, and what it makes possible. */
+export const gain = (kind: ForageKind, n = 1): void => {
+  const now = atHand(), could = MAKINGS.map((m) => missing(m, now).length === 0);
+  useMaterialsStore.getState().add(kind, n);
+  tellOnce(kind, FORAGE[kind].first);
+  const then = atHand();
+  MAKINGS.forEach((m, i) => {
+    if (could[i] || !(kind in m.of) || Object.entries(m.of).some(([id, k]) => then.pouch(id as ForageKind) < (k ?? 0))) return;
+    const lacks = missing(m, then).filter((w) => w !== `a ${ItemType.STICK}`);
+    tellOnce(`can-${m.gives}`, `Enough for a ${nameOf(m)}${lacks.length ? `, with ${lacks.join(' and ')}` : ''}. Take a stick in hand and ${touch() ? 'tap Craft' : 'press C'}`);
+  });
+};
+
+/** It is made: everything spent, and the thing in the hand. */
+export const make = (m: Making): boolean => {
+  if (missing(m, atHand()).length) return false;
+  const pouch = useMaterialsStore.getState();
+  for (const [id, n] of Object.entries(m.of)) pouch.spend(id as ForageKind, n ?? 0);
+  const pack = useInventoryStore.getState();
+  if (m.from) pack.removeItem(m.from.item, m.from.n);
+  pack.addItem(m.gives, 1);
+  const after = useInventoryStore.getState(), slot = after.inventorySlots.findIndex((s) => s === m.gives);
+  if (slot !== -1) after.setSelectedSlotIndex(slot);
+  if (m.carved) window.dispatchEvent(new CustomEvent('vc-audio-play', { detail: { soundId: 'wood_hit', options: { pitch: 1.7, volume: 0.4 } } }));
+  else window.dispatchEvent(new CustomEvent('vc-audio-woodwork', { detail: { kind: 'rope', loudness: 1 } }));
+  if (m.next) tellInTurn(inWords(m.next));
+  return true;
+};

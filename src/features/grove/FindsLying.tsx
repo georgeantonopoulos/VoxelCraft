@@ -33,8 +33,8 @@ export const findAhead = (eye: THREE.Vector3, dir: THREE.Vector3, reach: number)
 
 /** How far above and below its stone's foot the ground is looked for: earth can be heaped there, or dug away. */
 const ABOVE = 9, BELOW = 14;
-type GroundAt = (x: number, z: number) => number | null;
-const lyingAt = (x: number, z: number, turn: number, groundAt: GroundAt): Lying | null => {
+export type GroundAt = (x: number, z: number) => number | null;
+export const lyingAt = (x: number, z: number, turn: number, groundAt: GroundAt): Lying | null => {
   const e = 0.18, y = groundAt(x, z), [a, b, c, d] = [[e, 0], [-e, 0], [0, e], [0, -e]].map(([i, j]) => groundAt(x + i, z + j));
   if (y === null || a === null || b === null || c === null || d === null) return null;
   return {

@@ -1,3 +1,4 @@
+import { MADE, MADE_ITEMS, type MadeItem } from '@features/making/makings';
 import type { Collider, RigidBody } from '@dimforge/rapier3d-compat';
 
 /**
@@ -14,7 +15,8 @@ export const AGAINST_WATER = {
   stone: 2.5, shard: 2.5, blade: 8.9,
   /** Stone heads on wooden handles: they would go down, but a tool lost for good is no fun. */
   axe: 0.55, pickaxe: 0.55,
-} as const satisfies Record<string, number>;
+  ...(Object.fromEntries(MADE_ITEMS.map((i) => [i, MADE[i].water])) as Record<MadeItem, number>),
+} satisfies Record<string, number>;
 
 /** Collider density of stone where wood has rapier's own 1. */
 export const STONE_WEIGHT = AGAINST_WATER.stone / AGAINST_WATER.log;

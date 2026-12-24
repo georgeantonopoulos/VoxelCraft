@@ -1,3 +1,4 @@
+import { MADE, isMade } from '@features/making/makings';
 import React, { useRef, useEffect, useMemo, Suspense } from 'react';
 import { useFrame } from '@react-three/fiber';
 import { physicsItemBodies } from '@/state/physicsItemBodies';
@@ -114,7 +115,7 @@ export const PhysicsItem: React.FC<PhysicsItemProps> = ({ item }) => {
     if (t.y < MESH_Y_OFFSET - 20) {
       if (item.customToolData) useInventoryStore.getState().addCustomTool(item.customToolData);
       else if (item.type === ItemType.PICKAXE) useInventoryStore.getState().setHasPickaxe(true);
-      else if (item.type === ItemType.BLADE) useInventoryStore.getState().addItem(ItemType.BLADE, 1);
+      else if (item.type === ItemType.BLADE || isMade(item.type)) useInventoryStore.getState().addItem(item.type, 1);
       removeItem(item.id);
       return;
     }
@@ -324,6 +325,7 @@ export const PhysicsItem: React.FC<PhysicsItemProps> = ({ item }) => {
           {item.type === ItemType.SHARD && <CuboidCollider args={[0.045, 0.11, 0.02]} density={STONE_WEIGHT} />}
           {item.type === ItemType.BLADE && <CuboidCollider args={[0.045, 0.1, 0.008]} density={STONE_WEIGHT * 3} />}
           {item.type === ItemType.FLORA && <CuboidCollider args={[0.2, 0.2, 0.2]} />}
+          {isMade(item.type) && <CuboidCollider args={[...MADE[item.type].body]} />}
 
           <UniversalTool item={item.customToolData || item.type} />
         </>
