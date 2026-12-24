@@ -60,7 +60,7 @@ export interface LeafSource {
   strength: number;
 }
 
-export type FootstepSurface = 'grass' | 'dirt' | 'sand' | 'stone' | 'snow' | 'water';
+export type FootstepSurface = 'grass' | 'dirt' | 'sand' | 'stone' | 'snow' | 'leaves' | 'water';
 /** Woodworking sounds: a saw stroke, a trunk sawn through, an axe biting a log, a log splitting open. */
 export type WoodworkSound = 'saw' | 'sawDone' | 'split' | 'splitDone' | 'fell' | 'crash' | 'leaves' | 'copper' | 'rope';
 
@@ -82,6 +82,7 @@ const STEP_VOICES: Record<FootstepSurface, StepVoice> = {
   sand: { filter: 'lowpass', freq: 1700, q: 0.5, dur: 0.17, level: 0.045, thump: 0, grains: 0 },
   stone: { filter: 'bandpass', freq: 1900, q: 1.6, dur: 0.05, level: 0.045, thump: 130, grains: 0 },
   snow: { filter: 'bandpass', freq: 1400, q: 0.6, dur: 0.2, level: 0.05, thump: 0, grains: 3 },
+  leaves: { filter: 'bandpass', freq: 3600, q: 0.5, dur: 0.16, level: 0.045, thump: 85, grains: 6 },
   water: { filter: 'lowpass', freq: 850, q: 0.7, dur: 0.28, level: 0.07, thump: 0, grains: 1 },
 };
 
