@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { underLoad } from '@features/interaction/logic/heldLoad';
 
 /**
  * How the player's body moves: pure rules, no engine. It is stepped once per
@@ -16,6 +17,8 @@ export interface Wish {
   jump: boolean;
   /** Swimming or flying: the vertical speed wanted, instead of gravity. */
   lift?: number;
+  /** Share of all the arms can take that is in them (0..1). */
+  heft?: number;
 }
 
 export const GRAVITY = 20;
@@ -60,7 +63,8 @@ export class Walker {
     const v = this.velocity, free = wish.lift !== undefined;
     const tx = wish.x * wish.speed, tz = wish.z * wish.speed, idle = tx * tx + tz * tz < 1e-4;
     const ease = free ? EASE.float : this.grounded ? (idle ? EASE.stop : EASE.start) : idle ? EASE.glide : EASE.air;
-    const k = 1 - Math.exp(-dt / ease);
+    const heft = wish.heft ?? 0;
+    const k = 1 - Math.exp(-dt / (this.grounded ? ease * underLoad.inertia(heft) : ease));
     v.x += (tx - v.x) * k;
     v.z += (tz - v.z) * k;
     if (this.grounded && idle && v.x * v.x + v.z * v.z < 0.0025) v.x = v.z = 0;
@@ -73,7 +77,7 @@ export class Walker {
       this.sinceJump = 1;
     } else {
       if (this.sinceJump < EARLY && this.sinceGround < COYOTE) {
-        v.y = this.jumpSpeed;
+        v.y = this.jumpSpeed * underLoad.jump(heft);
         this.sinceJump = this.sinceGround = 1;
         this.grounded = false;
       }
@@ -112,13 +116,14 @@ export class Eye {
   /** The body moved by `dy` without the eye having had time to follow. */
   shift(dy: number): void { this.lag = THREE.MathUtils.clamp(this.lag - dy, -0.6, 0.6); }
 
-  land(speed: number): void { if (speed > 3) this.dipSpeed -= Math.min(2.2, speed * 0.13); }
+  /** `heft`: the load in the arms (0..1); the knees give more under it. */
+  land(speed: number, heft = 0): void { if (speed > 3) this.dipSpeed -= Math.min(2.2, speed * 0.13) * (1 + 0.5 * heft); }
 
   /** Bending a little for something low (0..1). */
   stoop(depth: number): void { this.dipSpeed -= depth * 1.5; }
 
   /** `phase` counts strides: the eye is lowest as each foot comes down (whole numbers). */
-  step(dt: number, speed: number, grounded: boolean, phase: number, sideX: number, sideZ: number): THREE.Vector3 {
+  step(dt: number, speed: number, grounded: boolean, phase: number, sideX: number, sideZ: number, heft = 0): THREE.Vector3 {
     this.lag *= Math.exp(-dt / 0.065);
     // A stiff, well damped spring, solved in small parts.
     for (let left = dt; left > 0; left -= 0.008) {
@@ -126,7 +131,7 @@ export class Eye {
       this.dipSpeed += (-190 * this.dip - 24 * this.dipSpeed) * h;
       this.dip += this.dipSpeed * h;
     }
-    this.walk += ((grounded ? Math.min(1, speed / 5) : 0) - this.walk) * (1 - Math.exp(-dt / 0.14));
+    this.walk += ((grounded ? Math.min(1, speed / 5) * underLoad.tread(heft) : 0) - this.walk) * (1 - Math.exp(-dt / 0.14));
     this.stride = phase;
     const up = -0.017 * Math.cos(this.stride * Math.PI * 2) * this.walk;
     const side = 0.011 * Math.sin(this.stride * Math.PI) * this.walk;

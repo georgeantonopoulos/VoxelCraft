@@ -10,6 +10,7 @@ import { strideMultiplier } from '@features/grove/questLine';
 import { climbOut } from './climbOut';
 import { Eye, Walker, type Mover } from './walker';
 import { hand } from '@features/interaction/logic/pickup';
+import { underLoad } from '@features/interaction/logic/heldLoad';
 import { terrainRuntime } from '@features/terrain/logic/TerrainRuntime';
 import { addWaterRipple } from '@core/graphics/waterRipples';
 import { emitImpact } from '@features/interaction/components/ImpactFX';
@@ -414,7 +415,8 @@ export const Player = ({ position = [16, 32, 16], yaw = null }: { position?: [nu
     const strideMul = strideMultiplier(useGroveStore.getState().progression.essence);
     // Carrying slows the walk, more for a heavier load (a full load: 0.65).
     const logStore = useLogStore.getState();
-    const carryMul = logStore.carried.length ? 1 - 0.35 * Math.min(1, logStore.carryLoad() / CARRY_CAPACITY) : 1.0;
+    const heft = logStore.carried.length && !isFlying ? Math.min(1, logStore.carryLoad() / CARRY_CAPACITY) : 0;
+    const carryMul = underLoad.pace(heft);
     const pace = shift && !isCrouching.current && move.z < 0 ? PLAYER_RUN_SPEED : PLAYER_SPEED;
     const baseSpeed = isFlying ? FLY_SPEED : (inWater ? SWIM_SPEED : pace * crouchMul * strideMul * carryMul);
     const drag = (inWater && !isFlying) ? (1.0 - 0.35 * submersion) : 1.0;
@@ -479,10 +481,10 @@ export const Player = ({ position = [16, 32, 16], yaw = null }: { position?: [nu
     // A stall (a tab left alone) is not walked through in one go.
     const dt = Math.min(delta, 0.1);
     if (spawnSettled) {
-      walker.step(dt, { x: scratchMoveDir.x, z: scratchMoveDir.z, speed: baseSpeed * drag, jump: leap, lift }, mover.current);
+      walker.step(dt, { x: scratchMoveDir.x, z: scratchMoveDir.z, speed: baseSpeed * drag, jump: leap, lift, heft }, mover.current);
       body.current.setTranslation(walker.at, true);
       eye.shift(walker.stepped);
-      if (walker.landed) eye.land(walker.landed);
+      if (walker.landed) eye.land(walker.landed, heft);
     }
     scratchVelocity.copy(walker.velocity);
     if (walker.landed > 4 && !inWater) {
@@ -509,8 +511,9 @@ export const Player = ({ position = [16, 32, 16], yaw = null }: { position?: [nu
       strides.current = 0;
     } else if (!isFlying && horizSpeed > 0.6) {
       const before = Math.floor(strides.current);
-      strides.current += (horizSpeed * dt) / (isCrouching.current ? 1.1 : 1.45 + 0.09 * horizSpeed);
+      strides.current += (horizSpeed * dt) / ((isCrouching.current ? 1.1 : 1.45 + 0.09 * horizSpeed) * underLoad.stride(heft));
       if (Math.floor(strides.current) > before) {
+        hand.footfall = Math.min(1, horizSpeed / PLAYER_SPEED);
         const halfHeight = isCrouching.current ? CAPSULE_HALF_HEIGHT_CROUCHED : CAPSULE_HALF_HEIGHT_NORMAL;
         const feetY = pos.y - halfHeight - CAPSULE_RADIUS;
         const surface = inWater ? 'water' : walker.grounded
@@ -518,7 +521,7 @@ export const Player = ({ position = [16, 32, 16], yaw = null }: { position?: [nu
             ?? footstepSurface(terrainRuntime.getMaterialAtWorld(pos.x, feetY - 1.0, pos.z)))
           : null;
         if (surface) {
-          const loudness = (isCrouching.current ? 0.35 : 0.75) * Math.min(1, horizSpeed / PLAYER_SPEED);
+          const loudness = Math.min(1, (isCrouching.current ? 0.35 : 0.75) * Math.min(1, horizSpeed / PLAYER_SPEED) * (0.6 + 0.4 * underLoad.tread(heft)));
           if (surface === 'water') {
             // Wading: a splash, bubbles and the drag of the leg, heavier the deeper it is.
             window.dispatchEvent(new CustomEvent('vc-audio-water', { detail: { kind: 'wade', depth: THREE.MathUtils.clamp(waterAtFeet / 1.1, 0, 1), loudness: loudness * 1.2 } }));
@@ -556,7 +559,7 @@ export const Player = ({ position = [16, 32, 16], yaw = null }: { position?: [nu
     const eyeHeight = isCrouching.current ? EYE_HEIGHT_CROUCHED : EYE_HEIGHT;
     scratchCameraPos.set(pos.x, pos.y + eyeHeight, pos.z);
     if (hand.stoop > 0) { eye.stoop(hand.stoop); hand.stoop = 0; }
-    scratchCameraPos.add(eye.step(dt, horizSpeed, walker.grounded && !inWater && !isFlying, strides.current, scratchSide.x, scratchSide.z));
+    scratchCameraPos.add(eye.step(dt, horizSpeed, walker.grounded && !inWater && !isFlying, strides.current, scratchSide.x, scratchSide.z, heft));
     scratchPushDir.set(0, 0, 0);
 
     // Raycast in multiple directions from camera position to detect nearby terrain walls

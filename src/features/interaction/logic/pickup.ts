@@ -22,7 +22,9 @@ export const hand: {
   give: number;
   /** How far the body bends for something low (0..1), once. */
   stoop: number;
-} = { incoming: null, hold: new THREE.Matrix4(), give: 0, stoop: 0 };
+  /** A foot came down (0..1, how hard), once: a load in the arms sinks with it. */
+  footfall: number;
+} = { incoming: null, hold: new THREE.Matrix4(), give: 0, stoop: 0, footfall: 0 };
 
 /** 0 (a leaf) .. 1 (as much as one hand takes). */
 export const weightOf = (item: ItemType | CustomTool): number => {

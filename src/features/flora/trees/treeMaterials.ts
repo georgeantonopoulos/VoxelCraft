@@ -87,7 +87,9 @@ const LUMINA_LIGHT = 'vec3(0.123, 0.791, 0.687)'; // #62e6d8
  */
 export const TREE_SWAP_BAND = 8;
 export const TREE_SWAP_GLSL = /* glsl */ `
-  float swapNoise() { return fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))); }
+  // Another pattern every frame, the same for all in it: the built-up picture averages it to a
+  // smooth fade. Standing still it showed as a screen of dots.
+  float swapNoise() { return fract(52.9829189 * fract(dot(gl_FragCoord.xy + 5.588238 * mod(airSky.w, 32.0), vec2(0.06711056, 0.00583715)))); }
   float treeSwap(float d) { return smoothstep(airEye.w, airEye.w + ${TREE_SWAP_BAND}.0, d); }
 `;
 
