@@ -1,9 +1,9 @@
 // Plays what can be made of finds the way a player does, with real keys and clicks:
 // takes finds up where they lie, cuts a pine for resin, makes each thing on the stump,
 // sets it up, sees what it does, and takes it back.
-//   node scripts/check-making.mjs [out dir] [url] [finds|resin|torch|marker|chime|cage|whistle|save ...]
+//   node scripts/check-making.mjs [out dir] [url] [finds|resin|torch|marker|chime|cage|whistle|save|back|touch|pages ...]
 import { chromium } from 'playwright-core';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 
 const [out = 'output/making', at = 'http://localhost:3000', ...only] = process.argv.slice(2), url = at.replace(/\/$/, '');
 mkdirSync(out, { recursive: true });
@@ -33,6 +33,7 @@ const open = async (query) => {
     await key('c', 900);
     if (picture) await shot(picture);
     await page.getByText(sign, { exact: true }).click({ timeout: 4000 });
+    await page.mouse.move(640, 360); // moving the mouse turns the view: before anything is looked at
     await page.waitForTimeout(900);
     ok(await g.inHand() === item, `${sign}: ${item} in the hand`);
   };
@@ -103,7 +104,7 @@ const parts = {
   torch: async () => {
     const g = await open('test=making&time=21');
     await g.run(`t.give('torch:2', 'stick:2', 'resin:2');`);
-    await g.make('pitch', 'Coat a torch with resin', 'torch-stump');
+    await g.make('pitch', 'Make a pitch torch', 'torch-stump');
     const n = (await g.set('pitch')).length;
     await g.run(`const p = t.player(); t.lookAt(p.x - 0.5, t.groundAt(p.x - 0.5, p.z + 2), p.z + 2); await t.frames(20);`);
     await g.shot('torch-held');
@@ -204,12 +205,12 @@ const parts = {
     const near = await g.run(`let min = 99, states = new Set(); for (let i = 0; i < 90; i++) { await t.wait(500); const p = t.player(); for (const g of __wildlife.groups) if (g.kind === 'deer') for (const a of g.members) { const d = Math.hypot(a.x - p.x, a.z - p.z); if (d < min) min = d; states.add(g.state); if (d < 19) i = 99; } } window.__deer = __wildlife.groups.find((g) => g.kind === 'deer')?.members[0]; if (__deer) t.lookAt(__deer.x, __deer.y + 0.9, __deer.z); await t.frames(20); return { min: Math.round(min), states: [...states] };`);
     await g.shot('whistle-deer');
     ok(near.min < 22, `the deer came from 38 m to ${near.min} m (${near.states}, slope ${set.worst.toFixed(1)})`);
-    const day = await g.run('return [...__heard]');
-    ok(day.includes('vc-audio-whistle') && day.includes('vc-audio-bird'), `by day birds sing back (${day.length - 1} answers)`);
+    const answers = () => g.run(`return __heard.filter((n) => n !== 'vc-audio-whistle')`), blown = await g.run(`return __heard.includes('vc-audio-whistle')`), day = await answers();
+    ok(blown && day.includes('vc-audio-bird'), `by day birds sing back (${day.length} answers)`);
     await g.run('t.setTime(23); await t.wait(2500); __heard.length = 0;');
     await g.click('right', 3000);
-    const night = await g.run('return [...__heard]');
-    ok(night.length > 1, `at night something answers (${night.slice(1)})`);
+    const night = await answers();
+    ok(night.length > 0, `at night something answers (${night})`);
     await g.close();
   },
 
@@ -221,6 +222,86 @@ const parts = {
     const p = JSON.parse(saved.pouch);
     ok(p.resin === 1 && p.feather === 2 && p.shell === 3 && p.antler === 1, 'the pouch is saved');
     ok(/"whistleCount":1/.test(saved.pack ?? '') && /"chimeCount":1/.test(saved.pack ?? ''), 'and so is the pack');
+    await g.close();
+  },
+
+  /** Leaves a world with everything in it and takes Continue, as a player does; then lets the world go. */
+  back: async () => {
+    const g = await open('test=making');
+    const kept = await g.run(`t.give('resin:1', 'feather:2', 'shell:3', 'antler:1', 'chime', 'whistle'); __forage.lying(); const o = t.player(); await t.wait(9500);
+      const all = {}; for (const k of Object.keys(localStorage)) if (/^vc-(objects|logs|materials|inventory|forage)-v1-1337/.test(k)) all[k] = localStorage.getItem(k); return { all, at: { x: o.x, y: o.y, z: o.z } };`);
+    // As an older version left it: no word of the new things in the pouch or on the torch.
+    const older = JSON.parse(kept.all['vc-objects-v1-1337:DEFAULT']);
+    older.entities.push({ id: 'old-torch', type: 'torch', p: [kept.at.x + 1, kept.at.y - 0.9, kept.at.z + 2], q: [0, 0, 0, 1] });
+    kept.all['vc-objects-v1-1337:DEFAULT'] = JSON.stringify(older);
+    const { page } = g, gen = Number(readFileSync(new URL('../src/constants.ts', import.meta.url), 'utf8').match(/GEN_VERSION = (\d+)/)[1]);
+    const enter = async (all) => {
+      await page.goto(`${url}/`);
+      await page.evaluate(({ all, at, gen }) => {
+        localStorage.clear();
+        for (const [k, v] of Object.entries(all)) localStorage.setItem(k, v);
+        localStorage.setItem('vc-worlds-v1', JSON.stringify([{ type: 'DEFAULT', seed: 1337, name: 'Fernhollow', lastPlayed: Date.now(), createdAt: 1 }]));
+        localStorage.setItem('vc-place-v1-1337:DEFAULT', JSON.stringify({ ...at, yaw: 0, gen }));
+      }, { all, at: kept.at, gen });
+      await page.goto('about:blank'); await page.goto(`${url}/`);
+      await page.waitForTimeout(3000);
+      await page.getByText('Continue').click();
+      await page.waitForSelector('[data-ready]', { timeout: 60000 });
+      await page.locator('[data-ready]').click();
+      await page.waitForTimeout(12000);
+      return page.evaluate(() => { const m = window.__materials.getState(), i = window.__inventoryStore.getState(); return { set: [...window.__worldStore.getState().entities.values()].map((e) => `${e.type}:${e.held ?? ''}`), pouch: [m.resin, m.feather, m.shell, m.antler, m.copper, m.hinges, m.fibre], pack: [i.getItemCount('chime'), i.getItemCount('whistle'), i.getItemCount('stick')] }; });
+    };
+    const now = await enter(kept.all);
+    await g.shot('back');
+    ok(['chime:under', 'lantern:under', 'marker:ground', 'pitch:ground', 'torch:'].every((e) => now.set.includes(e)), `after Continue everything hangs and stands where it did (${now.set})`);
+    ok(now.pouch.slice(0, 4).join() === '1,2,3,1' && now.pack[0] === 1 && now.pack[1] === 1, `pouch and pack too (${now.pouch} | ${now.pack})`);
+    const old = await enter({ 'vc-materials-v1-1337': JSON.stringify({ copper: 2, hinges: 1, fibre: 5, mined: 2 }), 'vc-inventory-v1-1337:DEFAULT': kept.all['vc-inventory-v1-1337:DEFAULT'].replace(/"(pitch|marker|chime|whistle|lantern)Count":\d+,?/g, '').replace(',}', '}') });
+    ok(old.pouch.join() === '0,0,0,0,2,1,5' && old.pack.every((n) => Number.isFinite(n)), `a save from before the finds loads as it was (${old.pouch} | ${old.pack})`);
+    await g.close();
+  },
+
+  /** The same by touch: buttons only. */
+  touch: async () => {
+    const g = await open('test=making');
+    const tap = async (label, wait = 900) => { const b = g.page.getByRole('button', { name: label, exact: true }); await b.dispatchEvent('pointerdown'); await g.page.waitForTimeout(80); await b.dispatchEvent('pointerup').catch(() => {}); await g.page.waitForTimeout(wait); };
+    await g.run(`__settings.getState().setInputMode('touch'); t.give('stick:2', 'fibre:4', 'antler:1', 'shard:1'); await t.wait(500);`);
+    const p = await g.run(`const l = __forage.lying().find((e) => e.kind === 'antler'); const q = t.player(); t.lookAt(l.x, l.y, l.z); await t.wait(400); return __materials.getState().antler;`);
+    await tap('Gather', 1500);
+    ok((await g.pouch()).antler === p + 1, 'Gather takes up a find');
+    await g.hold('stick');
+    await tap('Craft');
+    await g.shot('touch-stump');
+    await g.page.getByText('Weave a firefly cage', { exact: true }).click();
+    await g.page.waitForTimeout(900);
+    ok(await g.inHand() === 'lantern', 'the cage is woven');
+    const n = (await g.set('lantern')).length;
+    await g.run(`const q = t.player(); t.lookAt(q.x + 0.2, t.groundAt(q.x + 0.2, q.z + 1.9), q.z + 1.9); await t.wait(300);`);
+    await g.shot('touch-held');
+    await tap('Hang');
+    ok((await g.set('lantern')).length === n + 1, 'Hang sets it down');
+    await g.hold('stick'); await tap('Craft');
+    await g.page.getByText('Carve a whistle', { exact: true }).click();
+    await g.page.waitForTimeout(900);
+    await g.run(`window.__blown = 0; addEventListener('vc-audio-whistle', () => __blown++);`);
+    await tap('Blow');
+    ok(await g.run('return __blown') === 1, 'Blow blows the whistle');
+    console.log((await g.run('return __said')).map((s) => `       ${s}`).join('\n'));
+    await g.close();
+  },
+
+  /** Where a player looks these things up. */
+  pages: async () => {
+    const g = await open('test=making');
+    await g.run(`t.give('stick:2', 'torch:1', 'shard:1', 'resin:2', 'feather:3', 'shell:4', 'antler:1', 'fibre:9', 'copper:2');`);
+    await g.hold('stick');
+    await g.key('c', 1200); await g.shot('stump-all');
+    await g.page.keyboard.press('Escape'); await g.page.waitForTimeout(600);
+    await g.key('j', 900);
+    for (let i = 0; i < 12 && !(await g.page.getByText('What lies about').isVisible().catch(() => false)); i++) await g.key('ArrowRight', 350);
+    await g.shot('page-finds');
+    ok(await g.page.getByText('What lies about').isVisible(), 'the sketchbook tells where finds lie');
+    await g.key('ArrowRight', 700); await g.shot('page-made');
+    ok(await g.page.getByText('Things made of finds').isVisible(), 'and what is made of them');
     await g.close();
   },
 };

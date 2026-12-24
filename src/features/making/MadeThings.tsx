@@ -32,7 +32,7 @@ const Marker: React.FC<{ thing: EntityData }> = ({ thing }) => (
 );
 
 /** Strikes a second in the hardest wind, and how far they are worth hearing (m). */
-const STRIKES = 5.5, HEARD = 45;
+const STRIKES = 4.5, HEARD = 45;
 let foretold = false;
 const Chime: React.FC<{ thing: EntityData }> = ({ thing }) => {
   const wait = useRef(1);
@@ -40,7 +40,7 @@ const Chime: React.FC<{ thing: EntityData }> = ({ thing }) => {
     const away = near(thing.position);
     if (away > HEARD) return;
     const stir = stirAt(thing.position.x, thing.position.z), p = thing.position;
-    wait.current -= delta * STRIKES * Math.max(0, (stir - 0.14) / 0.86) ** 1.4;
+    wait.current -= delta * STRIKES * Math.max(0, stir - 0.08);
     if (wait.current <= 0) {
       wait.current = -Math.log(1 - Math.random() * 0.95);
       window.dispatchEvent(new CustomEvent('vc-audio-chime', { detail: { x: p.x, y: p.y, z: p.z, note: Math.random(), loudness: 0.35 + 0.65 * stir } }));
@@ -67,7 +67,7 @@ const FLY_VERT = /* glsl */ `
     vec4 mv = modelViewMatrix * vec4(position, 1.0);
     float beat = 0.5 + 0.5 * sin(uTime * (1.1 + aPhase * 0.9) + aPhase * 40.0);
     vAlpha = aLit * (0.25 + 0.75 * beat * beat);
-    gl_PointSize = clamp(46.0 / max(0.3, -mv.z), 2.0, 60.0) * uPixelRatio;
+    gl_PointSize = clamp(30.0 / max(0.3, -mv.z), 2.0, 60.0) * uPixelRatio;
     gl_Position = projectionMatrix * mv;
   }
 `;
@@ -79,7 +79,7 @@ const FLY_FRAG = /* glsl */ `
     float a = (core + halo) * vAlpha;
     if (a < 0.003) discard;
     vec3 col = mix(vec3(0.62, 0.95, 0.20), vec3(1.0, 1.0, 0.72), core);
-    gl_FragColor = vec4(col * a * 1.5, a);
+    gl_FragColor = vec4(col * a * 1.1, a);
   }
 `;
 const flyMaterial = (() => {
@@ -116,7 +116,7 @@ const Fireflies: React.FC<{ id: string; at: THREE.Vector3; /** Already dark when
     const f = inside.current;
     flies.set(id, f);
     cloud.visible = f > 0 && away < 70;
-    if (light.current) light.current.intensity = f * 0.95 * (0.88 + 0.07 * Math.sin(t * 1.3) + 0.05 * Math.sin(t * 2.9));
+    if (light.current) light.current.intensity = f * 0.5 * (0.88 + 0.07 * Math.sin(t * 1.3) + 0.05 * Math.sin(t * 2.9));
     if (!cloud.visible) return;
     const pos = cloud.geometry.attributes.position as THREE.BufferAttribute, lit = cloud.geometry.attributes.aLit as THREE.BufferAttribute;
     for (let i = 0; i < FLIES; i++) {
@@ -134,7 +134,7 @@ const Fireflies: React.FC<{ id: string; at: THREE.Vector3; /** Already dark when
   return (
     <>
       <primitive object={cloud} />
-      <PooledPointLight ref={light} position={[0, 0, 0]} color="#d3f277" intensity={0} distance={10} decay={1.5} castShadow={false} />
+      <PooledPointLight ref={light} position={[0, 0, 0]} color="#dcec7c" intensity={0} distance={10} decay={1.5} castShadow={false} />
     </>
   );
 };

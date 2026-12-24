@@ -35,7 +35,7 @@ const PICTURES: Record<string, { item?: ItemType | CustomTool; find?: ForageKind
   copperpick: { item: tool({ side_left: C, side_right: C }), roll: -0.7, yaw: 0.25 },
   copperspear: { item: tool({ tip_center: C }), roll: -0.78, yaw: 0.3 },
   pitch: { item: ItemType.PITCH, roll: -0.7 },
-  marker: { item: ItemType.MARKER, roll: -0.35, yaw: 0.4 },
+  marker: { item: ItemType.MARKER, roll: -0.35, yaw: 1.7 },
   chime: { item: ItemType.CHIME, roll: 0, yaw: 0.35, pitch: 0.1 },
   whistle: { item: ItemType.WHISTLE, roll: -0.7, yaw: 0.5, pitch: 0.2 },
   lantern: { item: ItemType.LANTERN, roll: 0, yaw: 0.6, pitch: 0.3 },

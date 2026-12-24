@@ -17,6 +17,8 @@ const UP = new THREE.Vector3(0, 1, 0);
 /** What it can stand on or hang from. */
 const FIXED = new Set(['terrain', 'log', 'flora_tree', 'fallen_tree', 'standing_stone']);
 const REACH = 3.6;
+/** A beam is no deeper than this below where one looks at it (m). */
+const BEAM = 0.45;
 
 export interface Place { position: THREE.Vector3; rotation: THREE.Quaternion; held: Held }
 
@@ -61,7 +63,14 @@ export const setInPlace = (item: SetItem, world: World, rapier: Rapier, eye: THR
   const say = (text: string) => window.dispatchEvent(new CustomEvent('vc-hud-note', { detail: { text } }));
   const hit = world.castRayAndGetNormal(new rapier.Ray(eye, look), REACH, true, undefined, undefined, undefined, undefined, (c) => FIXED.has(typeOf(c)));
   if (!hit) { say(MADE[item].use === 'hang' ? 'Hang it from a beam, a wall or a trunk within reach' : 'Look at the ground within reach'); return false; }
-  const place = placeOn(item, eye.clone().addScaledVector(look, hit.timeOfImpact), new THREE.Vector3(hit.normal.x, hit.normal.y, hit.normal.z), look);
+  const point = eye.clone().addScaledVector(look, hit.timeOfImpact), normal = new THREE.Vector3(hit.normal.x, hit.normal.y, hit.normal.z);
+  // The side of a beam with air under it: it hangs below, not on a peg.
+  if (MADE[item].use === 'hang' && normal.y >= -0.5 && normal.y < 0.7 && look.y > 0) {
+    const below = point.clone().addScaledVector(normal, -0.09).addScaledVector(UP, -BEAM);
+    const up = world.castRayAndGetNormal(new rapier.Ray(below, UP), BEAM + 0.05, true, undefined, undefined, undefined, undefined, (c) => FIXED.has(typeOf(c)));
+    if (up && up.timeOfImpact > 0.02 && up.normal.y < -0.3) { point.copy(below).addScaledVector(UP, up.timeOfImpact); normal.set(0, -1, 0); }
+  }
+  const place = placeOn(item, point, normal, look);
   if (typeof place === 'string') { say(place); return false; }
   const pack = useInventoryStore.getState();
   if (pack.getItemCount(item) < 1) return false;

@@ -40,7 +40,7 @@ const getSlotGlowTexture = (): CanvasTexture => {
  * ToolStatsPanel - Shows preview of tool capabilities before crafting is complete.
  * Helps players understand what they're building.
  */
-const ToolStatsPanel: React.FC<{ attachedItems: Record<string, ItemType>; onMake: (m: Making) => void }> = ({ attachedItems, onMake }) => {
+const ToolStatsPanel: React.FC<{ attachedItems: Record<string, ItemType> }> = ({ attachedItems }) => {
   // Create a mock tool to compute capabilities
   const previewTool: CustomTool = useMemo(() => ({
     id: 'preview',
@@ -104,7 +104,6 @@ const ToolStatsPanel: React.FC<{ attachedItems: Record<string, ItemType>; onMake
           <p className="mt-3 text-[14px] text-lichen">Click a bound part to take it off.</p>
         </>
       )}
-      <StumpList onMake={onMake} />
     </Paper>
   );
 };
@@ -340,7 +339,8 @@ export const CraftingInterface: React.FC = () => {
         </ItemStage>
       </div>
 
-      <ToolStatsPanel attachedItems={attachedItems} onMake={handleMake} />
+      <ToolStatsPanel attachedItems={attachedItems} />
+      <StumpList onMake={handleMake} />
 
       {/* Action Buttons (above the hotbar, which stays usable for dragging) */}
       <div className="work-actions work-actions-beside">

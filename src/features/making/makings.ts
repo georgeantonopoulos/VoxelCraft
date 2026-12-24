@@ -1,4 +1,5 @@
 import { ItemType } from '@/types';
+import { ROPE } from '@features/rope/rope';
 import type { MaterialId } from '@/state/MaterialsStore';
 
 /**
@@ -84,17 +85,17 @@ export interface Making {
 }
 
 export const MAKINGS: readonly Making[] = [
-  { gives: ItemType.ROPE, sign: 'Twist a rope', of: { fibre: 4 }, does: 'Tied to a stick with a flint, it climbs cliffs' },
+  { gives: ItemType.ROPE, sign: 'Twist a rope', of: { fibre: ROPE.fibre }, does: 'With a flint, it climbs cliffs' },
   { gives: ItemType.LANTERN, sign: 'Weave a firefly cage', of: { fibre: 3 }, from: { item: ItemType.STICK, n: 1 },
-    does: 'Fireflies move in at dusk and leave in the morning', next: '{use} hangs the cage from a beam or a trunk, or sets it down' },
-  { gives: ItemType.PITCH, sign: 'Coat a torch with resin', of: { resin: 2 }, from: { item: ItemType.TORCH, n: 1 },
+    does: 'Fireflies light it by night', next: '{use} hangs the cage from a beam or a trunk, or sets it down' },
+  { gives: ItemType.PITCH, sign: 'Make a pitch torch', of: { resin: 2 }, from: { item: ItemType.TORCH, n: 1 },
     does: 'Rain does not put it out', next: 'This torch burns on in the rain. {use} sets it in the ground or on a wall' },
   { gives: ItemType.MARKER, sign: 'Tie a way marker', of: { feather: 3, fibre: 1 }, from: { item: ItemType.STICK, n: 1 },
-    does: 'Your compass knows where it stands', next: '{use} plants it. The compass will show the way back to it' },
+    does: 'The compass leads back to it', next: '{use} plants it. The compass will show the way back to it' },
   { gives: ItemType.CHIME, sign: 'String a shell chime', of: { shell: 4, fibre: 1 }, from: { item: ItemType.STICK, n: 1 },
     does: 'It sounds with the wind, and louder before rain', next: '{use} hangs it from a beam, a wall or a trunk' },
   { gives: ItemType.WHISTLE, sign: 'Carve a whistle', of: { antler: 1 }, carved: true,
-    does: 'Animals answer it, and some come to look', next: '{use} blows it. Then stand still and wait' },
+    does: 'Animals answer, or come near', next: '{use} blows it. Then stand still and wait' },
 ];
 
 /** What is in the pouch and the pack, as far as making goes. */

@@ -45,7 +45,7 @@ const resin = (): THREE.BufferGeometry => {
   return g;
 };
 
-const FEATHER = 0.27;
+const FEATHER = 0.32;
 /** Height of the shaft along it: it curls up at the tip. */
 const curl = (t: number) => 0.004 + 0.03 * t * t;
 const bow = (t: number) => 0.018 * Math.sin(t * Math.PI * 0.9);

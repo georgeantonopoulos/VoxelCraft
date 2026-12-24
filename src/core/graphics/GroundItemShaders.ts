@@ -579,8 +579,8 @@ export const FORAGE_SHADER = {
                 if (gap > 0.5 || out1 > rim) discard;
                 float down = 1.0 - smoothstep(0.02, 0.16, t);
                 float bars = smoothstep(0.42, 0.58, 0.5 + 0.5 * sin((t * 5.6 - out1 * 0.35 + (broad - 0.5) * 0.25) * 6.28318));
-                col = mix(vec3(0.074, 0.050, 0.034), vec3(0.250, 0.185, 0.125), bars * (side > 0.0 ? 0.75 : 1.0));
-                col = mix(col, vec3(0.46, 0.42, 0.35), max(down, smoothstep(0.90, 0.95, t) * 0.85));
+                col = mix(vec3(0.062, 0.043, 0.032), vec3(0.560, 0.500, 0.420), bars * (side > 0.0 ? 0.75 : 1.0));
+                col = mix(col, vec3(0.70, 0.67, 0.61), max(down, smoothstep(0.90, 0.95, t) * 0.85));
                 col *= mix(1.0, mix(0.72, 1.12, strand), hold) * mix(0.85, 1.15, fine);
                 rough = 0.72;
                 // The sun comes through the vane a little.
@@ -612,9 +612,9 @@ export const FORAGE_SHADER = {
             float t = vPart.x;
             float furrow = grain(vec3(vPart.y * 3.0, vOwn.x * 5.0, vOwn.z * 5.0) + vec3(0.0, vOwn.y * 5.0, 0.0));
             float cut = smoothstep(0.36, 0.60, furrow);
-            col = mix(vec3(0.070, 0.042, 0.022), vec3(0.235, 0.160, 0.092), cut);
+            col = mix(vec3(0.120, 0.074, 0.040), vec3(0.420, 0.315, 0.205), cut);
             float pale = smoothstep(0.62, 0.97, t + (mid - 0.5) * 0.18);
-            col = mix(col, vec3(0.50, 0.41, 0.28), pale);
+            col = mix(col, vec3(0.68, 0.60, 0.47), pale);
             col *= mix(0.82, 1.15, fine);
             shut = (1.0 - cut) * 0.45 * (1.0 - pale);
             lean = (vec3(grain(vOwn * 48.0 + 0.1), grain(vOwn * 48.0 + 0.4), grain(vOwn * 48.0 + 0.8)) - 0.5) * 0.7 * (1.0 - pale * 0.8);
