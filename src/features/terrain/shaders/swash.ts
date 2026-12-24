@@ -43,12 +43,17 @@ export const SWASH_GLSL = /* glsl */ `
       float near = 9.0;
       for (int c = 0; c < 9; c++) {
         vec2 g = vec2(float(c % 3), float(c / 3)) - 1.0;
-        vec2 o = vec2(surfHash(i + g), surfHash(i + g + 41.7));
-        near = min(near, length(g + o - f) * (0.75 + 0.7 * surfHash(i + g + 13.3)));
+        float r = surfHash(i + g); // one draw of the lot, read three ways
+        near = min(near, length(g + vec2(r, fract(r * 57.31)) - f) * (0.75 + 0.7 * fract(r * 113.7)));
       }
       if (k == 0) { off.x = near; } else { off.y = near; }
     }
     return vec3(off, surfNoise(plain * 55.0) * 0.55 + surfNoise(plain * 130.0) * 0.45);
+  }
+  // On nearly level ground a hand's depth of foam would lie metres wide: there it is spread thin, in rags. slope: rise per metre.
+  float foamSpread(vec2 xz, float slope) {
+    float flat_ = 1.0 - smoothstep(0.03, 0.12, slope);
+    return 1.0 - flat_ * (0.35 + 0.65 * smoothstep(0.30, 0.62, surfNoise(xz * 0.8) * 0.65 + surfNoise(xz * 2.3) * 0.35));
   }
   // How much foam shows where its density is d: the holes widen until only threads and flecks are left.
   float foamShows(float d, vec3 lace) {

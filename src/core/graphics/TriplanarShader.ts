@@ -274,11 +274,18 @@ export const triplanarFragmentShader = `
     float patches = surfNoise(xz * 0.31 + 5.0) * 9.0 + surfNoise(xz * 1.3) * 1.6;
     float one = floor(patches), f = patches - one;
     vec2 ua = uv + fract(sin(vec2(12.99, 78.23) * (one + 1.0)) * 43.7), ub = uv + fract(sin(vec2(12.99, 78.23) * (one + 2.0)) * 43.7);
-    a = textureGrad(uPbrA, vec3(ua, 8.0), dx, dy);
-    vec4 a2 = textureGrad(uPbrA, vec3(ub, 8.0), dx, dy);
-    float k = smoothstep(0.38, 0.62, f + (a2.w - a.w) * 0.6);
-    a = mix(a, a2, k);
-    b = mix(textureGrad(uPbrB, vec3(ua, 8.0), dx, dy), textureGrad(uPbrB, vec3(ub, 8.0), dx, dy), k);
+    // Two patches are read only where they meet; elsewhere one is enough.
+    if (f < 0.30 || f > 0.70) {
+      if (f > 0.5) ua = ub;
+      a = textureGrad(uPbrA, vec3(ua, 8.0), dx, dy);
+      b = textureGrad(uPbrB, vec3(ua, 8.0), dx, dy);
+    } else {
+      a = textureGrad(uPbrA, vec3(ua, 8.0), dx, dy);
+      vec4 a2 = textureGrad(uPbrA, vec3(ub, 8.0), dx, dy);
+      float k = smoothstep(0.40, 0.60, f + clamp((a2.w - a.w) * 0.6, -0.1, 0.1));
+      a = mix(a, a2, k);
+      b = mix(textureGrad(uPbrB, vec3(ua, 8.0), dx, dy), textureGrad(uPbrB, vec3(ub, 8.0), dx, dy), k);
+    }
   }
 
   // The beach: what kind of sand, pebbles, and where the waves have been. share: how much of the ground is sand.
@@ -311,7 +318,7 @@ export const triplanarFragmentShader = `
     float stones = 0.0;
     if (cover > 0.02) {
       vec4 pa; vec4 pb;
-      float size = smoothstep(0.35, 0.95, clamp(h * 0.55, 0.0, 1.0) + (broad - 0.5) * 0.7);
+      float size = smoothstep(0.54, 0.76, clamp(h * 0.55, 0.0, 1.0) + (broad - 0.5) * 0.7);
       if (size < 0.99) pebbleBed(p.xz, 0.72, pa, pb);
       if (size > 0.01) {
         vec4 pa2; vec4 pb2;
@@ -340,6 +347,7 @@ export const triplanarFragmentShader = `
         float dries = mix(1.0, 0.55, stones); // stones shed the water, it runs in between them
         shine = w.z * dries * smoothstep(-0.05, 0.0, h);
         wetNow = max(wetNow, w.z);
+        w.y *= foamSpread(p.xz, length(flatN.xz) / max(flatN.y, 0.2));
         if (w.y > 0.01) foam = foamShows(w.y * dries, foamLace(p.xz + uTime * 0.013)) * smoothstep(-0.006, 0.002, h) * (1.0 - smoothstep(70.0, 120.0, dist));
         n = normalize(mix(n, flatN, shine * 0.8 * (1.0 - stones * 0.6)));
       }

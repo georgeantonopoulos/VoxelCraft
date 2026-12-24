@@ -217,7 +217,8 @@ export const WATER_FRAGMENT = /* glsl */ `
       if (depth <= -0.3) discard;
       // Where waves break the bed is read from the map of all the ground: the chunk's own stops at its edge, and the crest broke off there.
       vec2 toDeep = vec2(0.0);
-      if (depth < 1.8) {
+      float sea = beachAt(vWorldPos.xz).w;
+      if (sea > 0.0 && depth < 1.8) {
         vec3 bedUp; float bedLand;
         vec4 bed = groundAt(vWorldPos.xz, vec2(0.0), bedUp, bedLand);
         if (bed.w > 0.5) { depth = ${WATER_LEVEL.toFixed(2)} - bed.x; toDeep = bedUp.xz / max(bedUp.y, 0.05); }
@@ -266,7 +267,6 @@ export const WATER_FRAGMENT = /* glsl */ `
       slope += touchSlope(xz, uTime);
       slope *= smoothstep(0.0, 0.5, water) * 0.75 + 0.25;
       // The wave coming in to the beach (what runs up the sand is drawn by the ground: beachGround).
-      float sea = beachAt(xz).w;
       vec3 breaker = vec3(0.0);
       if (depth < 1.2 && dist < 150.0) {
         breaker = breakerAt(xz, depth, uTime, sea);
@@ -371,6 +371,7 @@ export const WATER_FRAGMENT = /* glsl */ `
       // --- Foam: of the wave coming in, and of the one drawing back; a faint edge on still water ---
       float shallow = depth < 0.35 ? exact : depth, density = breaker.x;
       if (shallow < 0.45 && dist < 120.0) density = max(density, swashAt(xz, -shallow, uTime, sea).y * smoothstep(0.0, 0.008, shallow));
+      if (density > 0.02 && sea > 0.0) density *= foamSpread(xz, length(toDeep));
       density = max(density, flecks * 0.8);
       float foam = density > 0.02 ? foamShows(clamp(density, 0.0, 1.0), foamLace(xz + uTime * 0.013)) * (1.0 - smoothstep(90.0, 150.0, dist)) : 0.0;
       if (foam > 0.0) {
