@@ -7,7 +7,7 @@ import type { Group, GroupKind, PlayerInfo, WildlifeWorld } from './wildlifeSim'
  * of the behaviour.
  */
 
-export type Aim = 'eat' | 'drink' | 'shelter';
+export type Aim = 'eat' | 'drink' | 'shelter' | 'haven';
 
 export interface Needs {
   /** 0 has just drunk .. 1 must drink. */
@@ -34,6 +34,15 @@ export const NEEDS = {
   rain: 0.3, dusk: 0.12,
   /** A fright is noticed this far (metres). */
   alarmReach: 38,
+  /** Healed land draws them from this far beyond its edge (metres). On its grass they let a quiet walker come nearer: this share of the usual distance, up to this pace (m/s). */
+  havenReach: 110, trust: 0.5, quiet: 5.2,
+};
+
+/** How near they let someone come here, as a share of the usual: healed land makes them trusting, of one who does not run. */
+export const wariness = (x: number, z: number, player: PlayerInfo, world: WildlifeWorld): number => {
+  if (player.beast || (player.speed ?? 0) > NEEDS.quiet) return 1;
+  const h = world.haven?.(x, z, 0);
+  return h ? NEEDS.trust : 1;
 };
 
 export const newNeeds = (rand: Rand): Needs => ({ thirst: rand(), aim: 'eat' });
@@ -71,6 +80,12 @@ export const wantsCover = (world: WildlifeWorld): boolean => {
   return !!c && (c.rain > NEEDS.rain || c.daylight < NEEDS.dusk);
 };
 
+const dryWay = (x: number, z: number, tx: number, tz: number, world: WildlifeWorld): boolean => {
+  const d = Math.hypot(tx - x, tz - z);
+  for (let r = 3; r < d + 3; r += 3) { const k = Math.min(1, r / d); if (world.waterAt(x + (tx - x) * k, z + (tz - z) * k) !== null) return false; }
+  return true;
+};
+
 /** Where a herd at (x, z) goes next, keeping `berth` metres from the player. */
 export const nextPlace = (kind: GroupKind, needs: Needs, x: number, z: number, berth: number, player: PlayerInfo, world: WildlifeWorld, rand: Rand): Place => {
   const free = (p: { x: number; z: number }) => Math.hypot(p.x - player.x, p.z - player.z) > berth;
@@ -82,12 +97,22 @@ export const nextPlace = (kind: GroupKind, needs: Needs, x: number, z: number, b
     const tree = world.cover?.(x, z, NEEDS.coverReach);
     if (tree && free(tree)) return { ...tree, aim: 'shelter' };
   }
+  // Healed land within reach: they make for it, a leg at a time, round water and people.
+  const haven = world.haven?.(x, z, NEEDS.havenReach);
+  const inside = (p: { x: number; z: number }) => !haven || Math.hypot(p.x - haven.x, p.z - haven.z) < haven.reach * 0.85;
+  if (haven && !inside({ x, z })) {
+    const dx = haven.x - x, dz = haven.z - z, d = Math.hypot(dx, dz), straight = Math.atan2(dz, dx);
+    for (let i = 0; i < 6; i++) {
+      const a = straight + (rand() - 0.5) * (0.4 + i * 0.4), r = Math.min(26 + rand() * 8, d - haven.reach * 0.5), p = { x: x + Math.cos(a) * r, z: z + Math.sin(a) * r };
+      if (free(p) && dryWay(x, z, p.x, p.z, world)) return { ...p, aim: 'haven' };
+    }
+  }
   // The best of a few places a short walk away: food there, and nobody near.
   let best: Place = { x, z, aim: 'eat' }, most = -1;
   for (let i = 0; i < 6; i++) {
     const a = rand() * Math.PI * 2, r = 10 + rand() * 18, p = { x: x + Math.cos(a) * r, z: z + Math.sin(a) * r };
     if (world.waterAt(p.x, p.z) !== null) continue;
-    const good = world.habitat(kind, p.x, p.z) * (world.food?.(kind, p.x, p.z) ?? 1) * (free(p) ? 1 : 0.2) + rand() * 0.15;
+    const good = world.habitat(kind, p.x, p.z) * (world.food?.(kind, p.x, p.z) ?? 1) * (free(p) ? 1 : 0.2) * (inside(p) ? 1 : 0.4) + rand() * 0.15;
     if (good > most) { most = good; best = { ...p, aim: 'eat' }; }
   }
   return best;

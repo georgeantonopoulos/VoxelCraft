@@ -120,7 +120,7 @@ export const threatTo = (hares: Group, groups: Group[], player: PlayerInfo): Pla
   for (const g of groups) {
     if (g.kind !== 'fox') continue;
     const [f] = g.members, d = to(f.x, f.z);
-    if (d < near) { near = d; best = { x: f.x, y: f.y, z: f.z, speed: Math.hypot(f.vx, f.vz) }; }
+    if (d < near) { near = d; best = { x: f.x, y: f.y, z: f.z, speed: Math.hypot(f.vx, f.vz), beast: true }; }
   }
   return best;
 };

@@ -54,6 +54,18 @@ export class HealedLand {
     return { any: near.length > 0, spreading: near.some((h) => now - h.woken < HEAL.seconds * 1000) };
   }
 
+  /** The healed land nearest to a place: its middle, and how far its grass reaches by now. None within `within` metres of its edge: null. */
+  haven(x: number, z: number, within: number, now = Date.now()): { x: number; z: number; reach: number } | null {
+    let best: { x: number; z: number; reach: number } | null = null, near = within;
+    for (const h of this.hollows) {
+      const reach = HealedLand.front(h, now) - HEAL.edge, d = Math.hypot(x - h.x, z - h.z) - reach;
+      if (reach < 8 || d > near) continue;
+      near = d;
+      best = { x: h.x, z: h.z, reach };
+    }
+    return best;
+  }
+
   /** Life at a place, 0 drained .. 1 healed. */
   at(x: number, z: number, now = Date.now()): number {
     let life = 0;
