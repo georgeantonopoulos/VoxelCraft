@@ -333,6 +333,7 @@ const CONTROL_ROWS: Array<[string[], string]> = [
   [['Q'], 'Gather; lift or set down a log'],
   [['R'], 'Turn a carried log (or scroll)'],
   [['J'], 'Building sketches'],
+  [['N'], 'Field notes'],
   [['B'], 'Book of the Grove'],
   [['C'], 'Craft (with a stick selected)'],
   [['1–9'], 'Choose item (or scroll)'],

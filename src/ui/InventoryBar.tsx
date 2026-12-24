@@ -31,7 +31,7 @@ const HudNote: React.FC = () => {
     }, []);
     useEffect(() => {
         if (!note) return;
-        const id = window.setTimeout(() => setNote(null), 2600);
+        const id = window.setTimeout(() => setNote(null), 2200 + note.text.length * 35); // long enough to read
         return () => window.clearTimeout(id);
     }, [note]);
     return (

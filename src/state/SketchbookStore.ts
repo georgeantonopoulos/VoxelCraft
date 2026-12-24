@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 
-/** Which papers the Keeper is reading: the building sketches (J) or the Book of the Grove (B). */
-export type Paper = 'sketches' | 'verses';
+/** Which papers the Keeper is reading: the building sketches (J), the Book of the Grove (B) or the field notes (N). */
+export type Paper = 'sketches' | 'verses' | 'notes';
 
 interface SketchbookState {
   open: boolean;

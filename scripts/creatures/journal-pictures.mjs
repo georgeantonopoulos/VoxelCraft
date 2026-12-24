@@ -1,0 +1,106 @@
+#!/usr/bin/env node
+/**
+ * Photographs the game's own animals and flowers for the field notes:
+ * src/assets/journal/<page>.webp. Run again when one changes its looks
+ * (needs `npm run dev`).
+ *
+ *   node scripts/creatures/journal-pictures.mjs [--url http://localhost:3000] [page ...]
+ */
+import { chromium } from 'playwright-core';
+import fs from 'node:fs';
+
+const args = process.argv.slice(2);
+const at = args.indexOf('--url');
+const url = at >= 0 ? args.splice(at, 2)[1] : 'http://localhost:3000';
+/** Who stands there, how, and how many metres the picture is wide; `up` is the middle of the picture above its feet. */
+const ANIMALS = {
+  deer: { who: 'stag', ahead: 6, turn: 2.0, wide: 3.0, up: 1.05 },
+  hare: { who: 'hare', ahead: 3, turn: 2.1, wide: 1.0, up: 0.3 },
+  boar: { who: 'boar', ahead: 5, turn: 2.0, wide: 1.7, up: 0.45 },
+  fox: { who: 'fox', ahead: 4, turn: 2.0, wide: 1.45, up: 0.32 },
+  bird: { who: 'bird', ahead: 2.5, turn: 2.1, wide: 0.34, up: 0.07, state: 'ground' },
+  butterfly: { who: 'butterfly', ahead: 2, turn: 2.6, wide: 0.2, up: 0.02, lift: 0.75, state: 'fly', pose: { sat: true } },
+  fish: { who: 'fish', ahead: 5, turn: 1.7, wide: 0.7, up: 0, lift: 2.5, state: 'swim' },
+  rootling: { who: 'rootling', ahead: 4, turn: 2.8, wide: 1.4, up: 0.45, state: 'wait' },
+};
+const FLOWERS = ['daisy', 'buttercup', 'poppy', 'cornflower', 'knapweed', 'bluebell', 'anemone', 'fern'];
+const wanted = args.length ? args : [...Object.keys(ANIMALS), ...FLOWERS];
+const out = new URL('../../src/assets/journal/', import.meta.url).pathname;
+fs.mkdirSync(out, { recursive: true });
+
+const browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--enable-unsafe-webgpu', '--use-angle=metal', '--enable-gpu'] });
+const page = await browser.newPage({ viewport: { width: 720, height: 720 } });
+page.on('pageerror', (e) => console.error(String(e)));
+
+/** Kept until the end: the dev server reloads the page when a picture changes. */
+const taken = new Map();
+
+const open = async (scene, more = '') => {
+  await page.goto(`${url}/?test=${scene}${more}`);
+  await page.waitForFunction('!!window.__vcTest');
+  await page.evaluate('window.__vcTest.ready().then(() => 1)');
+  await page.addStyleTag({ content: 'body *:not(:has(canvas)):not(canvas) { visibility: hidden !important; }' });
+};
+/** Look at a place through a long lens, `wide` metres across, and take the picture. */
+const shoot = async (name, spot, wide) => {
+  await page.evaluate(({ spot, wide }) => {
+    const { camera } = window.__three, e = camera.matrixWorld.elements;
+    const dx = spot.x - e[12], dy = spot.y - e[13], dz = spot.z - e[14], flat = Math.hypot(dx, dz);
+    window.__vcDebug.look(Math.atan2(-dx, -dz), Math.atan2(dy, flat));
+    camera.fov = (2 * Math.atan(wide / 2 / Math.hypot(flat, dy)) * 180) / Math.PI;
+    camera.updateProjectionMatrix();
+  }, { spot, wide });
+  await page.waitForTimeout(1800);
+  const png = (await page.screenshot()).toString('base64');
+  const webp = await page.evaluate(async (data) => {
+    const img = new Image();
+    img.src = `data:image/png;base64,${data}`;
+    await img.decode();
+    const c = new OffscreenCanvas(400, 400), g = c.getContext('2d');
+    g.imageSmoothingQuality = 'high';
+    g.drawImage(img, 0, 0, 400, 400);
+    const b = new Uint8Array(await (await c.convertToBlob({ type: 'image/webp', quality: 0.8 })).arrayBuffer());
+    let s = '';
+    for (const x of b) s += String.fromCharCode(x);
+    return btoa(s);
+  }, png);
+  taken.set(name, Buffer.from(webp, 'base64'));
+  console.log(name);
+};
+
+const animals = wanted.filter((n) => ANIMALS[n]);
+if (animals.length) await open('animals', '&time=10');
+for (const name of animals) {
+  const { wide, up, lift, ...cast } = ANIMALS[name];
+  const spot = await page.evaluate(async ({ cast, lift }) => {
+    window.__animals([cast]);
+    await window.__vcTest.wait(400);
+    const a = window.__wildlife.groups[0]?.members[0] ?? window.__wildlife.rootling().agent;
+    if (lift) a.y += lift;
+    return { x: a.x, y: a.y, z: a.z };
+  }, { cast, lift });
+  await shoot(name, { ...spot, y: spot.y + up }, wide);
+}
+
+const flowers = wanted.filter((n) => FLOWERS.includes(n));
+for (const scene of flowers.length ? ['meadow', 'forest'] : []) {
+  const left = flowers.filter((n) => !taken.has(n));
+  if (!left.length) break;
+  await open(scene, '&time=10');
+  for (const name of left) {
+    // Go and stand by the best of its kind within the ground known here.
+    const f = await page.evaluate(async (kind) => {
+      const t = window.__vcTest, p = t.player(), all = window.__flowers.meadow.near(p.x, p.z, 90).filter((o) => o.kind === kind && o.age > 0.95);
+      if (!all.length) return null;
+      const crowd = (o) => all.filter((q) => Math.hypot(q.x - o.x, q.z - o.z) < 0.5).length;
+      const best = all.sort((a, b) => crowd(b) - crowd(a))[0];
+      await t.goto(best.x + 0.9, best.z + 0.9);
+      await t.wait(1500);
+      return { x: best.x, y: best.y, z: best.z, tall: best.tall };
+    }, name);
+    if (!f) { console.log(`${name}: none in ${scene}`); continue; }
+    await shoot(name, { ...f, y: f.y + f.tall * (name === 'fern' ? 0.5 : 0.85) }, name === 'fern' ? 1.1 : 0.34);
+  }
+}
+await browser.close();
+for (const [name, picture] of taken) fs.writeFileSync(`${out}${name}.webp`, picture);

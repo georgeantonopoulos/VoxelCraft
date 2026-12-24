@@ -1,0 +1,166 @@
+import type { Agent } from '@features/creatures/wildlife/wildlifeSim';
+import { SavedList } from '@state/savedList';
+
+/**
+ * The field notes: a page for every living thing one can meet, and on it what
+ * it has been seen to do. Declared here once; the watcher (`FieldNotes.tsx`)
+ * and the pages (`FieldJournal.tsx`) only read this table.
+ */
+
+/** What the watcher sees of one animal. */
+export interface Sight { state: string; agent: Agent }
+
+export interface Deed {
+  id: string;
+  /** What is written once it has been seen. */
+  seen: string;
+  /** What stands there until then: where to look. */
+  hint: string;
+  when: (s: Sight) => boolean;
+}
+
+export interface JournalPage {
+  name: string;
+  /** Written when it is first met. */
+  about: string;
+  /** Where to look for one that has not been met. */
+  hint: string;
+  /** How near it must be to be known (metres). */
+  near: number;
+  deeds: readonly Deed[];
+}
+
+const eats = (s: Sight) => s.state === 'graze' && s.agent.head > 0.6;
+const inState = (...states: string[]) => (s: Sight) => states.includes(s.state);
+
+export const ANIMAL_PAGES = {
+  deer: {
+    name: 'Deer', near: 38, hint: 'Something tall grazes in open country.',
+    about: 'They keep their heads down and one eye on you. Walk, never run.',
+    deeds: [
+      { id: 'drink', seen: 'Comes down to the water when it is thirsty.', hint: 'Follow one until it is thirsty.', when: inState('drink') },
+      { id: 'rest', seen: 'Stands under the trees at night and in the rain.', hint: 'Where does it go when it rains?', when: inState('rest') },
+      { id: 'flee', seen: 'When one bolts, they all bolt.', hint: 'Come too close, once.', when: inState('flee') },
+    ],
+  },
+  hare: {
+    name: 'Hare', near: 22, hint: 'Something small sits very still in the grass.',
+    about: 'Sits, nibbles, moves on in a few hops.',
+    deeds: [
+      { id: 'eat', seen: 'Crops the grass short where it feeds.', hint: 'Keep still and let it feed.', when: eats },
+      { id: 'still', seen: 'Freezes first and hopes you have not seen it.', hint: 'Let it notice you.', when: inState('alert') },
+      { id: 'flee', seen: 'Runs in a zigzag, so nothing can follow.', hint: 'What does it do when it is found out?', when: inState('flee') },
+    ],
+  },
+  boar: {
+    name: 'Boar', near: 32, hint: 'Something heavy turns the soil under the trees.',
+    about: 'Never alone, and not easily moved.',
+    deeds: [
+      { id: 'root', seen: 'Digs for roots and acorns with its snout.', hint: 'Watch it at its meal.', when: eats },
+      { id: 'drink', seen: 'Comes down to the water with the others.', hint: 'It gets thirsty too.', when: inState('drink') },
+      { id: 'charge', seen: 'Rushes at you, and breaks off at the last moment.', hint: 'It has a warning for those who come too near.', when: inState('charge') },
+    ],
+  },
+  fox: {
+    name: 'Fox', near: 34, hint: 'Something red walks alone, near the hares.',
+    about: 'Goes its own way, and is mostly hungry.',
+    deeds: [
+      { id: 'stalk', seen: 'Creeps up on a hare, belly to the ground.', hint: 'Watch it when hares are about.', when: inState('stalk') },
+      { id: 'hunt', seen: 'Runs after hares and never seems to catch one.', hint: 'See how the hunt ends.', when: inState('hunt') },
+      { id: 'pounce', seen: 'Listens for mice, then leaps and comes down nose first.', hint: 'It eats smaller things as well.', when: inState('pounce') },
+    ],
+  },
+  bird: {
+    name: 'Songbird', near: 24, hint: 'Listen by day, and look up.',
+    about: 'Flies in a small flock and lands all together.',
+    deeds: [
+      { id: 'branch', seen: 'Sits out the rain and the night on a branch.', hint: 'Find where it sits.', when: ({ agent: a }) => !!a.sat && !!a.spot?.high },
+      { id: 'ground', seen: 'Comes down to the ground to feed.', hint: 'See it on the ground.', when: ({ agent: a }) => !!a.sat && a.spot?.high === false },
+      { id: 'seed', seen: 'Carries tree seeds away. Some of them grow.', hint: 'It takes something with it from the trees.', when: ({ agent: a }) => !a.sat && a.seedOf !== undefined },
+    ],
+  },
+  butterfly: {
+    name: 'Butterfly', near: 7, hint: 'Look low over the flowers on a dry day.',
+    about: 'Never flies straight, and is gone when it rains.',
+    deeds: [
+      { id: 'feed', seen: 'Drinks from a flower with its wings held up.', hint: 'Wait by the flowers.', when: ({ agent: a }) => !!a.sat && !!a.spot?.flower },
+      { id: 'pollen', seen: 'Carries pollen to the next flower of the same kind, and new ones grow there.', hint: 'See it leave a flower.', when: ({ agent: a }) => !a.sat && !!a.pollen },
+    ],
+  },
+  fish: {
+    name: 'River fish', near: 11, hint: 'Stand by deep water, or go in.',
+    about: 'Goes about in a small school, not far below the surface.',
+    deeds: [
+      { id: 'leap', seen: 'Leaps right out of the water.', hint: 'Watch the surface for a while.', when: ({ agent: a }) => a.vy > 1.5 },
+      { id: 'dart', seen: 'Darts off when a shadow falls on it.', hint: 'Swim up to it.', when: ({ agent: a }) => Math.hypot(a.vx, a.vz) > 3 },
+    ],
+  },
+  rootling: {
+    name: 'Rootling', near: 20, hint: 'It finds you, not the other way round.',
+    about: 'A bundle of roots that has got up and walked.',
+    deeds: [
+      { id: 'lead', seen: 'Walks ahead and waits for you when you fall behind.', hint: 'Go along with it.', when: inState('lead') },
+      { id: 'burrow', seen: 'Goes back into the soil at the hollow it wanted you to find.', hint: 'Go with it to the end.', when: inState('burrow') },
+    ],
+  },
+} satisfies Record<string, JournalPage>;
+
+const flower = (name: string, about: string, hint: string): JournalPage => ({ name, about, hint, near: 2.6, deeds: [] });
+
+export const FLOWER_PAGES = {
+  daisy: flower('Daisy', 'Closes its petals at night and in the rain.', 'Small and white, in the open meadow.'),
+  buttercup: flower('Buttercup', 'Shines as if it were wet, even when it is dry.', 'Small and yellow, in the open meadow.'),
+  poppy: flower('Poppy', 'Four thin petals that never lie flat.', 'Red, in warm and open country.'),
+  cornflower: flower('Cornflower', 'The bluest thing in the meadow.', 'Blue, standing above the grass.'),
+  knapweed: flower('Knapweed', 'A purple brush on a hard dark bud. Butterflies like it.', 'Purple, in rough grass.'),
+  bluebell: flower('Bluebell', 'All its bells hang to one side.', 'Blue, but only under trees.'),
+  anemone: flower('Wood anemone', 'Flowers before the wood gets too dark, and shuts at night.', 'White, on the floor of the woods.'),
+  fern: flower('Fern', 'No flowers at all. It likes the shade more than the sun.', 'Green and feathered, under trees.'),
+} satisfies Record<string, JournalPage>;
+
+export const PAGES: Record<string, JournalPage> = { ...ANIMAL_PAGES, ...FLOWER_PAGES };
+export const PAGE_IDS = Object.keys(PAGES);
+
+/** A page begun, or a line on it: `deed` is missing for the first meeting. */
+export interface Note { page: string; deed?: string; land?: string; at: number }
+
+export const journalKey = (seed: number, worldType: string): string => `vc-journal-v1-${seed}:${worldType}`;
+
+const known = (n: Partial<Note>): n is Note => typeof n.page === 'string' && Object.hasOwn(PAGES, n.page) && typeof n.at === 'number'
+  && (n.deed === undefined || PAGES[n.page].deeds.some((d) => d.id === n.deed));
+
+export const journal = {
+  kept: new SavedList<Note>(journalKey, (n) => (known(n) ? n : null), 200),
+  met: (page: string): Note | undefined => journal.kept.all.find((n) => n.page === page && !n.deed),
+  saw: (page: string, deed: string): boolean => journal.kept.all.some((n) => n.page === page && n.deed === deed),
+  /** Writes a note, once; says whether it is new. */
+  write(note: Note): boolean {
+    if (note.deed ? journal.saw(note.page, note.deed) : journal.met(note.page)) return false;
+    journal.kept.set([...journal.kept.all, note]);
+    return true;
+  },
+  /** How many have been met, of how many. */
+  count: () => ({ met: PAGE_IDS.filter((id) => journal.met(id)).length, all: PAGE_IDS.length }),
+};
+
+/** What there is to write about an animal in plain view; null when it is all known. One thing at a time. */
+export const newsOf = (page: string, sight: Sight): { deed?: Deed } | null => {
+  const p = PAGES[page];
+  if (!p) return null;
+  if (!journal.met(page)) return {};
+  const deed = p.deeds.find((d) => !journal.saw(page, d.id) && d.when(sight));
+  return deed ? { deed } : null;
+};
+
+/** Whether a thing is looked at: near enough, and close to the middle of the view (`dir` is a unit vector). */
+export const inView = (eye: { x: number; y: number; z: number }, dir: { x: number; y: number; z: number }, at: { x: number; y: number; z: number }, near: number, cone = 0.93): boolean => {
+  const dx = at.x - eye.x, dy = at.y - eye.y, dz = at.z - eye.z, d = Math.hypot(dx, dy, dz);
+  return d < near && (d < 0.5 || (dx * dir.x + dy * dir.y + dz * dir.z) / d > cone);
+};
+
+/** A land's name inside a sentence. */
+export const landName = (biome: string | undefined): string => (biome && LANDS[biome]) || 'open country';
+const LANDS: Record<string, string> = {
+  THE_GROVE: 'the grove', PLAINS: 'the plains', JUNGLE: 'the jungle', SAVANNA: 'the savanna', MOUNTAINS: 'the mountains',
+  BEACH: 'the shore', DESERT: 'the desert', RED_DESERT: 'the red desert', SNOW: 'the snow', ICE_SPIKES: 'the ice', SKY_ISLANDS: 'the sky islands',
+};
