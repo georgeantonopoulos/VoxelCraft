@@ -1,10 +1,11 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HEAL, HealedLand, healedLand } from '@features/terrain/logic/healedLand';
 import { GroundAtlas, type GroundSource } from '@features/terrain/logic/groundAtlas';
 import { BIOME_IDS, FAR_TILE, buildFarTile, healTile } from '@features/terrain/logic/farLand';
 import { MeadowFlowers } from '@features/flora/flowers/meadowFlowers';
 import { BiomeManager } from '@features/terrain/logic/BiomeManager';
 import { findNearestGroveCenter } from '@features/grove/hollowSense';
+import { buildGeneratedChunk } from '@features/terrain/logic/chunkPipeline';
 import { useGroveStore } from '@state/GroveStore';
 
 const N = 32 * 32, NOW = 1e12, MIN = 60_000;
@@ -75,8 +76,21 @@ describe('land around a woken hollow', () => {
     const stamp = () => a.stamp(0, 0, 31, 31), was = stamp();
     a.heal(false, false, NOW + MIN); expect(stamp()).toBe(was);
     a.heal(false, true, NOW + MIN); expect(stamp()).toBeGreaterThan(was);
+    // The end came while nobody was looking (a hidden tab): it is laid down all the same, once.
+    a.heal(false, false, NOW + 60 * MIN);
     const then = stamp();
-    a.heal(false, true, NOW + 60 * MIN); expect(stamp()).toBe(then);
+    expect(at(a, 30, 0).life).toBe(healedLand.at(30.5, 0.5, NOW + 60 * MIN));
+    expect(at(a, 30, 0).life).toBeGreaterThan(0.9);
+    a.heal(false, true, NOW + 61 * MIN); expect(stamp()).toBe(then);
+    healedLand.set({ '0,0': NOW, '40,0': NOW + 60 * MIN }); a.heal(true, true, NOW + 62 * MIN); // and another one wakes later
+    a.heal(false, true, NOW + 63 * MIN); expect(stamp()).toBeGreaterThan(then);
+  });
+
+  it('the generator marks grove ground as able to heal', () => {
+    BiomeManager.reinitialize(1337);
+    const g = findNearestGroveCenter(16, 16, 1200, 16)!, cx = Math.floor(g.x / 32), cz = Math.floor(g.z / 32);
+    const chunk = buildGeneratedChunk(cx, cz, []).payload as { grassMaterialTex: Uint8Array }, i = Math.floor(g.x) - cx * 32 + (Math.floor(g.z) - cz * 32) * 32;
+    expect(chunk.grassMaterialTex[i]).toBe(1);
   });
 
   it('shows from afar', () => {
@@ -104,5 +118,42 @@ describe('land around a woken hollow', () => {
       useGroveStore.getState().resetWorld();
       expect(useGroveStore.getState().wokenAt).toEqual({});
     } finally { vi.useRealTimers(); }
+  });
+
+  describe('kept for next time', () => {
+    const kept = new Map<string, string>(), grove = () => useGroveStore.getState();
+    beforeEach(() => {
+      kept.clear();
+      vi.stubGlobal('window', { localStorage: { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v) } });
+      grove().resetWorld(); grove().bindWorld(7);
+    });
+    afterEach(() => { grove().resetWorld(); vi.unstubAllGlobals(); });
+
+    it('leaving right after a waking loses nothing, and worlds do not mix', () => {
+      grove().markHollowRestored('16,-56');
+      const woke = grove().wokenAt;
+      grove().resetWorld();
+      grove().bindWorld(8); expect(grove().restoredHollows).toEqual({});
+      grove().resetWorld(); grove().bindWorld(7);
+      expect(grove().restoredHollows).toEqual({ '16,-56': true });
+      expect(grove().wokenAt).toEqual(woke);
+    });
+
+    it('leaving between the last plant given and the waking: it is awake on return', () => {
+      expect(grove().offerTo('16,-56')).toBe(true);
+      grove().resetWorld(); grove().bindWorld(7);
+      expect(grove().restoredHollows).toEqual({ '16,-56': true });
+      expect(grove().offerings).toEqual({});
+      expect(grove().progression.stats.hollowsRestored).toBe(1);
+    });
+
+    it('progress saved before hollows had a time still counts', () => {
+      grove().markHollowRestored('16,-56'); grove().resetWorld();
+      const [[key, text]] = [...kept], { wokenAt: _gone, ...old } = JSON.parse(text);
+      kept.set(key, JSON.stringify(old));
+      grove().bindWorld(7);
+      expect(grove().restoredHollows).toEqual({ '16,-56': true });
+      expect(grove().wokenAt).toEqual({});
+    });
   });
 });

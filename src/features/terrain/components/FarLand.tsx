@@ -107,7 +107,7 @@ export const FarLand: React.FC<{ seed?: number; worldType: WorldType }> = ({ see
   }, [gl]);
   useEffect(() => () => { treeMaterial?.dispose(); }, [treeMaterial]);
 
-  const work = useMemo(() => ({ slots: new Map<string, Slot>(), asked: new Map<string, number>(), inFlight: 0, tile: '', worker: null as Worker | null, healed: -1, healWait: 0, queue: [] as { x: number; z: number; d: number }[] }), []);
+  const work = useMemo(() => ({ slots: new Map<string, Slot>(), asked: new Map<string, number>(), inFlight: 0, tile: '', worker: null as Worker | null, healed: -1, healWait: 0, healing: false, queue: [] as { x: number; z: number; d: number }[] }), []);
 
   useEffect(() => {
     if (!treeMaterial) return;
@@ -172,8 +172,10 @@ export const FarLand: React.FC<{ seed?: number; worldType: WorldType }> = ({ see
     if (!work.worker) return;
     work.healWait -= delta;
     if (work.healed !== healedLand.version || work.healWait < 0) {
-      // Once more after the last has come to rest, so its end is seen from afar too.
-      if (work.healed !== healedLand.version || healedLand.spreading(Date.now() - HEAL_EVERY * 2000).length) work.slots.forEach((slot) => slot.heal?.());
+      // Once more after the last has come to rest, however long ago that was.
+      const spreading = healedLand.spreading().length > 0;
+      if (work.healed !== healedLand.version || spreading || work.healing) work.slots.forEach((slot) => slot.heal?.());
+      work.healing = spreading;
       work.healed = healedLand.version; work.healWait = HEAL_EVERY;
     }
     const px = Math.floor(camera.position.x / FAR_TILE), pz = Math.floor(camera.position.z / FAR_TILE);

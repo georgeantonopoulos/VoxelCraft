@@ -43,7 +43,7 @@ export interface EntityData {
   // Storing the ref here allows systems to access physics bodies
   // without needing to pass props down through React.
   bodyRef?: React.RefObject<any>;
-  // For GROWN_TREE: when the tree finished growing (for humidity spreading radius calculation)
+  // For GROWN_TREE: when the tree finished growing 
   grownAt?: number;
 }
 
@@ -125,7 +125,7 @@ interface WorldState {
   resetAll: () => void;
 
   /**
-   * Get all grown trees (for humidity spreading calculation).
+   * Get all grown trees (bees visit them).
    * Returns an array of { x, z, grownAt } for trees that have finished growing.
    */
   getGrownTrees: () => Array<{ x: number; z: number; grownAt: number }>;
@@ -385,7 +385,7 @@ export const useWorldStore = create<WorldState>((set, get) => ({
   }),
 
   /**
-   * Get all grown trees (for humidity spreading calculation).
+   * Get all grown trees (bees visit them).
    * Returns an array of { x, z, grownAt } for trees that have finished growing.
    */
   getGrownTrees: () => {

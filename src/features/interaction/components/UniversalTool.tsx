@@ -316,8 +316,8 @@ export const LashingMesh: React.FC<LashingMeshProps> = ({ slotId, attachmentType
 // UNIVERSAL TOOL - Main dispatcher component
 // ============================================================================
 
-const PLAIN_PICKAXE: CustomTool = { id: 'plain-pickaxe', baseType: ItemType.STICK, attachments: { side_left: ItemType.SHARD, side_right: ItemType.SHARD } };
-const PLAIN_AXE: CustomTool = { id: 'plain-axe', baseType: ItemType.STICK, attachments: { side_left: ItemType.SHARD, tip_center: ItemType.SHARD } };
+export const PLAIN_PICKAXE: CustomTool = { id: 'plain-pickaxe', baseType: ItemType.STICK, attachments: { side_left: ItemType.SHARD, side_right: ItemType.SHARD } };
+export const PLAIN_AXE: CustomTool = { id: 'plain-axe', baseType: ItemType.STICK, attachments: { side_left: ItemType.SHARD, tip_center: ItemType.SHARD } };
 
 interface UniversalToolProps {
     item: ItemType | string | CustomTool | null;

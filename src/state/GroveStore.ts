@@ -183,6 +183,8 @@ export const useGroveStore = create<GroveState>((set, get) => {
         compass: null,
         lastRestoreAt: -Infinity,
       });
+      // Left in the seconds between the last plant given and the waking: it woke while nobody was there.
+      for (const [id, given] of Object.entries(get().offerings)) if (given >= offeringFor(get().progression.stats.hollowsRestored)) get().markHollowRestored(id);
     },
 
     record: (stat, amount = 1) => apply(stat, amount),

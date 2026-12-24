@@ -51,8 +51,7 @@ export class HealedLand {
   /** Whether any woken hollow reaches into this square, and whether one of them is still spreading there. */
   touches(x0: number, z0: number, size: number, now = Date.now()): { any: boolean; spreading: boolean } {
     const near = this.hollows.filter((h) => Math.hypot(Math.max(x0 - h.x, 0, h.x - x0 - size), Math.max(z0 - h.z, 0, h.z - z0 - size)) < HEAL.reach);
-    // A little past its time, so the last step is laid down too.
-    return { any: near.length > 0, spreading: near.some((h) => now - h.woken < HEAL.seconds * 1000 + 10000) };
+    return { any: near.length > 0, spreading: near.some((h) => now - h.woken < HEAL.seconds * 1000) };
   }
 
   /** Life at a place, 0 drained .. 1 healed. */

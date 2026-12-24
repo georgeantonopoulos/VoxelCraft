@@ -90,12 +90,18 @@ export class TerrainRuntime {
     return chunk.material[idx] as MaterialType;
   }
 
+  /** Solid ground at a world position, or null if the chunk isn't loaded. */
+  isSolidAtWorld(wx: number, wy: number, wz: number): boolean | null {
+    const density = this.densityAtWorld(wx, wy, wz);
+    return density === null ? null : density > ISO_LEVEL;
+  }
+
   /**
-   * Solid ground at a world position, or null if the chunk isn't loaded. Densities stand on
+   * How dense the land is at a world position (solid over ISO_LEVEL), or null if the chunk isn't loaded. Densities stand on
    * the corners of the grid, so this blends the eight around the point, like the mesh does:
    * taking the nearest lower corner called open air beside a slope solid.
    */
-  isSolidAtWorld(wx: number, wy: number, wz: number): boolean | null {
+  densityAtWorld(wx: number, wy: number, wz: number): number | null {
     const chunk = this.getChunkAtWorld(wx, wz);
     if (!chunk) return null;
     const first = this.getIndexInChunk(chunk, wx, wy, wz);
@@ -107,7 +113,7 @@ export class TerrainRuntime {
       density += (x ? fx : 1 - fx) * (y ? fy : 1 - fy) * (z ? fz : 1 - fz)
         * chunk.density[first + x + y * TOTAL_SIZE_XZ + z * TOTAL_SIZE_XZ * TOTAL_SIZE_Y];
     }
-    return density > ISO_LEVEL;
+    return density;
   }
 
   /**

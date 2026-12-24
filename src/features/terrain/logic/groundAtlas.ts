@@ -45,7 +45,7 @@ export class GroundAtlas {
   readonly texture: THREE.DataTexture;
   private readonly owners = new Map<number, string>();
   /** Every chunk now standing, so a slot can go back to one that is still there. */
-  private readonly standing = new Map<string, { cx: number; cz: number; src: GroundSource; drained: boolean }>();
+  private readonly standing = new Map<string, { cx: number; cz: number; src: GroundSource; drained: boolean; /** Laid down as it will stay, until another hollow wakes. */ settled: boolean }>();
   /** Grows with every change, so consumers can refresh cached placement. */
   version = 0;
   /** `version` when each piece of the map last changed. */
@@ -89,18 +89,20 @@ export class GroundAtlas {
   /** Lets woken hollows' life spread over the ground here. `all`: also where it had stopped spreading. `tell`: plants look again. */
   heal(all: boolean, tell: boolean, now = Date.now()): void {
     let any = false;
-    for (const { cx, cz, src, drained } of this.standing.values()) {
-      if (!drained || this.owners.get(GroundAtlas.slot(cx, cz)) !== `${cx},${cz}`) continue;
-      if (!all && !healedLand.touches(cx * CHUNK, cz * CHUNK, CHUNK, now).spreading) continue;
+    for (const piece of this.standing.values()) {
+      const { cx, cz, src, drained } = piece;
+      if (!drained || (piece.settled && !all) || this.owners.get(GroundAtlas.slot(cx, cz)) !== `${cx},${cz}`) continue;
+      // Asked of the piece, not of the clock: the end may come while nobody is looking (a hidden tab, a sleeping laptop).
+      piece.settled = !healedLand.touches(cx * CHUNK, cz * CHUNK, CHUNK, now).spreading;
       this.lay(cx, cz, src, now);
       any = true;
-      if (tell || all) this.changed[GroundAtlas.slot(cx, cz)] = ++this.version;
+      if (tell || piece.settled) this.changed[GroundAtlas.slot(cx, cz)] = ++this.version;
     }
     if (any) this.texture.needsUpdate = true;
   }
 
   write(cx: number, cz: number, src: GroundSource): void {
-    this.standing.set(`${cx},${cz}`, { cx, cz, src, drained: src.cover.some((c) => c > 0 && c < 255) });
+    this.standing.set(`${cx},${cz}`, { cx, cz, src, drained: src.cover.some((c) => c > 0 && c < 255), settled: false });
     this.owners.set(GroundAtlas.slot(cx, cz), `${cx},${cz}`);
     this.lay(cx, cz, src);
     this.texture.needsUpdate = true;

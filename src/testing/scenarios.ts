@@ -14,6 +14,8 @@ import { lyingQuat, uprightQuat } from '@features/building/logic/pieceFrame';
 import type { WeatherPhase } from '@/state/WeatherStore';
 import type { VcTestApi } from './TestHarness';
 import { buildLogHut } from './buildHut';
+import { logBodies } from '@features/building/components/Log';
+import { physicsItemBodies } from '@/state/physicsItemBodies';
 
 /**
  * Named starting situations for test mode (`?test=<name>`). A scenario picks
@@ -256,6 +258,42 @@ export const SCENARIOS: Record<string, Scenario> = {
   river: {
     description: 'On a river bank looking across the water (current, ripples).',
     spawn: () => shoreSpot(true),
+  },
+  afloat: {
+    description: 'On a river bank; logs, boards, sticks, an axe head and stones have just been dropped in. `__afloat()` tells where each is now.',
+    // At the water's edge: down the bank from the river scene.
+    spawn: () => {
+      const s = shoreSpot(true);
+      if (!s) return null;
+      const dx = -Math.sin(s.yaw ?? 0), dz = -Math.cos(s.yaw ?? 0);
+      let { x, z } = s;
+      for (let i = 0; i < 40 && TerrainService.getHeightAt(x + dx * 0.4, z + dz * 0.4) > WATER_LEVEL + 0.25; i++) { x += dx * 0.4; z += dz * 0.4; }
+      return { ...s, x, z, pitch: -0.3 };
+    },
+    setup: (t) => {
+      const { fwd, right, at } = frameAt(t), bark = '#5b4a38', y = WATER_LEVEL + 1.6;
+      const piece = (id: string, kind: LogData['kind'], length: number, radius: number, d: number, side: number, rotation: LogData['rotation']): LogData => {
+        const p = at(d, side);
+        return { id, kind, state: 'loose', length, radius, bark, position: [p.x, y, p.z], rotation };
+      };
+      useLogStore.getState().addLogs([
+        piece('afloat-log', 'log', 3, 0.2, 5, 0, q4(lyingQuat(fwd))),
+        piece('afloat-upright', 'log', 2.4, 0.16, 7, 2.5, q4(uprightQuat(fwd))),
+        piece('afloat-plank', 'plank', 1.8, 0.13, 4.4, -2.2, q4(lyingQuat(right))),
+      ]);
+      const things = usePhysicsItemStore.getState();
+      ([[ItemType.STICK, 3.4, 1.4], [ItemType.STICK, 4, 2.4], [ItemType.STONE, 3, 0.6], [ItemType.AXE, 4, -0.9], [ItemType.FLORA, 3.2, -0.6]] as const)
+        .forEach(([type, d, side], i) => { const p = at(d, side); things.spawnItem(type, [p.x, y, p.z], [0, 0, 0], undefined, `afloat-${type}-${i}`); });
+      (window as unknown as { __afloat?: () => Record<string, number[]> }).__afloat = () => {
+        const out: Record<string, number[]> = {};
+        const tell = (id: string, b: { isValid(): boolean; translation(): { x: number; y: number; z: number } } | null | undefined) => { if (id.startsWith('afloat') && b?.isValid()) { const v = b.translation(); out[id] = [v.x, v.y - WATER_LEVEL, v.z].map((n) => Math.round(n * 100) / 100); } };
+        logBodies.forEach((b, id) => tell(id, b));
+        physicsItemBodies.forEach((get, id) => tell(id, get()));
+        return out;
+      };
+      const mid = at(5, 0);
+      t.lookAt(mid.x, WATER_LEVEL, mid.z);
+    },
   },
   valley: {
     description: 'High on a valley side, looking down to the river and along it.',

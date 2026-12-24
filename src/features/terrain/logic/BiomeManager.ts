@@ -681,14 +681,7 @@ export class BiomeManager {
 
   // --- 5. Sacred Grove System ---
   // Sacred Groves are isolated barren clearings that spawn Root Hollows.
-  // When a FractalTree grows, the area gradually transforms from barren to lush.
-  //
-  // TODO: Implement dynamic humidity spreading when FractalTree grows:
-  // 1. Track active Root Hollows with grown trees in WorldStore
-  // 2. Query active tree positions in getSacredGroveInfo()
-  // 3. If tree is grown, invert the logic: lush at center, barren at edges
-  // 4. Spread radius over time (requires chunk regeneration or dynamic material updates)
-  // 5. Eventually spawn new trees/flora in the transformed zone
+  // Once the hollow is woken, life comes back over them (healedLand.ts).
 
   /**
    * Detects if a world position is within a Sacred Grove pocket.

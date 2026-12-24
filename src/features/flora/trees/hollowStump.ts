@@ -21,6 +21,14 @@ export const HOLLOW_GROUND_Y = 0.3;
 export const HOLLOW_STUMP_RADIUS = 0.82;
 export const HOLLOW_STUMP_HEIGHT = 1.75;
 
+/** How a stump stands: mostly upright, leaning a little with the slope, turned and sized by its place in the chunk. */
+export const hollowPose = (inX: number, inZ: number, normal: THREE.Vector3): { quaternion: THREE.Quaternion; scale: number } => {
+  const up = new THREE.Vector3(0, 1, 0), hash = Math.abs(Math.sin(inX * 12.9898 + inZ * 78.233) * 43758.5453) % 1;
+  const quaternion = new THREE.Quaternion().setFromUnitVectors(up, normal.clone().normalize().lerp(up, 0.7).normalize());
+  quaternion.multiply(new THREE.Quaternion().setFromAxisAngle(up, hash * Math.PI * 2));
+  return { quaternion, scale: 0.94 + 0.14 * ((hash * 7.13) % 1) };
+};
+
 const COLS = 112;
 const ROOTS = 5;
 const TAU = Math.PI * 2;
@@ -36,6 +44,12 @@ const angDiff = (a: number, b: number) => {
 
 // Root directions: evenly spread with a fixed jitter (one geometry serves every hollow; instances turn it).
 const ROOT_ANGLES = Array.from({ length: ROOTS }, (_, i) => (i / ROOTS) * TAU + Math.sin(i * 2.7 + 0.4) * 0.28);
+
+/** The roots as capsules lying just under their bark (stump frame, above ground 0), so feet stand on them. */
+export const HOLLOW_ROOTS = ROOT_ANGLES.map((a) => {
+  const from = new THREE.Vector3(Math.cos(a) * 0.85, 0.33, Math.sin(a) * 0.85), to = new THREE.Vector3(Math.cos(a) * 1.7, -0.2, Math.sin(a) * 1.7), way = to.clone().sub(from);
+  return { radius: 0.24, halfHeight: way.length() / 2, middle: from.clone().add(to).multiplyScalar(0.5), quaternion: new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), way.normalize()) };
+});
 
 /** How strongly a root lobe swells the base at this angle (0..1). */
 const lobe = (a: number) => {

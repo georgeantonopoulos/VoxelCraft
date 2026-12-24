@@ -46,3 +46,28 @@ export function computeRiverFlow(cx: number, cz: number): Float32Array {
   }
   return out;
 }
+
+/** Speed of the water in mid-river (m/s): how fast its ripples run (`currentSlope` in waterShader). */
+export const RIVER_SPEED = 0.8;
+
+/** The current where things float: the same field the water's picture is drawn from, kept per chunk. */
+export class RiverCurrent {
+  private readonly fields = new Map<string, Float32Array>();
+  clear(): void { this.fields.clear(); }
+  at(x: number, z: number, out: { vx: number; vz: number }): void {
+    const cx = Math.floor(x / CHUNK_SIZE_XZ), cz = Math.floor(z / CHUNK_SIZE_XZ), key = `${cx},${cz}`;
+    let f = this.fields.get(key);
+    if (!f) {
+      if (this.fields.size > 80) this.fields.clear();
+      this.fields.set(key, f = computeRiverFlow(cx, cz));
+    }
+    const u = (x - cx * CHUNK_SIZE_XZ) / FLOW_STEP, v = (z - cz * CHUNK_SIZE_XZ) / FLOW_STEP;
+    const i = Math.min(FLOW_GRID - 2, Math.floor(u)), j = Math.min(FLOW_GRID - 2, Math.floor(v)), fu = u - i, fv = v - j;
+    let vx = 0, vz = 0;
+    for (const [a, b, w] of [[0, 0, (1 - fu) * (1 - fv)], [1, 0, fu * (1 - fv)], [0, 1, (1 - fu) * fv], [1, 1, fu * fv]]) {
+      const o = (i + a + (j + b) * FLOW_GRID) * 3;
+      vx += f[o] * f[o + 2] * w; vz += f[o + 1] * f[o + 2] * w;
+    }
+    out.vx = vx * RIVER_SPEED; out.vz = vz * RIVER_SPEED;
+  }
+}

@@ -63,8 +63,6 @@ export const sharedUniforms = {
     uTreeHitTime: { value: -100 },
     uPlayerGlow: { value: 0.0 },
     uPlayerGlowColor: { value: new THREE.Color('#d8e6cf') },
-
-    // computed during mesh generation. No runtime uniforms needed - it's baked into vertices!
 };
 
 export interface SharedUniformUpdateParams {

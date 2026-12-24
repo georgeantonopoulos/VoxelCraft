@@ -1,6 +1,6 @@
 import React, { useState, useMemo, useEffect, useRef, Suspense } from 'react';
 import * as THREE from 'three';
-import { RigidBody, CylinderCollider } from '@react-three/rapier';
+import { RigidBody, CapsuleCollider, CylinderCollider } from '@react-three/rapier';
 import { useFrame } from '@react-three/fiber';
 import { useWorldStore } from '@state/WorldStore';
 import { ItemType } from '@/types';
@@ -9,7 +9,8 @@ import { LumaSwarm } from '@features/flora/components/LumaSwarm';
 import { HollowFireflies } from '@features/flora/components/HollowFireflies';
 import { useGroveStore } from '@state/GroveStore';
 import { emitGroveEvent, hollowIdAt } from '@features/grove/groveEvents';
-import { HOLLOW_GROUND_Y, HOLLOW_STUMP_HEIGHT, HOLLOW_STUMP_RADIUS } from '@features/flora/trees/hollowStump';
+import { CHUNK_SIZE_XZ } from '@/constants';
+import { HOLLOW_GROUND_Y, HOLLOW_ROOTS, HOLLOW_STUMP_HEIGHT, HOLLOW_STUMP_RADIUS, hollowPose } from '@features/flora/trees/hollowStump';
 
 // The stump itself (StumpLayer) sits this far below the surface point.
 const STUMP_CONFIG = {
@@ -75,27 +76,10 @@ export const RootHollow: React.FC<RootHollowProps> = ({
     // Track if tree has been registered to prevent repeated addEntity calls
     const treeRegisteredRef = useRef(false);
 
-    // Orientation Logic (used for the tree and swarm placement)
-    const quaternion = useMemo(() => {
-        const up = new THREE.Vector3(0, 1, 0);
-        const nx = normal[0] || 0;
-        const ny = normal[1] || 1;
-        const nz = normal[2] || 0;
-
-        const terrainNormal = new THREE.Vector3(nx, ny, nz).normalize();
-        const targetDirection = new THREE.Vector3()
-            .copy(terrainNormal)
-            .lerp(up, 0.7)
-            .normalize();
-
-        const q = new THREE.Quaternion().setFromUnitVectors(up, targetDirection);
-        const hash = Math.abs(Math.sin(px * 12.9898 + pz * 78.233) * 43758.5453);
-        const randomAngle = (hash % 1) * Math.PI * 2;
-
-        const randomYaw = new THREE.Quaternion().setFromAxisAngle(targetDirection, randomAngle);
-        q.multiply(randomYaw);
-
-        return q;
+    // As the stump stands (StumpLayer places it by its position in the chunk).
+    const { quaternion, scale } = useMemo(() => {
+        const inChunk = (v: number) => v - Math.floor(v / CHUNK_SIZE_XZ) * CHUNK_SIZE_XZ;
+        return hollowPose(inChunk(px), inChunk(pz), new THREE.Vector3(normal[0] || 0, normal[1] || 1, normal[2] || 0));
     }, [normal[0], normal[1], normal[2], px, pz]);
 
     // Transition Logic
@@ -115,7 +99,7 @@ export const RootHollow: React.FC<RootHollowProps> = ({
         }
 
         if (status === 'GROWING') {
-            // Register the grown tree in WorldStore for humidity spreading (only once!)
+            // Register the grown tree in WorldStore, where bees look for it (only once!)
             if (!treeRegisteredRef.current) {
                 treeRegisteredRef.current = true;
                 // Use getState() to avoid dependency on addEntity reference
@@ -229,7 +213,11 @@ export const RootHollow: React.FC<RootHollowProps> = ({
                 <group position={[0, HOLLOW_GROUND_Y + HOLLOW_STUMP_HEIGHT / 2, 0]}>
                     <CylinderCollider args={[HOLLOW_STUMP_HEIGHT / 2, HOLLOW_STUMP_RADIUS]} />
                 </group>
-                {/* Visual mesh removed from here - rendered by VoxelTerrain->StumpLayer */}
+                <group position={[0, HOLLOW_GROUND_Y * scale, 0]}>
+                    {HOLLOW_ROOTS.map((r, k) => (
+                        <CapsuleCollider key={k} args={[r.halfHeight * scale, r.radius * scale]} position={[r.middle.x * scale, r.middle.y * scale, r.middle.z * scale]} quaternion={r.quaternion} />
+                    ))}
+                </group>
             </RigidBody>
 
             {/* Blue flora fireflies - visible before tree grows */}
