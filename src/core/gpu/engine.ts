@@ -63,10 +63,12 @@ const patient = new WeakSet<object>();
 const building = new Set<Promise<unknown>>();
 /** What has been in the picture. */
 const seen = new WeakSet<object>();
-let lost = false;
+const lost = new Set<object>();
 
 /** Did something that was in the picture before have to be left out since the last call? (Shadows switched off give everything a new shader.) */
-export const takeLost = (): boolean => { const was = lost; lost = false; return was; };
+export const takeLost = (): object[] => { const all = [...lost]; lost.clear(); return all; };
+/** Waited for long enough: until they are drawn again, these are not missed any more. */
+export const forget = (things: object[]): void => things.forEach((o) => seen.delete(o));
 
 /**
  * Drawing something new makes three.js build its shader on the spot: everything
@@ -90,7 +92,7 @@ const letDrawingWait = (renderer: THREE.WebGPURenderer): void => {
     }
     if (!renderObject.material.isShadowPassMaterial) {
       if (pipelines.isReady(renderObject)) seen.add(renderObject.object);
-      else if (seen.has(renderObject.object)) lost = true;
+      else if (seen.has(renderObject.object)) lost.add(renderObject.object);
     }
     return pipeline;
   };

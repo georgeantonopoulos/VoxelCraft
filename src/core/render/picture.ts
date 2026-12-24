@@ -30,7 +30,7 @@ const halton = (i: number, base: number): number => {
 const map = (type: THREE.TextureDataType = THREE.HalfFloatType, filter: THREE.MagnificationTextureFilter = THREE.LinearFilter): THREE.WebGLRenderTarget =>
   new THREE.WebGLRenderTarget(4, 4, { type, depthBuffer: false, minFilter: filter, magFilter: filter, generateMipmaps: false });
 
-export interface Meter { readonly texture: THREE.Texture; update(renderer: THREE.WebGLRenderer, scene: THREE.Texture, dt: number): void }
+export interface Meter { readonly texture: THREE.Texture; update(renderer: THREE.WebGLRenderer, scene: THREE.Texture, dt: number): void; /** Take the next brightness at once, without easing. */ snap(): void }
 
 export class Picture {
   /** Share of the screen's pixels (per side) the scene is drawn with. */
@@ -175,12 +175,16 @@ export class Picture {
     camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
 
     // Something that was here is waiting for a new shader: the last whole picture stays on screen.
-    const now = performance.now();
-    if (!gpuEngine().takeLost()) this.heldSince = 0;
-    else if (now - (this.heldSince ||= now) < LONGEST_HOLD_MS) {
+    const lost = gpuEngine().takeLost(), now = performance.now();
+    if (lost.length && now - (this.heldSince ||= now) < LONGEST_HOLD_MS) {
       renderer.setRenderTarget(null);
-      this.fresh = true;
       return;
+    }
+    if (this.heldSince) { // on again: nothing of the old picture or its brightness carries over
+      gpuEngine().forget(lost);
+      this.heldSince = 0;
+      this.fresh = true;
+      this.meter.snap();
     }
 
     // ---- light ----
