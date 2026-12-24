@@ -30,6 +30,8 @@ import { SKY_LOOKUP_GLSL, SkyRenderer, type SkyState } from '@core/render/skyRen
 
 /** Moonlight relative to the sun: far brighter than real, so nights can be played. */
 const MOON_ILLUMINANCE = 0.08;
+/** How much more the night sky lights the shade than it would: eyes used to the dark see into it. The sky itself stays as it is. */
+const NIGHT_SHADE = 5;
 /** Image based light left when the camera is deep underground. */
 const SKY_LIGHT_CAVE = 0.03;
 /** Distance of the shadow cameras from what they look at; they see twice as far. */
@@ -278,7 +280,8 @@ export const AtmosphereManager: React.FC<AtmosphereProps> = ({ sunDirection, sun
       scene.environment = sky.updateEnvironment(state);
     }
     w.started = true;
-    scene.environmentIntensity = THREE.MathUtils.lerp(1, SKY_LIGHT_CAVE, THREE.MathUtils.smoothstep(undergroundBlend, 0.05, 0.95)) * ambientIntensityMul * (1 - underwaterBlend * 0.35);
+    scene.environmentIntensity = THREE.MathUtils.lerp(1, SKY_LIGHT_CAVE, THREE.MathUtils.smoothstep(undergroundBlend, 0.05, 0.95)) * ambientIntensityMul * (1 - underwaterBlend * 0.35)
+      * THREE.MathUtils.lerp(NIGHT_SHADE, 1, THREE.MathUtils.smoothstep(state.sun.y, -0.25, -0.03));
 
     // --- Dome ---
     domeUniforms.uTime.value = t;

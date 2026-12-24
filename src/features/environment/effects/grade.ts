@@ -78,8 +78,10 @@ void mainImage(in vec4 inputColor, in vec2 uv, out vec4 outputColor) {
   vec3 highlightTint = mix(vec3(1.0), vec3(1.03, 1.01, 0.96), uVitality);
   c *= mix(shadowTint, highlightTint, smoothstep(0.08, 0.75, luma));
 
-  // Moonlit nights: push low-mids toward blue.
-  c = mix(c, c * vec3(0.9, 0.97, 1.12), uNight * (1.0 - smoothstep(0.15, 0.6, luma)));
+  // Moonlit nights: eyes see little colour in the dark, and what is left leans to blue. What a flame lights keeps its own.
+  float dim = uNight * (1.0 - smoothstep(0.15, 0.6, luma));
+  float flame = smoothstep(0.25, 0.6, (c.r - c.b) / max(c.r, 0.02));
+  c = mix(c, mix(c * vec3(0.9, 0.97, 1.12), mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, 0.55) * vec3(0.9, 0.98, 1.16), 1.0 - flame), dim);
 
 
   // Vignette (aspect-correct, soft).

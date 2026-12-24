@@ -4,11 +4,13 @@ import { useFrame, useThree } from '@react-three/fiber';
 import { useRapier } from '@react-three/rapier';
 import { DOUSING_RAIN, useWeatherStore } from '@/state/WeatherStore';
 import { usePhysicsItemStore } from '@/state/PhysicsItemStore';
+import { physicsItemBodies } from '@/state/physicsItemBodies';
 import { useWorldStore } from '@/state/WorldStore';
 import { useGroveStore } from '@/state/GroveStore';
 import { ItemType } from '@/types';
 import { isSheltered } from '@features/environment/logic/shelter';
 import { emitImpact } from '@features/interaction/components/ImpactFX';
+import { terrainRuntime } from '@features/terrain/logic/TerrainRuntime';
 import { audioManager } from '@core/audio/AudioManager';
 
 /**
@@ -19,6 +21,7 @@ import { audioManager } from '@core/audio/AudioManager';
  * seconds in the open it goes out with a hiss and a puff of steam. A fire
  * leaves its sticks and stone (rebuild it under a roof); a torch leaves a
  * plain stick. Covered ones keep burning: that is what shelter is for.
+ * One that stands in water goes out at once.
  */
 const EXPOSURE_TO_DOUSE = 25;
 const RECHECK_COVER_S = 8;
@@ -42,12 +45,21 @@ export const DousingDirector: React.FC = () => {
     const raining = useWeatherStore.getState().rain >= DOUSING_RAIN;
     const now = state.clock.elapsedTime;
 
-    const burning: { id: string; kind: 'fire' | 'torch'; p: THREE.Vector3 }[] = [];
+    /** `flame`: where it burns, which is what must stay out of the water. */
+    const burning: { id: string; kind: 'fire' | 'torch'; p: THREE.Vector3; flame: THREE.Vector3 }[] = [];
     for (const it of usePhysicsItemStore.getState().items) {
-      if (it.type === ItemType.FIRE) burning.push({ id: it.id, kind: 'fire', p: new THREE.Vector3(...it.position) });
+      if (it.type !== ItemType.FIRE) continue;
+      // Where it sits now: it follows the ground it stands on, the record does not.
+      const body = physicsItemBodies.get(it.id)?.();
+      const at = body?.isValid() ? body.translation() : { x: it.position[0], y: it.position[1], z: it.position[2] };
+      const p = new THREE.Vector3(at.x, at.y, at.z);
+      burning.push({ id: it.id, kind: 'fire', p, flame: new THREE.Vector3(0, 0.1, 0).add(p) });
     }
     for (const e of useWorldStore.getState().entities.values()) {
-      if (e.type === ItemType.TORCH && e.position) burning.push({ id: e.id, kind: 'torch', p: e.position.clone() });
+      if (e.type !== ItemType.TORCH || !e.position) continue;
+      const flame = new THREE.Vector3(0, 0.53, 0);
+      if (e.rotation) flame.applyQuaternion(e.rotation);
+      burning.push({ id: e.id, kind: 'torch', p: e.position.clone(), flame: flame.add(e.position) });
     }
 
     const alive = new Set(burning.map((b) => b.id));
@@ -60,7 +72,8 @@ export const DousingDirector: React.FC = () => {
         cover.current.set(b.id, c);
       }
       const prev = exposure.current.get(b.id) ?? 0;
-      const next = raining && !c.sheltered ? prev + dt : Math.max(0, prev - dt * 0.5);
+      const wet = terrainRuntime.depthOfEye(b.flame.x, b.flame.y, b.flame.z) > 0;
+      const next = wet ? EXPOSURE_TO_DOUSE : raining && !c.sheltered ? prev + dt : Math.max(0, prev - dt * 0.5);
       exposure.current.set(b.id, next);
       if (next < EXPOSURE_TO_DOUSE) continue;
 
@@ -84,7 +97,7 @@ export const DousingDirector: React.FC = () => {
         audioManager.ambience?.hiss(Math.max(0.3, 1 - dist / TELL_RADIUS));
         if (now - lastTold.current > 20) {
           lastTold.current = now;
-          useGroveStore.getState().announce({ kind: 'discovery', title: b.kind === 'fire' ? 'The rain put out a fire' : 'The rain put out a torch', detail: 'A roof keeps a flame alive' });
+          useGroveStore.getState().announce({ kind: 'discovery', title: `The ${wet ? 'water' : 'rain'} put out a ${b.kind}`, detail: wet ? 'Fire wants dry ground' : 'A roof keeps a flame alive' });
         }
       }
     }
