@@ -14,7 +14,7 @@ import { ATMOSPHERE_GLSL, SUN_ILLUMINANCE } from './atmosphereModel';
  */
 
 const CLOUD_SIZE = 1024;
-const CLOUD_STRIPS = 48;
+const CLOUD_STRIPS = 96;
 const NOISE_SIZE = 64;
 
 /** Lookups shared by the dome, the environment map and the water. */
