@@ -16,6 +16,8 @@ import { gpuEngine } from '@core/gpu/gpu';
 export interface PictureOptions { ao: number; shafts: boolean; glow: number }
 
 const GLOW_LEVELS = 6;
+/** Longer than any shader takes; one that fails must not stop the picture for ever. */
+const LONGEST_HOLD_MS = 6000;
 const JITTER_STEPS = 32;
 const DEPTH_TO_VIEW = new THREE.Matrix4().set(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 2, -1, 0, 0, 0, 1);
 
@@ -28,7 +30,7 @@ const halton = (i: number, base: number): number => {
 const map = (type: THREE.TextureDataType = THREE.HalfFloatType, filter: THREE.MagnificationTextureFilter = THREE.LinearFilter): THREE.WebGLRenderTarget =>
   new THREE.WebGLRenderTarget(4, 4, { type, depthBuffer: false, minFilter: filter, magFilter: filter, generateMipmaps: false });
 
-export interface Meter { readonly texture: THREE.Texture; update(renderer: THREE.WebGLRenderer, scene: THREE.Texture, dt: number): void }
+export interface Meter { readonly texture: THREE.Texture; update(renderer: THREE.WebGLRenderer, scene: THREE.Texture, dt: number): void; /** Take the next brightness at once, without easing. */ snap(): void }
 
 export class Picture {
   /** Share of the screen's pixels (per side) the scene is drawn with. */
@@ -55,6 +57,8 @@ export class Picture {
   private readonly back = new THREE.Matrix4();
   private readonly lastView = new THREE.Matrix4();
   private readonly jitter = new THREE.Vector2();
+  /** Since when the last picture has been kept on screen; 0 = it is not. */
+  private heldSince = 0;
   private fresh = true;
 
   private readonly passes: { ao: UniformMaterial; light: UniformMaterial; build: UniformMaterial; shrink: UniformMaterial[]; grow: UniformMaterial[]; finish: UniformMaterial };
@@ -136,6 +140,7 @@ export class Picture {
   render(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera, dt: number): void {
     // The last pass writes finished screen values. The canvas (R3F) turns its own tone curve
     // back on whenever it is configured, which would grade the picture twice.
+    gpuEngine().buildAside(scene);
     renderer.toneMapping = THREE.NoToneMapping;
     renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
     const canvas = renderer.getDrawingBufferSize(new THREE.Vector2());
@@ -163,10 +168,24 @@ export class Picture {
     const maps = renderer as unknown as { setMRT(maps: unknown): void };
     maps.setMRT(gpuEngine().sceneMaps);
     renderer.setRenderTarget(this.scene);
+    gpuEngine().takeLost();
     renderer.render(scene, camera);
     maps.setMRT(null);
     e[8] = e8; e[9] = e9;
     camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
+
+    // Something that was here is waiting for a new shader: the last whole picture stays on screen.
+    const lost = gpuEngine().takeLost(), now = performance.now();
+    if (lost.length && now - (this.heldSince ||= now) < LONGEST_HOLD_MS) {
+      renderer.setRenderTarget(null);
+      return;
+    }
+    if (this.heldSince) { // on again: nothing of the old picture or its brightness carries over
+      gpuEngine().forget(lost);
+      this.heldSince = 0;
+      this.fresh = true;
+      this.meter.snap();
+    }
 
     // ---- light ----
     if (this.options.ao > 0) this.draw(renderer, p.ao, this.ao);

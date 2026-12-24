@@ -51,6 +51,58 @@ const keepVarsLocal = (backend: Fallback): void => {
   };
 };
 
+interface Drawn { scene: object; object: object; material: { isShadowPassMaterial?: boolean } }
+interface Pipelines {
+  getForRender(renderObject: Drawn, promises?: Promise<unknown>[] | null): unknown;
+  isReady(renderObject: Drawn): boolean;
+}
+
+/** Scenes in which a thing may be left out of a few frames while its shader is built. */
+const patient = new WeakSet<object>();
+/** What is being built right now. */
+const building = new Set<Promise<unknown>>();
+/** What has been in the picture. */
+const seen = new WeakSet<object>();
+const lost = new Set<object>();
+
+/** Did something that was in the picture before have to be left out since the last call? (Shadows switched off give everything a new shader.) */
+export const takeLost = (): object[] => { const all = [...lost]; lost.clear(); return all; };
+/** Waited for long enough: until they are drawn again, these are not missed any more. */
+export const forget = (things: object[]): void => things.forEach((o) => seen.delete(o));
+
+/**
+ * Drawing something new makes three.js build its shader on the spot: everything
+ * waits, and what one frame asks for is built one after the other (32 s on a
+ * computer that sees the game for the first time). In a patient scene it is
+ * built aside, many at once (5 s), and the thing appears when it is ready.
+ */
+export const buildAside = (scene: object): void => { patient.add(scene); };
+
+const letDrawingWait = (renderer: THREE.WebGPURenderer): void => {
+  const pipelines = (renderer as unknown as { _pipelines: Pipelines })._pipelines;
+  const get = pipelines.getForRender.bind(pipelines);
+  pipelines.getForRender = (renderObject, promises = null) => {
+    if (promises || !patient.has(renderObject.scene)) return get(renderObject, promises);
+    const started: Promise<unknown>[] = [];
+    const pipeline = get(renderObject, started);
+    for (const p of started) {
+      building.add(p);
+      const done = () => building.delete(p);
+      void p.then(done, done);
+    }
+    if (!renderObject.material.isShadowPassMaterial) {
+      if (pipelines.isReady(renderObject)) seen.add(renderObject.object);
+      else if (seen.has(renderObject.object)) lost.add(renderObject.object);
+    }
+    return pipeline;
+  };
+};
+
+/** Resolves once nothing that was drawn is still being built. */
+export const allBuilt = async (): Promise<void> => {
+  while (building.size > 0) await Promise.all(building);
+};
+
 /** Everything the game needs from the renderer, in one lazily loaded module. */
 export const createRenderer = async (canvas: HTMLCanvasElement, antialias = false): Promise<THREE.WebGPURenderer> => {
   const renderer = new THREE.WebGPURenderer({
@@ -59,6 +111,7 @@ export const createRenderer = async (canvas: HTMLCanvasElement, antialias = fals
   await renderer.init();
   keepWaitsShort(renderer.backend as unknown as Fallback);
   keepVarsLocal(renderer.backend as unknown as Fallback);
+  letDrawingWait(renderer);
   uploadVolume(renderer, getNoiseTexture() as unknown as THREE.Data3DTexture);
   // Plain three.js materials get the same sun, sky shade and air as our own.
   const library = renderer.library as unknown as { materialNodes: Map<string, unknown> };

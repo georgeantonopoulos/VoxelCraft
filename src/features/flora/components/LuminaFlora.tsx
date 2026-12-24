@@ -127,9 +127,8 @@ const getLuminaMaterial = () => {
   return luminaMaterial;
 };
 
-export const LuminaFlora: React.FC<LuminaFloraProps> = ({ id, position, seed = 0, bodyRef }) => {
-  const internalRef = useRef<any>(null);
-  const refToUse = bodyRef || internalRef;
+/** The planted flower itself: dark stems and glowing pods, standing on its origin. */
+export const LuminaPlant: React.FC<{ seed?: number }> = ({ seed = 0 }) => {
   const material = useMemo(() => getLuminaMaterial(), []);
 
   // Per-flora pod geometry carrying its seed as a vertex attribute, so every
@@ -145,8 +144,20 @@ export const LuminaFlora: React.FC<LuminaFloraProps> = ({ id, position, seed = 0
   const stemMaterial = useMemo(() => getStemMaterial(), []);
 
   return (
+    <group scale={1.3}>
+      <mesh geometry={plant.stems} material={stemMaterial} castShadow receiveShadow />
+      <mesh geometry={pods} castShadow>
+        <primitive object={material} attach="material" />
+      </mesh>
+    </group>
+  );
+};
+
+export const LuminaFlora: React.FC<LuminaFloraProps> = ({ id, position, seed, bodyRef }) => {
+  const internalRef = useRef<any>(null);
+  return (
     <RigidBody
-      ref={refToUse}
+      ref={bodyRef || internalRef}
       type="dynamic"
       // Planted: it stands, and stays where it was set down. (As a ball it rolled away from the hollow it was meant for.)
       colliders={false}
@@ -158,13 +169,7 @@ export const LuminaFlora: React.FC<LuminaFloraProps> = ({ id, position, seed = 0
       userData={{ type: ItemType.FLORA, id }}
     >
       <CuboidCollider args={[0.06, 0.22, 0.06]} />
-      {/* A small Lumina plant: dark stems and glowing pods, centred on the body. */}
-      <group scale={1.3} position={[0, -0.22, 0]}>
-        <mesh geometry={plant.stems} material={stemMaterial} castShadow receiveShadow />
-        <mesh geometry={pods} castShadow>
-          <primitive object={material} attach="material" />
-        </mesh>
-      </group>
+      <group position={[0, -0.22, 0]}><LuminaPlant seed={seed} /></group>
     </RigidBody>
   );
 };
