@@ -16,7 +16,9 @@ export const ItemPickupFlight: React.FC<{
   from: Lying;
   item: ItemType | CustomTool;
   onDone: () => void;
-}> = ({ id, from, item, onDone }) => {
+  /** What flies, where it is not an item of the pack. */
+  children?: React.ReactNode;
+}> = ({ id, from, item, onDone, children }) => {
   const { camera } = useThree();
   const ref = useRef<THREE.Group>(null);
   const age = useRef(0);
@@ -82,7 +84,7 @@ export const ItemPickupFlight: React.FC<{
 
   return (
     <group ref={ref} position={from.position} quaternion={from.quaternion} scale={from.scale}>
-      <UniversalTool item={item} isThumbnail={lightFree} />
+      {children ?? <UniversalTool item={item} isThumbnail={lightFree} />}
     </group>
   );
 };

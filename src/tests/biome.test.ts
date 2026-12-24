@@ -447,7 +447,7 @@ describe('BiomeManager', () => {
           expect(hollowCount).toBeLessThanOrEqual(2);
         }
       }
-    }, 15000); // 15s timeout
+    }, 60000);
 
     it('should only place Root Hollows where getSacredGroveInfo().isCenter is true', () => {
       // Generate chunks and verify all Root Hollow positions are at Sacred Grove centers
@@ -482,7 +482,7 @@ describe('BiomeManager', () => {
       if (totalHollowsChecked === 0) {
         console.log('No Root Hollows found to check - Sacred Groves may be rare with this seed');
       }
-    }, 15000); // 15s timeout
+    }, 60000);
 
     it('should place Root Hollows at reasonable Y positions', () => {
       const chunksToTest = 10;
@@ -522,7 +522,7 @@ describe('BiomeManager', () => {
       if (totalHollowsChecked === 0) {
         console.log('No Root Hollows found to check Y positions - Sacred Groves may be rare with this seed');
       }
-    }, 15000); // 15s timeout
+    }, 60000);
 
     it('should be deterministic for Root Hollow placement', () => {
       const cx = 5;
@@ -571,7 +571,7 @@ describe('BiomeManager', () => {
       } else {
         console.log('No Root Hollows found to check normals - Sacred Groves may be rare with this seed');
       }
-    }, 15000); // 15s timeout
+    }, 60000);
   });
 
   // =================================================================

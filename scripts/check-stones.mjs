@@ -25,6 +25,8 @@ const open = async (more = '') => {
     window.__great = () => [...window.__ring().stones].sort((a, b) => b.tall - a.tall)[0];
   });
 };
+/** Lists are written up to two seconds after they change, or on leaving: clearing them sooner is undone by that. */
+const saved = () => page.waitForTimeout(2500);
 const shot = (name) => page.screenshot({ path: `${out}/${name}.png` });
 /** What is written, as saved (a moment after it is). */
 const pages = async () => { await page.waitForTimeout(2300); return page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('vc-journal-v1')).flatMap((k) => JSON.parse(localStorage[k])).filter((n) => n.page === 'stones').map((n) => n.deed ?? 'found')); };
@@ -116,6 +118,7 @@ const stays = await page.evaluate(({ x, z }) => window.__ring().stones.find((s) 
 check('a sunken stone is still down at the next visit', Math.abs(stays - dug.y) < 0.02, { was: dug.y, is: stays });
 const again = await page.evaluate(() => ({ n: window.__ring().stones.length, log: !!window.__logStore.getState().logs['by-the-stone'] }));
 check('building beside a stone keeps the stone', again.log && again.n === beside.n, { before: beside.n, ...again });
+await saved();
 await page.evaluate(() => { for (const k of Object.keys(localStorage)) if (k.startsWith('vc-stones-v1')) localStorage.removeItem(k); });
 await page.goto('about:blank'); // leaving writes what is waiting to be saved
 await open('&keep=1');
@@ -123,6 +126,7 @@ const old = await page.evaluate(() => ({ n: window.__ring().stones.length, log: 
 check('a build older than the ring is left alone', old.log && old.n < beside.n, { before: beside.n, ...old });
 
 // A torch, and a player, from before the stones: both keep their place.
+await saved();
 const spots = await page.evaluate(() => {
   for (const k of Object.keys(localStorage)) if (k.startsWith('vc-stones-v1') || k.startsWith('vc-logs-v1')) localStorage.removeItem(k);
   const [a, b] = window.__ring().stones.filter((s) => !s.fallen), k = Object.keys(localStorage).find((n) => n.startsWith('vc-objects-v1'));
@@ -144,6 +148,31 @@ const kept = await page.evaluate(({ torch, me }) => {
 check('a torch from before keeps its place', !kept.atTorch, kept);
 check('nobody wakes up inside a stone', !kept.atMe, kept);
 await shot('woke');
+
+// Small old things at their feet: one is taken up, is written down, and stays gone; the other stays where it is.
+const lying = () => page.evaluate(() => window.__finds.lying().map((f) => `${f.spot} ${f.kind}`));
+await saved();
+await page.evaluate(() => { for (const k of Object.keys(localStorage)) if (k.startsWith('vc-stones-v1') || k.startsWith('vc-objects-v1')) localStorage.removeItem(k); });
+await page.goto('about:blank');
+await open('&keep=1');
+await page.waitForFunction(() => window.__finds.lying().length > 0, null, { timeout: 20000 });
+const were = await lying();
+await page.evaluate(async () => {
+  const t = window.__vcTest, p = window.__finds.lying()[0].at.position;
+  await t.goto(p.x + 1, p.z + 1); t.lookAt(p.x, p.y, p.z); await t.wait(1500);
+});
+await shot('find');
+await page.evaluate(async () => { const t = window.__vcTest; await t.key('KeyQ', 60); await t.wait(250); });
+await shot('find-taken');
+await page.waitForTimeout(2600);
+const left = await lying(), pack = await page.evaluate(() => window.__vcTest.state?.().inventory ?? null);
+const written = await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('vc-journal-v1')).flatMap((k) => JSON.parse(localStorage[k])).filter((n) => n.spot).map((n) => `${n.spot} ${n.page}`));
+check('a find is taken up and written down', written.length === 1 && written[0] === were[0] && !left.includes(were[0]), { were, left, written, pack });
+await page.goto('about:blank');
+await open('&keep=1');
+await page.waitForTimeout(2500);
+const later = await lying();
+check('it stays gone, the other still lies there', JSON.stringify(later) === JSON.stringify(were.slice(1)), later);
 
 check('no errors', errors.length === 0, errors.slice(0, 4));
 await browser.close();
