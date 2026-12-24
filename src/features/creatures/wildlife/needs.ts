@@ -15,6 +15,8 @@ export interface Needs {
   aim: Aim;
   /** Drinking: the wet spot they face. */
   water?: { x: number; z: number };
+  /** The search for water: from where, how far it has looked, and what it found. */
+  search?: { x: number; z: number; turn: number; r: number; bank: Omit<Place, 'aim'> | null };
 }
 
 export interface Place { x: number; z: number; aim: Aim; water?: { x: number; z: number } }
@@ -36,10 +38,10 @@ export const NEEDS = {
 
 export const newNeeds = (rand: Rand): Needs => ({ thirst: rand(), aim: 'eat' });
 
-/** The nearest way down to the water: where to stop on the bank, and the wet spot beyond. */
-export const findBank = (x: number, z: number, world: WildlifeWorld, rand: Rand, reach = NEEDS.waterReach): Omit<Place, 'aim'> | null => {
-  const turn = rand() * Math.PI * 2, rays = 16;
-  for (let r = 4; r <= reach; r += 4) for (let k = 0; k < rays; k++) {
+/** A way down to the water at this distance: where to stop on the bank, and the wet spot beyond. */
+const bankAt = (x: number, z: number, r: number, turn: number, world: WildlifeWorld): Omit<Place, 'aim'> | null => {
+  const rays = 16;
+  for (let k = 0; k < rays; k++) {
     const a = turn + (k / rays) * Math.PI * 2, c = Math.cos(a), s = Math.sin(a);
     if (world.waterAt(x + c * r, z + s * r) === null) continue;
     // Not down a cliff: the last metres to the water must be a walk.
@@ -49,6 +51,18 @@ export const findBank = (x: number, z: number, world: WildlifeWorld, rand: Rand,
     return { x: x + c * stop, z: z + s * stop, water: { x: x + c * (r + 1.5), z: z + s * (r + 1.5) } };
   }
   return null;
+};
+
+/**
+ * Look for the nearest water, one ring further out each call (all rings at once
+ * cost a frame). What it finds, or that there is none, holds until they have moved on.
+ */
+export const seekWater = (needs: Needs, x: number, z: number, world: WildlifeWorld, rand: Rand): void => {
+  let s = needs.search;
+  if (!s || Math.hypot(s.x - x, s.z - z) > (s.bank ? 12 : 30)) s = needs.search = { x, z, turn: rand() * Math.PI * 2, r: 0, bank: null };
+  if (s.bank || s.r >= NEEDS.waterReach) return;
+  s.r += 4;
+  s.bank = bankAt(s.x, s.z, s.r, s.turn, world);
 };
 
 /** Should they stay under the trees now? */
@@ -61,7 +75,7 @@ export const wantsCover = (world: WildlifeWorld): boolean => {
 export const nextPlace = (kind: GroupKind, needs: Needs, x: number, z: number, berth: number, player: PlayerInfo, world: WildlifeWorld, rand: Rand): Place => {
   const free = (p: { x: number; z: number }) => Math.hypot(p.x - player.x, p.z - player.z) > berth;
   if (needs.thirst > NEEDS.thirsty) {
-    const bank = findBank(x, z, world, rand);
+    const bank = needs.search?.bank;
     if (bank && free(bank)) return { ...bank, aim: 'drink' };
   }
   if (wantsCover(world)) {

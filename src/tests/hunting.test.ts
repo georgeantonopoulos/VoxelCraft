@@ -1,17 +1,20 @@
 import { describe, expect, it } from 'vitest';
 import { FOX, threatTo, updateFox } from '@features/creatures/wildlife/hunting';
-import { spreadAlarm } from '@features/creatures/wildlife/needs';
+import { newNeeds, seekWater, spreadAlarm } from '@features/creatures/wildlife/needs';
 import { makeAgent, updateHares, type Group, type PlayerInfo, type WildlifeWorld } from '@features/creatures/wildlife/wildlifeSim';
 import { mulberry32 } from './random';
 
 const far: PlayerInfo = { x: 500, y: 10, z: 500 };
 const DT = 1 / 30;
 
-const makeWorld = (hares: Group | null): WildlifeWorld => ({
+const makeWorld = (hares: Group | null, wet: (x: number) => boolean = (x) => x < -60): WildlifeWorld => ({
   groundAt: () => 10,
-  waterAt: (x) => (x < -60 ? 4.5 : null),
+  waterAt: (x) => (wet(x) ? 4.5 : null),
   habitat: () => 1,
-  prey: (x, z, reach) => hares?.members.find((h) => Math.hypot(h.x - x, h.z - z) < reach) ?? null,
+  prey: (x, z, reach) => {
+    const by = (h: { x: number; z: number }) => Math.hypot(h.x - x, h.z - z);
+    return hares?.members.filter((h) => by(h) < reach).sort((a, b) => by(a) - by(b))[0] ?? null;
+  },
 });
 
 const one = (kind: Group['kind'], x: number, rand: () => number): Group => ({
@@ -19,10 +22,12 @@ const one = (kind: Group['kind'], x: number, rand: () => number): Group => ({
 });
 
 /** Runs a fox and a hare together, as WildlifeManager does. */
-const run = (seed: number, seconds: number, hunger: number) => {
+const run = (seed: number, seconds: number, hunger: number, count = 1, wet?: (x: number) => boolean) => {
   const rand = mulberry32(seed), fox = one('fox', 0, rand), hares = one('hare', 26, rand);
   fox.hunger = hunger;
-  const world = makeWorld(hares), seen = new Set<string>(), fled = { hare: false };
+  fox.needs = { thirst: 0, aim: 'eat' };
+  for (let i = 1; i < count; i++) hares.members.push(makeAgent(26 + i * 2, 10, i * 3, 0, rand));
+  const world = makeWorld(hares, wet), seen = new Set<string>(), fled = { hare: false };
   let nearest = Infinity;
   for (let i = 0; i < seconds / DT; i++) {
     updateFox(fox, DT, far, world, rand);
@@ -30,20 +35,55 @@ const run = (seed: number, seconds: number, hunger: number) => {
     spreadAlarm([fox, hares], rand);
     seen.add(fox.state);
     fled.hare ||= hares.state === 'flee';
-    nearest = Math.min(nearest, Math.hypot(fox.members[0].x - hares.members[0].x, fox.members[0].z - hares.members[0].z));
+    for (const h of hares.members) nearest = Math.min(nearest, Math.hypot(fox.members[0].x - h.x, fox.members[0].z - h.z));
   }
   return { fox, hares, seen, fled, nearest };
 };
 
 describe('the fox', () => {
-  it('hungry, creeps up on a hare and chases it; the hare runs and lives', () => {
+  it('hungry, creeps up on a hare and chases it; the hare runs', () => {
     for (const seed of [1, 2, 3, 4, 5]) {
-      const { seen, fled, hares } = run(seed, 120, 0.9);
+      const { seen, fled } = run(seed, 120, 0.9);
       expect(seen.has('stalk'), `seed ${seed} stalks`).toBe(true);
       expect(seen.has('hunt'), `seed ${seed} hunts`).toBe(true);
       expect(fled.hare).toBe(true);
-      expect(hares.members.length).toBe(1);
     }
+  });
+
+  it('never runs through a hare: not one of three, not with their backs to a lake', () => {
+    for (let seed = 1; seed <= 40; seed++) {
+      expect(run(seed, 200, 0.9, 3).nearest, `open, seed ${seed}`).toBeGreaterThan(0.6);
+      expect(run(seed, 200, 0.9, 3, (x) => x > 40).nearest, `lake, seed ${seed}`).toBeGreaterThan(0.6);
+    }
+  });
+
+  it('with a river between, turns to mice instead of standing on the bank', () => {
+    for (let seed = 1; seed <= 10; seed++) {
+      const { seen } = run(seed, 200, 0.9, 1, (x) => x > 8 && x < 16);
+      expect(seen.has('pounce'), `seed ${seed}`).toBe(true);
+    }
+  });
+
+  it('frightens the hares when it is near any one of them', () => {
+    const rand = mulberry32(4), hares = one('hare', 30, rand), fox = one('fox', 0, rand);
+    hares.members.push(makeAgent(3, 10, 0, 0, rand));
+    expect(threatTo(hares, [fox], { x: 50, y: 10, z: 0 }).x).toBe(0);
+  });
+
+  it('a thirsty herd finds water a ring at a time, and does not search dry land again', () => {
+    const rand = mulberry32(5);
+    let asked = 0;
+    const count = (wet: (x: number) => boolean): WildlifeWorld => ({ ...makeWorld(null), waterAt: (x) => { asked++; return wet(x) ? 4.5 : null; } });
+    const lake = count((x) => x > 30), needs = newNeeds(rand);
+    let most = 0;
+    for (let i = 0; i < 30; i++) { asked = 0; seekWater(needs, 0, 0, lake, rand); most = Math.max(most, asked); }
+    expect(most).toBeLessThanOrEqual(16);
+    expect(needs.search?.bank?.water?.x).toBeGreaterThan(30);
+    const dry = count(() => false), other = newNeeds(rand);
+    for (let i = 0; i < 40; i++) seekWater(other, 0, 0, dry, rand);
+    asked = 0;
+    seekWater(other, 5, 5, dry, rand);
+    expect(asked).toBe(0);
   });
 
   it('keeps up a chase for seconds: the hare\'s fright does not call it off', () => {

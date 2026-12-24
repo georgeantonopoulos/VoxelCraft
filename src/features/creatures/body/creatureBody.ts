@@ -211,7 +211,7 @@ export class CreatureBody {
       if (last) last.set(now); else this.last.set(r.pose, now.slice());
       put(n, 0, layers[n] ? 1 : 0, r.stand.afloat ? -1e4 : r.stand.y);
     });
-    rows.forEach((r, n) => { for (let l = layers[n]; l > 0; l--) put(n, l / layers[n], 1, r.stand.y); });
+    rows.forEach((r, n) => { for (let l = layers[n]; l > 0; l--) put(n, l / layers[n], 1, r.stand.afloat ? -1e4 : r.stand.y); });
     this.geometry.instanceCount = i;
     this.mesh.visible = i > 0;
     if (i > 0) { this.bones.needsUpdate = true; ones.needsUpdate = true; }

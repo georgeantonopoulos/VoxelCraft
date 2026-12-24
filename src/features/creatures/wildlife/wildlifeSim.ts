@@ -21,7 +21,7 @@
  * terrain or a flat test world.
  */
 
-import { NEEDS, newNeeds, nextPlace, wantsCover, type Needs } from './needs';
+import { NEEDS, newNeeds, nextPlace, seekWater, wantsCover, type Needs } from './needs';
 
 export interface WildlifeWorld {
   /** Ground height (m) at a column. */
@@ -84,6 +84,8 @@ export interface Group {
   needs?: Needs;
   /** Hunters: 0 has just eaten .. 1 starving. */
   hunger?: number;
+  /** Hunters: seconds until it tries for a hare again. */
+  leave?: number;
   /** Has just taken fright (read and cleared by `spreadAlarm`). */
   alarm?: boolean;
   /** Birds: someone else's fright reached them. */
@@ -296,6 +298,8 @@ export function updateDeer(g: Group, dt: number, player: PlayerInfo, world: Wild
   const needs = g.needs ??= newNeeds(rand);
   needs.thirst = g.state === 'drink' ? Math.max(0, needs.thirst - dt / 12) : Math.min(1, needs.thirst + dt / NEEDS.thirstEvery);
 
+  if (g.state === 'graze' && needs.thirst > NEEDS.thirsty) seekWater(needs, cx, cz, world, rand);
+
   // Herd decisions.
   if (g.state !== 'flee' && pd < T.fleeDist) {
     g.state = 'flee'; g.alarm = true; g.timer = 6 + rand() * 3;
@@ -505,6 +509,14 @@ export function updateHares(g: Group, dt: number, player: PlayerInfo, world: Wil
     const nx = a.x + a.vx * dt, nz = a.z + a.vz * dt;
     if (world.waterAt(nx + a.vx * 0.25, nz + a.vz * 0.25) === null) { a.x = nx; a.z = nz; }
     else { a.amp = a.yaw + Math.PI * 0.6; a.t = 0.6; a.yaw += dt * 6; a.vx = a.vz = 0; }
+    if (g.state === 'flee') {
+      // Cornered, it doubles back past the danger, never through it.
+      const ox = a.x - player.x, oz = a.z - player.z, d = Math.hypot(ox, oz);
+      if (d < 1 && d > 1e-3) {
+        const sx = player.x + ox / d, sz = player.z + oz / d;
+        if (world.waterAt(sx, sz) === null) { a.x = sx; a.z = sz; }
+      }
+    }
     a.y += (ground(a, world) - a.y) * Math.min(1, dt * 14);
     a.pitch = 0;
   }

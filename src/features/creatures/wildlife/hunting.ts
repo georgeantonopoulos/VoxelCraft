@@ -17,6 +17,8 @@ export const FOX = {
   /** The leap: upwards and forwards (m/s). */
   leapUp: 3.7, leapOn: 1.7,
   mouse: 0.45,
+  /** This near it snaps, misses and pulls up; then it lets hares be for a while (metres, seconds). */
+  snap: 1.8, leave: 40,
 };
 
 type Rand = () => number;
@@ -40,9 +42,17 @@ const go = (a: Agent, speed: number, accel: number, dt: number, world: WildlifeW
   return true;
 };
 
+/** Is there water on the straight way there? */
+const waterBetween = (a: Agent, b: Agent, world: WildlifeWorld): boolean => {
+  const d = Math.hypot(b.x - a.x, b.z - a.z);
+  for (let r = 2; r < d; r += 2) if (world.waterAt(a.x + (b.x - a.x) * r / d, a.z + (b.z - a.z) * r / d) !== null) return true;
+  return false;
+};
+
 export function updateFox(g: Group, dt: number, player: PlayerInfo, world: WildlifeWorld, rand: Rand): void {
   const [fox] = g.members;
   g.hunger = Math.min(1, (g.hunger ?? rand()) + dt / FOX.hungerEvery);
+  g.leave = Math.max(0, (g.leave ?? 0) - dt);
   const away = Math.hypot(player.x - fox.x, player.z - fox.z);
 
   if (g.state === 'pounce') {
@@ -73,16 +83,17 @@ export function updateFox(g: Group, dt: number, player: PlayerInfo, world: Wildl
     g.timer -= dt;
     const prey = world.prey?.(fox.x, fox.z, FOX.notices + 20) ?? null;
     const near = prey ? Math.hypot(prey.x - fox.x, prey.z - fox.z) : Infinity;
-    if (!prey || g.timer <= 0 || away < FOX.fleeDist) {
+    if (!prey || g.timer <= 0 || away < FOX.fleeDist || near < FOX.snap) {
       // Winded, it gives up, and does not try again at once.
       if (g.state === 'hunt') g.hunger = Math.max(0, g.hunger - 0.2);
-      g.state = 'graze'; g.timer = 4 + rand() * 6;
+      if (near < FOX.snap) { fox.vx *= 0.3; fox.vz *= 0.3; }
+      g.state = 'graze'; g.timer = 4 + rand() * 6; g.leave = FOX.leave;
     } else {
       fox.head = 0; fox.pitch = 0;
       turnTo(fox, prey.x, prey.z, dt * (g.state === 'hunt' ? 6 : 2.5));
       const clear = go(fox, g.state === 'hunt' ? FOX.run : near > 16 ? FOX.walk * 1.6 : 0.75, g.state === 'hunt' ? 12 : 2.5, dt, world);
       if (g.state === 'stalk' && (near < FOX.creepTo || Math.hypot(prey.vx, prey.vz) > 5)) { g.state = 'hunt'; g.timer = FOX.chase; }
-      if (!clear) { g.state = 'graze'; g.timer = 3; }
+      if (!clear) { g.state = 'graze'; g.timer = 3; g.leave = FOX.leave; }
       return;
     }
   }
@@ -92,8 +103,11 @@ export function updateFox(g: Group, dt: number, player: PlayerInfo, world: Wildl
   if (g.state !== 'graze' && !(g.state === 'walk' && before === 'graze')) return;
   if (g.hunger < FOX.hungry || away < FOX.alertDist) return;
   // Hungry with nobody about: a hare if there is one, else a mouse in the grass, now and then.
-  if (world.prey?.(fox.x, fox.z, FOX.notices)) {
-    if (g.state === 'walk') { g.state = 'stalk'; g.timer = 45; }
+  const prey = g.leave > 0 ? null : world.prey?.(fox.x, fox.z, FOX.notices);
+  if (prey) {
+    if (g.state !== 'walk' || g.needs?.aim === 'drink') return;
+    if (waterBetween(fox, prey, world)) g.leave = FOX.leave;
+    else { g.state = 'stalk'; g.timer = 45; }
   } else if (g.state === 'graze' && g.timer < 3 && rand() < dt * 0.5 && (world.food?.('hare', fox.x, fox.z) ?? 1) > 0.4) {
     g.state = 'pounce'; g.timer = 1.1 + rand() * 1.4;
   }
@@ -101,11 +115,11 @@ export function updateFox(g: Group, dt: number, player: PlayerInfo, world: Wildl
 
 /** What a hare runs from: whoever is nearer, the player or a fox on the move. */
 export const threatTo = (hares: Group, groups: Group[], player: PlayerInfo): PlayerInfo => {
-  const [h] = hares.members;
-  let best = player, near = Math.hypot(player.x - h.x, player.z - h.z);
+  const to = (x: number, z: number) => Math.min(...hares.members.map((h) => Math.hypot(x - h.x, z - h.z)));
+  let best = player, near = to(player.x, player.z);
   for (const g of groups) {
     if (g.kind !== 'fox') continue;
-    const [f] = g.members, d = Math.hypot(f.x - h.x, f.z - h.z);
+    const [f] = g.members, d = to(f.x, f.z);
     if (d < near) { near = d; best = { x: f.x, y: f.y, z: f.z, speed: Math.hypot(f.vx, f.vz) }; }
   }
   return best;
