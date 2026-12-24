@@ -39,6 +39,11 @@ export const MEADOW_TINT_GLSL = /* glsl */ `
     return smoothstep(0.36, 0.54, v);
   }
 
+  // Leaves on that floor, 0..1: in drifts between the tufts, with own (0..1) to roughen the edge. The ground and FallenLeaves share it.
+  float litterOf(float shade, float tuft, float own) {
+    return smoothstep(0.32, 0.62, shade * 0.55 + (1.0 - tuft * 0.75) * 0.35 + (own - 0.5) * 0.5) * smoothstep(0.05, 0.35, shade);
+  }
+
   // Clumps and hollows of ground seen from afar, around 1. Mip maps smooth it with distance.
   float farMottle(vec2 xz) {
     float fine = texture(uMeadowMap, xz / 9.0).g, mid = texture(uMeadowMap, xz.yx / 31.0 + 0.4).b;
