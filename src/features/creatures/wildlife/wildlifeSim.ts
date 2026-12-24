@@ -649,7 +649,7 @@ export function updateFish(g: Group, dt: number, player: PlayerInfo, world: Wild
     a.t -= dt;
     if (surface !== null) {
       const cruise = Math.max(bed + 0.3, surface - 0.5 - a.seed * 0.8);
-      if (a.t <= 0 && rand() < 0.02) { a.vy = 4.2; a.t = 8 + rand() * 20; }
+      if (a.t <= 0 && rand() < 0.02) { a.vy = Math.sqrt(2 * 9.8 * (surface - a.y + 0.35 + rand() * 0.4)); a.t = 8 + rand() * 20; } // from any depth, clear of the water
       if (a.vy !== 0) {
         a.vy -= 9.8 * dt; a.y += a.vy * dt;
         if (a.y < cruise && a.vy < 0) { a.vy = 0; }

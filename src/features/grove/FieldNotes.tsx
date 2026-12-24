@@ -8,6 +8,7 @@ import { BiomeManager } from '@features/terrain/logic/BiomeManager';
 import { useGroveStore } from '@state/GroveStore';
 import { useSettingsStore } from '@state/SettingsStore';
 import { isSketchbookOpen } from '@state/SketchbookStore';
+import { noteSeconds } from '@/ui/hudNote';
 import { inView, journal, newsOf, PAGES, type Sight } from './journal';
 
 /** Animals in the world now, each with the page it belongs to (set by WildlifeManager). */
@@ -16,6 +17,8 @@ export const wildlifeInSight: { all: () => Seen[] } = { all: () => [] };
 
 /** Seconds between looks, and looks before a first meeting counts. */
 const EVERY = 0.2, STEADY = 3;
+/** What stands between the eye and an animal: ground, builds, trunks. */
+const HIDES = new Set(['terrain', 'log', 'flora_tree', 'fallen_tree']);
 const eye = new THREE.Vector3(), dir = new THREE.Vector3();
 
 /** Watches what the player looks at, and writes it down. */
@@ -23,9 +26,17 @@ export const FieldNotes: React.FC<{ seed: number; worldType: string }> = ({ seed
   const camera = useThree((s) => s.camera);
   const { world, rapier } = useRapier();
   const wait = useRef(0), looks = useRef({ page: '', n: 0 });
-  useEffect(() => journal.kept.bind(seed, worldType), [seed, worldType]);
+  /** Lines waiting to be read, and seconds until the one on screen has been. */
+  const lines = useRef<string[]>([]), reading = useRef(0);
+  useEffect(() => { lines.current = []; return journal.kept.bind(seed, worldType); }, [seed, worldType]);
 
   useFrame((_, delta) => {
+    reading.current -= delta;
+    if (reading.current <= 0 && lines.current.length > 0 && !isSketchbookOpen()) {
+      const text = lines.current.shift() ?? '';
+      window.dispatchEvent(new CustomEvent('vc-hud-note', { detail: { text } }));
+      reading.current = noteSeconds(text);
+    }
     wait.current -= delta;
     if (wait.current > 0) return;
     wait.current = EVERY;
@@ -38,8 +49,9 @@ export const FieldNotes: React.FC<{ seed: number; worldType: string }> = ({ seed
       const d = Math.hypot(x - eye.x, y - eye.y, z - eye.z);
       if (d < 1) return true;
       const ray = new rapier.Ray(eye, { x: (x - eye.x) / d, y: (y - eye.y) / d, z: (z - eye.z) / d });
-      return !world.castRay(ray, d - 0.6, true, undefined, undefined, undefined, undefined, (c) => (c.parent()?.userData as { type?: string } | undefined)?.type === 'terrain');
+      return !world.castRay(ray, d - 0.6, true, undefined, undefined, undefined, undefined, (c) => HIDES.has((c.parent()?.userData as { type?: string } | undefined)?.type ?? ''));
     };
+    const note = (text: string): void => { lines.current.push(text); };
     const steady = (page: string): boolean => {
       looks.current = { page, n: looks.current.page === page ? looks.current.n + 1 : 1 };
       return looks.current.n >= STEADY;
@@ -49,9 +61,8 @@ export const FieldNotes: React.FC<{ seed: number; worldType: string }> = ({ seed
       const first = journal.kept.all.length === 0;
       if (!journal.write({ page, land: BiomeManager.getBiomeAt(eye.x, eye.z), at: Date.now() })) return;
       if (!quietly) useGroveStore.getState().announce({ kind: 'discovery', title, detail: 'New in your field notes' });
-      const touch = useSettingsStore.getState().inputMode === 'touch';
-      if (first) note(touch ? 'Read your field notes from the pause screen.' : 'Press N to read your field notes.');
-      else if (quietly) note(`${title}, new in your field notes`);
+      if (quietly) note(`${title}, new in your field notes`);
+      if (first) note(useSettingsStore.getState().inputMode === 'touch' ? 'Your field notes are in the settings.' : 'Press N to read your field notes.');
     };
 
     for (const s of wildlifeInSight.all()) {
@@ -66,18 +77,17 @@ export const FieldNotes: React.FC<{ seed: number; worldType: string }> = ({ seed
       } else if (steady(s.page)) meet(s.page, page.name);
       return;
     }
-    // Flowers: bent down to, or passed close by.
+    // Flowers: bent down to, one line at a time.
+    if (reading.current > 0 || lines.current.length > 0) return;
     const reach = PAGES.daisy.near;
     for (const f of meadowFlowers.near(eye.x + dir.x * 1.2, eye.z + dir.z * 1.2, 1.6)) {
       if (f.age < 0.9 || journal.met(f.kind)) continue;
       const at = f.kind === 'fern' ? { x: f.x, y: f.y + 0.3, z: f.z } : headOf(f, sharedUniforms.uTime.value, sharedUniforms.uRain.value);
-      if (!inView(eye, dir, at, reach, 0.98) || !meadowFlowers.stands(f)) continue;
-      if (steady(f.kind)) { meet(f.kind, PAGES[f.kind].name, true); wait.current = 3; } // time to read the line
+      if (!inView(eye, dir, at, reach, 0.98) || !meadowFlowers.stands(f) || !clear(at.x, at.y, at.z)) continue;
+      if (steady(f.kind)) meet(f.kind, PAGES[f.kind].name, true);
       return;
     }
     looks.current.n = 0;
   });
   return null;
 };
-
-const note = (text: string): void => { window.dispatchEvent(new CustomEvent('vc-hud-note', { detail: { text } })); };

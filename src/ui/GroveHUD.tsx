@@ -291,7 +291,7 @@ const ToastItem: React.FC<{ toast: GroveToast }> = ({ toast }) => {
     case 'verse':
       // Lore stays out of the way: it waits in the book for whoever wants it.
       eyebrow = 'A page for your book'; title = n.title; tone = '#a4f2e4';
-      detail = touchMode ? 'Read it from the pause screen' : renderHint('Read it with B');
+      detail = touchMode ? 'Read it from the settings' : renderHint('Read it with B');
       break;
   }
 

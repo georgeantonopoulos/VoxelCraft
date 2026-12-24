@@ -1,5 +1,6 @@
 import type { Agent } from '@features/creatures/wildlife/wildlifeSim';
 import { SavedList } from '@state/savedList';
+import { WATER_LEVEL } from '@/constants';
 
 /**
  * The field notes: a page for every living thing one can meet, and on it what
@@ -28,6 +29,8 @@ export interface JournalPage {
   /** How near it must be to be known (metres). */
   near: number;
   deeds: readonly Deed[];
+  /** Worlds it does not live in: it has no page there. */
+  notIn?: readonly string[];
 }
 
 const eats = (s: Sight) => s.state === 'graze' && s.agent.head > 0.6;
@@ -36,11 +39,11 @@ const inState = (...states: string[]) => (s: Sight) => states.includes(s.state);
 export const ANIMAL_PAGES = {
   deer: {
     name: 'Deer', near: 38, hint: 'Something tall grazes in open country.',
-    about: 'They keep their heads down and one eye on you. Walk, never run.',
+    about: 'They keep their heads down and one eye on you.',
     deeds: [
       { id: 'drink', seen: 'Comes down to the water when it is thirsty.', hint: 'Follow one until it is thirsty.', when: inState('drink') },
       { id: 'rest', seen: 'Stands under the trees at night and in the rain.', hint: 'Where does it go when it rains?', when: inState('rest') },
-      { id: 'flee', seen: 'When one bolts, they all bolt.', hint: 'Come too close, once.', when: inState('flee') },
+      { id: 'flee', seen: 'Bolts when you come too near, and takes the others along.', hint: 'Come too close, once.', when: inState('flee') },
     ],
   },
   hare: {
@@ -58,7 +61,7 @@ export const ANIMAL_PAGES = {
     deeds: [
       { id: 'root', seen: 'Digs for roots and acorns with its snout.', hint: 'Watch it at its meal.', when: eats },
       { id: 'drink', seen: 'Comes down to the water with the others.', hint: 'It gets thirsty too.', when: inState('drink') },
-      { id: 'charge', seen: 'Rushes at you, and breaks off at the last moment.', hint: 'It has a warning for those who come too near.', when: inState('charge') },
+      { id: 'charge', seen: 'Rushes at those who come too near, to scare them off.', hint: 'It has a warning for those who come too near.', when: inState('charge') },
     ],
   },
   fox: {
@@ -67,14 +70,14 @@ export const ANIMAL_PAGES = {
     deeds: [
       { id: 'stalk', seen: 'Creeps up on a hare, belly to the ground.', hint: 'Watch it when hares are about.', when: inState('stalk') },
       { id: 'hunt', seen: 'Runs after hares and never seems to catch one.', hint: 'See how the hunt ends.', when: inState('hunt') },
-      { id: 'pounce', seen: 'Listens for mice, then leaps and comes down nose first.', hint: 'It eats smaller things as well.', when: inState('pounce') },
+      { id: 'pounce', seen: 'Listens for mice, then leaps and comes down nose first.', hint: 'It eats smaller things as well.', when: (s) => s.state === 'pounce' && (s.agent.air ?? 0) > 0.15 },
     ],
   },
   bird: {
     name: 'Songbird', near: 24, hint: 'Listen by day, and look up.',
     about: 'Flies in a small flock and lands all together.',
     deeds: [
-      { id: 'branch', seen: 'Sits out the rain and the night on a branch.', hint: 'Find where it sits.', when: ({ agent: a }) => !!a.sat && !!a.spot?.high },
+      { id: 'branch', seen: 'Rests high on a branch, all through rain and night.', hint: 'Find where it sits.', when: ({ agent: a }) => !!a.sat && !!a.spot?.high },
       { id: 'ground', seen: 'Comes down to the ground to feed.', hint: 'See it on the ground.', when: ({ agent: a }) => !!a.sat && a.spot?.high === false },
       { id: 'seed', seen: 'Carries tree seeds away. Some of them grow.', hint: 'It takes something with it from the trees.', when: ({ agent: a }) => !a.sat && a.seedOf !== undefined },
     ],
@@ -88,10 +91,10 @@ export const ANIMAL_PAGES = {
     ],
   },
   fish: {
-    name: 'River fish', near: 11, hint: 'Stand by deep water, or go in.',
+    name: 'River fish', near: 11, notIn: ['SKY_ISLANDS'], hint: 'Stand by deep water, or go in.',
     about: 'Goes about in a small school, not far below the surface.',
     deeds: [
-      { id: 'leap', seen: 'Leaps right out of the water.', hint: 'Watch the surface for a while.', when: ({ agent: a }) => a.vy > 1.5 },
+      { id: 'leap', seen: 'Leaps right out of the water.', hint: 'Watch the surface for a while.', when: ({ agent: a }) => a.vy !== 0 && a.y > WATER_LEVEL },
       { id: 'dart', seen: 'Darts off when a shadow falls on it.', hint: 'Swim up to it.', when: ({ agent: a }) => Math.hypot(a.vx, a.vz) > 3 },
     ],
   },
@@ -112,14 +115,15 @@ export const FLOWER_PAGES = {
   buttercup: flower('Buttercup', 'Shines as if it were wet, even when it is dry.', 'Small and yellow, in the open meadow.'),
   poppy: flower('Poppy', 'Four thin petals that never lie flat.', 'Red, in warm and open country.'),
   cornflower: flower('Cornflower', 'The bluest thing in the meadow.', 'Blue, standing above the grass.'),
-  knapweed: flower('Knapweed', 'A purple brush on a hard dark bud. Butterflies like it.', 'Purple, in rough grass.'),
+  knapweed: { ...flower('Knapweed', 'A purple brush on a hard dark bud.', 'Purple, in rough grass.'), notIn: ['SKY_ISLANDS'] },
   bluebell: flower('Bluebell', 'All its bells hang to one side.', 'Blue, but only under trees.'),
   anemone: flower('Wood anemone', 'Flowers before the wood gets too dark, and shuts at night.', 'White, on the floor of the woods.'),
   fern: flower('Fern', 'No flowers at all. It likes the shade more than the sun.', 'Green and feathered, under trees.'),
 } satisfies Record<string, JournalPage>;
 
 export const PAGES: Record<string, JournalPage> = { ...ANIMAL_PAGES, ...FLOWER_PAGES };
-export const PAGE_IDS = Object.keys(PAGES);
+/** The pages of one kind of world, animals first. */
+export const pagesIn = (worldType: string | null | undefined): string[] => Object.keys(PAGES).filter((id) => !PAGES[id].notIn?.includes(worldType ?? ''));
 
 /** A page begun, or a line on it: `deed` is missing for the first meeting. */
 export interface Note { page: string; deed?: string; land?: string; at: number }
@@ -139,8 +143,6 @@ export const journal = {
     journal.kept.set([...journal.kept.all, note]);
     return true;
   },
-  /** How many have been met, of how many. */
-  count: () => ({ met: PAGE_IDS.filter((id) => journal.met(id)).length, all: PAGE_IDS.length }),
 };
 
 /** What there is to write about an animal in plain view; null when it is all known. One thing at a time. */

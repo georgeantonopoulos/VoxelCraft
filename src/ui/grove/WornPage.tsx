@@ -1,13 +1,16 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 
 const PAPER_NOISE = `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.35 0 0 0 0 0.25 0 0 0 0 0.12 0 0 0 0.22 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E")`;
 
 /** One old sheet of paper over the darkened world: the sketches and the Book of the Grove. */
-export const WornPage: React.FC<{ onClose: () => void; children: React.ReactNode }> = ({ onClose, children }) => (
+export const WornPage: React.FC<{ label: string; onClose: () => void; children: React.ReactNode }> = ({ label, onClose, children }) => {
+  const page = useRef<HTMLDivElement>(null);
+  useEffect(() => { page.current?.focus({ preventScroll: true }); }, []);
+  return (
   <div className="absolute inset-0 z-[56] flex items-center justify-center p-4" style={{ background: 'radial-gradient(ellipse at center, rgba(7,11,10,0.55), rgba(7,11,10,0.88))' }}
     onClick={onClose}>
-    <div
-      className="relative w-full max-w-[640px] overflow-hidden rounded-[3px] px-7 pb-6 pt-5 text-[#3a2a1b] sm:px-10"
+    <div ref={page} role="dialog" aria-modal="true" aria-label={label} tabIndex={-1}
+      className="relative max-h-full w-full max-w-[640px] overflow-y-auto overflow-x-hidden rounded-[3px] outline-none px-7 pb-6 pt-5 text-[#3a2a1b] sm:px-10"
       style={{
         transform: 'rotate(-0.6deg)',
         background: `${PAPER_NOISE}, radial-gradient(circle at 82% 18%, rgba(120,80,40,0.18) 0 7%, transparent 7.5% 100%), radial-gradient(circle at 12% 88%, rgba(110,70,35,0.12) 0 11%, transparent 12%), radial-gradient(ellipse at center, #efe4c8 0%, #e3d3ad 70%, #c9b385 100%)`,
@@ -21,4 +24,5 @@ export const WornPage: React.FC<{ onClose: () => void; children: React.ReactNode
       {children}
     </div>
   </div>
-);
+  );
+};
