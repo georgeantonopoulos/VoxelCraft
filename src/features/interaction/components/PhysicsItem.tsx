@@ -284,6 +284,18 @@ export const PhysicsItem: React.FC<PhysicsItemProps> = ({ item }) => {
     return [(z / flat) * rate, onHandle ? 0 : 3 * (Math.random() - 0.5), (-x / flat) * rate];
   }, [item.velocity, item.isPlanted, onHandle]);
 
+  // Thrown once, by hand. As props the speed came back whenever the body's options were read
+  // again: any change to the list of items sent every loose stone flying a second time.
+  const throwOf = useRef({ velocity: item.velocity, spin });
+  throwOf.current = { velocity: item.velocity, spin };
+  useEffect(() => {
+    const rb = rigidBody.current, { velocity, spin: turn } = throwOf.current;
+    if (!rb || !rb.isDynamic()) return;
+    rb.setLinvel({ x: velocity[0], y: velocity[1], z: velocity[2] }, true);
+    rb.setAngvel({ x: turn[0], y: turn[1], z: turn[2] }, true);
+  }, [item.id, item.isPlanted]);
+  const userData = useMemo(() => ({ type: item.type, id: item.id }), [item.type, item.id]);
+
   // Visuals
   return (
     <RigidBody
@@ -291,12 +303,10 @@ export const PhysicsItem: React.FC<PhysicsItemProps> = ({ item }) => {
       ref={rigidBody}
       position={item.position}
       rotation={item.isPlanted ? [0, 0, 0] : undefined}
-      linearVelocity={item.velocity as any}
-      angularVelocity={spin}
       colliders={false}
       type={(item.isPlanted || item.isAnchored || isFire) ? "fixed" : "dynamic"}
       ccd={!(item.isPlanted || item.isAnchored)}
-      userData={{ type: item.type, id: item.id }}
+      userData={userData}
       onCollisionEnter={onCollisionEnter}
       friction={0.8}
       restitution={0.2}

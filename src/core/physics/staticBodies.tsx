@@ -24,6 +24,17 @@ type Rapier = ReturnType<typeof useRapier>['rapier'];
 
 const jobs: Job[] = [];
 
+/** Bodies that stand complete, by the `key` they carry (a chunk's ground): being asked for is not yet being there. */
+const complete = new Map<string, number>();
+const count = (bodies: RigidBody[], by: number) => bodies.forEach((b) => {
+  const key = (b.userData as { type: string; key?: string } | undefined);
+  if (key?.type !== 'terrain' || !key.key) return;
+  const n = (complete.get(key.key) ?? 0) + by;
+  if (n > 0) complete.set(key.key, n); else complete.delete(key.key);
+});
+/** Whether the ground of a chunk is solid to the physics right now. */
+export const standsSolid = (key: string): boolean => complete.has(key);
+
 /** Adds one shape; false when nothing is left to add. */
 const advance = (job: Job, world: World, rapier: Rapier): boolean => {
   for (;;) {
@@ -69,12 +80,14 @@ export const useStaticBodies = (things: (() => Iterable<StaticThing>) | null, de
   const waiting = useRef<Job | null>(null);
   const clear = (bodies: RigidBody[]) => bodies.splice(0).forEach((b) => { if (b.isValid()) world.removeRigidBody(b); });
 
+  const retire = () => { count(standing.current, -1); clear(standing.current); };
+
   useEffect(() => {
-    if (!things) { clear(standing.current); return; }
-    if (!hold) clear(standing.current);
+    if (!things) { retire(); return; }
+    if (!hold) retire();
     const job: Job = {
       things: things()[Symbol.iterator](), shapes: null, body: null, bodies: [], gone: false,
-      done: () => { clear(standing.current); standing.current = job.bodies; waiting.current = null; },
+      done: () => { retire(); standing.current = job.bodies; count(job.bodies, 1); waiting.current = null; },
     };
     if (urgent) {
       while (advance(job, world, rapier));
@@ -103,7 +116,7 @@ export const useStaticBodies = (things: (() => Iterable<StaticThing>) | null, de
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [urgent]);
 
-  useEffect(() => () => clear(standing.current), [world]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => retire(), [world]); // eslint-disable-line react-hooks/exhaustive-deps
 };
 
 /** Cuts a mesh into square tiles of whole triangles, so that no single shape takes long to build. */
