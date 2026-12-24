@@ -126,11 +126,12 @@ export const triplanarFragmentShader = `
   // (per-axis tangent normals reoriented onto the geometry normal).
   // uv.x and the tangent x flip together on negative-facing axes, which keeps
   // bumps pointing outwards on every side.
-  void samplePbrLayer(int layer, vec3 p, vec3 N, vec3 tw, out vec4 albedoH, out vec3 nWorld, out float rough, out float ao) {
+  void samplePbrLayer(int layer, vec3 p, vec3 N, vec3 lies, vec3 tw, out vec4 albedoH, out vec3 nWorld, out float rough, out float ao) {
     float sc = uPbrScale[layer];
     float fl = float(layer);
     albedoH = vec4(0.0); nWorld = vec3(0.0); rough = 0.0; ao = 0.0;
-    vec3 sgn = vec3(N.x < 0.0 ? 1.0 : -1.0, N.y < 0.0 ? -1.0 : 1.0, N.z < 0.0 ? -1.0 : 1.0);
+    // By the way the ground faces, as the weights are: by the smoothed normal the picture turned round along a line in the middle of a wall.
+    vec3 sgn = vec3(lies.x < 0.0 ? 1.0 : -1.0, lies.y < 0.0 ? -1.0 : 1.0, lies.z < 0.0 ? -1.0 : 1.0);
     if (tw.x > 0.02) {
       vec2 uv = vec2(p.z * sgn.x, p.y) * sc;
       vec4 a = texture(uPbrA, vec3(uv, fl));
@@ -321,13 +322,15 @@ export const triplanarFragmentShader = `
     vec3 lies = cross(dFdx(vWorldPosition), dFdy(vWorldPosition));
     lies = dot(lies, lies) > 1e-16 ? normalize(lies) : N;
     if (dot(lies, N) < 0.0) lies = -lies;
-    lies = safeNormalize(mix(N, lies, smoothstep(0.03, 0.16, 1.0 - dot(N, lies))));
+    float cornered = smoothstep(0.03, 0.16, 1.0 - dot(N, lies));
+    lies = safeNormalize(mix(N, lies, cornered));
     // Turf lies on the ground, it does not hang on a wall: where the land is cut steep the earth shows,
     // with a ragged edge of sod above it. (Asked of the smoothed normal: the other changes at every triangle.)
-    if (w[4] > 0.01 && N.y < 0.96) {
+    float bared = 0.0; // share of the turf that is gone
+    if (w[4] + w[13] > 0.01 && N.y < 0.96) {
       float ragged = texture(uNoiseTexture, vWorldPosition * 0.31 + vec3(0.4, 0.2, 0.9)).g + texture(uNoiseTexture, vWorldPosition * 1.7).r * 0.6 - 0.8;
-      float cut = 1.0 - smoothstep(0.64, 0.74, N.y + ragged * 0.42);
-      w[3] += w[4] * cut; w[4] *= 1.0 - cut;
+      bared = 1.0 - smoothstep(0.64, 0.74, N.y + ragged * 0.42);
+      w[3] += (w[4] + w[13]) * bared; w[4] *= 1.0 - bared; w[13] *= 1.0 - bared;
     }
     int c0 = 2; int c1 = 2; float w0 = -1.0; float w1 = -1.0; float w2 = 0.0;
     for (int i = 1; i < 16; i++) {
@@ -344,12 +347,13 @@ export const triplanarFragmentShader = `
     if (w0 < 0.001) { c0 = 2; w0 = 1.0; }
 
     // === TRIPLANAR PBR ===
-    vec3 tw = pow(abs(lies), vec3(6.0));
+    // Softer where the way it lies jumps from triangle to triangle, so the textures melt over the edges.
+    vec3 tw = pow(abs(lies), vec3(mix(6.0, 2.5, cornered)));
     tw /= max(dot(tw, vec3(1.0)), 1e-5);
     vec3 P = vWorldPosition;
 
     vec4 A0; vec3 N0; float r0; float ao0;
-    samplePbrLayer(c0, P, N, tw, A0, N0, r0, ao0);
+    samplePbrLayer(c0, P, N, lies, tw, A0, N0, r0, ao0);
 
     vec4 albedoH = A0; vec3 Nm = N0; float rough = r0; float ao = ao0;
     float wSum = w0 + w1;
@@ -360,7 +364,7 @@ export const triplanarFragmentShader = `
     float kLayer1 = 0.0; // share of the second layer in the final blend (for anti-tiling)
     if (w1 > 0.02 && !(distSq > 6400.0 && w1 < 0.25 * wSum)) {
       vec4 A1; vec3 N1; float r1; float ao1;
-      samplePbrLayer(c1, P, N, tw, A1, N1, r1, ao1);
+      samplePbrLayer(c1, P, N, lies, tw, A1, N1, r1, ao1);
       // Height blend: the taller texel wins near the boundary (stones poke out of
       // grass, sand fills cracks) instead of a soft cross-fade.
       // Noise-jittered weights break up boundaries that follow the voxel grid.
@@ -491,8 +495,8 @@ export const triplanarFragmentShader = `
 
     // === HUMIDITY-BASED VISUAL WETNESS ===
     // Sand, stone, dirt, clay get darker and shinier; grass, snow, ice don't.
-    float wettableMaterials = vWa.z + vWa.w + vWb.y + vWb.w + vWc.z + vWc.w;
-    float nonWettableMaterials = vWb.x + vWb.z + vWd.y;
+    float wettableMaterials = vWa.z + vWa.w + vWb.y + vWb.w + vWc.z + vWc.w + (vWb.x + vWd.y) * bared;
+    float nonWettableMaterials = vWb.z + (vWb.x + vWd.y) * (1.0 - bared);
     float wettabilityFactor = clamp(wettableMaterials / max(wettableMaterials + nonWettableMaterials, 0.001), 0.0, 1.0);
     float humidityWetness = totalHumidity * wettabilityFactor * 0.7;
     // Rain wets open ground (sky-lit per the baked GI), not cave floors.
