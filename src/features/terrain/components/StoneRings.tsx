@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
-import { ConvexHullCollider, RigidBody } from '@react-three/rapier';
+import { ConvexHullCollider, RigidBody, type RapierRigidBody } from '@react-three/rapier';
 import { sharedUniforms } from '@core/graphics/SharedUniforms';
 import { lastStood, playerState } from '@core/player/PlayerState';
 import { placesInSight } from '@features/grove/FieldNotes';
@@ -196,9 +196,10 @@ export const StoneRings: React.FC<{ seed: number | undefined; worldType: string 
       f.v += 9.8 * dt;
       s.y = Math.max(f.to, s.y - f.v * dt);
       work.fresh = true;
+      const body = bodies.get(s);
+      if (body?.isValid()) { const at = poseOf(s).elements; body.setTranslation({ x: at[12], y: at[13], z: at[14] }, true); }
       if (s.y > f.to) continue;
       work.falling.delete(s);
-      work.solid = ''; // a new body where it came to rest
       settle(f.ring, { down: [...(settled.all.find((k) => k.id === f.ring)?.down ?? []).filter(([n]) => n !== s.n), [s.n, +s.y.toFixed(2)]] });
     }
 
@@ -234,19 +235,26 @@ export const StoneRings: React.FC<{ seed: number | undefined; worldType: string 
           <instancedMesh ref={(m) => { far.current[shape] = m; }} args={[standingStoneGeometry(shape, 'far'), material, MOST]} count={0} visible={false} castShadow receiveShadow userData={{ cost: 'standing stones' }} />
         </React.Fragment>
       ))}
-      {solid.flatMap((r) => r.stones.map((s) => <SolidStone key={`${r.id} ${s.n} ${s.y}`} stone={s} />))}
+      {solid.flatMap((r) => r.stones.map((s) => <SolidStone key={`${r.id} ${s.n}`} stone={s} />))}
     </>
   );
 };
 
+/** The bodies of the stones that are solid now, to move with one that goes down. */
+const bodies = new Map<Stone, RapierRigidBody>();
 const SolidStone: React.FC<{ stone: Stone }> = React.memo(({ stone }) => {
   const { position, quaternion, hull } = useMemo(() => {
     const position = new THREE.Vector3(), quaternion = new THREE.Quaternion();
     poseOf(stone).decompose(position, quaternion, new THREE.Vector3());
     return { position, quaternion, hull: standingStoneHull(stone.shape, stone.tall) };
   }, [stone]);
+  const body = useRef<RapierRigidBody>(null);
+  useEffect(() => {
+    if (body.current) bodies.set(stone, body.current);
+    return () => { bodies.delete(stone); };
+  }, [stone]);
   return (
-    <RigidBody type="fixed" colliders={false} position={position} quaternion={quaternion} userData={{ type: 'standing_stone' }}>
+    <RigidBody ref={body} type="fixed" colliders={false} position={position} quaternion={quaternion} userData={{ type: 'standing_stone' }}>
       <ConvexHullCollider args={[hull]} />
     </RigidBody>
   );

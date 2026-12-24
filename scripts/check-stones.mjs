@@ -84,9 +84,10 @@ const dug = await page.evaluate(async () => {
   await t.goto(s.x + 1.6, s.z);
   for (let i = 0; i < 90 && s.y === y; i++) { t.look(90 + Math.sin(i * 1.7) * 38, -58 + (i % 5) * 7); await t.click('left', 60); await t.wait(330); if (i % 5 === 4) { await t.key('KeyW', 160); } }
   await t.wait(2500);
-  return { blows: 'until it moved', sank: +(y - s.y).toFixed(2), x: s.x, y: s.y, z: s.z, tall: s.tall };
+  const body = window.__vcDebug.collidersNear(s.x, s.y + 1, s.z, 1).find((c) => c.owner?.type === 'standing_stone');
+  return { bodyOff: body ? +(body.at[1] - s.y).toFixed(2) : null, sank: +(y - s.y).toFixed(2), x: s.x, y: s.y, z: s.z, tall: s.tall };
 });
-check('a stone dug out goes down', dug.sank > 0.2, dug);
+check('a stone dug out goes down, and its body with it', dug.sank > 0.2 && Math.abs(dug.bodyOff ?? 9) < 0.05, dug);
 await page.evaluate(async () => { const t = window.__vcTest, s = window.__great(); await t.goto(s.x + 5, s.z + 3); t.lookAt(s.x, s.y + 1, s.z); await t.wait(1200); });
 await shot('dug');
 
