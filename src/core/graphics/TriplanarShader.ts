@@ -384,7 +384,7 @@ export const triplanarFragmentShader = `
       vec3 sward = farSward(m, P.xz) * mix(1.0, detail, 0.3);
       vec3 thatch = mix(m.root * 1.1, albedoH.rgb * vec3(0.62, 0.58, 0.42), 0.45) * mix(1.0, detail, 0.7);
       // Blades cast no shadow of their own: long grass keeps its floor dark, cropped grass lets the sun in.
-      thatch *= mix(mix(0.62, 0.36, smoothstep(0.2, 0.5, m.height)), 0.95, wearAt(P.xz).x);
+      thatch *= mix(mix(0.62, 0.36, smoothstep(0.2, 0.5, m.height)), 0.95, wearAt(P.xz).x * step(abs(P.y - groundTexel(ivec2(floor(P.xz))).x), 2.0)); // not a cave's floor below it
       float whole = smoothstep(12.0, 75.0, sqrt(distSq));
       albedoH.rgb = mix(albedoH.rgb, mix(thatch, sward, whole), turfUp);
       Nm = normalize(mix(Nm, N, turfUp * whole * 0.6));

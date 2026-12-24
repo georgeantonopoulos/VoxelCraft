@@ -68,11 +68,17 @@ export class SwardWear {
     });
   }
 
-  /** The state of the grass at a place; `lx`, `lz`: which way it lies. */
+  /** The state of the grass at a place, blended between texels as the shaders see it; `lx`, `lz`: which way it lies. */
   at(x: number, z: number): { eaten: number; trodden: number; lx: number; lz: number } {
-    const i = this.index(Math.floor(x * PER_M), Math.floor(z * PER_M));
-    if (i < 0) return { eaten: 0, trodden: 0, lx: 0, lz: 0 };
-    return { eaten: this.eaten[i], trodden: this.trodden[i], lx: (this.bytes[i * 4 + 2] - 128) / 127, lz: (this.bytes[i * 4 + 3] - 128) / 127 };
+    const u = x * PER_M - 0.5, v = z * PER_M - 0.5, tx = Math.floor(u), tz = Math.floor(v), fu = u - tx, fv = v - tz;
+    const out = { eaten: 0, trodden: 0, lx: 0, lz: 0 };
+    for (let k = 0; k < 4; k++) {
+      const i = this.index(tx + (k & 1), tz + (k >> 1)), share = (k & 1 ? fu : 1 - fu) * (k >> 1 ? fv : 1 - fv);
+      if (i < 0) continue;
+      out.eaten += this.eaten[i] * share; out.trodden += this.trodden[i] * share;
+      out.lx += (this.bytes[i * 4 + 2] - 128) / 127 * share; out.lz += (this.bytes[i * 4 + 3] - 128) / 127 * share;
+    }
+    return out;
   }
 
   /** Once a frame: grass mends, and the picture of it is refreshed when it changed. */

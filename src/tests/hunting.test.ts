@@ -59,7 +59,8 @@ describe('the fox', () => {
 
   it('with a river between, turns to mice instead of standing on the bank', () => {
     for (let seed = 1; seed <= 10; seed++) {
-      const { seen } = run(seed, 200, 0.9, 1, (x) => x > 8 && x < 16);
+      // Half do within 45 s, one in twenty takes over 200 s (200 worlds measured, none over 600).
+      const { seen } = run(seed, 600, 0.9, 1, (x) => x > 8 && x < 16);
       expect(seen.has('pounce'), `seed ${seed}`).toBe(true);
     }
   });

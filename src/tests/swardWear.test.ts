@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { SwardWear, WEAR } from '@features/terrain/logic/swardWear';
 import { makeAgent, updateDeer, updateHares, type Group, type WildlifeWorld } from '@features/creatures/wildlife/wildlifeSim';
+import { headOf, type Flower } from '@features/flora/flowers/meadowFlowers';
+import { swardWear } from '@features/terrain/logic/swardWear';
 import { mulberry32 } from './random';
 
 const field = (x = 0, z = 0) => { const w = new SwardWear(); w.follow(x, z); return w; };
@@ -41,12 +43,12 @@ describe('wear of the sward', () => {
 
   it('a herd eats where it stands and moves on when a patch is spent', () => {
     const w = field(), rand = mulberry32(4), at = { x: 0, z: 0 };
-    let most = 0, bites = 0;
+    let mouthfuls = 0;
     const world: WildlifeWorld = {
       groundAt: () => 10, waterAt: () => null, habitat: () => 1,
       eaten: (x, z) => w.at(x, z).eaten,
       food: (_k, x, z) => 1 - w.at(x, z).eaten,
-      graze: (_k, x, z, dt) => { bites++; w.graze(x, z, 0.4, dt * 0.16); most = Math.max(most, w.at(x, z).eaten); },
+      graze: (_k, x, z, dt) => { const before = w.at(x, z).eaten; w.graze(x, z, 0.3, dt * 0.13); mouthfuls += w.at(x, z).eaten - before; },
     };
     const g: Group = { kind: 'deer', state: 'graze', timer: 1e9, tx: 0, ty: 0, tz: 0, members: [makeAgent(0, 10, 0, 0, rand), makeAgent(3, 10, 2, 0, rand)] };
     g.needs = { thirst: 0, aim: 'eat' };
@@ -57,9 +59,32 @@ describe('wear of the sward', () => {
     expect(g.state).toBe('walk');
     at.x = g.tx; at.z = g.tz;
     expect(w.at(at.x, at.z).eaten).toBeLessThan(0.3);
-    for (let i = 0; i < 30 * 60; i++) { g.needs.thirst = 0; updateDeer(g, 1 / 30, player, world, rand); }
-    expect(bites).toBeGreaterThan(200);
-    expect(most).toBeGreaterThan(0.4);
+    let sharpest = 0;
+    for (let i = 0; i < 30 * 120; i++) {
+      const were = g.members.map((a) => a.yaw);
+      g.needs.thirst = 0; updateDeer(g, 1 / 30, player, world, rand);
+      g.members.forEach((a, k) => { sharpest = Math.max(sharpest, Math.abs(Math.atan2(Math.sin(a.yaw - were[k]), Math.cos(a.yaw - were[k])))); });
+    }
+    expect(mouthfuls).toBeGreaterThan(3); // fresh grass, eaten after they left the bare place
+    expect(sharpest).toBeLessThan(0.25); // they turn, they do not snap round
+  });
+
+  it('boars do not mind eaten grass', () => {
+    const rand = mulberry32(4), world: WildlifeWorld = { groundAt: () => 10, waterAt: () => null, habitat: () => 1, eaten: () => 1 };
+    const g: Group = { kind: 'boar', state: 'graze', timer: 20, tx: 0, ty: 0, tz: 0, members: [makeAgent(0, 10, 0, 0, rand)], needs: { thirst: 0, aim: 'eat' } };
+    for (let i = 0; i < 30 * 10; i++) updateDeer(g, 1 / 30, { x: 500, y: 10, z: 500 }, world, rand);
+    expect(g.state).toBe('graze');
+  });
+
+  it('a flower at the edge of a trail bends a little, one in the middle a lot', () => {
+    swardWear.follow(0, 0);
+    for (let i = 0; i < 20; i++) swardWear.tread(0, 0, 1, 0, 0.12, 1, 0.95);
+    const lean = (z: number) => { const f = { x: 0, y: 0, z, tall: 1, seed: 0.5 } as Flower, bent = headOf(f, 0, 0).x; swardWear.clear(); const up = headOf(f, 0, 0).x; swardWear.follow(0, 0); for (let i = 0; i < 20; i++) swardWear.tread(0, 0, 1, 0, 0.12, 1, 0.95); return bent - up; };
+    const steps = [0, 0.2, 0.4, 0.6, 0.8, 1, 1.2].map(lean);
+    expect(steps[0]).toBeGreaterThan(0.5);
+    expect(steps[6]).toBeCloseTo(0);
+    for (let i = 1; i < steps.length; i++) expect(Math.abs(steps[i] - steps[i - 1])).toBeLessThan(0.55);
+    swardWear.clear();
   });
 
   it('hares nibble with their heads down', () => {

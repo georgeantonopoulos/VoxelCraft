@@ -73,6 +73,8 @@ export interface Agent {
   pollen?: string;
   /** Walkers: height above the ground while leaping, below it (negative) while in the soil (metres). */
   air?: number;
+  /** Grazing: the way it will turn for its next pace. */
+  turn?: number;
   /** Birds: lean into the turn (radians). */
   roll?: number;
   groundY: number; groundX: number; groundZ: number;
@@ -322,7 +324,8 @@ export function updateDeer(g: Group, dt: number, player: PlayerInfo, world: Wild
 
   if (g.state === 'graze' && needs.thirst > NEEDS.thirsty) seekWater(needs, cx, cz, world, rand);
   // Nothing left where they stand: on to the next place.
-  if (g.state === 'graze' && world.eaten && g.timer > 1 && m.reduce((n, a) => n + world.eaten!(a.x, a.z), 0) > 0.6 * m.length) g.timer = 1;
+  const grazes = g.kind === 'deer'; // boars and the fox move as herds too, but do not eat grass
+  if (grazes && g.state === 'graze' && world.eaten && g.timer > 1 && m.reduce((n, a) => n + world.eaten!(a.x, a.z), 0) > 0.6 * m.length) g.timer = 1;
 
   // Herd decisions.
   if (g.state !== 'flee' && pd < T.fleeDist) {
@@ -369,8 +372,8 @@ export function updateDeer(g: Group, dt: number, player: PlayerInfo, world: Wild
       if (Math.hypot(dirX, dirZ) < 1) desired = 0;
     } else if (g.state === 'graze') {
       // Step a pace every few seconds while grazing.
-      if (a.t <= 0) { a.t = 3 + rand() * 5; a.yaw = freshest(a, 1.2, world, rand); }
-      if (a.t < 0.7) { desired = 0.5; dirX = Math.sin(a.yaw); dirZ = Math.cos(a.yaw); } // one pace, then graze
+      if (a.t <= 0) { a.t = 3 + rand() * 5; a.turn = grazes ? freshest(a, 1.2, world, rand) : a.yaw + (rand() - 0.5) * 1.2; }
+      if (a.t < 0.7) { const to = a.turn ?? a.yaw; desired = 0.5; dirX = Math.sin(to); dirZ = Math.cos(to); } // one pace, then graze
     } else if (g.state === 'drink' && needs.water) {
       // Down to the water's edge, each a little apart, and no further.
       // First its own place along the bank, then down to the water, facing it.

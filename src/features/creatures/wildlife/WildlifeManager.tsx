@@ -360,7 +360,7 @@ export const WildlifeManager: React.FC<{ enabled: boolean }> = ({ enabled }) => 
     }
     for (const g of groups.current) {
       const h = HOOVES[g.kind];
-      if (h) for (const a of g.members) {
+      if (h) for (const a of g.members) if (!a.air) {
         const step = Math.hypot(a.vx, a.vz) * dt;
         if (step > 0.004) swardWear.tread(a.x, a.z, a.vx, a.vz, h.reach, step * 0.8, h.most);
       }
