@@ -53,6 +53,19 @@ const struck = await page.evaluate(async () => {
   return edits() - before;
 });
 check('a blow on a stone digs nothing', struck === 0, struck);
+// The same with a stick lying at its foot.
+const stick = await page.evaluate(async () => {
+  const t = window.__vcTest, r = window.__ring(), s = window.__great(), { chunkDataManager: m } = await import('/src/core/terrain/ChunkDataManager.ts');
+  const cx = Math.floor(s.x / 32), cz = Math.floor(s.z / 32), c = m.getChunk(`${cx},${cz}`), ox = s.x - r.x, oz = s.z - r.z, l = Math.hypot(ox, oz), was = c.stickPositions;
+  c.stickPositions = new Float32Array([s.x - ox / l * 0.75 - cx * 32, s.y + 0.05, s.z - oz / l * 0.75 - cz * 32, 0, 1, 0, 0, 0.5]);
+  await t.goto(s.x - ox / l * 2.5, s.z - oz / l * 2.5);
+  const before = c.terrainVersion;
+  for (const up of [0.2, 0.25, 0.3]) { t.lookAt(s.x, s.y + up, s.z); await t.click('left', 60); await t.wait(600); }
+  const dug = m.getChunk(`${cx},${cz}`).terrainVersion - before;
+  c.stickPositions = was;
+  return dug;
+});
+check('nor with a stick at its foot', stick === 0, stick);
 
 // Stand in the middle, then low sun and night: every line of the page.
 await page.evaluate(async () => { const t = window.__vcTest, r = window.__ring(); await t.goto(r.x, r.z); await t.wait(6000); });
