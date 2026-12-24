@@ -47,6 +47,8 @@ export interface FarTile {
   normals: Float32Array;
   tint: Float32Array;
   biome: Float32Array;
+  /** 1 where the ground is drained by a Root Hollow. */
+  drained: Uint8Array;
   indices: Uint32Array;
   /** x, y, z, scale, sheet row, yaw. Stride FAR_TREE_STRIDE. */
   trees: Float32Array;
@@ -89,6 +91,20 @@ export function farTreesOfChunk(cx: number, cz: number, out: number[]): void {
   for (const f of found) out.push(...f.tree);
 }
 
+/** Greens the drained ground of a tile where woken hollows gave it life (`lifeAt`). True when it holds any such ground. */
+export function healTile(tile: Pick<FarTile, 'positions' | 'tint' | 'drained'>, lifeAt: (x: number, z: number) => number): boolean {
+  const dirt = TINT[MaterialType.DIRT]!, grass = TINT[MaterialType.GRASS]!;
+  let any = false;
+  for (let v = 0; v < tile.drained.length; v++) {
+    if (!tile.drained[v]) continue;
+    any = true;
+    const life = lifeAt(tile.positions[v * 3], tile.positions[v * 3 + 2]);
+    for (let k = 0; k < 3; k++) tile.tint[v * 4 + k] = dirt[k] + (grass[k] - dirt[k]) * life;
+    tile.tint[v * 4 + 3] = life;
+  }
+  return any;
+}
+
 /** One FAR_TILE square of land with vertices every `step` metres, plus a skirt that hides cracks between steps. */
 export function buildFarTile(tx: number, tz: number, step: number, withTrees: boolean): FarTile {
   const n = FAR_TILE / step;
@@ -99,6 +115,7 @@ export function buildFarTile(tx: number, tz: number, step: number, withTrees: bo
   const normals = new Float32Array(count * 3);
   const tint = new Float32Array(count * 4);
   const biome = new Float32Array(count);
+  const drained = new Uint8Array(count);
 
   // One more column all round, so tiles agree on the normals of their edge.
   const wide = side + 2;
@@ -138,6 +155,7 @@ export function buildFarTile(tx: number, tz: number, step: number, withTrees: bo
       for (let k = 0; k < 3; k++) tint[v * 4 + k] = base[k] + (ROCK[k] - base[k]) * rock;
       tint[v * 4 + 3] = turf;
       biome[v] = BIOME_IDS[land];
+      drained[v] = barren[w];
     }
   }
 
@@ -161,6 +179,7 @@ export function buildFarTile(tx: number, tz: number, step: number, withTrees: bo
       normals.copyWithin(to * 3, from * 3, from * 3 + 3);
       tint.copyWithin(to * 4, from * 4, from * 4 + 4);
       biome[to] = biome[from];
+      drained[to] = drained[from];
       if (k === 0) continue;
       const a = edge(k - 1), b = from, c = to - 1, d = to;
       if (e === 0 || e === 3) indices.push(a, b, c, b, d, c);
@@ -173,5 +192,5 @@ export function buildFarTile(tx: number, tz: number, step: number, withTrees: bo
     const per = FAR_TILE / CHUNK_SIZE_XZ;
     for (let j = 0; j < per; j++) for (let i = 0; i < per; i++) farTreesOfChunk(tx * per + i, tz * per + j, trees);
   }
-  return { positions, normals, tint, biome, indices: new Uint32Array(indices), trees: new Float32Array(trees), minY: minY - step * 1.5, maxY };
+  return { positions, normals, tint, biome, drained, indices: new Uint32Array(indices), trees: new Float32Array(trees), minY: minY - step * 1.5, maxY };
 }

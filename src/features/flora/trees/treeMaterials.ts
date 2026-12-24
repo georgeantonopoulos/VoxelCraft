@@ -64,6 +64,24 @@ const TREE_MOTION_GLSL = /* glsl */ `
 `;
 
 /**
+ * The tree of a woken hollow (`#define LUMINA`): an oak like any other that grows
+ * before your eyes, with a little turquoise light left in it.
+ */
+const LUMINA_GLSL = /* glsl */ `
+  uniform float uGrowth;   // 0 .. 1
+  uniform float uHeight;
+  // Each part comes once the tree has got there: trunk, limbs, twigs. It reaches out from where it begins and fills out as it goes.
+  float grownPart(float depth, float y) { float start = depth * 0.55 + clamp(y / uHeight, 0.0, 1.0) * 0.2; return smoothstep(start, start + 0.22, uGrowth); }
+  vec3 grownWood(vec3 p, float depth, vec3 axis, vec3 origin) {
+    vec3 a = normalize(axis), rel = (p - origin) * grownPart(depth, p.y), along = a * dot(rel, a);
+    return origin + along + (rel - along) * mix(0.6, 1.0, smoothstep(0.0, 0.9, uGrowth));
+  }
+  // Leaves open from the inside of the crown outward.
+  float leafOpen(float rand) { float start = 0.55 + rand * 0.3; return smoothstep(start, start + 0.15, uGrowth); }
+`;
+const LUMINA_LIGHT = 'vec3(0.123, 0.791, 0.687)'; // #62e6d8
+
+/**
  * Real trees dissolve into their cards (farTrees.ts) over a few metres: both read
  * the same noise, so every pixel shows exactly one of them. Needs the air block.
  */
@@ -117,6 +135,10 @@ const WOOD_VERTEX = /* glsl */ `
   varying float vTreeSeed;
   varying vec2 vTurn; // the tree's turn about y (cos, sin), for the bark relief
   ${TREE_MOTION_GLSL}
+  #ifdef LUMINA
+    varying float vNewWood;
+    ${LUMINA_GLSL}
+  #endif
   void main() {
     vPos = position;
     vBarkUv = uv;
@@ -130,9 +152,14 @@ const WOOD_VERTEX = /* glsl */ `
     #endif
     vWoodNormal = normalize(toWorld * normal);
     vTurn = toWorld[0].xz / max(length(toWorld[0].xz), 1e-4);
-    csm_Position = treeSway(position, aBranchDepth * aBranchDepth, 0.0, uTime);
-    csm_LocalLast = treeSwayLast(position, aBranchDepth * aBranchDepth, 0.0);
-    #ifdef USE_INSTANCING
+    vec3 here = position;
+    #ifdef LUMINA
+      here = grownWood(position, aBranchDepth, aBranchAxis, aBranchOrigin);
+      vNewWood = 1.0 - grownPart(aBranchDepth, position.y);
+    #endif
+    csm_Position = treeSway(here, aBranchDepth * aBranchDepth, 0.0, uTime);
+    csm_LocalLast = treeSwayLast(here, aBranchDepth * aBranchDepth, 0.0);
+    #if defined(USE_INSTANCING) && !defined(LUMINA)
       vTreeDist = distance(airEye.xz, (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xz);
       if (vTreeDist > airEye.w + ${TREE_SWAP_BAND}.0) csm_Position = vec3(0.0, -9999.0, 0.0);
     #else
@@ -161,6 +188,11 @@ const WOOD_FRAGMENT = /* glsl */ `
   uniform float uRain;
   uniform float uAround;   // > 0: map from the branch axis, this many repeats around
   uniform float uFade;     // weathering: 1 = grey, long dead
+  #ifdef LUMINA
+    varying float vNewWood;
+    uniform float uGrowth;
+    uniform float uTime;
+  #endif
 
   vec3 treeToWorld(vec3 v) { return vec3(vTurn.x * v.x - vTurn.y * v.z, v.y, vTurn.y * v.x + vTurn.x * v.z); }
 
@@ -224,6 +256,13 @@ const WOOD_FRAGMENT = /* glsl */ `
       csm_DiffuseColor = vec4(col, 1.0);
       csm_Roughness = clamp(mix(mix(surf.b, 0.95, moss), 0.42, uRain * 0.6), 0.3, 1.0);
       csm_FragNormal = normalize((viewMatrix * vec4(N, 0.0)).xyz);
+      #ifdef LUMINA
+        // Hair-thin light deep in a few furrows; brighter in wood that has only just grown.
+        float thread = abs(texture(uNoiseTexture, vPos * vec3(1.7, 0.45, 1.7) + 11.0).r - 0.5);
+        float vein = (1.0 - smoothstep(0.004, 0.022, thread)) * (1.0 - smoothstep(0.03, 0.10, lum)) * smoothstep(0.42, 0.58, broad);
+        float breath = 0.6 + 0.4 * sin(uTime * 0.7 + vPos.y * 1.1);
+        csm_Emissive = ${LUMINA_LIGHT} * vein * (0.55 * breath + 1.6 * max(vNewWood, 1.0 - smoothstep(0.8, 1.0, uGrowth)));
+      #endif
     #endif
   }
 `;
@@ -237,16 +276,21 @@ const motionUniforms = (): Uniforms => ({
   uTreeHitTime: sharedUniforms.uTreeHitTime,
 });
 
-interface WoodOptions { moss?: number; around?: number; fade?: number }
+interface WoodOptions { moss?: number; around?: number; fade?: number; lumina?: LuminaUniforms }
 
-function createWood(type: number, { moss = 1, around = 0, fade = 0 }: WoodOptions): THREE.Material {
+/** Shared by the wood and leaves of one woken tree. */
+export interface LuminaUniforms { uGrowth: THREE.IUniform<number>; uHeight: THREE.IUniform<number> }
+const glsl = (text: string, lumina?: LuminaUniforms): string => (lumina ? '#define LUMINA\n' : '') + text;
+
+function createWood(type: number, { moss = 1, around = 0, fade = 0, lumina }: WoodOptions): THREE.Material {
   const bark = BARK_FILES[type] ?? 'oak';
   const dry = type === TreeType.ACACIA || type === TreeType.PALM;
   return litMaterial({
     baseMaterial: THREE.MeshStandardMaterial,
-    vertexShader: WOOD_VERTEX,
-    fragmentShader: (type === TreeType.CACTUS ? '#define CACTUS_SKIN\n' : '') + WOOD_FRAGMENT,
+    vertexShader: glsl(WOOD_VERTEX, lumina),
+    fragmentShader: glsl((type === TreeType.CACTUS ? '#define CACTUS_SKIN\n' : '') + WOOD_FRAGMENT, lumina),
     uniforms: {
+      ...lumina,
       uColorBase: { value: new THREE.Color(treeBarkColor(type)) },
       uNoiseTexture: { value: getNoiseTexture() },
       uBarkColor: { value: getBarkTexture(bark, 'color') },
@@ -274,7 +318,16 @@ const LEAF_VERTEX = /* glsl */ `
   varying float vTreeDist;
   varying vec3 vCrownNormal;
   ${TREE_MOTION_GLSL}
+  #ifdef LUMINA
+    varying float vOpen;
+    varying vec3 vPos;
+    ${LUMINA_GLSL}
+  #endif
   void main() {
+    #ifdef LUMINA
+      vOpen = leafOpen(aLeafRand);
+      vPos = position;
+    #endif
     vLeafUv = uv;
     vLeafRand = aLeafRand;
     vLeafAo = aLeafAo;
@@ -284,7 +337,7 @@ const LEAF_VERTEX = /* glsl */ `
     #else
       mat4 toWorld = modelMatrix;
     #endif
-    #ifdef USE_INSTANCING
+    #if defined(USE_INSTANCING) && !defined(LUMINA)
       vTreeDist = distance(airEye.xz, toWorld[3].xz);
     #else
       vTreeDist = 0.0;
@@ -310,8 +363,18 @@ const LEAF_FRAGMENT = /* glsl */ `
   varying vec3 vCrownNormal;
   // Sunlight through the leaf (core/render/airAndSun.ts).
   #define LEAF_TRANSMIT (diffuseColor.rgb * vec3(1.5, 1.55, 0.45) * mix(0.45, 1.15, vLeafAo))
+  #ifdef LUMINA
+    varying float vOpen;
+    varying vec3 vPos;
+    uniform float uGrowth;
+    uniform float uTime;
+    uniform highp sampler3D uNoiseTexture;
+  #endif
   void main() {
     if (swapNoise() < treeSwap(vTreeDist)) discard;
+    #ifdef LUMINA
+      if (vOpen < 0.02 || fract(vLeafRand * 13.7) > vOpen) discard;
+    #endif
     // With the face among the leaves they part: one card would fill the view.
     if (swapNoise() > smoothstep(0.55, 1.5, 1.0 / max(gl_FragCoord.w, 1e-4))) discard;
     // Alpha sharpened by its screen derivative: crisp up close, and coverage
@@ -325,14 +388,31 @@ const LEAF_FRAGMENT = /* glsl */ `
     csm_Roughness = mix(0.58, 0.32, uRain);
     csm_AO = 1.0 - vLeafAo;
     csm_FragNormal = normalize((viewMatrix * vec4(vCrownNormal, 0.0)).xyz);
+    #ifdef LUMINA
+      // Fresh leaves come out lit and turn green; a few single ones, here and there, keep their light.
+      float fresh = 1.0 - smoothstep(0.86, 1.0, uGrowth);
+      float lit = smoothstep(0.70, 0.76, texture(uNoiseTexture, vPos * 0.9 + vLeafRand).g) * step(0.55, fract(vLeafRand * 7.31));
+      float glow = max(fresh * 0.55, lit * (0.75 + 0.25 * sin(uTime * 0.9 + vLeafRand * 20.0)));
+      float shape = smoothstep(0.02, 0.25, dot(leaf.rgb, vec3(0.33))); // its veins and shadows stay
+      csm_DiffuseColor.rgb = mix(col, ${LUMINA_LIGHT} * mix(0.25, 0.6, shape), glow * 0.6);
+      csm_Emissive = ${LUMINA_LIGHT} * glow * mix(0.18, 0.75, shape);
+    #endif
   }
 `;
 
 const LEAF_DEPTH_VERTEX = /* glsl */ `
   varying vec2 vLeafUv;
   ${TREE_MOTION_GLSL}
+  #ifdef LUMINA
+    attribute float aLeafRand;
+    varying float vShut;
+    ${LUMINA_GLSL}
+  #endif
   void main() {
     vLeafUv = uv;
+    #ifdef LUMINA
+      vShut = step(leafOpen(aLeafRand), fract(aLeafRand * 13.7));
+    #endif
     csm_Position = treeSway(position, 1.0, 1.0, uTime);
   }
 `;
@@ -340,17 +420,24 @@ const LEAF_DEPTH_VERTEX = /* glsl */ `
 const LEAF_DEPTH_FRAGMENT = /* glsl */ `
   uniform sampler2D uLeafMap;
   varying vec2 vLeafUv;
+  #ifdef LUMINA
+    varying float vShut;
+  #endif
   void main() {
     if (texture(uLeafMap, vLeafUv).a < 0.42) discard;
+    #ifdef LUMINA
+      if (vShut > 0.5) discard;
+    #endif
   }
 `;
 
-const createLeaves = (type: number): THREE.Material => litMaterial({
+const createLeaves = (type: number, lumina?: LuminaUniforms): THREE.Material => litMaterial({
   baseMaterial: THREE.MeshStandardMaterial,
-  vertexShader: LEAF_VERTEX,
-  fragmentShader: LEAF_FRAGMENT,
-  shadow: { vertexShader: LEAF_DEPTH_VERTEX, fragmentShader: LEAF_DEPTH_FRAGMENT },
+  vertexShader: glsl(LEAF_VERTEX, lumina),
+  fragmentShader: glsl(LEAF_FRAGMENT, lumina),
+  shadow: { vertexShader: glsl(LEAF_DEPTH_VERTEX, lumina), fragmentShader: glsl(LEAF_DEPTH_FRAGMENT, lumina) },
   uniforms: {
+    ...(lumina && { ...lumina, uNoiseTexture: { value: getNoiseTexture() } }),
     uLeafMap: { value: getLeafTexture(type as TreeType) },
     uRain: sharedUniforms.uRain,
     ...motionUniforms(),
@@ -372,5 +459,7 @@ const pooled = (key: string, make: () => THREE.Material): THREE.Material => {
 // Shared by all instanced trees of a type: never write per-object uniforms on them.
 export const getTreeWoodMaterial = (type: number) => pooled(`wood${type}`, () => createWood(type, {}));
 export const getTreeLeafMaterial = (type: number) => pooled(`leaf${type}`, () => createLeaves(type));
-/** The Root Hollow stump: long-dead, weathered grey oak with a trace of moss. */
-export const getHollowBarkMaterial = () => pooled('hollow', () => createWood(TreeType.OAK, { around: 4, moss: 0.35, fade: 0.55 }));
+/** Bark and leaves of one woken hollow's oak: its own, for it grows by itself. */
+export const createLuminaTreeMaterials = (lumina: LuminaUniforms) => ({ wood: createWood(TreeType.OAK, { lumina }), leaves: createLeaves(TreeType.OAK, lumina) });
+/** The Root Hollow stump: long-dead, weathered grey oak, moss in its damp corners. */
+export const getHollowBarkMaterial = () => pooled('hollow', () => createWood(TreeType.OAK, { around: 4, moss: 0.75, fade: 0.75 }));

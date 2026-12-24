@@ -154,7 +154,10 @@ const setNoise = (type: WorldType, seed: number): void => {
 /** Before anything of a world is read: things saved on older land move to the present one. */
 const settleOnPresentLand = (type: WorldType, seed: number): number => {
   setNoise(type, seed);
-  return resettleWorld(type, seed, (x, z) => TerrainService.getHeightAt(x, z), type === WorldType.SKY_ISLANDS);
+  const moved = resettleWorld(type, seed, (x, z) => TerrainService.getHeightAt(x, z), type === WorldType.SKY_ISLANDS);
+  // Before any land loads: a hollow asks once, as it appears, whether it was woken.
+  useGroveStore.getState().bindWorld(seed);
+  return moved;
 };
 
 

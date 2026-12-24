@@ -4,9 +4,8 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 /**
  * The dormant Root Hollow: the broken stump of an ancient tree. A thick bark
  * shell with a jagged, blunt broken top (one side standing taller), hollow
- * inside down to a dark floor where a little Lumina still glows, and six
- * five buttress roots that flare from the base and dive into the ground before
- * they end (no visible root tips: pointed tips read as claws).
+ * inside down to a dark floor where a little Lumina still glows, and five
+ * buttress roots that swell out of the base itself and run into the ground.
  *
  * Three geometries, all in the stump's local frame with the ground at
  * y = HOLLOW_GROUND_Y (the instance sits that far below the surface):
@@ -22,7 +21,7 @@ export const HOLLOW_GROUND_Y = 0.3;
 export const HOLLOW_STUMP_RADIUS = 0.82;
 export const HOLLOW_STUMP_HEIGHT = 1.75;
 
-const COLS = 48;
+const COLS = 112;
 const ROOTS = 5;
 const TAU = Math.PI * 2;
 const FLOOR_Y = 0.4; // above ground
@@ -55,7 +54,7 @@ const trunkRadius = (h: number) => 0.74 - 0.05 * Math.min(1, Math.max(0, h) / 1.
 
 /** Outer bark radius with the root flare near the ground and shallow bark ridges. */
 const outerRadius = (a: number, h: number) => {
-  const flare = Math.exp(-Math.max(0, h) * 2.0) * (0.22 + 0.75 * lobe(a));
+  const flare = Math.exp(-Math.max(0, h) * 2.0) * (0.22 + 0.6 * lobe(a)) + Math.exp(-(h + 0.5) * 2.7) * 2.5 * lobe(a); // still widening as they go under
   return trunkRadius(h) * (1 + flare) * (1 + 0.025 * Math.sin(a * 13 + h * 1.7));
 };
 
@@ -86,7 +85,7 @@ const toGeometry = (p: Piece, withBark: boolean): THREE.BufferGeometry => {
 /** Outer shell and broken rim (one piece so the rim edge shades smoothly into the bark). */
 const buildShell = (): Piece => {
   const p = newPiece();
-  const ROWS = 16;
+  const ROWS = 26;
   const push = (x: number, y: number, z: number) => {
     p.pos.push(x, y, z);
     p.axis.push(0, 1, 0);
@@ -97,7 +96,7 @@ const buildShell = (): Piece => {
     for (let i = 0; i < COLS; i++) {
       const a = (i / COLS) * TAU;
       const top = rimHeight(a);
-      const h = -0.5 + (top + 0.5) * (j / ROWS);
+      const h = -0.5 + (top + 0.5) * (j / ROWS) ** 1.35; // closer together where the roots leave it
       const r = outerRadius(a, h);
       push(Math.cos(a) * r, h, Math.sin(a) * r);
     }
@@ -122,63 +121,6 @@ const buildShell = (): Piece => {
       const a = j * COLS + i, b = j * COLS + i2, c = (j + 1) * COLS + i, d = (j + 1) * COLS + i2;
       p.idx.push(a, c, b, b, c, d);
     }
-  }
-  return p;
-};
-
-/** One buttress root: flattened (tall, narrow) near the trunk, rounder as it dives underground. */
-const buildRoot = (angle: number, i: number): Piece => {
-  const p = newPiece();
-  const STEPS = 10, SIDES = 10;
-  const len = 0.95 + 0.4 * (0.5 + 0.5 * Math.sin(i * 1.9 + 0.5));
-  const pts: THREE.Vector3[] = [];
-  const radii: number[] = [];
-  for (let s = 0; s <= STEPS; s++) {
-    const t = s / STEPS;
-    const d = 0.45 + len * t;
-    const a = angle + Math.sin(t * 3.1 + i) * 0.06;
-    const h = 0.42 - 0.45 * t - 0.75 * t * t; // ends ~0.8 m underground
-    pts.push(new THREE.Vector3(Math.cos(a) * d, h, Math.sin(a) * d));
-    radii.push(0.27 * (1 - 0.55 * t));
-  }
-  const up = new THREE.Vector3(0, 1, 0);
-  for (let s = 0; s <= STEPS; s++) {
-    const t = s / STEPS;
-    const dir = (s < STEPS ? pts[s + 1].clone().sub(pts[s]) : pts[s].clone().sub(pts[s - 1])).normalize();
-    const side = new THREE.Vector3().crossVectors(dir, up).normalize();
-    const vUp = new THREE.Vector3().crossVectors(side, dir).normalize();
-    const hy = 1.6 - 0.6 * t; // tall fin near the trunk
-    const hx = 0.62 + 0.38 * t;
-    const segStart = pts[Math.max(0, s - 1)];
-    for (let k = 0; k < SIDES; k++) {
-      const a = (k / SIDES) * TAU;
-      const r = radii[s] * (1 + 0.05 * Math.sin(a * 3 + s));
-      const v = pts[s].clone()
-        .addScaledVector(side, Math.cos(a) * r * hx)
-        .addScaledVector(vUp, Math.sin(a) * r * hy);
-      p.pos.push(v.x, v.y, v.z);
-      p.axis.push(dir.x, dir.y, dir.z);
-      p.origin.push(segStart.x, segStart.y, segStart.z);
-    }
-  }
-  for (let s = 0; s < STEPS; s++) {
-    for (let k = 0; k < SIDES; k++) {
-      const k2 = (k + 1) % SIDES;
-      const a = s * SIDES + k, b = s * SIDES + k2, c = (s + 1) * SIDES + k, d = (s + 1) * SIDES + k2;
-      p.idx.push(a, c, b, b, c, d);
-    }
-  }
-  // Rounded end cap (buried, but closed in case a slope uncovers it).
-  const end = pts[STEPS];
-  const dirEnd = end.clone().sub(pts[STEPS - 1]).normalize();
-  const tip = end.clone().addScaledVector(dirEnd, radii[STEPS] * 0.8);
-  const tipIdx = p.pos.length / 3;
-  p.pos.push(tip.x, tip.y, tip.z);
-  p.axis.push(dirEnd.x, dirEnd.y, dirEnd.z);
-  p.origin.push(end.x, end.y, end.z);
-  for (let k = 0; k < SIDES; k++) {
-    const k2 = (k + 1) % SIDES;
-    p.idx.push(STEPS * SIDES + k2, STEPS * SIDES + k, tipIdx);
   }
   return p;
 };
@@ -243,7 +185,7 @@ let cached: HollowStumpGeometry | null = null;
 
 export const getHollowStumpGeometry = (): HollowStumpGeometry => {
   if (cached) return cached;
-  const pieces = [buildShell(), ...ROOT_ANGLES.map((a, i) => buildRoot(a, i))].map((p) => toGeometry(p, true));
+  const pieces = [buildShell()].map((p) => toGeometry(p, true));
   const bark = mergeGeometries(pieces, false)!;
   pieces.forEach((g) => g.dispose());
   const { geo: inner } = buildInner();

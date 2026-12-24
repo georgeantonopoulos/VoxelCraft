@@ -16,10 +16,10 @@ beforeAll(() => {
   BiomeManager.reinitialize(1337); initializeNoise(1337); BiomeManager.setWorldType(WorldType.DEFAULT);
   const ca = TerrainService.generateChunk(0, 0);
   const cb = TerrainService.generateChunk(1, 0);
-  a = generateMesh(ca.density, ca.material, ca.metadata.wetness, ca.metadata.mossiness, undefined, null, 0, 0);
-  b = generateMesh(cb.density, cb.material, cb.metadata.wetness, cb.metadata.mossiness, undefined, null, CHUNK_SIZE_XZ, 0);
+  a = generateMesh(ca.density, ca.material, ca.metadata.wetness, ca.metadata.mossiness, undefined, 0, 0);
+  b = generateMesh(cb.density, cb.material, cb.metadata.wetness, cb.metadata.mossiness, undefined, CHUNK_SIZE_XZ, 0);
   const cc = TerrainService.generateChunk(0, 1);
-  c = generateMesh(cc.density, cc.material, cc.metadata.wetness, cc.metadata.mossiness, undefined, null, 0, CHUNK_SIZE_XZ);
+  c = generateMesh(cc.density, cc.material, cc.metadata.wetness, cc.metadata.mossiness, undefined, 0, CHUNK_SIZE_XZ);
 }, 60_000);
 
 /** Vertices exactly on the x = 32 plane (chunk a) / x = 0 plane (chunk b), keyed by world position. */

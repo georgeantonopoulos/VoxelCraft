@@ -1,6 +1,6 @@
 import React, { useRef, useMemo, useEffect } from 'react';
 import * as THREE from 'three';
-import { RigidBody } from '@react-three/rapier';
+import { CuboidCollider, RigidBody } from '@react-three/rapier';
 import { litMaterial } from '@core/render/materials';
 import { getNoiseTexture } from '@core/memory/sharedResources';
 import { sharedUniforms } from '@core/graphics/SharedUniforms';
@@ -148,12 +148,16 @@ export const LuminaFlora: React.FC<LuminaFloraProps> = ({ id, position, seed = 0
     <RigidBody
       ref={refToUse}
       type="dynamic"
-      colliders="ball"
+      // Planted: it stands, and stays where it was set down. (As a ball it rolled away from the hollow it was meant for.)
+      colliders={false}
+      lockRotations
+      linearDamping={0.8}
       position={position}
-      restitution={0.2}
-      friction={0.8}
+      restitution={0}
+      friction={2}
       userData={{ type: ItemType.FLORA, id }}
     >
+      <CuboidCollider args={[0.06, 0.22, 0.06]} />
       {/* A small Lumina plant: dark stems and glowing pods, centred on the body. */}
       <group scale={1.3} position={[0, -0.22, 0]}>
         <mesh geometry={plant.stems} material={stemMaterial} castShadow receiveShadow />

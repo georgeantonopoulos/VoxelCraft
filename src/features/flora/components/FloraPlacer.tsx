@@ -209,8 +209,8 @@ export const FloraPlacer: React.FC = () => {
                         state.removeItem(ItemType.TORCH, 1);
                         state.setSelectedSlotIndex(0);
                     } else {
-                        // Place slightly off surface so physics settles cleanly.
-                        const pos = terrainHit.point.clone().add(worldNormal.clone().multiplyScalar(0.5));
+                        // Just off the surface: set down, not dropped.
+                        const pos = terrainHit.point.clone().add(worldNormal.clone().multiplyScalar(0.06)).setY(terrainHit.point.y + 0.06 * worldNormal.y + 0.24);
 
                         const bodyRef = React.createRef<any>();
                         addEntity({

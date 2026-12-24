@@ -5,7 +5,7 @@
  * verify exactly what ships.
  */
 import { TerrainService } from '@features/terrain/logic/terrainService';
-import { generateMesh, generateWaterSurfaceMesh, HumidityConfig } from '@features/terrain/logic/mesher';
+import { generateMesh, generateWaterSurfaceMesh } from '@features/terrain/logic/mesher';
 import { MeshData } from '@/types';
 import type { ChunkModification } from '@/state/WorldDB';
 import { buildTreeBatches } from '@features/flora/logic/treeInstance';
@@ -15,7 +15,6 @@ import { noise, noiseToUniform } from '@core/math/noise';
 import { CHUNK_SIZE_XZ, TOTAL_SIZE_XZ, TOTAL_SIZE_Y, ISO_LEVEL } from '@/constants';
 import { generateLightGrid, extractLuminaLights, getSkyLightConfig } from '@core/lighting/lightPropagation';
 
-export type GrownTreeInfo = { worldX: number; worldZ: number; ageMs: number };
 
 export interface PipelineResult {
     payload: Record<string, unknown>;
@@ -171,8 +170,9 @@ const generateMaterialMaskTexture = (
 
     for (let z = 0; z < 32; z++) {
         for (let x = 0; x < 32; x++) {
-            // The drained ground around a dormant Root Hollow is bare earth.
-            if (BiomeManager.getSacredGroveInfo(cx * CHUNK_SIZE_XZ + x, cz * CHUNK_SIZE_XZ + z).inGrove) continue;
+            // The drained ground around a Root Hollow: grass thins out toward it, then bare earth. Never quite 0 or 255, so it is known to be able to heal (groundAtlas).
+            const grove = BiomeManager.getSacredGroveInfo(cx * CHUNK_SIZE_XZ + x, cz * CHUNK_SIZE_XZ + z);
+            const grass = grove.inGrove ? Math.round(1 + 253 * Math.max(0, 1 - grove.intensity / 0.3)) : 255;
             const dx = x + pad;
             const dz = z + pad;
 
@@ -181,7 +181,7 @@ const generateMaterialMaskTexture = (
                 const idx = dx + y * sizeX + dz * sizeX * sizeY;
                 if (density[idx] > ISO_LEVEL) {
                     const mat = material[idx];
-                    tex[x + z * 32] = grassMats.has(mat) ? 255 : 0;
+                    tex[x + z * 32] = grassMats.has(mat) ? grass : 0;
                     break;
                 }
             }
@@ -326,8 +326,7 @@ const buildTreeInstanceData = (treePositions: Float32Array) => {
 export function buildGeneratedChunk(
     cx: number,
     cz: number,
-    modifications: ChunkModification[],
-    grownTrees: GrownTreeInfo[]
+    modifications: ChunkModification[]
 ): PipelineResult {
     const { density, material, metadata, floraPositions, treePositions, stickPositions, rockPositions, largeRockPositions, rootHollowPositions, fireflyPositions } = TerrainService.generateChunk(cx, cz, modifications);
     let isEmpty = true;
@@ -420,18 +419,10 @@ export function buildGeneratedChunk(
     const skyLight = getSkyLightConfig(0.5); // 0.5 = midday sun
     const lightGrid = generateLightGrid(density, luminaLights, skyLight);
 
-    // Build humidity config for Sacred Grove tree spreading
-    const humidityConfig: HumidityConfig = {
-        grownTrees,
-        currentTime: Date.now(),
-        spreadRate: 2.0,
-        maxRadius: 64.0
-    };
-
     // Generate mesh with light grid for per-vertex GI baking and humidity
     const mesh = generateMesh(
         density, material, metadata.wetness, metadata.mossiness, lightGrid,
-        humidityConfig, cx * CHUNK_SIZE_XZ, cz * CHUNK_SIZE_XZ
+        cx * CHUNK_SIZE_XZ, cz * CHUNK_SIZE_XZ
     ) as MeshData;
 
     // Generate procedural grass textures (GPU-friendly replacement for vegetationData)
@@ -447,14 +438,14 @@ export function buildGeneratedChunk(
     const stickData = buildStickData(stickPositions, cx, cz), rockData = buildRockData(rockPositions, cx, cz), treeInstanceData = buildTreeInstanceData(treePositions);
     const response = {
         key: `${cx},${cz}`, cx, cz, density, material, metadata, terrainVersion: 0, visualVersion: 0, vegetationData, floraPositions, treePositions, treeInstanceBatches: treeInstanceData.treeInstanceBatches, rootHollowPositions, stickPositions, rockPositions, drySticks: stickData.drySticks, jungleSticks: stickData.jungleSticks, rockDataBuckets: rockData.rockDataBuckets, largeRockPositions, fireflyPositions, floraHotspots: buildFloraHotspotsPacked(floraPositions), stickHotspots: stickData.stickHotspots, rockHotspots: rockData.rockHotspots,
-        meshPositions: mesh.positions, meshIndices: mesh.indices, meshMatWeightsA: mesh.matWeightsA, meshMatWeightsB: mesh.matWeightsB, meshMatWeightsC: mesh.matWeightsC, meshMatWeightsD: mesh.matWeightsD, meshNormals: mesh.normals, meshWetness: mesh.wetness, meshMossiness: mesh.mossiness, meshCavity: mesh.cavity, meshLightColors: mesh.lightColors, meshBaseHumidity: mesh.baseHumidity, meshTreeHumidityBoost: mesh.treeHumidityBoost, meshWaterPositions: mesh.waterPositions, meshWaterIndices: mesh.waterIndices, meshWaterNormals: mesh.waterNormals, meshWaterShoreMask: mesh.waterShoreMask,
+        meshPositions: mesh.positions, meshIndices: mesh.indices, meshMatWeightsA: mesh.matWeightsA, meshMatWeightsB: mesh.matWeightsB, meshMatWeightsC: mesh.matWeightsC, meshMatWeightsD: mesh.matWeightsD, meshNormals: mesh.normals, meshWetness: mesh.wetness, meshMossiness: mesh.mossiness, meshCavity: mesh.cavity, meshLightColors: mesh.lightColors, meshBaseHumidity: mesh.baseHumidity, meshWaterPositions: mesh.waterPositions, meshWaterIndices: mesh.waterIndices, meshWaterNormals: mesh.waterNormals, meshWaterShoreMask: mesh.waterShoreMask,
         colliderPositions: mesh.colliderPositions, colliderIndices: mesh.colliderIndices, colliderHeightfield: mesh.colliderHeightfield, isHeightfield: mesh.isHeightfield,
         lightGrid,
         // Procedural grass textures
         grassHeightTex, grassMaterialTex, grassNormalTex, grassBiomeTex, grassCaveTex
     };
     const transfers: Transferable[] = [
-        ...vegetationBuffers, ...rockData.rockBuffers, ...treeInstanceData.treeMatrixBuffers, response.floraHotspots.buffer, stickData.stickHotspots.buffer, stickData.drySticks.buffer, stickData.jungleSticks.buffer, rockData.rockHotspots.buffer, density.buffer, material.buffer, metadata.wetness.buffer, metadata.mossiness.buffer, floraPositions.buffer, treePositions.buffer, largeRockPositions.buffer, rootHollowPositions.buffer, fireflyPositions.buffer, mesh.positions.buffer, mesh.indices.buffer, mesh.matWeightsA.buffer, mesh.matWeightsB.buffer, mesh.matWeightsC.buffer, mesh.matWeightsD.buffer, mesh.normals.buffer, mesh.wetness.buffer, mesh.mossiness.buffer, mesh.cavity.buffer, mesh.lightColors.buffer, mesh.baseHumidity?.buffer, mesh.treeHumidityBoost?.buffer, mesh.waterPositions.buffer, mesh.waterIndices.buffer, mesh.waterNormals.buffer, mesh.waterShoreMask.buffer, lightGrid.buffer,
+        ...vegetationBuffers, ...rockData.rockBuffers, ...treeInstanceData.treeMatrixBuffers, response.floraHotspots.buffer, stickData.stickHotspots.buffer, stickData.drySticks.buffer, stickData.jungleSticks.buffer, rockData.rockHotspots.buffer, density.buffer, material.buffer, metadata.wetness.buffer, metadata.mossiness.buffer, floraPositions.buffer, treePositions.buffer, largeRockPositions.buffer, rootHollowPositions.buffer, fireflyPositions.buffer, mesh.positions.buffer, mesh.indices.buffer, mesh.matWeightsA.buffer, mesh.matWeightsB.buffer, mesh.matWeightsC.buffer, mesh.matWeightsD.buffer, mesh.normals.buffer, mesh.wetness.buffer, mesh.mossiness.buffer, mesh.cavity.buffer, mesh.lightColors.buffer, mesh.baseHumidity?.buffer, mesh.waterPositions.buffer, mesh.waterIndices.buffer, mesh.waterNormals.buffer, mesh.waterShoreMask.buffer, lightGrid.buffer,
         // Transfer grass textures
         grassHeightTex.buffer, grassMaterialTex.buffer, grassNormalTex.buffer, grassBiomeTex.buffer, grassCaveTex.buffer
     ];
@@ -463,7 +454,7 @@ export function buildGeneratedChunk(
 }
 
 /** REMESH after an edit: relight and remesh the given voxels. */
-export function buildRemeshedChunk(request: RemeshRequest, grownTrees: GrownTreeInfo[]): PipelineResult {
+export function buildRemeshedChunk(request: RemeshRequest): PipelineResult {
     const { density, material, wetness, mossiness, key, cx, cz, version, floraPositions, materialOnly = false } = request;
 
     // Rebuild the GI light grid: digging opens caves to the sky, so reusing the
@@ -471,23 +462,15 @@ export function buildRemeshedChunk(request: RemeshRequest, grownTrees: GrownTree
     const remeshLights = extractLuminaLights(floraPositions ?? new Float32Array(0), cx * CHUNK_SIZE_XZ, cz * CHUNK_SIZE_XZ);
     const remeshLightGrid = generateLightGrid(density, remeshLights, getSkyLightConfig(0.5));
 
-    // Build humidity config for Sacred Grove tree spreading
-    const humidityConfig: HumidityConfig = {
-        grownTrees,
-        currentTime: Date.now(),
-        spreadRate: 2.0,
-        maxRadius: 64.0
-    };
-
     const mesh = generateMesh(
         density, material, wetness, mossiness, remeshLightGrid,
-        humidityConfig, cx * CHUNK_SIZE_XZ, cz * CHUNK_SIZE_XZ, materialOnly
+        cx * CHUNK_SIZE_XZ, cz * CHUNK_SIZE_XZ, materialOnly
     ) as MeshData;
     const response: Record<string, unknown> = {
-        key, cx, cz, version, materialOnly, meshLightColors: mesh.lightColors, meshPositions: mesh.positions, meshIndices: mesh.indices, meshMatWeightsA: mesh.matWeightsA, meshMatWeightsB: mesh.matWeightsB, meshMatWeightsC: mesh.matWeightsC, meshMatWeightsD: mesh.matWeightsD, meshNormals: mesh.normals, meshWetness: mesh.wetness, meshMossiness: mesh.mossiness, meshCavity: mesh.cavity, meshBaseHumidity: mesh.baseHumidity, meshTreeHumidityBoost: mesh.treeHumidityBoost, meshWaterPositions: mesh.waterPositions, meshWaterIndices: mesh.waterIndices, meshWaterNormals: mesh.waterNormals, meshWaterShoreMask: mesh.waterShoreMask
+        key, cx, cz, version, materialOnly, meshLightColors: mesh.lightColors, meshPositions: mesh.positions, meshIndices: mesh.indices, meshMatWeightsA: mesh.matWeightsA, meshMatWeightsB: mesh.matWeightsB, meshMatWeightsC: mesh.matWeightsC, meshMatWeightsD: mesh.matWeightsD, meshNormals: mesh.normals, meshWetness: mesh.wetness, meshMossiness: mesh.mossiness, meshCavity: mesh.cavity, meshBaseHumidity: mesh.baseHumidity, meshWaterPositions: mesh.waterPositions, meshWaterIndices: mesh.waterIndices, meshWaterNormals: mesh.waterNormals, meshWaterShoreMask: mesh.waterShoreMask
     };
     const transfers: Transferable[] = [
-        mesh.positions.buffer, mesh.indices.buffer, mesh.matWeightsA.buffer, mesh.matWeightsB.buffer, mesh.matWeightsC.buffer, mesh.matWeightsD.buffer, mesh.normals.buffer, mesh.wetness.buffer, mesh.mossiness.buffer, mesh.cavity.buffer, mesh.lightColors?.buffer, mesh.baseHumidity?.buffer, mesh.treeHumidityBoost?.buffer, mesh.waterPositions.buffer, mesh.waterIndices.buffer, mesh.waterNormals.buffer, mesh.waterShoreMask.buffer
+        mesh.positions.buffer, mesh.indices.buffer, mesh.matWeightsA.buffer, mesh.matWeightsB.buffer, mesh.matWeightsC.buffer, mesh.matWeightsD.buffer, mesh.normals.buffer, mesh.wetness.buffer, mesh.mossiness.buffer, mesh.cavity.buffer, mesh.lightColors?.buffer, mesh.baseHumidity?.buffer, mesh.waterPositions.buffer, mesh.waterIndices.buffer, mesh.waterNormals.buffer, mesh.waterShoreMask.buffer
     ].filter(Boolean);
 
     const pad = 2, sizeX = TOTAL_SIZE_XZ, sizeY = TOTAL_SIZE_Y;

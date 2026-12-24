@@ -38,7 +38,7 @@ story game; the lore is short, fun and optional (`THE_KEEPERS_PATH.md` holds it)
 | C | Progression | Materials that open the next tool, tools that open the next place; gifts from woken hollows | to do |
 | D | Land | Rivers that run downhill, eroded valleys and scree, cliffs, lakes, landmarks | done (lakes and landmarks to do) |
 | E | Creative | Free building beyond the hut: more pieces, shaping, decoration | to do |
-| F | Land heals | Grass, flowers and animals return around each woken hollow, for good | to do |
+| F | Land heals | Grass, flowers and animals return around each woken hollow, for good | done: 48 m in 8 minutes, in every land; animals drawn to it still to do |
 | G | Logic | One table of what each thing is and can do, instead of checks spread over files | to do |
 | H | Lore | Hollows ask for more each time; a page for the book from each; the Heart at the end | asking and book done, the Heart to do |
 | I | Living world | Every creature and plant has needs, affects others, and is something the player can notice or use: food web, seeds, pollination, grazing, cover, water; weather and felling have consequences | begun: thirst, food, shelter, alarm; a fox that hunts; flowers that butterflies feed on and spread. grass that is eaten short and trodden into trails, and grows back; young trees from seed that birds and wind carry and deer bite back. Woods have a floor of their own: thin tufts, fallen leaves, moss, ferns, bluebells and anemones, and it turns back to meadow where trees are felled. Next: land that heals around a woken hollow |

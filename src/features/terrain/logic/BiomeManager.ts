@@ -407,7 +407,6 @@ export class BiomeManager {
    */
   static getHumidityField(worldX: number, worldY: number, worldZ: number): number {
     // Check Sacred Grove FIRST - barren zones are completely arid until tree grows
-    // Tree humidity spreading is handled separately via treeHumidityBoost vertex attribute
     const groveInfo = this.getSacredGroveInfo(worldX, worldZ);
     if (groveInfo.inGrove && groveInfo.intensity > 0.3) {
       // Sacred Grove centers are bone dry - no water influence, no climate humidity

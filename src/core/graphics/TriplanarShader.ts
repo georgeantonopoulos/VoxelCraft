@@ -14,13 +14,12 @@ export const triplanarVertexShader = `
   attribute float aVoxelCavity;
   attribute vec3 aLightColor;  // Per-vertex GI light from light grid
   attribute float aBaseHumidity;  // Per-vertex base humidity from biome + water proximity
-  attribute float aTreeHumidityBoost;  // Per-vertex humidity boost from Sacred Grove trees
 
   varying vec4 vWa;
   varying vec4 vWb;
   varying vec4 vWc;
   varying vec4 vWd;
-  varying vec4 vSoil; // wetness, moss, cavity, humidity (biome and water, plus Sacred Grove trees)
+  varying vec4 vSoil; // wetness, moss, cavity, humidity (biome and water)
   varying vec3 vWorldPosition;
   varying vec3 vWorldNormal;
   varying vec3 vLightColor;  // Pass GI light to fragment shader
@@ -30,7 +29,7 @@ export const triplanarVertexShader = `
     vWb = aMatWeightsB;
     vWc = aMatWeightsC;
     vWd = aMatWeightsD;
-    vSoil = vec4(aVoxelWetness, aVoxelMossiness, aVoxelCavity, aBaseHumidity + aTreeHumidityBoost);
+    vSoil = vec4(aVoxelWetness, aVoxelMossiness, aVoxelCavity, aBaseHumidity);
     vLightColor = aLightColor;  // Pass GI light to fragment
     vWorldPosition = (modelMatrix * vec4(position, 1.0)).xyz;
     vWorldNormal = normalize(mat3(modelMatrix) * normal);
@@ -94,14 +93,6 @@ export const triplanarFragmentShader = `
   uniform float uTerrainSaturation;      // 1.0=neutral, >1=more saturated
   uniform float uPlayerGlow;             // Keeper's glow strength (caves, deep night)
   uniform vec3 uPlayerGlowColor;
-
-  // Humidity Spreading System - DISABLED (causes GPU perf issues with array uniforms)
-  // TODO: Re-implement using vertex attributes or texture-based approach instead
-  // uniform int uGrownTreeCount;
-  // uniform vec2 uGrownTreePositions[8];
-  // uniform float uGrownTreeAges[8];
-  // uniform float uHumiditySpreadRate;
-  // uniform float uHumidityMaxRadius;
 
   varying vec4 vWa;
   varying vec4 vWb;
@@ -271,7 +262,7 @@ export const triplanarFragmentShader = `
     float macro = (nMacro.r * 2.0 - 1.0) * clamp(uMacroStrength, 0.0, 2.0);
 
     // === HUMIDITY FIELD SYSTEM ===
-    // Two-layer humidity: base (biome+water) + tree boost (Sacred Grove), baked per vertex.
+    // From biome and water, baked per vertex.
     float totalHumidity = clamp(vSoil.w, 0.0, 1.0);
     // Only lush up soil that already exists here (adding grass weight unconditionally
     // tinted pure sand, snow and cave rock near water green).
@@ -285,6 +276,12 @@ export const triplanarFragmentShader = `
     w[4] = vWb.x + totalHumidity * 0.6 * soilPresent; w[5] = vWb.y; w[6] = vWb.z; w[7] = vWb.w;
     w[8] = vWc.x; w[9] = vWc.y; w[10] = vWc.z - totalHumidity * 0.8; w[11] = vWc.w - totalHumidity * 0.5;
     w[12] = vWd.x; w[13] = vWd.y; w[14] = vWd.z; w[15] = vWd.w;
+    // Drained earth a woken hollow gave back to life carries turf.
+    if (w[3] > 0.01) {
+      ivec2 here = ivec2(floor(vWorldPosition.xz));
+      float life = lifeAt(vWorldPosition.xz) * step(abs(vWorldPosition.y - groundTexel(here).x), 2.0);
+      w[4] += w[3] * life; w[3] *= 1.0 - life;
+    }
     int c0 = 2; int c1 = 2; float w0 = -1.0; float w1 = -1.0; float w2 = 0.0;
     for (int i = 1; i < 16; i++) {
       if (i == 8) continue; // water is rendered by the water mesh

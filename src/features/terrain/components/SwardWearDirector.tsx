@@ -4,14 +4,35 @@ import { lastStood, playerState } from '@core/player/PlayerState';
 import { groundAtlas } from '../logic/groundAtlas';
 import { chunkDataManager } from '@core/terrain/ChunkDataManager';
 import { swardWear } from '../logic/swardWear';
+import { healedLand, HealedLand } from '../logic/healedLand';
+import { useGroveStore } from '@state/GroveStore';
+import { youngTrees } from '@features/flora/trees/youngTrees';
+import { BiomeManager } from '../logic/BiomeManager';
+import { getTreeForBiome } from '../logic/VegetationConfig';
 import { woodShade } from '../logic/woodShade';
 
 const treesOf = (cx: number, cz: number) => chunkDataManager.getChunk(`${cx},${cz}`)?.treePositions;
 
+/** Seconds between steps of the healing ground, and every how many of them plants look at it again. */
+const HEAL_EVERY = 2, LOOK_EVERY = 4;
+/** Chance per step that a seed falls where a hollow's life has been. */
+const SEED_CHANCE = 0.08;
+
+/** Woken hollows of this world, told to the land; one whose waking was not noted woke long ago. */
+const tellWoken = () => {
+  const { restoredHollows, wokenAt } = useGroveStore.getState();
+  healedLand.set(Object.fromEntries(Object.keys(restoredHollows).map((id) => [id, wokenAt[id] ?? 0])));
+};
+
 /** The walker's own feet on the grass, the shade of the trees on it, and the passing of time over it. Mounted once per world. */
 export const SwardWearDirector: React.FC = () => {
   const last = useRef<{ x: number; z: number; steps: number } | null>(null);
-  useEffect(() => () => { swardWear.clear(); woodShade.clear(); }, []);
+  const heal = useRef({ version: -1, wait: 0, step: 0 });
+  useEffect(() => () => { swardWear.clear(); woodShade.clear(); healedLand.set({}); }, []);
+  useEffect(() => {
+    tellWoken();
+    return useGroveStore.subscribe((s, was) => { if (s.restoredHollows !== was.restoredHollows) tellWoken(); });
+  }, []);
 
   useFrame((_s, delta) => {
     const dt = Math.min(delta, 0.1), { x, y, z } = playerState, was = last.current;
@@ -27,6 +48,19 @@ export const SwardWearDirector: React.FC = () => {
     last.current = { x, z, steps: lastStood.steps };
     swardWear.update(dt);
     woodShade.update(x, z, dt, treesOf);
+
+    const h = heal.current, fresh = h.version !== healedLand.version;
+    h.wait -= dt;
+    if (!fresh && h.wait > 0) return;
+    h.version = healedLand.version; h.wait = HEAL_EVERY; h.step++;
+    groundAtlas.heal(fresh, h.step % LOOK_EVERY === 0);
+    for (const hollow of healedLand.spreading()) {
+      const reached = HealedLand.front(hollow, Date.now()) - 6;
+      if (reached < 10 || Math.random() > SEED_CHANCE) continue;
+      const a = Math.random() * Math.PI * 2, r = 8 + Math.random() * (reached - 8), sx = hollow.x + Math.cos(a) * r, sz = hollow.z + Math.sin(a) * r;
+      const type = getTreeForBiome(BiomeManager.getBiomeAt(sx, sz), Math.random());
+      if (type !== null) youngTrees.sow(type, sx, sz, 'wind');
+    }
   });
   return null;
 };

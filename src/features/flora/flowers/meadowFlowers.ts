@@ -83,7 +83,7 @@ export function groundUnder(atlas: GroundAtlas, x: number, z: number) {
   if (a < 0 || b < 0 || c < 0 || d < 0) return null;
   const g = atlas.data, mix = (k: number) => (g[a + k] * (1 - fx) + g[b + k] * fx) * (1 - fz) + (g[c + k] * (1 - fx) + g[d + k] * fx) * fz;
   const slope = Math.hypot(g[b] - g[a], g[c] - g[a]);
-  return { y: mix(0), cover: Math.min(g[a + 1], g[b + 1], g[c + 1], g[d + 1]), biome: g[a + 2] % 32, light: mix(3), slope };
+  return { y: mix(0), cover: Math.min(g[a + 1], g[b + 1], g[c + 1], g[d + 1]), biome: atlas.biome(a), light: mix(3), slope };
 }
 
 function plant(atlas: GroundAtlas, kind: FlowerId, x: number, z: number, seed: number, age: number): Flower | null {
@@ -93,6 +93,9 @@ function plant(atlas: GroundAtlas, kind: FlowerId, x: number, z: number, seed: n
   const grass = swardHeight(x, z, g.biome) * (1 - (1 - SHADED_HEIGHT) * woodShade.at(x, z));
   return { x, y: g.y, z, kind, seed, light: g.light, age, tall: tall ? tall[0] + (tall[1] - tall[0]) * seed : grass * 1.12 + above[0] + (above[1] - above[0]) * seed };
 }
+
+/** Ground a hollow brought back flowers this much more than any other. */
+const HEALED_BLOOM = 1.5;
 
 export class MeadowFlowers {
   private readonly cells = new Map<string, { stamp: number; list: Flower[]; growing: boolean }>();
@@ -129,10 +132,10 @@ export class MeadowFlowers {
       const x = (cx + t(0)) * CELL + Math.cos(a) * r, z = (cz + t(1)) * CELL + Math.sin(a) * r;
       const o = this.atlas.at(x, z);
       if (o < 0) continue;
-      const here = abundance(this.atlas.data[o + 2] % 32), shade = woodShade.at(x, z);
+      const here = abundance(this.atlas.biome(o)), shade = woodShade.at(x, z), bloom = 1 + HEALED_BLOOM * this.atlas.life(o);
       // Each kind has its share of the chance; where drifts meet, they mingle.
       let roll = h(2), kind = -1;
-      for (let k = 0; k < here.length && kind < 0; k++) if (here[k] > 0) { const p = here[k] * inShade(FLOWERS[FLOWER_IDS[k]], shade) * drift(k, x, z); if (roll < p) kind = k; else roll -= p; }
+      for (let k = 0; k < here.length && kind < 0; k++) if (here[k] > 0) { const p = here[k] * bloom * inShade(FLOWERS[FLOWER_IDS[k]], shade) * drift(k, x, z); if (roll < p) kind = k; else roll -= p; }
       if (kind < 0) continue;
       const f = plant(this.atlas, FLOWER_IDS[kind], x, z, h(3), 1);
       if (f) list.push(f);

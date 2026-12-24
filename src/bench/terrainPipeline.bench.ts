@@ -41,6 +41,6 @@ describe('terrain pipeline (per chunk)', () => {
   let m = 0;
   bench('full worker GENERATE (buildGeneratedChunk)', () => {
     const [cx, cz] = CHUNKS[m++ % CHUNKS.length];
-    buildGeneratedChunk(cx, cz, [], []);
+    buildGeneratedChunk(cx, cz, []);
   }, { iterations: 8, warmupIterations: 2 });
 });

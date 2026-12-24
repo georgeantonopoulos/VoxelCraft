@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { healedLand } from './healedLand';
 
 /**
  * One map of the ground around the player, 1 m per texel, wrapping around like
@@ -7,7 +8,7 @@ import * as THREE from 'three';
  * world space, without knowing about chunks.
  *
  * Texel: surface height (NO_GROUND = none), grass cover 0..1, biome id plus
- * whose it is, baked daylight 0..1.
+ * whose it is and how much life came back to it, baked daylight 0..1.
  *
  * The map is smaller than what stands around the player plus what may ask about
  * it, so a reader near one edge can land on ground from the opposite side (grass
@@ -21,6 +22,7 @@ const CHUNK = 32;
 
 export interface GroundSource {
   height: Float32Array;
+  /** 255 grass, 0 none, between: the drained ground of a Root Hollow, which can heal (`healedLand`). */
   cover: Uint8Array;
   biome: Uint8Array;
   /** 1 where the column is open ground, 0 over a cave mouth. */
@@ -33,6 +35,8 @@ const BARREN = new Set([2, 3, 5, 6, 8]);
 
 /** Room for biome ids below the repeat number. */
 const IDS = 32;
+/** Life is kept behind the point of the biome number, 0 .. LIFE. */
+const LIFE = 0.75;
 /** Which repeat of the map a place lies in: neighbours differ along x and z. */
 const repeatOf = (x: number, z: number): number => ((Math.floor(x) & ATLAS_SIZE) ? 1 : 0) + ((Math.floor(z) & ATLAS_SIZE) ? 2 : 0);
 
@@ -41,7 +45,7 @@ export class GroundAtlas {
   readonly texture: THREE.DataTexture;
   private readonly owners = new Map<number, string>();
   /** Every chunk now standing, so a slot can go back to one that is still there. */
-  private readonly standing = new Map<string, { cx: number; cz: number; src: GroundSource }>();
+  private readonly standing = new Map<string, { cx: number; cz: number; src: GroundSource; drained: boolean }>();
   /** Grows with every change, so consumers can refresh cached placement. */
   version = 0;
   /** `version` when each piece of the map last changed. */
@@ -78,10 +82,33 @@ export class GroundAtlas {
     return this.data[o] !== NO_GROUND && Math.floor(this.data[o + 2] / IDS) === repeatOf(x, z) ? o : -1;
   }
 
+  /** Biome of a texel (`at`), and how much life came back to it. */
+  biome(o: number): number { return Math.floor(this.data[o + 2]) % IDS; }
+  life(o: number): number { return (this.data[o + 2] % 1) / LIFE; }
+
+  /** Lets woken hollows' life spread over the ground here. `all`: also where it had stopped spreading. `tell`: plants look again. */
+  heal(all: boolean, tell: boolean, now = Date.now()): void {
+    let any = false;
+    for (const { cx, cz, src, drained } of this.standing.values()) {
+      if (!drained || this.owners.get(GroundAtlas.slot(cx, cz)) !== `${cx},${cz}`) continue;
+      if (!all && !healedLand.touches(cx * CHUNK, cz * CHUNK, CHUNK, now).spreading) continue;
+      this.lay(cx, cz, src, now);
+      any = true;
+      if (tell || all) this.changed[GroundAtlas.slot(cx, cz)] = ++this.version;
+    }
+    if (any) this.texture.needsUpdate = true;
+  }
+
   write(cx: number, cz: number, src: GroundSource): void {
-    this.standing.set(`${cx},${cz}`, { cx, cz, src });
+    this.standing.set(`${cx},${cz}`, { cx, cz, src, drained: src.cover.some((c) => c > 0 && c < 255) });
     this.owners.set(GroundAtlas.slot(cx, cz), `${cx},${cz}`);
-    const repeat = repeatOf(cx * CHUNK, cz * CHUNK);
+    this.lay(cx, cz, src);
+    this.texture.needsUpdate = true;
+    this.changed[GroundAtlas.slot(cx, cz)] = ++this.version;
+  }
+
+  private lay(cx: number, cz: number, src: GroundSource, now = Date.now()): void {
+    const repeat = repeatOf(cx * CHUNK, cz * CHUNK), healing = healedLand.touches(cx * CHUNK, cz * CHUNK, CHUNK, now).any;
     for (let z = 0; z < CHUNK; z++) {
       for (let x = 0; x < CHUNK; x++) {
         const i = x + z * CHUNK;
@@ -90,13 +117,13 @@ export class GroundAtlas {
         const biome = src.biome[i];
         const grows = h > 5 && !BARREN.has(biome);
         this.data[o] = h > -900 ? h : NO_GROUND;
-        this.data[o + 1] = grows ? src.cover[i] / 255 : 0;
-        this.data[o + 2] = biome + IDS * repeat;
+        // A woken hollow greens its ground whatever the land around it: an oasis in the desert, a green place in the snow.
+        const drained = src.cover[i] > 0 && src.cover[i] < 255, life = drained && healing && h > 5 ? healedLand.at(cx * CHUNK + x + 0.5, cz * CHUNK + z + 0.5, now) : 0;
+        this.data[o + 1] = Math.max(grows ? Math.max(0, src.cover[i] - 1) / 254 : 0, life);
+        this.data[o + 2] = biome + IDS * repeat + life * LIFE;
         this.data[o + 3] = src.lightGrid ? sampleLight(src.lightGrid, x, h, z) : 1;
       }
     }
-    this.texture.needsUpdate = true;
-    this.changed[GroundAtlas.slot(cx, cz)] = ++this.version;
   }
 
   clear(cx: number, cz: number): void {
@@ -141,7 +168,15 @@ export const GROUND_ATLAS_GLSL = /* glsl */ `
     float repeat = float((p.x & ${ATLAS_SIZE}) / ${ATLAS_SIZE} + (p.y & ${ATLAS_SIZE}) / ${ATLAS_SIZE / 2});
     float written = floor(g.z / ${IDS}.0);
     float ours = 1.0 - step(0.5, abs(written - repeat));
-    return vec4(mix(${NO_GROUND}.0, g.x, ours), g.y * ours, g.z - written * ${IDS}.0, g.w);
+    return vec4(mix(${NO_GROUND}.0, g.x, ours), g.y * ours, floor(g.z) - written * ${IDS}.0, g.w);
+  }
+  // Life come back to drained ground, 0..1 (one texel; lifeAt blends four). Ask only where groundTexel has ground.
+  float groundLife(ivec2 p) { return fract(texelFetch(uGround, p & ivec2(${ATLAS_SIZE - 1}), 0).z) / ${LIFE}; }
+  float lifeAt(vec2 xz) {
+    vec2 c = xz - 0.5;
+    ivec2 i = ivec2(floor(c));
+    vec2 f = c - vec2(i);
+    return mix(mix(groundLife(i), groundLife(i + ivec2(1, 0)), f.x), mix(groundLife(i + ivec2(0, 1)), groundLife(i + ivec2(1, 1)), f.x), f.y);
   }
   // xyz: height, cover, light (blended); w: 0 when any corner has no ground.
   // biome: that of one corner, picked by pick (0..1), for ragged borders.

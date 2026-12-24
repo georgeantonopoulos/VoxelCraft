@@ -64,7 +64,6 @@ export const sharedUniforms = {
     uPlayerGlow: { value: 0.0 },
     uPlayerGlowColor: { value: new THREE.Color('#d8e6cf') },
 
-    // NOTE: Humidity spreading now uses vertex attributes (aBaseHumidity, aTreeHumidityBoost)
     // computed during mesh generation. No runtime uniforms needed - it's baked into vertices!
 };
 
@@ -98,7 +97,6 @@ export interface SharedUniformUpdateParams {
     giIntensity?: number;
     // Color grading
     terrainSaturation?: number;
-    // NOTE: Humidity spreading now uses vertex attributes - no uniform params needed
 }
 
 /**
@@ -146,7 +144,6 @@ export const updateSharedUniforms = (state: { clock: THREE.Clock }, params?: Sha
     // Color grading
     if (params.terrainSaturation !== undefined) sharedUniforms.uTerrainSaturation.value = params.terrainSaturation;
 
-    // NOTE: Humidity spreading now uses vertex attributes - no uniform updates needed
 };
 
 /**

@@ -9,7 +9,8 @@ import { sharedUniforms } from '@core/graphics/SharedUniforms';
 import { createFarTreeGeometry, createFarTreeMaterial, getFarTreeSheet } from '@features/flora/trees/farTrees';
 import { createFarWaterMaterial } from '../materials/WaterMaterial';
 import type { WorldType } from '../logic/BiomeManager';
-import { FAR_TILE, type FarTile } from '../logic/farLand';
+import { FAR_TILE, healTile, type FarTile } from '../logic/farLand';
+import { healedLand } from '../logic/healedLand';
 import { GROUND_ATLAS_GLSL, groundAtlas } from '../logic/groundAtlas';
 import { getMeadowMap } from '../logic/meadowMap';
 import { MEADOW_TINT_GLSL } from '../shaders/meadowTint';
@@ -72,7 +73,9 @@ const FRAGMENT = /* glsl */ `
   }
 `;
 
-interface Slot { step: number; meshes: THREE.Mesh[] }
+interface Slot { step: number; meshes: THREE.Mesh[]; /** Greens what woken hollows gave life; none where no hollow drained the ground. */ heal: (() => void) | null }
+/** Seconds between looks at the far ground while a hollow's life spreads. */
+const HEAL_EVERY = 15;
 
 const dropSlot = (slot: Slot): void => slot.meshes.forEach((mesh) => {
   mesh.removeFromParent();
@@ -104,7 +107,7 @@ export const FarLand: React.FC<{ seed?: number; worldType: WorldType }> = ({ see
   }, [gl]);
   useEffect(() => () => { treeMaterial?.dispose(); }, [treeMaterial]);
 
-  const work = useMemo(() => ({ slots: new Map<string, Slot>(), asked: new Map<string, number>(), inFlight: 0, tile: '', worker: null as Worker | null, queue: [] as { x: number; z: number; d: number }[] }), []);
+  const work = useMemo(() => ({ slots: new Map<string, Slot>(), asked: new Map<string, number>(), inFlight: 0, tile: '', worker: null as Worker | null, healed: -1, healWait: 0, queue: [] as { x: number; z: number; d: number }[] }), []);
 
   useEffect(() => {
     if (!treeMaterial) return;
@@ -122,6 +125,7 @@ export const FarLand: React.FC<{ seed?: number; worldType: WorldType }> = ({ see
       work.slots.set(key, build(tile, request.step));
     };
     const build = (tile: FarTile, step: number): Slot => {
+      const lifeAt = (x: number, z: number) => healedLand.at(x, z), drained = healTile(tile, lifeAt);
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.BufferAttribute(tile.positions, 3));
       g.setAttribute('normal', new THREE.BufferAttribute(tile.normals, 3));
@@ -150,7 +154,7 @@ export const FarLand: React.FC<{ seed?: number; worldType: WorldType }> = ({ see
         group.current?.add(sea);
         meshes.push(sea);
       }
-      return { step, meshes };
+      return { step, meshes, heal: drained ? () => { healTile(tile, lifeAt); g.getAttribute('aTint').needsUpdate = true; } : null };
     };
     return () => {
       worker.terminate();
@@ -164,8 +168,14 @@ export const FarLand: React.FC<{ seed?: number; worldType: WorldType }> = ({ see
     };
   }, [seed, worldType, material, water, treeMaterial, work]);
 
-  useFrame(({ camera }) => {
+  useFrame(({ camera }, delta) => {
     if (!work.worker) return;
+    work.healWait -= delta;
+    if (work.healed !== healedLand.version || work.healWait < 0) {
+      // Once more after the last has come to rest, so its end is seen from afar too.
+      if (work.healed !== healedLand.version || healedLand.spreading(Date.now() - HEAL_EVERY * 2000).length) work.slots.forEach((slot) => slot.heal?.());
+      work.healed = healedLand.version; work.healWait = HEAL_EVERY;
+    }
     const px = Math.floor(camera.position.x / FAR_TILE), pz = Math.floor(camera.position.z / FAR_TILE);
     const here = tileKey(px, pz);
     if (here !== work.tile) {
