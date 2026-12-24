@@ -19,6 +19,7 @@ import { scanTexture, type WoodSkin } from '@core/graphics/scans';
  */
 const TREE_MOTION_GLSL = /* glsl */ `
   uniform float uTime;
+  uniform float uTimeLast;
   uniform vec3 uTreeHitPos;
   uniform float uTreeHitTime;
   #ifdef USE_INSTANCING
@@ -30,10 +31,10 @@ const TREE_MOTION_GLSL = /* glsl */ `
     float treeStands() { return 0.0; }
   #endif
   float treeSeed() { return fract(dot(treeOrigin().xz, vec2(0.7131, 0.5317))); }
-  float treeHitShake(float heightFactor) {
+  float treeHitShake(float heightFactor, float time) {
     #ifdef USE_INSTANCING
       vec3 o = (modelMatrix * vec4(instanceMatrix[3].xyz, 1.0)).xyz;
-      float ht = uTime - uTreeHitTime;
+      float ht = time - uTreeHitTime;
       float near = 1.0 - step(0.8, distance(o.xz, uTreeHitPos.xz));
       float live = step(0.0, ht) * (1.0 - step(1.6, ht));
       return near * live * exp(-ht * 4.0) * sin(ht * 24.0) * heightFactor;
@@ -42,15 +43,23 @@ const TREE_MOTION_GLSL = /* glsl */ `
     #endif
   }
   // The whole crown leans with the gusts, boughs nod, leaves flutter.
-  vec3 treeSway(vec3 p, float limb, float leaf) {
+  vec3 treeSway(vec3 p, float limb, float leaf, float time) {
     float s = treeSeed() * 6.2831;
-    float gust = 0.55 + 0.45 * sin(uTime * 0.37 + s + p.y * 0.05);
-    float bough = sin(uTime * 1.3 + s + dot(p, vec3(0.6, 0.3, 0.5)));
+    float gust = 0.55 + 0.45 * sin(time * 0.37 + s + p.y * 0.05);
+    float bough = sin(time * 1.3 + s + dot(p, vec3(0.6, 0.3, 0.5)));
     vec3 d = vec3(0.92, 0.0, 0.38) * (0.010 * gust * clamp(p.y * p.y * 0.05, 0.0, 6.0));
     d += vec3(0.7, 0.35, 0.5) * bough * gust * 0.055 * limb;
-    d += vec3(sin(uTime * 5.1 + p.x * 9.0 + s), cos(uTime * 4.3 + p.z * 9.0), sin(uTime * 4.7 + p.y * 8.0)) * leaf * gust * 0.014;
-    float shudder = treeHitShake(clamp(p.y / 6.0, 0.0, 1.5));
+    d += vec3(sin(time * 5.1 + p.x * 9.0 + s), cos(time * 4.3 + p.z * 9.0), sin(time * 4.7 + p.y * 8.0)) * leaf * gust * 0.014;
+    float shudder = treeHitShake(clamp(p.y / 6.0, 0.0, 1.5), time);
     return p + d * treeStands() + vec3(0.07, 0.0, 0.045) * shudder * (1.0 + leaf);
+  }
+  // Where that was a frame ago, in the object: without it a crown smears in the wind.
+  vec3 treeSwayLast(vec3 p, float limb, float leaf) {
+    vec3 was = treeSway(p, limb, leaf, uTimeLast);
+    #ifdef USE_INSTANCING
+      was = (instanceMatrix * vec4(was, 1.0)).xyz;
+    #endif
+    return was;
   }
 `;
 
@@ -94,6 +103,7 @@ export const barkOf = (color: string): Exclude<WoodSkin, 'timber'> => {
 export const getBarkTexture = (name: string, kind: 'color' | 'surface'): THREE.Texture => scanTexture(`bark/${name}`, kind);
 
 const WOOD_VERTEX = /* glsl */ `
+  #define SWAYS
   ${AIR_BLOCK_GLSL}
   varying float vTreeDist;
   attribute float aBranchDepth;
@@ -120,7 +130,8 @@ const WOOD_VERTEX = /* glsl */ `
     #endif
     vWoodNormal = normalize(toWorld * normal);
     vTurn = toWorld[0].xz / max(length(toWorld[0].xz), 1e-4);
-    csm_Position = treeSway(position, aBranchDepth * aBranchDepth, 0.0);
+    csm_Position = treeSway(position, aBranchDepth * aBranchDepth, 0.0, uTime);
+    csm_LocalLast = treeSwayLast(position, aBranchDepth * aBranchDepth, 0.0);
     #ifdef USE_INSTANCING
       vTreeDist = distance(airEye.xz, (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xz);
       if (vTreeDist > airEye.w + ${TREE_SWAP_BAND}.0) csm_Position = vec3(0.0, -9999.0, 0.0);
@@ -221,6 +232,7 @@ type Uniforms = Record<string, THREE.IUniform>;
 
 const motionUniforms = (): Uniforms => ({
   uTime: sharedUniforms.uTime,
+  uTimeLast: sharedUniforms.uTimeLast,
   uTreeHitPos: sharedUniforms.uTreeHitPos,
   uTreeHitTime: sharedUniforms.uTreeHitTime,
 });
@@ -251,6 +263,7 @@ function createWood(type: number, { moss = 1, around = 0, fade = 0 }: WoodOption
 }
 
 const LEAF_VERTEX = /* glsl */ `
+  #define SWAYS
   ${AIR_BLOCK_GLSL}
   attribute float aLeafRand;
   attribute float aLeafAo;
@@ -277,7 +290,8 @@ const LEAF_VERTEX = /* glsl */ `
       vTreeDist = 0.0;
     #endif
     vCrownNormal = normalize(mat3(toWorld) * normal);
-    csm_Position = treeSway(position, 1.0, 1.0);
+    csm_Position = treeSway(position, 1.0, 1.0, uTime);
+    csm_LocalLast = treeSwayLast(position, 1.0, 1.0);
     if (vTreeDist > airEye.w + ${TREE_SWAP_BAND}.0) csm_Position = vec3(0.0, -9999.0, 0.0);
   }
 `;
@@ -319,7 +333,7 @@ const LEAF_DEPTH_VERTEX = /* glsl */ `
   ${TREE_MOTION_GLSL}
   void main() {
     vLeafUv = uv;
-    csm_Position = treeSway(position, 1.0, 1.0);
+    csm_Position = treeSway(position, 1.0, 1.0, uTime);
   }
 `;
 

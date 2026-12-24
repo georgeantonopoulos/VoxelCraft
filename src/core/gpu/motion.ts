@@ -44,8 +44,9 @@ const moving: Nd = (TSL.uniform(0) as Nd).onObjectUpdate(({ object }: { object: 
 /** Last place, and whether it moves: one value, since only sixteen may pass between the two halves of a program. */
 const last: Nd = TSL.varyingProperty('vec4', 'motionLast');
 
-/** In the vertex half, once the vertex is in its place. `own`: its last place in the world, if the text knows it; `sways`: a plant. */
-export const writeMotion = (own: Nd | null, sways = false): void => {
+/** In the vertex half, once the vertex is in its place. `own`: its last place in the world (`local`: in the object), if the text knows it; `sways`: a plant. */
+export const writeMotion = (own: Nd | null, sways = false, local = false): void => {
+  if (own && local) { last.assign(TSL.vec4(lastPlace.mul(TSL.vec4(own, 1)).xyz, sways ? TSL.max(moving, 0.25) : 1)); return; }
   last.assign(own ? TSL.vec4(own, sways ? 0.25 : 1) : TSL.vec4(lastPlace.mul(TSL.vec4(TSL.positionLocal, 1)).xyz, moving));
 };
 

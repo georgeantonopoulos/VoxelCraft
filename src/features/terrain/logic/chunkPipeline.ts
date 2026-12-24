@@ -8,7 +8,7 @@ import { TerrainService } from '@features/terrain/logic/terrainService';
 import { generateMesh, generateWaterSurfaceMesh, HumidityConfig } from '@features/terrain/logic/mesher';
 import { MeshData } from '@/types';
 import type { ChunkModification } from '@/state/WorldDB';
-import { treeVariant, treeRotationY } from '@features/flora/logic/treeInstance';
+import { buildTreeBatches } from '@features/flora/logic/treeInstance';
 import { BiomeManager } from './BiomeManager';
 import { getVegetationForBiome } from './VegetationConfig';
 import { noise, noiseToUniform } from '@core/math/noise';
@@ -318,32 +318,8 @@ const generateCaveMaskTexture = (
 // ============================================================================
 
 const buildTreeInstanceData = (treePositions: Float32Array) => {
-    const batches = new Map<string, { type: number; variant: number; positions: number[]; scales: number[]; originalIndices: number[] }>();
-    const STRIDE = 5;
-    for (let i = 0; i < treePositions.length; i += STRIDE) {
-        const x = treePositions[i], y = treePositions[i + 1], z = treePositions[i + 2], type = treePositions[i + 3], scaleFactor = treePositions[i + 4];
-        const variant = treeVariant(type, x, z);
-        const key = `${type}:${variant}`;
-        if (!batches.has(key)) batches.set(key, { type, variant, positions: [], scales: [], originalIndices: [] });
-        const b = batches.get(key)!;
-        b.positions.push(x, y, z); b.scales.push(scaleFactor); b.originalIndices.push(i);
-    }
-    const result: Record<string, any> = {};
-    const buffers: ArrayBuffer[] = [];
-    for (const [key, batch] of batches.entries()) {
-        const count = batch.positions.length / 3;
-        const matrices = new Float32Array(count * 16), originalIndices = new Int32Array(batch.originalIndices);
-        for (let i = 0; i < count; i++) {
-            const x = batch.positions[i * 3], y = batch.positions[i * 3 + 1], z = batch.positions[i * 3 + 2], scale = batch.scales[i];
-            const rotY = treeRotationY(x, z), c = Math.cos(rotY), s = Math.sin(rotY);
-            const offset = i * 16;
-            matrices[offset + 0] = c * scale; matrices[offset + 2] = -s * scale; matrices[offset + 5] = scale; matrices[offset + 8] = s * scale; matrices[offset + 10] = c * scale;
-            matrices[offset + 12] = x; matrices[offset + 13] = y; matrices[offset + 14] = z; matrices[offset + 15] = 1;
-        }
-        result[key] = { type: batch.type, variant: batch.variant, count, matrices, originalIndices };
-        buffers.push(matrices.buffer); buffers.push(originalIndices.buffer);
-    }
-    return { treeInstanceBatches: result, treeMatrixBuffers: buffers };
+    const treeInstanceBatches = buildTreeBatches(treePositions);
+    return { treeInstanceBatches, treeMatrixBuffers: Object.values(treeInstanceBatches).flatMap((b) => [b.matrices.buffer, b.originalIndices.buffer] as ArrayBuffer[]) };
 };
 
 /** Full GENERATE work for one chunk (generation, vegetation, light, mesh, textures). */

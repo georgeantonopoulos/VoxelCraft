@@ -122,6 +122,33 @@ const SPECIES: Record<number, Species> = {
   },
 };
 
+/**
+ * How a tree looks before it is one (after output/targets/thing-young-trees.png): a seedling, a
+ * knee-high shoot, a sapling. Their leaves are as big as a grown tree's, so none is a grown tree drawn small.
+ */
+export type YoungStage = 0 | 1 | 2;
+/** Height of each stage when it is done (m), about. */
+export const YOUNG_HEIGHT = [0.32, 0.9, 2.5] as const;
+
+const BROADLEAF: Partial<Species>[] = [
+  { trunkLength: [0.12, 0.16], trunkRadius: 0.0035, taper: 0.5, step: 0.03, depth: 0, children: [0, 0], leafSize: [0.2, 0.2], leafDensity: 60 },
+  { trunkLength: [0.5, 0.62], trunkRadius: 0.008, taper: 0.35, step: 0.08, depth: 1, children: [4, 5], childStart: 0.35, lengthRatio: 0.34, radiusRatio: 0.5, leafSize: [0.3, 0.3], leafDensity: 14 },
+  { trunkLength: [2.0, 2.3], trunkRadius: 0.021, taper: 0.25, step: 0.16, depth: 1, children: [9, 11], childStart: 0.36, lengthRatio: 0.27, radiusRatio: 0.42, leafSize: [0.42, 0.42], leafDensity: 6.5 },
+];
+const CONIFER: Partial<Species>[] = [
+  { trunkLength: [0.2, 0.24], trunkRadius: 0.005, taper: 0.5, step: 0.04, depth: 0, children: [0, 0], leafSize: [0.13, 0.13], leafDensity: 90 },
+  { trunkLength: [0.65, 0.75], trunkRadius: 0.012, taper: 0.4, step: 0.16, depth: 1, children: [3, 4], childStart: 0.3, lengthRatio: 0.32, leafSize: [0.2, 0.2], leafDensity: 36 },
+  { trunkLength: [2.0, 2.3], trunkRadius: 0.03, taper: 0.25, step: 0.33, depth: 1, children: [4, 6], childStart: 0.16, lengthRatio: 0.4, radiusRatio: 0.4, leafSize: [0.26, 0.26], leafDensity: 24 },
+];
+const youngSpecies = (type: TreeType, stage: YoungStage): Species => {
+  const grown = SPECIES[type] ?? SPECIES[TreeType.OAK], pine = type === TreeType.PINE;
+  return {
+    ...grown, crown: undefined, crownCenter: 0.55, buttress: 0, wobble: pine ? 0.1 : 0.45, angle: (pine ? 68 : 52) * DEG, angleJitter: 9 * DEG,
+    // Shoots reach for the light.
+    gravitropism: pine ? 1.1 : 0.35, ...(pine ? CONIFER : BROADLEAF)[stage],
+  };
+};
+
 function mulberry32(seed: number) {
   let a = seed >>> 0;
   return () => {
@@ -162,9 +189,10 @@ export const speciesFoot = (type: TreeType): TrunkFootSpec => {
   return { radius: sp.trunkRadius, buttress: sp.buttress, roots: type === TreeType.JUNGLE ? 6 : 5 };
 };
 
-export function growTree(type: TreeType, variant = 0, lod: Lod = 'high'): TreeMeshData {
-  const sp = SPECIES[type] ?? SPECIES[TreeType.OAK];
-  const rand = mulberry32(0x7a3e + type * 7919 + variant * 104729);
+export function growTree(type: TreeType, variant = 0, lod: Lod = 'high', stage?: YoungStage): TreeMeshData {
+  const young = stage !== undefined;
+  const sp = young ? youngSpecies(type, stage) : SPECIES[type] ?? SPECIES[TreeType.OAK];
+  const rand = mulberry32(0x7a3e + type * 7919 + variant * 104729 + (young ? (stage + 1) * 15485863 : 0));
   const rr = (a: number, b: number) => a + (b - a) * rand();
   const branches: Branch[] = [];
   const low = lod === 'low';
@@ -174,7 +202,7 @@ export function growTree(type: TreeType, variant = 0, lod: Lod = 'high'): TreeMe
   const up = new THREE.Vector3(0, 1, 0);
 
   const growBranch = (start: THREE.Vector3, dir: THREE.Vector3, length: number, radius: number, depth: number) => {
-    const steps = Math.max(2, Math.round(length / (sp.step * (1 + depth * 0.6))));
+    const steps = Math.max(young ? 4 : 2, Math.round(length / (sp.step * (1 + depth * 0.6))));
     const segLen = length / steps;
     const d = dir.clone().normalize();
     const nodes: Node[] = [{ p: start.clone(), r: radius }];
@@ -189,7 +217,7 @@ export function growTree(type: TreeType, variant = 0, lod: Lod = 'high'): TreeMe
       d.normalize();
       p.addScaledVector(d, segLen);
       const t = i / steps;
-      nodes.push({ p: p.clone(), r: Math.max(radius * (1 - (1 - sp.taper) * t), 0.012) });
+      nodes.push({ p: p.clone(), r: Math.max(radius * (1 - (1 - sp.taper) * t), young ? 0.0018 : 0.012) });
     }
     if (type === TreeType.CACTUS) {
       // Stems end in a dome, not a cut.
@@ -205,7 +233,8 @@ export function growTree(type: TreeType, variant = 0, lod: Lod = 'high'): TreeMe
 
   const trunkLen = rr(sp.trunkLength[0], sp.trunkLength[1]);
   const trunkDir = new THREE.Vector3(rr(-0.06, 0.06), 1, rr(-0.06, 0.06));
-  const trunk = growBranch(new THREE.Vector3(0, -0.4, 0), trunkDir, trunkLen + 0.4, sp.trunkRadius, 0);
+  const sunk = young ? 0.06 : 0.4;
+  const trunk = growBranch(new THREE.Vector3(0, -sunk, 0), trunkDir, trunkLen + sunk, sp.trunkRadius, 0);
 
   const spawnChildren = (parent: Branch) => {
     // Both LODs grow the same skeleton (same random stream), so a tree keeps
@@ -249,7 +278,7 @@ export function growTree(type: TreeType, variant = 0, lod: Lod = 'high'): TreeMe
         // Upper children are shorter (conical pines) / lower ones longer.
         const remaining = parent.length * (1 - along * (whorl ? 1 : 0.35));
         let len = remaining * sp.lengthRatio * rr(0.8, 1.15);
-        if (whorl) len = Math.max(0.6, parent.length * sp.lengthRatio * (1 - along) * rr(0.85, 1.1) + 0.4);
+        if (whorl) len = young ? parent.length * sp.lengthRatio * (1.15 - along) * rr(0.85, 1.1) : Math.max(0.6, parent.length * sp.lengthRatio * (1 - along) * rr(0.85, 1.1) + 0.4);
         else if (sp.whorl) len = Math.max(0.3, parent.length * 0.35 * rr(0.7, 1.1));
         if (type === TreeType.CACTUS) len = rr(1.5, 2.3);
         if (limbs) {
@@ -262,7 +291,7 @@ export function growTree(type: TreeType, variant = 0, lod: Lod = 'high'): TreeMe
         // Base a little narrower than the parent and starting just behind its
         // axis: at 0.6 radii back, the child's cut face reached past the far
         // side of the (low-poly) parent and showed as a flat plate.
-        const r = Math.max(Math.min(node.r * sp.radiusRatio, node.r * 0.85), 0.015);
+        const r = Math.max(Math.min(node.r * sp.radiusRatio, node.r * 0.85), young ? 0.0022 : 0.015);
         const start = node.p.clone().addScaledVector(childDir, -node.r * 0.2);
         const child = growBranch(start, childDir, len, r, parent.depth + 1);
         spawnChildren(child);
@@ -300,7 +329,7 @@ export function growTree(type: TreeType, variant = 0, lod: Lod = 'high'): TreeMe
 
   // --- Trunk: one surface from the roots up ---
   const foot = speciesFoot(type);
-  {
+  if (!young) {
     const nodes = trunk.nodes;
     const top = footTop(foot);
     // Centre line and radius at a height near the ground, read off the skeleton.
@@ -379,11 +408,11 @@ export function growTree(type: TreeType, variant = 0, lod: Lod = 'high'): TreeMe
   }
 
   for (const br of branches) {
-    addCollision(br);
-    if (br === trunk) continue;
+    if (!young) addCollision(br);
+    if (br === trunk && !young) continue; // a young stem is a plain shoot, without a foot
     // Far trees: twigs are sub-pixel, so skip their tubes (their leaves stay).
     if (low && sp.depth >= 2 && br.depth >= sp.depth) continue;
-    const sides = type === TreeType.CACTUS ? (low ? 8 : 16) : br.depth === 1 ? (low ? 4 : 6) : br.depth === 2 ? (low ? 3 : 4) : 3;
+    const sides = br === trunk ? 7 : type === TreeType.CACTUS ? (low ? 8 : 16) : br.depth === 1 ? (low ? 4 : 6) : br.depth === 2 ? (low ? 3 : 4) : 3;
     const nodes = br.nodes;
     const base = wood.vertexCount;
     // Parallel-transport frame.
@@ -459,7 +488,8 @@ export function growTree(type: TreeType, variant = 0, lod: Lod = 'high'): TreeMe
     // Soft "volumetric" normal: mostly outward from the crown centre.
     const out = center.clone().sub(crownCenter);
     out.y *= sp.crownFlatten;
-    const ao = 0.28 + 0.72 * Math.pow(Math.min(1, out.length() / reach), 1.4) * (out.y < 0 ? 0.65 : 1);
+    // Light reaches all through a young crown.
+    const ao = young ? 0.8 + 0.2 * Math.min(1, out.length() / reach) : 0.28 + 0.72 * Math.pow(Math.min(1, out.length() / reach), 1.4) * (out.y < 0 ? 0.65 : 1);
     out.normalize();
     const shadeN = n.clone().multiplyScalar(n.dot(out) < 0 ? -0.45 : 0.45).add(out.multiplyScalar(0.7)).normalize();
     const seg = bend > 0 ? 3 : 1;
@@ -508,14 +538,14 @@ export function growTree(type: TreeType, variant = 0, lod: Lod = 'high'): TreeMe
     const effectiveDepth = sp.depth;
     const leafMin = Math.max(1, effectiveDepth - 1);
     for (const br of branches) {
-      if (br.depth < leafMin && !(sp.whorl && br.depth >= 1)) continue;
+      if (br.depth < leafMin && !(sp.whorl && br.depth >= 1) && !young) continue;
       const nodes = br.nodes;
-      let acc = 0;
+      let acc = young ? 0.99 : 0; // no shoot of a young one is bare
       for (let i = 1; i < nodes.length; i++) {
         const seg = nodes[i].p.clone().sub(nodes[i - 1].p);
         const segLen = seg.length();
         const frac = i / (nodes.length - 1);
-        if (frac < (br.depth >= effectiveDepth ? 0.15 : 0.5)) continue;
+        if (frac < (young ? (br === trunk ? (sp.whorl ? 0.72 : 0.78) : sp.whorl ? 0.2 : 0.32) : br.depth >= effectiveDepth ? 0.15 : 0.5)) continue;
         acc += segLen * sp.leafDensity;
         while (acc >= 1) {
           acc -= 1;
@@ -530,6 +560,11 @@ export function growTree(type: TreeType, variant = 0, lod: Lod = 'high'): TreeMe
             // They leave the twig to both sides, a little forward.
             tangent = dirN.clone().cross(up).normalize().multiplyScalar(rand() < 0.5 ? -1 : 1).addScaledVector(dirN, rr(0.5, 1.6)).normalize();
             normal = new THREE.Vector3(rr(-0.3, 0.3), 1, rr(-0.3, 0.3)).normalize();
+            // Young shoots are bottlebrushes: needles all round, forward along the shoot.
+            if (young) {
+              tangent = dirN.clone().addScaledVector(new THREE.Vector3(rr(-1, 1), rr(-1, 1), rr(-1, 1)), 0.3).normalize();
+              normal = dirN.clone().cross(new THREE.Vector3(rr(-1, 1), rr(-1, 1), rr(-1, 1))).normalize();
+            }
           } else {
             const outward = center.clone().sub(crownCenter).normalize();
             const flat = sp.leafFlat ?? 0.35;

@@ -5,20 +5,12 @@ import { useRapier } from '@react-three/rapier';
 import { useStaticBodies, type StaticThing } from '@core/physics/staticBodies';
 import { CHUNK_SIZE_XZ } from '@/constants';
 import { TreeType } from '@features/terrain/logic/VegetationConfig';
+import { buildTreeBatches, type TreeInstanceBatch } from '@features/flora/logic/treeInstance';
 import { TreeGeometryFactory } from '@features/flora/logic/TreeGeometryFactory';
 import { getTreeLeafMaterial, getTreeWoodMaterial } from '@features/flora/trees/treeMaterials';
 
-// Type for pre-computed tree instance data from worker
-interface TreeInstanceBatch {
-    type: number;
-    variant: number;
-    count: number;
-    matrices: Float32Array;
-    originalIndices: Int32Array;
-}
-
 interface TreeLayerProps {
-    data: Float32Array; // Stride 4: x, y, z, type (fallback if no pre-computed data)
+    data: Float32Array; // treePositions
     treeInstanceBatches?: Record<string, TreeInstanceBatch>; // Pre-computed from worker
     collidersEnabled: boolean;
     chunkKey: string;
@@ -34,99 +26,14 @@ const TREE_COST = { cost: 'trees' };
 
 export const TreeLayer: React.FC<TreeLayerProps> = React.memo(({ data, treeInstanceBatches, collidersEnabled, chunkKey, simplified, lodLevel = 0 }) => {
 
-    // Use pre-computed batches if available, otherwise fall back to client-side batching
-    const batches = useMemo(() => {
-        // If we have pre-computed batches from worker, use them directly
-        if (treeInstanceBatches && Object.keys(treeInstanceBatches).length > 0) {
-            return treeInstanceBatches;
-        }
-
-        // Fallback: compute batches on main thread (legacy path)
-        const map: Record<string, TreeInstanceBatch> = {};
-        const JUNGLE_VARIANTS = 4;
-        const positionsByKey: Record<string, number[]> = {};
-        const scalesByKey: Record<string, number[]> = {};
-        const originalIndicesByKey: Record<string, number[]> = {};
-        const STRIDE = 5;
-
-        for (let i = 0; i < data.length; i += STRIDE) {
-            const x = data[i];
-            const y = data[i + 1];
-            const z = data[i + 2];
-            const type = data[i + 3];
-            const scaleFactor = data[i + 4];
-
-            let variant = 0;
-            if (type === TreeType.JUNGLE) {
-                const seed = x * 12.9898 + z * 78.233;
-                const h = Math.abs(Math.sin(seed)) * 43758.5453;
-                variant = Math.floor((h % 1) * JUNGLE_VARIANTS);
-            }
-
-            const key = `${type}:${variant}`;
-            if (!positionsByKey[key]) {
-                positionsByKey[key] = [];
-                scalesByKey[key] = [];
-                originalIndicesByKey[key] = [];
-            }
-            positionsByKey[key].push(x, y, z);
-            scalesByKey[key].push(scaleFactor);
-            originalIndicesByKey[key].push(i);
-        }
-
-        // Build matrices
-        for (const [key, positions] of Object.entries(positionsByKey)) {
-            const [typeStr, variantStr] = key.split(':');
-            const type = parseInt(typeStr);
-            const variant = parseInt(variantStr);
-            const scales = scalesByKey[key];
-            const originalIndices = originalIndicesByKey[key];
-            const count = positions.length / 3;
-            const matrices = new Float32Array(count * 16);
-            const indices = new Int32Array(originalIndices);
-
-            for (let i = 0; i < count; i++) {
-                const x = positions[i * 3];
-                const y = positions[i * 3 + 1];
-                const z = positions[i * 3 + 2];
-                const scale = scales[i];
-
-                const seed = x * 12.9898 + z * 78.233;
-                const rotY = (seed % 1) * Math.PI * 2;
-
-                const c = Math.cos(rotY);
-                const s = Math.sin(rotY);
-
-                const offset = i * 16;
-                matrices[offset + 0] = c * scale;
-                matrices[offset + 1] = 0;
-                matrices[offset + 2] = -s * scale;
-                matrices[offset + 3] = 0;
-                matrices[offset + 4] = 0;
-                matrices[offset + 5] = scale;
-                matrices[offset + 6] = 0;
-                matrices[offset + 7] = 0;
-                matrices[offset + 8] = s * scale;
-                matrices[offset + 9] = 0;
-                matrices[offset + 10] = c * scale;
-                matrices[offset + 11] = 0;
-                matrices[offset + 12] = x;
-                matrices[offset + 13] = y;
-                matrices[offset + 14] = z;
-                matrices[offset + 15] = 1;
-            }
-
-            map[key] = { type, variant, count, matrices, originalIndices: indices };
-        }
-
-        return map;
-    }, [data, treeInstanceBatches]);
+    // From the worker; worked out here again once a tree has come or gone.
+    const batches = useMemo(() => (treeInstanceBatches && Object.keys(treeInstanceBatches).length > 0 ? treeInstanceBatches : buildTreeBatches(data)), [data, treeInstanceBatches]);
 
     return (
         <group>
             {Object.entries(batches).map(([key, batch]) => (
                 <InstancedTreeBatch
-                    key={key}
+                    key={`${key}:${batch.count}`}
                     type={batch.type}
                     variant={batch.variant}
                     matrices={batch.matrices}

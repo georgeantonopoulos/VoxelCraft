@@ -29,7 +29,9 @@ export interface WildlifeWorld {
   /** Water surface height, or null when the column is dry. */
   waterAt(x: number, z: number): number | null;
   /** Up to `n` places on branches of a tree near (x, z), if there is one with room. */
-  perches?(x: number, z: number, n: number, rand: Rand): { x: number; y: number; z: number }[];
+  perches?(x: number, z: number, n: number, rand: Rand): { x: number; y: number; z: number; tree?: number }[];
+  /** A seed of this kind of tree falls here. */
+  plantSeed?: (type: number, x: number, z: number) => void;
   /** 0..1: how suitable the biome at (x, z) is for a species. */
   habitat(kind: GroupKind, x: number, z: number): number;
   /** 0..1: how much there is to eat for it at (x, z). */
@@ -67,8 +69,10 @@ export interface Agent {
   /** Per-agent timers. */
   t: number;
   /** Birds: where this one will sit, and whether it sits there (`high`: off the ground, on a branch). */
-  spot?: { x: number; y: number; z: number; high: boolean; yaw?: number; flower?: { x: number; z: number; kind: string; head(): { x: number; y: number; z: number }; stands(): boolean } };
+  spot?: { x: number; y: number; z: number; high: boolean; yaw?: number; tree?: number; flower?: { x: number; z: number; kind: string; head(): { x: number; y: number; z: number }; stands(): boolean } };
   sat?: boolean;
+  /** Birds: the kind of tree whose seed it carries. */
+  seedOf?: number;
   /** Butterflies: the kind of flower whose pollen it carries. */
   pollen?: string;
   /** Walkers: height above the ground while leaping, below it (negative) while in the soil (metres). */
@@ -119,7 +123,7 @@ export interface PlayerInfo { x: number; y: number; z: number; /** Horizontal sp
 type Rand = () => number;
 
 export const TUNING = {
-  bird: { speed: 7, groundHop: 0.8, scatter: 10, scatterHigh: 4.5, altitude: [9, 20] as [number, number] },
+  bird: { speed: 7, groundHop: 0.8, scatter: 10, scatterHigh: 4.5, takesSeed: 0.35, altitude: [9, 20] as [number, number] },
   deer: { walk: 1.3, run: 9.5, alertDist: 24, fleeDist: 14, calmDist: 45 },
   boar: { walk: 1.1, run: 7.5, alertDist: 15, fleeDist: 7, calmDist: 34, bluff: 0.6, stopShort: 2.4 },
   butterfly: { sees: 7, speed: 1.5, startle: 1.6, low: 0.45, high: 1.7, perch: 0.3 },
@@ -252,6 +256,9 @@ export function updateBirds(g: Group, dt: number, player: PlayerInfo, world: Wil
       if (flat < 0.12 && Math.abs(a.spot.y - a.y) < 0.15) {
         a.x = a.spot.x; a.y = a.spot.y; a.z = a.spot.z; a.vx = a.vy = a.vz = 0;
         a.sat = true; a.t = 0.8 + rand() * 2; a.head = 0; a.phase = 0;
+        // From a tree it takes a seed along; where it next feeds on the ground, it hides it and forgets.
+        if (a.spot.high) { if (a.spot.tree !== undefined && rand() < T.takesSeed) a.seedOf = a.spot.tree; }
+        else if (a.seedOf !== undefined) { world.plantSeed?.(a.seedOf, a.x, a.z); a.seedOf = undefined; }
         continue;
       }
       const want = Math.min(T.speed, 0.7 + d * 1.5), k = Math.min(1, dt * (d < 3 ? 7 : 2.5));

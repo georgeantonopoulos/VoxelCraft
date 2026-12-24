@@ -72,7 +72,7 @@ function abundance(biome: number): number[] {
 }
 
 /** Ground under a place: height between the texels, how much grows, biome, light; null where nothing stands. */
-function groundUnder(atlas: GroundAtlas, x: number, z: number) {
+export function groundUnder(atlas: GroundAtlas, x: number, z: number) {
   const ix = Math.floor(x), iz = Math.floor(z), fx = x - ix, fz = z - iz;
   const a = atlas.at(ix, iz), b = atlas.at(ix + 1, iz), c = atlas.at(ix, iz + 1), d = atlas.at(ix + 1, iz + 1);
   if (a < 0 || b < 0 || c < 0 || d < 0) return null;

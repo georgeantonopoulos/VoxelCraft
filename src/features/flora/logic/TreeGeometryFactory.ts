@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { packAttributes } from '@core/render/packAttributes';
 import { TreeType } from '@features/terrain/logic/VegetationConfig';
-import { growTree } from '@features/flora/trees/treeGrowth';
+import { growTree, type YoungStage } from '@features/flora/trees/treeGrowth';
 
 /** Cached tree template geometries (one per type, variant and LOD), shared by all instances. */
 export class TreeGeometryFactory {
@@ -27,6 +27,16 @@ export class TreeGeometryFactory {
         return { wood, leaves, collisionData, perches };
     }
 
+    private static young = new Map<string, { wood: THREE.BufferGeometry; leaves: THREE.BufferGeometry }>();
+
+    /** A tree that is still growing (`youngTrees.ts` says which stage when). */
+    static getYoungGeometry(type: TreeType, variant: number, stage: YoungStage): { wood: THREE.BufferGeometry; leaves: THREE.BufferGeometry } {
+        const key = `${type}:${variant}:${stage}`;
+        let made = this.young.get(key);
+        if (!made) this.young.set(key, made = this.generateTree(type, variant, false, stage));
+        return made;
+    }
+
     /** Places to sit in a tree that has been drawn (both levels of detail grow the same boughs). */
     static perches(type: TreeType, variant: number): Float32Array | undefined {
         return Object.values(this.cache[type]?.[variant] ?? {})[0]?.perches;
@@ -48,9 +58,9 @@ export class TreeGeometryFactory {
         leaves.setAttribute('aLeafRand', new THREE.BufferAttribute(arr, 1));
     }
 
-    private static generateTree(type: TreeType, variant: number, simplified = false) {
+    private static generateTree(type: TreeType, variant: number, simplified = false, stage?: YoungStage) {
         // Geometry comes from the growth model (flora/trees/treeGrowth.ts).
-        const data = growTree(type, variant, simplified ? 'low' : 'high');
+        const data = growTree(type, variant, simplified ? 'low' : 'high', stage);
 
         const wood = new THREE.BufferGeometry();
         wood.setAttribute('position', new THREE.BufferAttribute(data.wood.positions, 3));

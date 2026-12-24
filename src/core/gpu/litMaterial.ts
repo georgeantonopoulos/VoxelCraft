@@ -20,6 +20,8 @@ const OUT: Record<string, Nd> = {
   csm_Normal: TSL.property('vec3', 'csm_Normal'),
   /** Optional: where in the world the vertex was a frame ago (`motion.ts`). */
   csm_PositionLast: TSL.property('vec3', 'csm_PositionLast'),
+  /** The same, but inside the object: for what sways and can also be moved as a whole (a tree that falls). */
+  csm_LocalLast: TSL.property('vec3', 'csm_LocalLast'),
   csm_DiffuseColor: TSL.property('vec4', 'csm_DiffuseColor'),
   csm_Roughness: TSL.property('float', 'csm_Roughness'),
   csm_Metalness: TSL.property('float', 'csm_Metalness'),
@@ -141,7 +143,8 @@ export class WorldMaterial extends THREE.MeshStandardNodeMaterial {
       if (builder.geometry.hasAttribute('normal')) TSL.normalLocal.assign(OUT.csm_Normal);
     }
     const out = super.setupPosition(builder);
-    writeMotion(this._text?.vertexShader?.includes('csm_PositionLast') ? OUT.csm_PositionLast : null, this._text?.vertexShader?.includes('#define SWAYS'));
+    const text = this._text?.vertexShader ?? '', local = text.includes('csm_LocalLast');
+    writeMotion(local ? OUT.csm_LocalLast : text.includes('csm_PositionLast') ? OUT.csm_PositionLast : null, text.includes('#define SWAYS'), local);
     return out;
   }
 

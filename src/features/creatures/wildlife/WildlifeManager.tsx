@@ -7,6 +7,7 @@ import { TerrainService } from '@features/terrain/logic/terrainService';
 import { BiomeManager, BiomeType } from '@features/terrain/logic/BiomeManager';
 import { CHUNK_SIZE_XZ, WATER_LEVEL } from '@/constants';
 import { chunkDataManager } from '@core/terrain/ChunkDataManager';
+import { youngTrees } from '@features/flora/trees/youngTrees';
 import { TreeGeometryFactory } from '@features/flora/logic/TreeGeometryFactory';
 import { treeRotationY, treeVariant } from '@features/flora/logic/treeInstance';
 import { playerState } from '@core/player/PlayerState';
@@ -133,6 +134,7 @@ const MOUTHS: Partial<Record<GroupKind, { reach: number; rate: number }>> = { de
 const grazeAt: NonNullable<WildlifeWorld['graze']> = (kind, x, z, dt) => {
   const m = MOUTHS[kind];
   if (m) swardWear.graze(x, z, m.reach, m.rate * dt);
+  if (kind === 'deer') youngTrees.browse(x, z, dt);
 };
 
 /** Hooves and paws leave their tracks in long grass: how wide, and how flat. */
@@ -157,10 +159,10 @@ const findPerches: NonNullable<WildlifeWorld['perches']> = (x, z, n, rand) => {
     const seats = TreeGeometryFactory.perches(type, treeVariant(type, tx, tz));
     if (!seats?.length) continue;
     const turn = treeRotationY(tx, tz), c = Math.cos(turn) * scale, s = Math.sin(turn) * scale;
-    const found: { x: number; y: number; z: number }[] = [];
+    const found: { x: number; y: number; z: number; tree: number }[] = [];
     for (let k = 0; k < 40 && found.length < n; k++) {
       const q = Math.floor(rand() * (seats.length / 3)) * 3;
-      const p = { x: ox + tx + c * seats[q] + s * seats[q + 2], y: ty + seats[q + 1] * scale, z: oz + tz - s * seats[q] + c * seats[q + 2] };
+      const p = { x: ox + tx + c * seats[q] + s * seats[q + 2], y: ty + seats[q + 1] * scale, z: oz + tz - s * seats[q] + c * seats[q + 2], tree: type };
       if (p.y - ty > 1.5 && found.every((f) => Math.hypot(f.x - p.x, f.y - p.y, f.z - p.z) > 0.45)) found.push(p);
     }
     if (found.length) return found;
@@ -210,7 +212,7 @@ export const WildlifeManager: React.FC<{ enabled: boolean }> = ({ enabled }) => 
       return f && { x: f.x, z: f.z, kind: f.kind, head: () => headOf(f, sharedUniforms.uTime.value, sharedUniforms.uRain.value), stands: () => meadowFlowers.stands(f) };
     };
     w.pollinated = (f, rand) => { meadowFlowers.setSeed(f, rand); };
-    w.perches = findPerches; w.cover = findCover; w.food = foodAt; w.graze = grazeAt; w.eaten = (x, z) => swardWear.at(x, z).eaten; w.conditions = { daylight: 1, rain: 0 };
+    w.perches = findPerches; w.plantSeed = (type, x, z) => { youngTrees.sow(type, x, z, 'bird'); }; w.cover = findCover; w.food = foodAt; w.graze = grazeAt; w.eaten = (x, z) => swardWear.at(x, z).eaten; w.conditions = { daylight: 1, rain: 0 };
     // The rootling walks right beside the player: stand it on the real terrain
     // collider (digs included). The 1 m analytic grid sat it up to half a metre
     // into slopes. A hit far above the creature is a roof overhead: ignore it.

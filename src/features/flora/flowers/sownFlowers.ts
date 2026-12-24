@@ -1,3 +1,4 @@
+import { SavedList } from '@state/savedList';
 import { FLOWERS, type FlowerId } from './flowerKinds';
 
 /**
@@ -14,37 +15,17 @@ export const SOWN = {
 };
 export const sownKey = (seed: number, worldType: string): string => `vc-flowers-v1-${seed}:${worldType}`;
 
-let list: Sown[] = [];
-let save: (() => void) | null = null;
-/** Grows with every change. */
-let version = 0;
+const kept = new SavedList<Sown>(sownKey, (s) => (
+  Number.isFinite(s.x) && Number.isFinite(s.z) && Number.isFinite(s.born) && typeof s.kind === 'string' && Object.hasOwn(FLOWERS, s.kind) ? s as Sown : null), SOWN.most);
 
 export const sownFlowers = {
-  get all(): readonly Sown[] { return list; },
-  get version(): number { return version; },
+  get all(): readonly Sown[] { return kept.all; },
+  get version(): number { return kept.version; },
   /** Whether any has yet to open. */
-  get growing(): boolean { return list.length > 0 && Date.now() - list[list.length - 1].born < SOWN.growth; },
+  get growing(): boolean { return kept.all.length > 0 && Date.now() - kept.all[kept.all.length - 1].born < SOWN.growth; },
   /** 0 a seed .. 1 grown. */
   age: (s: Sown, now = Date.now()): number => Math.min(1, Math.max(0, (now - s.born) / SOWN.growth)),
-  sow(s: Sown): void {
-    list = [...list.slice(Math.max(0, list.length + 1 - SOWN.most)), s];
-    version++;
-    save?.();
-  },
-  load(saved: unknown): void {
-    list = !Array.isArray(saved) ? [] : saved.flatMap((s: Partial<Sown> | null) => (
-      s && Number.isFinite(s.x) && Number.isFinite(s.z) && Number.isFinite(s.born) && typeof s.kind === 'string' && Object.hasOwn(FLOWERS, s.kind) ? [s as Sown] : [])).slice(-SOWN.most);
-    version++;
-  },
-  /** Reads a world's flowers and keeps them saved until the returned function is called. */
-  bind(seed: number, worldType: string): () => void {
-    const key = sownKey(seed, worldType);
-    try { this.load(JSON.parse(window.localStorage.getItem(key) ?? 'null')); } catch { this.load(null); }
-    const write = () => { try { window.localStorage.setItem(key, JSON.stringify(list)); } catch { /* storage full or blocked */ } };
-    let soon: ReturnType<typeof setTimeout> | null = null;
-    save = () => { soon ??= setTimeout(() => { soon = null; write(); }, 2000); };
-    const now = () => { if (soon) { clearTimeout(soon); soon = null; write(); } };
-    window.addEventListener('beforeunload', now);
-    return () => { now(); save = null; window.removeEventListener('beforeunload', now); this.load(null); };
-  },
+  sow(s: Sown): void { kept.set([...kept.all.slice(Math.max(0, kept.all.length + 1 - SOWN.most)), s]); },
+  load(saved: unknown): void { kept.load(saved); },
+  bind: (seed: number, worldType: string): (() => void) => kept.bind(seed, worldType),
 };

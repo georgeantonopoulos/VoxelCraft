@@ -1,0 +1,179 @@
+import { CHUNK_SIZE_XZ } from '@/constants';
+import { burntAt } from '@core/graphics/burns';
+import { hash01 } from '@core/math/noise';
+import { chunkDataManager } from '@core/terrain/ChunkDataManager';
+import { SavedList } from '@state/savedList';
+import { groundUnder } from '@features/flora/flowers/meadowFlowers';
+import { BiomeManager } from '@features/terrain/logic/BiomeManager';
+import { groundAtlas } from '@features/terrain/logic/groundAtlas';
+import { swardWear } from '@features/terrain/logic/swardWear';
+import { TreeType, getTreeForBiome } from '@features/terrain/logic/VegetationConfig';
+import { YOUNG_HEIGHT, type YoungStage } from './treeGrowth';
+
+/**
+ * Trees that came from seed: carried by birds, blown from a crown, or shaken out
+ * of a tree as it fell. Deer bite them back, a trodden path stays bare, and what
+ * gets through becomes a tree like any other (`YoungTreeField` hands it to its
+ * chunk). They grow in real time, also while the player is away. Saved per world.
+ */
+export interface YoungTree {
+  x: number; y: number; z: number;
+  type: TreeType;
+  /** When its seed fell (ms); a deer's bite moves it on. */
+  born: number;
+  /** It was grown, and has been cut down: only its stump is left. */
+  felled?: boolean;
+}
+
+const MINUTE = 60_000;
+export const YOUNG = {
+  /** From seed to a sapling as tall as a young tree gets. */
+  sapling: 60 * MINUTE,
+  /** From there to full size. */
+  grown: 180 * MINUTE,
+  /** A new tree's share of its full size. */
+  first: 0.4,
+  /** A world keeps this many. */
+  most: 400,
+  /** Room a seed needs from a standing tree, and from another young one (m). */
+  fromTree: 3, fromYoung: 1.6,
+  /** Trees of any age within `around` metres at which it is a wood already. */
+  crowd: 5, around: 10,
+  /** Birds and wind stop at this many young ones within `patch` metres: a meadow stays one. */
+  enough: 10, patch: 40,
+  /** Deer reach this high (m); below `tender` a bite is the end of it. */
+  bite: 1.5, tender: 0.14,
+};
+export type SeedWay = 'bird' | 'wind' | 'fall';
+
+export const youngKey = (seed: number, worldType: string): string => `vc-trees-v1-${seed}:${worldType}`;
+
+/** Kinds that spread by themselves. */
+const SPREADS: ReadonlySet<number> = new Set([TreeType.OAK, TreeType.PINE, TreeType.JUNGLE, TreeType.ACACIA]);
+
+/** Finest place a tree can have: exact in a chunk's list, so its record and its stump find it again. */
+const snap = (v: number): number => Math.round(v * 16) / 16;
+
+/** Share of the way to a sapling, 0..1. */
+export const growth = (t: YoungTree, now = Date.now()): number => Math.min(1, Math.max(0, (now - t.born) / YOUNG.sapling));
+export const heightOf = (t: YoungTree, now = Date.now()): number => 0.05 + (YOUNG_HEIGHT[2] - 0.05) * growth(t, now) ** 0.7; // quick at first: out of the grass in a few minutes
+
+/** Which shape it has now, and that shape's scale. */
+export function shapeOf(t: YoungTree, now = Date.now()): { stage: YoungStage; scale: number } {
+  const tall = heightOf(t, now), stage: YoungStage = tall < YOUNG_HEIGHT[0] ? 0 : tall < YOUNG_HEIGHT[1] ? 1 : 2;
+  return { stage, scale: tall / YOUNG_HEIGHT[stage] };
+}
+
+/** Its size as a grown tree; 0 while it is still a sapling. */
+export function treeSize(t: YoungTree, now = Date.now()): number {
+  const since = now - t.born - YOUNG.sapling;
+  if (since < 0) return 0;
+  const full = 0.85 + 0.35 * hash01(t.x, 5, t.z, 9001);
+  return full * (YOUNG.first + (1 - YOUNG.first) * Math.min(1, since / YOUNG.grown));
+}
+
+/** What the rules ask of the world. */
+export interface TreeGround {
+  /** Null where nothing is known or can stand. */
+  ground(x: number, z: number): { y: number; cover: number; slope: number } | null;
+  /** Whether this kind lives in this climate. */
+  suits(type: TreeType, x: number, z: number): boolean;
+  /** How far the standing trees within `reach` are. */
+  trees(x: number, z: number, reach: number): number[];
+}
+
+const real: TreeGround = {
+  ground: (x, z) => groundUnder(groundAtlas, x, z),
+  suits: (type, x, z) => {
+    const biome = BiomeManager.getBiomeAt(x, z), { climate } = BiomeManager.getGround(x, z);
+    if (BiomeManager.getTreeCover(climate.temp, climate.humid, climate.erosion, biome) < 0.04) return false;
+    if (type === TreeType.PINE && climate.temp < -0.02) return true;
+    for (let i = 0; i < 8; i++) if (getTreeForBiome(biome, i / 8) === type) return true;
+    return false;
+  },
+  trees: (x, z, reach) => {
+    const out: number[] = [], c = (v: number) => Math.floor(v / CHUNK_SIZE_XZ);
+    for (let cx = c(x - reach); cx <= c(x + reach); cx++) for (let cz = c(z - reach); cz <= c(z + reach); cz++) {
+      const trees = chunkDataManager.getChunk(`${cx},${cz}`)?.treePositions;
+      for (let o = 0; trees && o < trees.length; o += 5) {
+        const d = Math.hypot(cx * CHUNK_SIZE_XZ + trees[o] - x, cz * CHUNK_SIZE_XZ + trees[o + 2] - z);
+        if (d < reach) out.push(d);
+      }
+    }
+    return out;
+  },
+};
+
+export class YoungTrees {
+  readonly kept = new SavedList<YoungTree>(youngKey, (s) => (
+    [s.x, s.y, s.z, s.born].every(Number.isFinite) && SPREADS.has(s.type as number) ? s as YoungTree : null), YOUNG.most);
+  constructor(private readonly world: TreeGround = real) {}
+
+  get all(): readonly YoungTree[] { return this.kept.all; }
+
+  /** Those not yet trees. */
+  private young(now: number): YoungTree[] { return this.kept.all.filter((t) => !t.felled && growth(t, now) < 1); }
+
+  /** A seed falls. Most find no room; true when one took. */
+  sow(type: number, x: number, z: number, way: SeedWay, now = Date.now()): boolean {
+    if (!SPREADS.has(type)) return false;
+    x = snap(x); z = snap(z);
+    const g = this.world.ground(x, z);
+    // Pines root in thin soil, the rest want ground that carries grass.
+    if (!g || g.slope > 0.8 || (type !== TreeType.PINE && g.cover < 0.25) || !this.world.suits(type, x, z) || burntAt(x, g.y, z)) return false;
+    const near = this.world.trees(x, z, YOUNG.around);
+    const young = this.young(now).map((t) => Math.hypot(t.x - x, t.z - z));
+    if (near.some((d) => d < YOUNG.fromTree) || young.some((d) => d < YOUNG.fromYoung)) return false;
+    if (near.length + young.filter((d) => d < YOUNG.around).length >= YOUNG.crowd) return false;
+    if (way !== 'fall' && young.filter((d) => d < YOUNG.patch).length >= YOUNG.enough) return false;
+    let list = [...this.kept.all];
+    if (list.length >= YOUNG.most) {
+      // An old stump makes room; a living tree never does.
+      const stump = list.findIndex((t) => t.felled);
+      if (stump < 0) return false;
+      list = list.filter((_t, i) => i !== stump);
+    }
+    this.kept.set([...list, { x, y: Math.round(g.y * 100) / 100, z, type, born: now }]);
+    return true;
+  }
+
+  /** A tree has come down: if it was one of these its stump is remembered, and its crown throws seed. */
+  felled(type: number, x: number, z: number, rand: () => number = Math.random, now = Date.now()): void {
+    const mine = this.kept.all.find((t) => !t.felled && Math.hypot(t.x - x, t.z - z) < 0.1);
+    if (mine) this.kept.set(this.kept.all.map((t) => (t === mine ? { ...t, felled: true } : t)));
+    let took = 0;
+    for (let i = 0; i < 8 && took < 2; i++) {
+      const a = rand() * Math.PI * 2, r = 3 + rand() * 6;
+      if (this.sow(type, x + Math.cos(a) * r, z + Math.sin(a) * r, 'fall', now)) took++;
+    }
+  }
+
+  /** A deer feeds here: it takes the tender tips of what stands by its mouth. */
+  browse(x: number, z: number, dt: number, now = Date.now()): void {
+    const t = this.kept.all.find((o) => !o.felled && Math.abs(o.x - x) < 0.7 && Math.abs(o.z - z) < 0.7 && growth(o, now) < 1);
+    if (!t) return;
+    const tall = heightOf(t, now);
+    if (tall > YOUNG.bite) return;
+    if (tall < YOUNG.tender) { this.remove([t]); return; }
+    // A minute of feeding undoes a third of its life so far.
+    this.kept.set(this.kept.all.map((o) => (o === t ? { ...o, born: Math.min(now, o.born + (now - o.born) * 0.33 * (dt / 60)) } : o)));
+  }
+
+  private remove(gone: readonly YoungTree[]): void { if (gone.length) this.kept.set(this.kept.all.filter((t) => !gone.includes(t))); }
+
+  /** Now and then: those whose ground was dug away or burnt, and seedlings on a path, are gone. */
+  tend(now = Date.now()): void {
+    this.remove(this.young(now).filter((t) => {
+      const g = this.world.ground(t.x, t.z);
+      if (!g) return false; // not loaded
+      return Math.abs(g.y - t.y) > 0.6 || burntAt(t.x, t.y, t.z) || (heightOf(t, now) < 0.3 && swardWear.at(t.x, t.z).trodden > 0.6);
+    }));
+  }
+}
+
+export const youngTrees = new YoungTrees();
+if (typeof window !== 'undefined') (window as unknown as { __youngTrees?: unknown }).__youngTrees = {
+  trees: youngTrees,
+  /** Lets this many minutes pass for them. */
+  pass: (minutes: number) => youngTrees.kept.set(youngTrees.all.map((t) => ({ ...t, born: t.born - minutes * MINUTE }))),
+};
