@@ -25,6 +25,8 @@ const PICTURES: Record<string, { item: ItemType | CustomTool; roll: number; yaw?
   spear: { item: tool({ tip_center: S }), roll: -0.78, yaw: 0.3 },
   maul: { item: tool({ tip_center: ItemType.STONE }), roll: -0.75, yaw: 0.3 },
   lamp: { item: tool({ tip_center: ItemType.FLORA }), roll: -0.6, yaw: 0.3 },
+  rope: { item: ItemType.ROPE, roll: 0.12, yaw: 0.35 },
+  hook: { item: tool({ side_left: S, side_right: S, tail: ItemType.ROPE }), roll: -0.7, yaw: 0.25 },
   staff: { item: tool({ side_right: ItemType.STICK }), roll: -0.75, yaw: 0.3 },
 };
 

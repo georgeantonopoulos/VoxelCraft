@@ -36,10 +36,10 @@ export const makeMover = (world: World, rapier: Pick<Rapier, 'Ray' | 'QueryFilte
       const { at } = walker;
       feel.origin.x = at.x + dx; feel.origin.y = at.y; feel.origin.z = at.z + dz;
       const hit = world.castRayAndGetNormal(feel, 2, true, rapier.QueryFilterFlags.EXCLUDE_SENSORS, undefined, undefined, self);
-      if (hit && hit.normal.y > WALKABLE_NORMAL_Y) {
+      if (hit && hit.normal.y > (steep ? 0.2 : WALKABLE_NORMAL_Y)) {
         const climb = -(hit.normal.x * dx + hit.normal.z * dz) / hit.normal.y;
         // Uphill is a little slower than downhill.
-        const slow = 1 - 0.3 * Math.max(0, climb / Math.max(1e-6, Math.hypot(dx, dz)));
+        const rise = climb / Math.max(1e-6, Math.hypot(dx, dz)), slow = steep ? 1 / Math.hypot(1, rise) : 1 - 0.3 * Math.max(0, rise);
         want.x = dx * slow; want.z = dz * slow; want.y = climb * slow - 0.002;
       }
     }

@@ -5,6 +5,8 @@ import { useInventoryStore } from '@/state/InventoryStore';
 import { useLogStore } from '@/state/LogStore';
 import { ItemType } from '@/types';
 import { getToolCapabilities } from '@features/interaction/logic/ToolCapabilities';
+import { useRopeHands } from '@features/rope/ropes';
+import { isHook } from '@features/rope/rope';
 import { openCraftingForSelected } from '@features/crafting/openCrafting';
 
 /** Forward on-screen button presses to InteractionHandler (mouse equivalents). */
@@ -36,7 +38,9 @@ export const TouchControls: React.FC = () => {
     return typeof it === 'string' && it.startsWith('tool_') ? st.customTools[it] : undefined;
   });
   const caps = getToolCapabilities(selectedTool ?? (selected as ItemType | null));
-  const primaryLabel = caps.canSaw ? 'Saw' : caps.canChop && !caps.canDig ? 'Chop' : caps.canSmash ? 'Strike' : 'Dig';
+  const primaryLabel = caps.canSaw ? 'Saw' : caps.canChop && !caps.canDig ? 'Chop' : caps.canSmash ? 'Strike' : selected === ItemType.SHARD ? 'Cut' : 'Dig';
+  const onRope = useRopeHands((s) => s.hands);
+  const useLabel = carrying ? 'Place' : onRope === 'gripped' ? 'Let go' : onRope === 'thrown' ? 'Pull' : isHook(selectedTool) ? 'Throw' : 'Use';
   const showCraft = !carrying && (selected === ItemType.STICK || !!selectedTool);
 
   if (inputMode !== 'touch') return null;
@@ -172,13 +176,13 @@ export const TouchControls: React.FC = () => {
 
           {/* Use (right click): place / throw / use; with a log in hand, place it. */}
           <button
-            aria-label={carrying ? 'Place' : 'Use'}
+            aria-label={useLabel}
             className="grove-touch h-16 w-16 text-[14px]"
             onPointerDown={(event) => { event.preventDefault(); touchAction(2, true); }}
             onPointerUp={() => touchAction(2, false)}
             onPointerLeave={() => touchAction(2, false)}
           >
-            {carrying ? 'Place' : 'Use'}
+            {useLabel}
           </button>
 
           {/* Primary (left click): dig / chop / saw / strike; with a log in hand, turn it. */}

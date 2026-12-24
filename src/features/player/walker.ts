@@ -100,6 +100,13 @@ export class Walker {
     const got = move(dx, dy, dz, false, true);
     at.x += got.x; at.y += got.y; at.z += got.z;
     this.against = Math.hypot(got.x - dx, got.y - dy, got.z - dz) > 2e-4;
+    // Hauled against a bulge it cannot slide past: the feet push off, out and up.
+    const pull = dx * (rope.x - at.x) + dy * (rope.y - at.y) + dz * (rope.z - at.z), want = Math.hypot(dx, dy, dz), away = Math.hypot(rope.x - at.x, rope.z - at.z);
+    if (this.against && pull > 0 && rope.y > at.y && want > 1e-4 && Math.hypot(got.x, got.y, got.z) < want * 0.35) {
+      const off = away > 0.05 ? (want * 0.6) / away : 0;
+      const free = move((at.x - rope.x) * off, want * 0.8, (at.z - rope.z) * off, false, true);
+      at.x += free.x; at.y += free.y; at.z += free.z;
+    }
     if (this.against) {
       // What the rock stopped is gone.
       if (Math.abs(got.x) < Math.abs(dx)) v.x = got.x / dt;

@@ -65,7 +65,7 @@ export const meets = (land: Pick<Land, 'density'>, a: THREE.Vector3, b: THREE.Ve
 export type HoldKind = 'upright' | 'edge' | 'earth';
 export interface Tug { hold: HoldKind | null; /** The way it is dragged, from where it lay. */ path: THREE.Vector3[] }
 
-const STEP = 0.1, LONGEST_DRAG = 6;
+const STEP = 0.1, LONGEST_DRAG = 13;
 /** Flatter than this is a ledge, steeper than that is a face (up part of the normal). */
 const FLAT = 0.74, FACE = 0.6;
 /** Metres of earth the flint is dragged through before it bites. */

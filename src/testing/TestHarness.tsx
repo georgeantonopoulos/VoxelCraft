@@ -259,8 +259,8 @@ const KEY_FOR: Record<string, string> = { Space: ' ', ShiftLeft: 'Shift', ShiftR
 const keyOf = (code: string): string =>
   KEY_FOR[code] ?? (code.startsWith('Key') ? code.slice(3).toLowerCase() : code.startsWith('Digit') ? code.slice(5) : code);
 
-const DEFAULT_COUNTS: Record<string, number> = { torch: 3, stick: 8, stone: 6, shard: 6, flora: 3, copper: 4, hinge: 2 };
-const STACKS: Record<string, ItemType> = { torch: ItemType.TORCH, stick: ItemType.STICK, stone: ItemType.STONE, shard: ItemType.SHARD, flora: ItemType.FLORA };
+const DEFAULT_COUNTS: Record<string, number> = { torch: 3, stick: 8, stone: 6, shard: 6, flora: 3, copper: 4, hinge: 2, rope: 1, fibre: 8 };
+const STACKS: Record<string, ItemType> = { torch: ItemType.TORCH, stick: ItemType.STICK, stone: ItemType.STONE, shard: ItemType.SHARD, flora: ItemType.FLORA, rope: ItemType.ROPE };
 const TOOLS: Record<string, CustomTool['attachments']> = {
   saw: { edge_1: ItemType.SHARD, edge_2: ItemType.SHARD, edge_3: ItemType.SHARD },
   pick: { side_left: ItemType.SHARD, side_right: ItemType.SHARD },
@@ -268,6 +268,7 @@ const TOOLS: Record<string, CustomTool['attachments']> = {
   lamp: { tip_center: ItemType.FLORA },
   maul: { tip_center: ItemType.STONE },
   spear: { tip_center: ItemType.SHARD },
+  hook: { side_left: ItemType.SHARD, side_right: ItemType.SHARD, tail: ItemType.ROPE },
 };
 let toolSerial = 0;
 
@@ -283,6 +284,7 @@ const giveOne = (token: string): boolean => {
     return true;
   }
   if (name === 'copper') { useMaterialsStore.getState().add('copper', n); return true; }
+  if (name === 'fibre') { useMaterialsStore.getState().add('fibre', n); return true; }
   if (name === 'hinge' || name === 'hinges') { useMaterialsStore.getState().add('hinges', n); return true; }
   if (name === 'all') {
     ['pickaxe', 'axe', 'torch', 'stick', 'stone', 'shard', 'flora', 'saw', 'flintaxe', 'copper', 'hinge'].forEach(giveOne);
@@ -347,7 +349,7 @@ export const TestHarness: React.FC<HarnessProps> = ({ test, spawn, gameStarted, 
           camera: (() => { const c = api.camera(); return { yawDeg: +c.yawDeg.toFixed(1), pitchDeg: +c.pitchDeg.toFixed(1) }; })(),
           selected: inv.inventorySlots[inv.selectedSlotIndex] ?? null,
           tools: inv.customToolIds.length,
-          materials: { copper: m.copper, hinges: m.hinges },
+          materials: { copper: m.copper, hinges: m.hinges, fibre: m.fibre },
           weather: { phase: w.phase, overcast: +w.overcast.toFixed(2), rain: +w.rain.toFixed(2), sheltered: w.sheltered },
           logs: { loose: count('loose'), placed: count('placed'), carried: useLogStore.getState().carried.length },
           chunks: chunkDataManager.getStats(),

@@ -15,6 +15,9 @@ import { emitImpact } from '../components/ImpactFX';
 import { useEntityHistoryStore } from '@/state/EntityHistoryStore';
 import { useLogStore } from '@/state/LogStore';
 import { tryUseBuildPiece } from '@features/building/useBuildPiece';
+import { isHook } from '@features/rope/rope';
+import { ropes } from '@features/rope/ropes';
+import { cutGrass, stripBark } from '@features/rope/fibre';
 import { beatCopper, layCopper, smithing } from '@features/building/smithy';
 
 /** Horizontal distance from the eye at which thrown items spawn (capsule radius 0.4 + item size). */
@@ -55,6 +58,7 @@ export const InteractionHandler: React.FC<InteractionHandlerProps> = () => {
   const spawnPhysicsItem = usePhysicsItemStore(state => state.spawnItem);
 
   const luminaClickCount = useRef(0);
+  const lastCut = useRef(0);
   const lastLuminaClickTime = useRef(0);
 
   // Keyboard Input Logic
@@ -150,6 +154,32 @@ export const InteractionHandler: React.FC<InteractionHandlerProps> = () => {
       return { id, side: Math.atan2(to.z, to.x) };
     };
 
+    /** A flint in the hand comes down on long grass or bark: fibre for a rope. */
+    const cutFibre = () => {
+      const now = performance.now();
+      if (now - lastCut.current < 380) return;
+      lastCut.current = now;
+      window.dispatchEvent(new CustomEvent('vc-swing', { detail: { style: 'CHOP' } }));
+      window.setTimeout(() => {
+        const direction = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
+        const from = camera.position.clone();
+        const feel = () => world.castRay(new rapier.Ray(from, direction), 3.2, true, undefined, undefined, undefined, undefined,
+          (c: { parent: () => { userData?: unknown } | null }) => !!(c.parent()?.userData as { type?: string } | undefined)?.type);
+        let hit = feel();
+        if (!hit && direction.y < -0.2) {
+          // Looking down a slope: the grass before the feet.
+          from.add(direction.setY(0).setLength(1));
+          direction.set(0, -1, 0);
+          hit = feel();
+        }
+        if (!hit) return;
+        const at = from.addScaledVector(direction, hit.timeOfImpact);
+        const what = hit.collider.parent()?.userData as { type?: string; chunkKey?: string; treeIndex?: number };
+        if (what.type === 'terrain') cutGrass(at);
+        else if (what.type === 'flora_tree') stripBark(what, at);
+      }, STRIKE_CONTACT_MS);
+    };
+
     // `fromTouch` marks presses from the on-screen touch buttons (no pointer lock on touch).
     const handleMouseDown = (e: MouseEvent | { button: number; fromTouch: true }) => {
       if (!('fromTouch' in e) && !isPointerCaptured()) return;
@@ -157,6 +187,13 @@ export const InteractionHandler: React.FC<InteractionHandlerProps> = () => {
       // Hands full: a carried log can only be set in place (right click).
       if (useLogStore.getState().carriedId) {
         if (e.button === 2) window.dispatchEvent(new CustomEvent('vc-log-place-request'));
+        return;
+      }
+
+      // Both hands are on the rope.
+      const look = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
+      if (ropes.inHand) {
+        if (e.button === 2) ropes.use(camera.position, look);
         return;
       }
 
@@ -313,6 +350,8 @@ export const InteractionHandler: React.FC<InteractionHandlerProps> = () => {
           // No stone hit - fall through to SMASH action below
         }
 
+        if (selectedItem === ItemType.SHARD) { cutFibre(); return; }
+
         // 2. Tool Interaction (Standard or Custom Tool)
         if (capabilities && (capabilities.canChop || capabilities.canSmash || capabilities.canDig || capabilities.canSaw)) {
           if (capabilities.canSaw && !capabilities.canChop && !capabilities.canDig) {
@@ -361,8 +400,19 @@ export const InteractionHandler: React.FC<InteractionHandlerProps> = () => {
       if (e.button === 2) {
         const fire = aimedFire();
         if (fire && layCopper(fire.id, fire.side, !selectedItem)) return;
+        if (ropes.use(camera.position, look)) return;
         // Empty-handed use of a build: swing a door, return to a workbench.
         if (tryUseBuildPiece(world, rapier, camera.position.clone(), new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion), !inventorySlots[selectedSlotIndex])) return;
+        // A hook is thrown, its rope running out behind it. (At one's feet it is laid down like any tool.)
+        if (resolvedItem && typeof resolvedItem === 'object' && isHook(resolvedItem) && look.y > SET_DOWN_LOOK) {
+          window.dispatchEvent(new CustomEvent('vc-throw'));
+          const tool = resolvedItem;
+          window.setTimeout(() => {
+            if (!useInventoryStore.getState().customTools[tool.id]) return;
+            ropes.throw(tool, camera.position.clone(), new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion));
+          }, STRIKE_CONTACT_MS);
+          return;
+        }
         // BUILD with pickaxe or digging tools
         if (pickaxeSelected || capabilities.canDig) {
           setInteractionAction('BUILD');

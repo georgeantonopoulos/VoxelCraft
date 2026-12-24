@@ -311,6 +311,26 @@ export const SCENARIOS: Record<string, Scenario> = {
       return { x, z, yaw: yawToward(x, z, best.x + 1, best.z), pitch: 0.02 };
     },
   },
+  cliff: {
+    description: 'At the grassy foot of the nearest steep face of 6 to 10 m with level ground above it, a climbing hook in hand.',
+    give: ['hook'],
+    spawn: () => searchOut(1400, 8, (x, z) => {
+      const h = (px: number, pz: number) => TerrainService.getHeightAt(px, pz), foot = h(x, z);
+      if (foot < WATER_LEVEL + 1.5 || foot > 42) return null;
+      for (let k = 0; k < 8; k++) {
+        const dx = Math.sin((k * Math.PI) / 4), dz = Math.cos((k * Math.PI) / 4);
+        /** Height above the foot, `d` metres towards the face and `s` along it. */
+        const up = (d: number, s = 0) => h(x + dx * d + dz * s, z + dz * d - dx * s) - foot, top = up(7);
+        if (top < 6 || top > 10 || Math.abs(up(10) - top) > 1.6 || Math.abs(up(-3)) > 1.2 || up(1.5) > 1.6) continue;
+        // The same face to both sides.
+        if ([-3, 3].some((s) => Math.abs(up(0, s)) > 1.5 || Math.abs(up(7, s) - top) > 1.8)) continue;
+        // Too steep to walk up.
+        if (Math.max(...[1.5, 2.5, 3.5, 4.5, 5.5].map((d) => up(d + 1) - up(d))) > 1.6) return { x: x - dx * 3, z: z - dz * 3, yaw: yawToward(x, z, x + dx, z + dz), pitch: 0.4 };
+      }
+      return null;
+    }),
+    setup: (t) => { t.select(9); },
+  },
   valley: {
     description: 'High on a valley side, looking down to the river and along it.',
     spawn: () => searchOut(2400, 14, (x, z) => {

@@ -13,7 +13,7 @@
 
 import * as THREE from 'three';
 import { fbm3, hash3, valueNoise } from '@core/math/shapeNoise';
-import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 // ============================================================================
 // UNIFIED COLOR PALETTE
@@ -53,6 +53,7 @@ export const ITEM_COLORS = {
         leather: '#8a6c45',    // Twisted plant fibre
         fiber: '#4a6b2f',      // uColorMoss - plant fiber
     },
+    rope: '#96794d',           // The same fibre, twisted thick
 
     // Flora (Lumina)
     flora: {
@@ -541,6 +542,37 @@ export function createLashingGeometry(slotId: string, isThumbnail = false): THRE
         isThumbnail ? d.radialSegmentsThumbnail : d.radialSegments,
         false
     );
+}
+
+/**
+ * A rope made up to carry: a dozen metres in loops, bound round the middle at
+ * the top. It hangs from the origin, in the XY plane.
+ */
+export function createRopeCoilGeometry(isThumbnail = false): THREE.BufferGeometry {
+    return getCachedGeometry(`rope-coil-${isThumbnail ? 'thumb' : 'world'}`, () => {
+        const loops = 7, r = 0.0105, points: THREE.Vector3[] = [], per = 14;
+        for (let i = 0; i <= loops * per; i++) {
+            const t = i / per, a = t * Math.PI * 2, loop = Math.floor(t);
+            const uneven = (k: number) => valueNoise(t * 0.9 + k, 2.5, 1.5, 7) - 0.5;
+            const wide = 0.085 + uneven(0) * 0.02, tall = 0.135 + uneven(3) * 0.03 + ((loop * 5) % loops) * 0.0025;
+            // Pressed together where it is bound, loose below.
+            const loose = 0.5 - 0.5 * Math.cos(a);
+            points.push(new THREE.Vector3(Math.sin(a) * wide * (0.55 + 0.45 * loose), Math.cos(a) * tall - 0.135, (t / loops - 0.5) * (0.035 + 0.045 * loose) + uneven(6) * 0.018 * loose));
+        }
+        const hank = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points), isThumbnail ? 90 : 320, r, isThumbnail ? 5 : 8, false);
+        const turns: THREE.Vector3[] = [];
+        for (let i = 0; i <= 5 * 12; i++) {
+            const a = (i / 12) * Math.PI * 2;
+            turns.push(new THREE.Vector3((i / 60 - 0.5) * 0.075, Math.cos(a) * 0.03 - 0.004, Math.sin(a) * 0.034));
+        }
+        const binding = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(turns), isThumbnail ? 40 : 110, r * 0.8, isThumbnail ? 4 : 7, false);
+        // As many strands to the metre as the rest.
+        const uv = binding.attributes.uv as THREE.BufferAttribute;
+        for (let i = 0; i < uv.count; i++) uv.setX(i, uv.getX(i) * 0.24);
+        const whole = mergeGeometries([hank, binding])!;
+        hank.dispose(); binding.dispose();
+        return whole;
+    });
 }
 
 // ============================================================================

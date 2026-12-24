@@ -6,12 +6,14 @@ import { Vector2, AdditiveBlending, CanvasTexture } from 'three';
 
 import { useCraftingStore } from '@/state/CraftingStore';
 import { useInventoryStore } from '@/state/InventoryStore';
-import { STICK_SLOTS } from '../CraftingData';
+import { STICK_SLOTS, slotTurn } from '../CraftingData';
+import { useMaterialsStore } from '@/state/MaterialsStore';
+import { isHook, ROPE } from '@features/rope/rope';
 import { netAttachmentDebit, resolveFinish } from '../craftingTransaction';
 import { ItemType, CustomTool } from '@/types';
 import { getToolCapabilities, toolDisplayName } from '@/features/interaction/logic/ToolCapabilities';
 
-import { StickMesh, StoneMesh, ShardMesh, FloraMesh, LashingMesh } from '@/features/interaction/components/UniversalTool';
+import { StickMesh, StoneMesh, ShardMesh, FloraMesh, LashingMesh, RopeCoilMesh } from '@/features/interaction/components/UniversalTool';
 
 /** Radial glow for empty attachment points (shared by all slots). */
 let slotGlowTexture: CanvasTexture | null = null;
@@ -58,12 +60,15 @@ const ToolStatsPanel: React.FC<{ attachedItems: Record<string, ItemType> }> = ({
     </div>
   );
 
+  const ropeInHand = useCraftingStore((s) => s.draggedItem === ItemType.ROPE);
+  const hook = isHook(previewTool), roped = attachedItems.tail === ItemType.ROPE;
+
   return (
     <Paper plain className="work-note left-6 w-[300px]">
       {attachmentCount === 0 ? (
         <>
           <h2>Shape a tool</h2>
-          <p className="mt-2 text-[16.5px] leading-snug">Pick up a stone, a shard or a plant below, then a glowing point of the stick to bind it there.</p>
+          <p className="mt-2 text-[16.5px] leading-snug">{ropeInHand ? 'Tie the rope to the foot of the stick, then bind a flint to the side of its head.' : 'Pick up a stone, a shard or a plant below, then a glowing point of the stick to bind it there.'}</p>
         </>
       ) : (
         <>
@@ -72,6 +77,7 @@ const ToolStatsPanel: React.FC<{ attachedItems: Record<string, ItemType> }> = ({
           </div>
 
           <div className="space-y-1.5 text-[16px]">
+            {hook && statRow('Climbing', `${ROPE.length} m of rope`, '#7d5f2e')}
             {caps.canDig && statRow('Mining', caps.digPower.toFixed(1), '#f2cf7c')}
             {caps.canChop && statRow('Chopping', caps.woodDamage.toFixed(1), '#9dbd62')}
             {caps.canSmash && statRow('Smashing', caps.shatterForce.toFixed(1), '#f0b3a3')}
@@ -80,7 +86,7 @@ const ToolStatsPanel: React.FC<{ attachedItems: Record<string, ItemType> }> = ({
             {caps.isLuminaTool && (
               <p className="pl-4 font-display text-[15px] italic text-lumina">In a cave, tap three times to follow the light out.</p>
             )}
-            {!caps.canDig && !caps.canChop && !caps.canSmash && !caps.canSaw && (
+            {!hook && !caps.canDig && !caps.canChop && !caps.canSmash && !caps.canSaw && (
               <>
                 {statRow('Against wood', caps.woodDamage.toFixed(1), 'rgba(215,220,182,0.5)')}
                 {statRow('Against stone', caps.stoneDamage.toFixed(1), 'rgba(215,220,182,0.5)')}
@@ -88,16 +94,45 @@ const ToolStatsPanel: React.FC<{ attachedItems: Record<string, ItemType> }> = ({
             )}
           </div>
 
-          {!caps.canDig && !caps.canChop && attachmentCount < 2 && (
+          {roped && !hook ? (
+            <p className="mt-3 font-display text-[15px] italic text-lichen">Bind a flint to the side of its head and it hooks onto ledges.</p>
+          ) : !hook && !caps.canDig && !caps.canChop && attachmentCount < 2 && (
             <p className="mt-3 font-display text-[15px] italic text-lichen">More shards will give it purpose.</p>
           )}
           <p className="mt-3 text-[14px] text-lichen">Click a bound part to take it off.</p>
         </>
       )}
+      <RopeMaking hasRope={roped} />
     </Paper>
   );
 };
 
+
+/** Fibre cut from long grass and bark, and the rope it makes. */
+const RopeMaking: React.FC<{ hasRope: boolean }> = ({ hasRope }) => {
+  const fibre = useMaterialsStore((s) => s.fibre);
+  if (fibre === 0) return null;
+  const enough = fibre >= ROPE.fibre;
+  const twist = () => {
+    if (!useMaterialsStore.getState().spend('fibre', ROPE.fibre)) return;
+    useInventoryStore.getState().addItem(ItemType.ROPE, 1);
+    window.dispatchEvent(new CustomEvent('vc-audio-woodwork', { detail: { kind: 'rope', loudness: 1 } }));
+    // In hand at once: the foot of the stick glows for it.
+    if (!hasRope) useCraftingStore.getState().setDraggedItem(ItemType.ROPE);
+  };
+  return (
+    <div className="mt-3 border-t border-lichen/15 pt-3 text-[16px]">
+      <div className="flex items-baseline gap-3">
+        <span className="h-2 w-2 translate-y-[-1px] rounded-[0_70%]" style={{ background: '#7d5f2e' }} />
+        <span className="text-parchment/90">Fibre</span>
+        <span className="grove-num ml-auto text-lichen/75">{enough ? fibre : `${fibre} of ${ROPE.fibre}`}</span>
+      </div>
+      {enough
+        ? <Sign className="work-note-sign" onClick={twist}>Twist a rope</Sign>
+        : <p className="mt-1 text-[14px] text-lichen">Cut long grass or bark with a flint for more.</p>}
+    </div>
+  );
+};
 
 // The "Ghost" Slot
 const SlotIndicator = ({ slot, isFilled, onInteract, draggedItem }: any) => {
@@ -176,6 +211,7 @@ const DropManager = ({ onDrop }: { onDrop: (slotId: string, itemType: ItemType) 
 
 export const CraftingInterface: React.FC = () => {
   const { isOpen, closeCrafting, attachedItems, attach, detach, draggedItem, baseItem, editingToolId } = useCraftingStore();
+  const hasRope = useInventoryStore((s) => s.ropeCount > 0);
   const { removeItem, addItem, addCustomTool, updateCustomTool, removeCustomTool } = useInventoryStore();
 
   /**
@@ -285,7 +321,7 @@ export const CraftingInterface: React.FC = () => {
                 {attachedItems[slot.id] && (
                   <group
                     position={slot.position}
-                    rotation={slot.rotation}
+                    rotation={slotTurn(slot, attachedItems)}
                     scale={slot.scale ?? 1}
                     onClick={(e) => {
                       e.stopPropagation();
@@ -304,17 +340,20 @@ export const CraftingInterface: React.FC = () => {
                     {attachedItems[slot.id] === ItemType.STONE && <StoneMesh scale={0.5} />}
                     {attachedItems[slot.id] === ItemType.STICK && <StickMesh scale={0.4} height={0.5} />}
                     {attachedItems[slot.id] === ItemType.FLORA && <FloraMesh scale={0.4} />}
+                    {attachedItems[slot.id] === ItemType.ROPE && <group position={[0, 0, 0.045]}><RopeCoilMesh /></group>}
 
                   </group>
                 )}
 
                 {/* Render Drop-able Hotspot if empty */}
-                <SlotIndicator
-                  slot={slot}
-                  isFilled={!!attachedItems[slot.id]}
-                  onInteract={handleSlotDrop}
-                  draggedItem={draggedItem}
-                />
+                {(slot.id !== 'tail' || hasRope) && <group position={slot.id === 'tail' ? [0, -0.1, 0.03] : [0, 0, 0]}>
+                  <SlotIndicator
+                    slot={slot}
+                    isFilled={!!attachedItems[slot.id]}
+                    onInteract={handleSlotDrop}
+                    draggedItem={draggedItem}
+                  />
+                </group>}
               </group>
             ))}
           </group>

@@ -559,6 +559,14 @@ export const CORD_SHADER = {
   `
 };
 
+/** A rope out in the world: its points are moved by hand, so it says where each was a frame ago. */
+export const ROPE_SHADER = {
+  vertex: CORD_SHADER.vertex
+    .replace('varying vec2 vTube;', 'varying vec2 vTube;\n    attribute vec3 aLast;')
+    .replace('csm_Position = position;', 'csm_Position = position;\n        csm_LocalLast = aLast;'),
+  fragment: CORD_SHADER.fragment,
+};
+
 /**
  * FLORA_SHADER - Bioluminescent organic material
  * Creates cell structure, internal veins, and pulsing glow effects.

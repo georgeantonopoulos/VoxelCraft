@@ -33,6 +33,7 @@ import { roomToSetDown } from '@features/building/setDown';
 import { isPointerCaptured } from '@core/input/pointerCapture';
 import { hand, lyingOnGround, weightOf, type Lying } from '@features/interaction/logic/pickup';
 import { emitImpact } from '@features/interaction/components/ImpactFX';
+import { ropes } from '@features/rope/ropes';
 import { findAhead, findsLying } from '@features/grove/FindsLying';
 import type { FindKind } from '@features/grove/finds';
 import { journal, PAGES } from '@features/grove/journal';
@@ -313,6 +314,10 @@ export function useItemPickup({
       const tPlaced = placedPos ? placedPos.clone().sub(origin).dot(dir) : Infinity;
       const tLumina = luminaHit?.t ?? Infinity;
       const tGround = groundHit?.t ?? Infinity;
+
+      // A rope or its hook: looked at more nearly than anything else in reach, or simply still in the hands.
+      const rope = ropes.forTaking(origin, dir), others = Math.min(tPhysics, tTorch, tPlaced, tLumina, tGround);
+      if (rope && (rope.off < 0.12 || rope.t <= others)) { ropes.takeBack(rope.rope); return; }
 
       const ahead = findAhead(origin, dir, maxDist);
       /** Neither earth nor stone nor a build between the eye and it. */

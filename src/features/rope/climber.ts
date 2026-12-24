@@ -71,14 +71,19 @@ export class Climber {
       }
     }
 
-    const up = asked.on > 0.1 && climbs(hands, pivot);
+    // Already hanging on a face too steep to stand on: on up, though the rope leads flatter over the edge.
+    const up = asked.on > 0.1 && (climbs(hands, pivot) || (this.hanging && !grounded && pivot.y > hands.y - 1.5));
     this.aloft = grounded ? 0 : this.aloft + dt;
     if (!up && (grounded || (!this.hanging && this.aloft < CAUGHT_AFTER))) {
       this.hanging = false;
+      // Come up, and standing by the hook: the hands are free again.
+      if (grounded && this.climbed > 1 && line.anchor.y < at.y + 0.9 && Math.hypot(line.anchor.x - at.x, line.anchor.z - at.z) < 2.2) { this.letGo(); return walk; }
       const whole = line.above + far;
       line.out = Math.min(ROPE.length, whole);
       // At its end: no further away.
       const left = ROPE.length - whole;
+      // Walking up beside it, a hand on the rope helps over what is too steep for the feet alone.
+      if (asked.on > 0.1 && pivot.y - hands.y > far * 0.2 && walk.x * (pivot.x - at.x) + walk.z * (pivot.z - at.z) > 0) return { ...walk, speed: Math.min(walk.speed, 2.4), steep: true };
       return left < 0.8 && walk.x * (at.x - pivot.x) + walk.z * (at.z - pivot.z) > 0 ? { ...walk, speed: walk.speed * Math.max(0, left / 0.8) } : walk;
     }
 
@@ -92,11 +97,13 @@ export class Climber {
       const next = Math.max(line.out - ROPE.up * dt, line.above + far - 0.12);
       if (next < line.out) this.climbed += line.out - next;
       line.out = next;
-      if (far < OVER_AT) {
+      // Hands at the edge, or already above a corner further on: a push, and the legs come over.
+      if (far < OVER_AT || hands.y > pivot.y - 0.1) {
         const beyond = line.bends.length > 1 ? line.bends[line.bends.length - 2] : line.anchor;
-        let x = beyond.x - hands.x, z = beyond.z - hands.z;
+        let x = pivot.x - hands.x, z = pivot.z - hands.z;
+        if (Math.hypot(x, z) < 0.6) { x = beyond.x - hands.x; z = beyond.z - hands.z; }
         // Under the hook itself: on over it, the way the body faces the rock.
-        if (Math.hypot(x, z) < 0.35 || beyond === pivot) { x = asked.aheadX; z = asked.aheadZ; }
+        if (Math.hypot(x, z) < 0.35 || (beyond === pivot && far < OVER_AT)) { x = asked.aheadX; z = asked.aheadZ; }
         const l = Math.hypot(x, z) || 1;
         this.over = { x: x / l, z: z / l, edge: pivot.y, time: 0, gone: 0, at: at.clone() };
       }

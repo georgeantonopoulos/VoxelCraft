@@ -330,6 +330,7 @@ const CONTROL_ROWS: Array<[string[], string]> = [
   [['Shift'], 'Dive when swimming'],
   [['Left click'], 'Dig, chop, saw or strike'],
   [['Right click'], 'Place, throw or use'],
+  [['Right click'], 'Throw a hook, pull it tight, let go'],
   [['Q'], 'Gather; lift or set down a log'],
   [['R'], 'Turn a carried log (or scroll)'],
   [['J'], 'Building sketches'],

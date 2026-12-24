@@ -61,7 +61,7 @@ export interface LeafSource {
 
 export type FootstepSurface = 'grass' | 'dirt' | 'sand' | 'stone' | 'snow' | 'water';
 /** Woodworking sounds: a saw stroke, a trunk sawn through, an axe biting a log, a log splitting open. */
-export type WoodworkSound = 'saw' | 'sawDone' | 'split' | 'splitDone' | 'fell' | 'crash' | 'leaves' | 'copper';
+export type WoodworkSound = 'saw' | 'sawDone' | 'split' | 'splitDone' | 'fell' | 'crash' | 'leaves' | 'copper' | 'rope';
 
 interface StepVoice {
   filter: BiquadFilterType;
@@ -768,6 +768,10 @@ export class ProceduralAmbience {
       thump(t, 210, 120, 0.09, 0.1 * L);
       thump(t + 0.002, 1180 * j(), 1150, 0.2, 0.06 * L);
       thump(t + 0.002, 1910 * j(), 1880, 0.13, 0.035 * L);
+    } else if (kind === 'rope') {
+      // Twisted fibre taking a weight: a dry creak in little slips, a brush of the hand along it.
+      for (let i = 0, at = t; i < 3; i++, at += 0.05 + this.rand() * 0.05) creak(at, 330 * j(), 250 * j(), 0.07, 0.028 * L);
+      noise(t, 0.16 * j(), 'bandpass', 1500 * j(), 2300 * j(), 0.9, 0.045 * L);
     } else if (kind === 'crash') {
       // The trunk lands, limbs snap under it, the leaves wash down after.
       thump(t, 92, 30, 0.7, 0.5 * L);
