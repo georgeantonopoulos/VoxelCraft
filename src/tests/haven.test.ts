@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { HEAL, HealedLand } from '@features/terrain/logic/healedLand';
 import { NEEDS } from '@features/creatures/wildlife/needs';
-import { type Group, type PlayerInfo, type WildlifeWorld, makeAgent, updateBirds, updateDeer, TUNING } from '@features/creatures/wildlife/wildlifeSim';
+import { type Group, type PlayerInfo, type WildlifeWorld, makeAgent, updateBirds, updateBoars, updateDeer, TUNING } from '@features/creatures/wildlife/wildlifeSim';
 
 function mulberry32(seed: number) {
   let a = seed >>> 0;
@@ -75,7 +75,32 @@ describe('animals and healed land', () => {
     const rand = mulberry32(6), g = herd(120, rand, 'bird');
     let inside = 0;
     const seconds = 400;
-    for (let i = 0; i < seconds * 30; i++) { updateBirds(g, 1 / 30, { x: 160, y: 10, z: 0 }, world, rand); if (out(g) < HEAL.reach) inside++; }
+    for (let i = 0; i < seconds * 30; i++) { updateBirds(g, 1 / 30, { x: 60, y: 10, z: 0 }, world, rand); if (out(g) < HEAL.reach) inside++; }
     expect(inside / (seconds * 30)).toBeGreaterThan(0.3);
+  });
+
+  it('birds stay with a player who is near it, but not on it', () => {
+    const rand = mulberry32(7), g = herd(150, rand, 'bird');
+    for (let i = 0; i < 300 * 30; i++) { updateBirds(g, 1 / 30, { x: 150, y: 10, z: 0 }, world, rand); expect(Math.abs(g.members[0].x - 150)).toBeLessThan(130); }
+  });
+
+  it('boars charge once at most, never through someone standing still, there or elsewhere', () => {
+    for (const x of [0, 400]) {
+      let charged = 0, touched = 0;
+      for (let seed = 1; seed <= 100; seed++) {
+        const rand = mulberry32(seed), g = herd(x, rand, 'boar'), me: PlayerInfo = { x, y: 10, z: 6.5, speed: 0 };
+        let charges = 0, was = g.state;
+        for (let i = 0; i < 20 * 30; i++) {
+          updateBoars(g, 1 / 30, me, world, rand);
+          if (g.state === 'charge' && was !== 'charge') charges++;
+          was = g.state;
+          if (g.members.some((a) => Math.hypot(a.x - me.x, a.z - me.z) < 0.8)) { touched++; break; }
+        }
+        expect(charges).toBeLessThanOrEqual(1);
+        if (charges) charged++;
+      }
+      expect(touched, `at ${x}`).toBeLessThanOrEqual(5);
+      if (x) expect(charged).toBeGreaterThan(40); else expect(charged).toBeLessThan(20);
+    }
   });
 });

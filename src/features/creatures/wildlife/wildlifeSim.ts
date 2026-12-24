@@ -212,7 +212,7 @@ export function updateBirds(g: Group, dt: number, player: PlayerInfo, world: Wil
     if (g.timer <= 0) {
       const a = rand() * Math.PI * 2, r = 25 + rand() * 40, haven = world.haven?.(cx, cz, NEEDS.havenReach);
       g.tx = cx + Math.cos(a) * r; g.tz = cz + Math.sin(a) * r;
-      if (haven && rand() < 0.6) {
+      if (haven && Math.hypot(haven.x - player.x, haven.z - player.z) < NEEDS.flockKeeps && rand() < 0.6) {
         // Healed land has the best seeds.
         const d = haven.reach * Math.sqrt(rand()) * 0.9;
         g.tx = haven.x + Math.cos(a) * d; g.tz = haven.z + Math.sin(a) * d;
@@ -312,6 +312,14 @@ export function updateBirds(g: Group, dt: number, player: PlayerInfo, world: Wil
 // Deer
 // ---------------------------------------------------------------------------
 
+/** The whole herd runs from the player. */
+function takeFlight(g: Group, player: PlayerInfo, rand: Rand): void {
+  const n = g.members.length, cx = g.members.reduce((s, a) => s + a.x, 0) / n, cz = g.members.reduce((s, a) => s + a.z, 0) / n;
+  const ax = cx - player.x, az = cz - player.z, al = Math.hypot(ax, az) + 1e-3;
+  g.state = 'flee'; g.alarm = true; g.timer = 6 + rand() * 3;
+  g.tx = cx + (ax / al) * 60; g.tz = cz + (az / al) * 60;
+}
+
 /** Of a few ways to turn, the one with the most grass left a step ahead. */
 const freshest = (a: Agent, turn: number, world: WildlifeWorld, rand: Rand): number => {
   let best = a.yaw + (rand() - 0.5) * turn;
@@ -343,9 +351,7 @@ export function updateDeer(g: Group, dt: number, player: PlayerInfo, world: Wild
 
   // Herd decisions.
   if (g.state !== 'flee' && pd < fleeDist) {
-    g.state = 'flee'; g.alarm = true; g.timer = 6 + rand() * 3;
-    const ax = cx - player.x, az = cz - player.z, al = Math.hypot(ax, az) + 1e-3;
-    g.tx = cx + (ax / al) * 60; g.tz = cz + (az / al) * 60;
+    takeFlight(g, player, rand);
   } else if (g.state === 'flee') {
     if (g.timer <= 0 && pd > T.calmDist) { g.state = 'alert'; g.timer = 3; }
   } else if (pd < alertDist && g.state !== 'alert') {
@@ -461,10 +467,11 @@ export function updateBoars(g: Group, dt: number, player: PlayerInfo, world: Wil
         return;
       }
     }
-    g.state = 'graze'; // and now the herd runs, below: someone is far too close
-  } else if (g.state !== 'flee' && reach < T.fleeDist && reach > T.stopShort + 1 && rand() < T.bluff) {
-    g.state = 'charge'; g.timer = 2.4;
-    return;
+    takeFlight(g, player, rand);
+  } else if (g.state !== 'flee' && reach < T.fleeDist * wariness(first.x, first.z, player, world)) {
+    // Too close: it makes up its mind once, to charge or to run.
+    if (reach > T.stopShort + 1 && rand() < T.bluff) { g.state = 'charge'; g.timer = 2.4; return; }
+    takeFlight(g, player, rand);
   }
   updateDeer(g, dt, player, world, rand, T);
 }

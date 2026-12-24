@@ -34,15 +34,17 @@ export const NEEDS = {
   rain: 0.3, dusk: 0.12,
   /** A fright is noticed this far (metres). */
   alarmReach: 38,
-  /** Healed land draws them from this far beyond its edge (metres). On its grass they let a quiet walker come nearer: this share of the usual distance, up to this pace (m/s). */
-  havenReach: 110, trust: 0.5, quiet: 5.2,
+  /** Healed land draws them from this far beyond its edge (metres). On its grass they let a quiet walker come nearer: this share of the usual distance, up to this pace (m/s; a walk is 5, a run 8). The trust grows over the first metres inside the edge. */
+  havenReach: 110, trust: 0.5, quiet: 6.5, trustFade: 8,
+  /** Birds leave the player only for healed land whose middle is this near to them (metres): further, and they would fly out of the world. */
+  flockKeeps: 80,
 };
 
 /** How near they let someone come here, as a share of the usual: healed land makes them trusting, of one who does not run. */
 export const wariness = (x: number, z: number, player: PlayerInfo, world: WildlifeWorld): number => {
   if (player.beast || (player.speed ?? 0) > NEEDS.quiet) return 1;
   const h = world.haven?.(x, z, 0);
-  return h ? NEEDS.trust : 1;
+  return h ? 1 - (1 - NEEDS.trust) * Math.min(1, Math.max(0, h.reach - Math.hypot(x - h.x, z - h.z)) / NEEDS.trustFade) : 1;
 };
 
 export const newNeeds = (rand: Rand): Needs => ({ thirst: rand(), aim: 'eat' });
