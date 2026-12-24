@@ -34,6 +34,8 @@ export interface WildlifeWorld {
   habitat(kind: GroupKind, x: number, z: number): number;
   /** 0..1: how much there is to eat for it at (x, z). */
   food?(kind: GroupKind, x: number, z: number): number;
+  /** The nearest animal a fox would hunt. */
+  prey?(x: number, z: number, reach: number): Agent | null;
   /** A place under a tree near (x, z). */
   cover?(x: number, z: number, reach: number): { x: number; z: number } | null;
   /** Daylight 0..1 and rain 0..1, now. */
@@ -59,15 +61,17 @@ export interface Agent {
   /** Birds: where this one will sit, and whether it sits there (`high`: off the ground, on a branch). */
   spot?: { x: number; y: number; z: number; high: boolean; yaw?: number };
   sat?: boolean;
+  /** Walkers: height above the ground while leaping (metres). */
+  air?: number;
   /** Birds: lean into the turn (radians). */
   roll?: number;
   groundY: number; groundX: number; groundZ: number;
 }
 
 export type FlockState = 'fly' | 'landing' | 'ground' | 'takeoff';
-export type HerdState = 'graze' | 'walk' | 'alert' | 'flee' | 'charge' | 'drink' | 'rest';
+export type HerdState = 'graze' | 'walk' | 'alert' | 'flee' | 'charge' | 'drink' | 'rest' | 'stalk' | 'hunt' | 'pounce';
 
-export type GroupKind = 'bird' | 'deer' | 'fish' | 'hare' | 'boar' | 'butterfly';
+export type GroupKind = 'bird' | 'deer' | 'fish' | 'hare' | 'boar' | 'butterfly' | 'fox';
 
 export interface Group {
   kind: GroupKind;
@@ -78,6 +82,8 @@ export interface Group {
   members: Agent[];
   /** Herds: what they lack and what they are after. */
   needs?: Needs;
+  /** Hunters: 0 has just eaten .. 1 starving. */
+  hunger?: number;
   /** Has just taken fright (read and cleared by `spreadAlarm`). */
   alarm?: boolean;
   /** Birds: someone else's fright reached them. */

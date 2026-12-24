@@ -79,7 +79,10 @@ export const nextPlace = (kind: GroupKind, needs: Needs, x: number, z: number, b
   return best;
 };
 
-const LISTENS: Partial<Record<GroupKind, true>> = { bird: true, deer: true, hare: true, boar: true };
+const LISTENS: Partial<Record<GroupKind, true>> = { bird: true, deer: true, hare: true, boar: true, fox: true };
+
+/** Busy with its prey, a hunter hears nothing else (and may be in mid-leap). */
+const HUNTING: Partial<Record<Group['state'], boolean>> = { stalk: true, hunt: true, pounce: true };
 
 /** One group's fright (`alarm`, set by the behaviour) makes the others near it look up, or fly. */
 export const spreadAlarm = (groups: Group[], rand: Rand): void => {
@@ -92,7 +95,7 @@ export const spreadAlarm = (groups: Group[], rand: Rand): void => {
       const [a] = o.members;
       if (Math.hypot(a.x - from.x, a.z - from.z) > NEEDS.alarmReach) continue;
       if (o.kind === 'bird') { if (o.state === 'ground') o.startled = true; }
-      else if (o.state !== 'flee' && o.state !== 'charge' && o.state !== 'alert') { o.state = 'alert'; o.timer = 3 + rand() * 4; }
+      else if (o.state !== 'flee' && o.state !== 'charge' && o.state !== 'alert' && !HUNTING[o.state]) { o.state = 'alert'; o.timer = 3 + rand() * 4; }
     }
   }
 };

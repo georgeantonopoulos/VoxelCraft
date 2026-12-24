@@ -11,6 +11,8 @@ import birdFile from '@assets/creatures/bird.bin?url';
 import birdColours from '@assets/creatures/bird.webp?url';
 import boarFile from '@assets/creatures/boar.bin?url';
 import boarColours from '@assets/creatures/boar.webp?url';
+import foxFile from '@assets/creatures/fox.bin?url';
+import foxColours from '@assets/creatures/fox.webp?url';
 import butterflyFile from '@assets/creatures/butterfly.bin?url';
 import monarchColours from '@assets/creatures/butterfly.webp?url';
 import blueColours from '@assets/creatures/butterfly-blue.webp?url';
@@ -128,6 +130,34 @@ export const SPECIES = {
       pose.turn('head', 1, 0, 0, agent.head * (0.42 + 0.1 * push + 0.02 * Math.sin(s * 19)) + (speed > 4.2 ? 0.12 : 0));
       pose.turn('head', 0, 1, 0, agent.head * 0.22 * Math.sin(s * 1.3));
       pose.turn('tail.001', 0, 0, 1, 0.5 * Math.sin(s * 5) * flick(time, agent.seed, 4, 1.4));
+    },
+  },
+  fox: {
+    file: foxFile, colours: foxColours, capacity: 2, size: [0.92, 1.08], look: { hair: 0.0013 },
+    move: (pose, m) => {
+      const { speed, dt, agent, time, state } = m, metres = speed * dt, up = agent.air ?? 0;
+      if (up > 0.02) pose.play('stand', dt, { fade: 0.12 });
+      else if (speed > 4) pose.play('run', dt, { metres, fade: 0.18 });
+      else if (speed > 1.25) pose.play('trot', dt, { metres, fade: 0.25 });
+      else if (speed > 0.08) pose.play('walk', dt, { metres, fade: 0.3 });
+      else pose.play('stand', dt, { fade: 0.4 });
+      attend(pose, m, { neck: 'b_Neck', head: 'b_Head', ears: [] }, state === 'alert' ? 34 : 12);
+      const s = time + agent.seed * 40, still = speed < 0.08 && up === 0;
+      // Nose to the ground, reading it; creeping, everything low; listening, the head cocked.
+      const low = agent.head * 0.62 + (state === 'stalk' ? 0.3 : 0);
+      pose.turn('b_Neck', 1, 0, 0, low * 0.75);
+      pose.turn('b_Head', 1, 0, 0, low * 0.35 + agent.head * 0.05 * Math.sin(s * 9));
+      pose.turn('b_Head', 0, 1, 0, agent.head * 0.3 * Math.sin(s * 0.9));
+      if (state === 'pounce' && still) { pose.turn('b_Head', 0, 0, 1, 0.35 * Math.sin(s * 1.7)); pose.turn('b_Head', 1, 0, 0, 0.2); }
+      // In the air the forelegs fold under the chest and the hind legs trail.
+      const leap = Math.min(1, up * 4);
+      for (const side of ['Left', 'Right']) { pose.turn(`b_${side}UpperArm`, 1, 0, 0, -0.7 * leap); pose.turn(`b_${side}ForeArm`, 1, 0, 0, 0.9 * leap); pose.turn(`b_${side}Leg01`, 1, 0, 0, 0.6 * leap); }
+      // The brush balances: it swings with the stride and streams out at a run.
+      const run = Math.min(1, speed / 7);
+      ['b_Tail01', 'b_Tail02', 'b_Tail03'].forEach((t, i) => {
+        pose.turn(t, 0, 1, 0, (0.05 + 0.07 * (1 - run)) * Math.sin(s * (still ? 0.8 : 5) - i * 0.9));
+        pose.turn(t, 1, 0, 0, (i === 0 ? 0.42 : 0.05) * Math.max(run, leap));
+      });
     },
   },
   butterfly: butterfly(monarchColours),

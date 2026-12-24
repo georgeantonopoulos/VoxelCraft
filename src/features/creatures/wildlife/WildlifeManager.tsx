@@ -20,6 +20,7 @@ import {
   updateBirds, updateBoars, updateButterflies, updateDeer, updateFish, updateHares, updateRootling,
 } from './wildlifeSim';
 import { spreadAlarm } from './needs';
+import { threatTo, updateFox } from './hunting';
 import { groundAtlas } from '@features/terrain/logic/groundAtlas';
 
 /**
@@ -83,6 +84,11 @@ const KINDS: Record<GroupKind, Kind> = {
     most: 10, together: [2, 4], groups: () => 1,
     suits: lands({ THE_GROVE: 0.8, JUNGLE: 0.7, SAVANNA: 0.35, PLAINS: 0.25, MOUNTAINS: 0.2 }),
     body: () => 'boar', spread: 6, begins: 'graze', height: onGround, live: updateBoars,
+  },
+  fox: {
+    most: 2, together: [1, 1], groups: () => 1,
+    suits: lands({ THE_GROVE: 0.7, PLAINS: 0.7, SAVANNA: 0.4, MOUNTAINS: 0.5, JUNGLE: 0.3, BEACH: 0.15 }),
+    body: () => 'fox', spread: 0, begins: 'graze', height: onGround, live: updateFox,
   },
   butterfly: {
     most: 24, together: [2, 5], groups: (life, day, rain) => (day > 0.5 && rain < 0.15 ? Math.max(2, Math.round(5 * life)) : 0), ring: [9, 28, 45],
@@ -222,9 +228,17 @@ export const WildlifeManager: React.FC<{ enabled: boolean }> = ({ enabled }) => 
     };
     return w;
   }, [physics, rapier]);
+  const groups = useRef<Group[]>([]);
+  world.prey = (x, z, reach) => {
+    let best: Group['members'][number] | null = null, near = reach;
+    for (const g of groups.current) if (g.kind === 'hare') for (const a of g.members) {
+      const d = Math.hypot(a.x - x, a.z - z);
+      if (d < near) { near = d; best = a; }
+    }
+    return best;
+  };
   const lastPlayer = useRef<{ x: number; z: number; speed: number } | null>(null);
   const rand = useMemo(() => mulberry32(0xa11ce), []);
-  const groups = useRef<Group[]>([]);
   /** Test mode: only these creatures, standing where they were put. */
   const held = useRef(false);
   const spawnTimer = useRef(0);
@@ -260,6 +274,8 @@ export const WildlifeManager: React.FC<{ enabled: boolean }> = ({ enabled }) => 
           return { kind, state: state ?? (kind === 'bird' ? 'ground' : KINDS[kind].begins), timer: 1e9, tx: x, ty: a.y, tz: z, members: [a] };
         });
       },
+      /** Let the held creatures live on from where they stand. */
+      release: () => { held.current = false; for (const g of groups.current) g.timer = 1; },
     };
     Object.defineProperty(api, 'groups', { get: () => groups.current });
     (window as unknown as { __wildlife?: typeof api }).__wildlife = api;
@@ -344,7 +360,7 @@ export const WildlifeManager: React.FC<{ enabled: boolean }> = ({ enabled }) => 
       // Posed animals only keep the speed they were given.
       for (const g of groups.current) for (const a of g.members) { a.x += a.vx * dt; a.z += a.vz * dt; if (g.state !== 'fly' && g.state !== 'swim' && !a.spot?.high) a.y = world.groundAt(a.x, a.z); }
     } else for (const g of groups.current) {
-      KINDS[g.kind].live(g, dt, player, world, rand);
+      KINDS[g.kind].live(g, dt, g.kind === 'hare' ? threatTo(g, groups.current, player) : player, world, rand);
     }
     spreadAlarm(groups.current, rand);
     if (updateRootling(rootling.current, dt, player, world)) {

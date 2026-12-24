@@ -74,7 +74,7 @@ export const useCreatureBodies = () => {
         else if (species.lives === 'air') body.add(pose, { x: a.x, y: a.y, z: a.z, yaw: a.yaw, size, pitch: a.pitch, roll: a.roll, afloat: !a.sat || a.spot?.high }, distance);
         else {
           const s = footing(a, size, speed, distance, dt, world);
-          body.add(pose, { x: a.x, y: s.y, z: a.z, yaw: a.yaw, size, rise: s.rise, lean: s.lean }, distance);
+          body.add(pose, { x: a.x, y: s.y + (a.air ?? 0), z: a.z, yaw: a.yaw, size, rise: s.rise, lean: s.lean, pitch: a.pitch, afloat: (a.air ?? 0) > 0.05 }, distance);
         }
       }
       for (const { body } of ready.values()) body.end();

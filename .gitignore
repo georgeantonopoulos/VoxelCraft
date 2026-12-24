@@ -30,3 +30,5 @@ output/scenes/
 # Hyperreal work files: captures, photoreal targets, downloaded scans, Python tools
 output/
 .wrangler/
+
+__pycache__/

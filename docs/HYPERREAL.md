@@ -36,12 +36,12 @@ story game; the lore is short, fun and optional (`THE_KEEPERS_PATH.md` holds it)
 | A | Creatures | Realistic animals up close: anatomy, fur, feathers, scales, eyes, weight in the walk; more kinds per land; needs and daily habits | in work |
 | B | Discovery | Landmarks to walk toward, rare finds, places worth entering, a journal of what you have met | to do |
 | C | Progression | Materials that open the next tool, tools that open the next place; gifts from woken hollows | to do |
-| D | Land | Rivers that run downhill, eroded valleys and scree, cliffs, lakes, landmarks | to do |
+| D | Land | Rivers that run downhill, eroded valleys and scree, cliffs, lakes, landmarks | done (lakes and landmarks to do) |
 | E | Creative | Free building beyond the hut: more pieces, shaping, decoration | to do |
 | F | Land heals | Grass, flowers and animals return around each woken hollow, for good | to do |
 | G | Logic | One table of what each thing is and can do, instead of checks spread over files | to do |
 | H | Lore | Hollows ask for more each time; a page for the book from each; the Heart at the end | asking and book done, the Heart to do |
-| I | Living world | Every creature and plant has needs, affects others, and is something the player can notice or use: food web, seeds, pollination, grazing, cover, water; weather and felling have consequences | to do |
+| I | Living world | Every creature and plant has needs, affects others, and is something the player can notice or use: food web, seeds, pollination, grazing, cover, water; weather and felling have consequences | begun: thirst, food, shelter, alarm; a fox that hunts. Next: seeds, pollination, grazing |
 | J | Physics | One step at a time, each tuned before the next: weight of carried and thrown things, rolling, floating, plants and branches that give way | trees fall, pickups have weight |
 
 ## WebGPU (8)

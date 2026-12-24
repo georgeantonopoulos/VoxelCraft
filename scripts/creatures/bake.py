@@ -58,6 +58,11 @@ SPECS = {
         images={'Material': ('boar', 0, 0)}, clips={}, stand='default',
         gait=dict(feet=dict(BL='body_L.004', FL='body.001_L.004', BR='body_R.004', FR='body.001_R.004'),
                   hip='Hips', chest='body.001', head='head', ground_bones=('Hips', 'body.001', 'head'))),
+    'fox': dict(
+        length=1.12, axis_meshes=['dog2'], level=1, tiles=1, images={'dog2Mat': ('Texture1', 0, 0), 'Eye': ('Texture1', 0, 0)},
+        clips={}, stand=None, reach=0.5,
+        gait=dict(feet=dict(BL='IK_BL', FL='IK_FL', BR='IK_BR', FR='IK_FR'), hip='b_Hip', chest='b_Spine03', head='b_Head',
+                  ground_bones=('b_Hip', 'b_Spine03', 'b_Head'))),
     'butterfly': dict(
         length=0.048, axis_meshes=['Butterfly'], level=0, tiles=1, uv='UVMap', images={'Butterfly': ('butterfly-skin', 0, 0)},
         clips=dict(fly=('Flying', 0, 10, 1), open=('Sitting1', 0, 1, 1), shut=('Sitting2', 0, 1, 1)), stand=None, gait=None),
@@ -68,6 +73,9 @@ PLAIN = kind in ('fish', 'bird', 'butterfly')  # pictures with holes, no coat
 if kind == 'bird':
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     import bird_rig
+if kind == 'fox':
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import fox_rig
 
 bpy.ops.wm.open_mainfile(filepath=os.path.abspath(source), use_scripts=False)
 scene = bpy.context.scene
@@ -102,6 +110,9 @@ for o in bpy.data.objects:
     o.hide_set(False)
 if kind == 'bird':
     bird_rig.add_fan(rig, meshes[0])
+if kind == 'fox':
+    fox_rig.prepare(rig, meshes[0])
+    bpy.context.view_layer.update()
 
 # ---- space: Blender's metres to the game's ----
 main = next(o for o in meshes if o.name == spec['axis_meshes'][0])
@@ -243,7 +254,7 @@ of_head = np.where(joint == head, weight, 0).sum(1) if head is not None else np.
 smooth = lambda a, b, x: np.clip((x - a) / (b - a), 0, 1) ** 2 * (3 - 2 * np.clip((x - a) / (b - a), 0, 1))
 length = np.zeros(len(P), np.float32)
 flow = np.zeros((len(P), 3), np.float32)
-part = np.zeros(len(P), np.float32)  # 0 coat or skin, 1 eye, 2 antler
+part = np.zeros(len(P), np.float32)  # 0 coat or skin, 1 dark eye, 2 antler, 3 eye with its own colours
 for i, (image, mat, mesh) in enumerate(tile_of):
     if mat.startswith('Eye'):
         part[i] = 1
@@ -252,7 +263,9 @@ for i, (image, mat, mesh) in enumerate(tile_of):
 top = P[:, 1].max()
 if kind == 'boar':  # tusks: the pale corner of its picture
     part[(UV[:, 0] > 0.14) & (UV[:, 0] < 0.265) & (UV[:, 1] > 0.835)] = 2
-if kind in ('doe', 'stag', 'hare', 'boar'):
+if kind == 'fox':
+    places = fox_rig.Places(P, N, index, joint, weight, part, L)
+if kind in ('doe', 'stag', 'hare', 'boar', 'fox'):
     body = part == 0
     y, z = P[:, 1], P[:, 2]
     front = z.max()
@@ -267,6 +280,9 @@ if kind in ('doe', 'stag', 'hare', 'boar'):
         length *= 1 - 0.75 * np.clip(ears, 0, 1)
         nose = smooth(front - 0.025 * L, front - 0.002 * L, z)
         length *= 1 - 0.9 * nose
+    elif kind == 'fox':
+        length[:] = fox_rig.coat(places)
+        legs = places.legs
     elif kind == 'boar':
         # Bristles: short on the legs and face, a crest from the brow over the shoulders.
         spine = np.exp(-(P[:, 0] / (0.045 * L)) ** 2) * smooth(0.25, 0.75, N[:, 1])
@@ -354,8 +370,11 @@ if kind == 'bird':
 
 if spec['gait']:
     g = spec['gait']
-    use(bpy.data.actions[spec['stand']])
-    scene.frame_set(0)
+    if spec['stand']:
+        use(bpy.data.actions[spec['stand']])
+        scene.frame_set(0)
+    else:
+        fox_rig.stand(rig)
     bpy.context.view_layer.update()
     names = [*g['feet'].values(), *g['ground_bones']]
     base = {n: rig.pose.bones[n].matrix.copy() for n in names}
@@ -403,16 +422,19 @@ if spec['gait']:
             rows.append(read_pose())
         add_clip(name, rows, seconds, stride)
 
-    k = L / (2.1 if kind == 'boar' else 1.62)  # a boar's legs are short for its length
+    k = spec.get('reach') or L / (2.1 if kind == 'boar' else 1.62)  # a boar's legs are short for its length
     gait('walk', dict(BL=0.0, FL=0.75, BR=0.5, FR=0.25), 0.64, 1.02 * k, 0.085 * k, 0.012 * k, 0.022 * k, 0.95, 24)
     gait('trot', dict(BL=0.0, FL=0.5, BR=0.5, FR=0.0), 0.44, 1.75 * k, 0.15 * k, 0.03 * k, 0.012 * k, 0.56, 20)
-    if kind == 'boar':
+    if kind in ('boar', 'fox'):
         gait('run', dict(BL=0.0, BR=0.1, FL=0.5, FR=0.62), 0.32, 2.6 * k, 0.17 * k, 0.05 * k, 0.0, 0.42, 20, rock=True)
 
 # ---- colours ----
 SIDE = 1024
 atlas = np.zeros((SIDE * tiles, SIDE * tiles, 4), np.float32)
-for mat, (image, col, row) in spec['images'].items():
+if kind == 'fox':
+    atlas[..., :3] = fox_rig.bake_paint(fox_rig.paint(places, P), UV, F, SIDE)
+    atlas[..., 3] = 1
+for mat, (image, col, row) in ({} if kind == 'fox' else spec['images']).items():
     if image is None:
         atlas[row * SIDE:(row + 1) * SIDE, col * SIDE:(col + 1) * SIDE] = (0.035, 0.02, 0.012, 1)
         continue
@@ -511,7 +533,7 @@ arrays = dict(
     normal=to_i8(np.concatenate([N, np.zeros((len(N), 1))], 1)),
     flow=to_i8(np.concatenate([flow, open_sky[:, None]], 1)),
     skin=UV.astype(np.float32),
-    coat=np.stack([length, density, part], 1).astype(np.float32),
+    coat=np.stack([length, density, np.where(part == 1, 3, part) if kind == 'fox' else part], 1).astype(np.float32),
     joint=joint.astype(np.uint8),
     weight=w8,
     index=F.astype(np.uint16 if len(P) < 65536 else np.uint32),
