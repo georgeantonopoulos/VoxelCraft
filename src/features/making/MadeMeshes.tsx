@@ -42,10 +42,13 @@ const at = new THREE.Vector3(), way = new THREE.Vector3(), turn = new THREE.Quat
 // --- The way marker ---------------------------------------------------------
 
 const tie = once(() => mergeGeometries([winding(0.027, -0.05, 5, 0.0042), cordOf([v(0.02, -0.02, 0.015), v(0.035, -0.06, 0.025), v(0.03, -0.12, 0.03)], 0.0032)])!);
-/** Feathers on a stick. They hang, and stream away from the wind. */
-export const MarkerMesh: React.FC<{ tall?: number }> = ({ tall = ITEM_DIMENSIONS.stick.height }) => {
+/** Nearer to the eye than this it is in the hand (m). */
+const IN_HAND = 1.5;
+/** Feathers on a stick. They hang, and stream away from the wind; in the hand always into the view, or they would hide behind the stick. */
+export const MarkerMesh: React.FC<{ tall?: number }> = ({ tall }) => {
+  const carried = tall === undefined, long = tall ?? ITEM_DIMENSIONS.stick.height;
   const feathers = useRef<(THREE.Group | null)[]>([]);
-  useFrame(({ clock }) => {
+  useFrame(({ clock, camera }) => {
     const t = clock.elapsedTime;
     feathers.current.forEach((f, i) => {
       if (!f?.parent) return;
@@ -54,6 +57,10 @@ export const MarkerMesh: React.FC<{ tall?: number }> = ({ tall = ITEM_DIMENSIONS
       const stir = stirAt(at.x, at.z), own = i * 2.1;
       const lift = 0.16 + stir * (1.05 - i * 0.16);
       way.set(WIND_WAY.x * lift, -1 + stir * 0.75, WIND_WAY.z * lift);
+      if (carried && at.distanceTo(camera.position) < IN_HAND) {
+        const { elements: e } = camera.matrixWorld, flat = Math.hypot(e[0], e[2]) || 1, rx = e[0] / flat, rz = e[2] / flat;
+        way.x = (-rx * WIND_WAY.x + rz * WIND_WAY.z) * lift; way.z = (-rz * WIND_WAY.x - rx * WIND_WAY.z) * lift;
+      }
       way.x += Math.sin(t * (3.1 + i * 0.7) + own) * (0.05 + 0.16 * stir) + Math.cos(own * 3) * 0.24;
       way.z += Math.cos(t * (2.7 + i * 0.9) + own) * (0.05 + 0.16 * stir) + Math.sin(own * 3) * 0.24;
       way.y += Math.sin(t * (7.3 + i) + own) * 0.12 * stir;
@@ -62,8 +69,8 @@ export const MarkerMesh: React.FC<{ tall?: number }> = ({ tall = ITEM_DIMENSIONS
   });
   return (
     <group>
-      <Bough length={tall} thick={0.95} />
-      <group position={[0, tall / 2 - 0.09, 0]}>
+      <Bough length={long} thick={0.95} />
+      <group position={[0, long / 2 - 0.09, 0]}>
         <Cord geometry={tie()} />
         {[0, 1, 2].map((i) => (
           <group key={i} position={[Math.cos(i * 2.1) * 0.026, -0.02 - i * 0.008, Math.sin(i * 2.1) * 0.026]}>
