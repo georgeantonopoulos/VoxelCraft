@@ -119,6 +119,9 @@ export const triplanarFragmentShader = `
   uniform highp sampler2DArray uPbrB;
   uniform float uPbrScale[16];
 
+  // Ground that lies open, with nothing growing on it: dirt, sand, snow, clay, red sand.
+  float isLoose(int c) { return c == 3 || c == 5 || c == 6 || c == 7 || c == 10 ? 1.0 : 0.0; }
+
   // Triplanar PBR sample of one layer. Normals use the whiteout blend
   // (per-axis tangent normals reoriented onto the geometry normal).
   // uv.x and the tangent x flip together on negative-facing axes, which keeps
@@ -138,8 +141,23 @@ export const triplanarFragmentShader = `
     }
     if (tw.y > 0.02) {
       vec2 uv = vec2(p.x * sgn.y, p.z) * sc;
-      vec4 a = texture(uPbrA, vec3(uv, fl));
-      vec4 b = texture(uPbrB, vec3(uv, fl));
+      vec4 a; vec4 b;
+      if (isLoose(layer) > 0.5) {
+        // Open ground shows a tile that comes back every few steps, its relief most of all. So the
+        // tile lies shifted in every patch of a noise, and the taller grains win where two patches meet.
+        vec2 dx = dFdx(uv), dy = dFdy(uv);
+        float patches = texture(uNoiseTexture, vec3(p.xz * 0.041, 0.37)).g * 17.0 + texture(uNoiseTexture, vec3(p.zx * 0.13, 0.71)).r * 5.0;
+        float one = floor(patches), f = patches - one;
+        vec2 ua = uv + fract(sin(vec2(12.99, 78.23) * (one + 1.0)) * 43.7), ub = uv + fract(sin(vec2(12.99, 78.23) * (one + 2.0)) * 43.7);
+        vec4 a2 = textureGrad(uPbrA, vec3(ub, fl), dx, dy);
+        a = textureGrad(uPbrA, vec3(ua, fl), dx, dy);
+        float k = smoothstep(0.3, 0.7, f + (a2.w - a.w) * 0.35);
+        a = mix(a, a2, k);
+        b = mix(textureGrad(uPbrB, vec3(ua, fl), dx, dy), textureGrad(uPbrB, vec3(ub, fl), dx, dy), k);
+      } else {
+        a = texture(uPbrA, vec3(uv, fl));
+        b = texture(uPbrB, vec3(uv, fl));
+      }
       vec2 t = (b.xy * 2.0 - 1.0) * vec2(sgn.y, 1.0);
       vec3 w = vec3(t + N.xz, sqrt(max(1.0 - dot(t, t), 0.0)) * N.y);
       albedoH += a * tw.y; nWorld += w.xzy * tw.y; rough += b.z * tw.y; ao += b.w * tw.y;
