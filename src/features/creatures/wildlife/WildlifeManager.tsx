@@ -19,6 +19,8 @@ import {
   Group, GroupKind, PlayerInfo, RootlingState, WildlifeWorld, makeAgent,
   updateBirds, updateBoars, updateButterflies, updateDeer, updateFish, updateHares, updateRootling,
 } from './wildlifeSim';
+import { spreadAlarm } from './needs';
+import { groundAtlas } from '@features/terrain/logic/groundAtlas';
 
 /**
  * WildlifeManager: keeps the land around the player alive.
@@ -94,6 +96,31 @@ const KINDS: Record<GroupKind, Kind> = {
   },
 };
 const KIND_LIST = Object.entries(KINDS) as [GroupKind, Kind][];
+
+/** The nearest tree big enough to stand under, and a place beside its trunk. */
+const findCover: NonNullable<WildlifeWorld['cover']> = (x, z, reach) => {
+  let best: { x: number; z: number } | null = null, near = reach;
+  const c = (v: number) => Math.floor(v / CHUNK_SIZE_XZ);
+  for (let cx = c(x - reach); cx <= c(x + reach); cx++) for (let cz = c(z - reach); cz <= c(z + reach); cz++) {
+    const trees = chunkDataManager.getChunk(`${cx},${cz}`)?.treePositions;
+    if (!trees) continue;
+    for (let o = 0; o < trees.length; o += 5) {
+      const tx = cx * CHUNK_SIZE_XZ + trees[o], tz = cz * CHUNK_SIZE_XZ + trees[o + 2], d = Math.hypot(tx - x, tz - z);
+      if (d >= near || trees[o + 4] < 0.8) continue;
+      near = d;
+      const k = d > 0.1 ? 2.2 / d : 0;
+      best = { x: tx + (x - tx) * k, z: tz + (z - tz) * k };
+    }
+  }
+  return best;
+};
+
+/** Deer and hares eat grass; boars dig for acorns and roots under the trees. */
+const foodAt: NonNullable<WildlifeWorld['food']> = (kind, x, z) => {
+  if (kind === 'boar') return findCover(x, z, 7) ? 1 : 0.35;
+  const o = groundAtlas.at(x, z);
+  return o < 0 ? 0.5 : 0.2 + 0.8 * groundAtlas.data[o + 1];
+};
 
 /** Up to n places on the boughs of the nearest tree that has any, not all in one spot. */
 const findPerches: NonNullable<WildlifeWorld['perches']> = (x, z, n, rand) => {
@@ -180,7 +207,7 @@ export const WildlifeManager: React.FC<{ enabled: boolean }> = ({ enabled }) => 
   const { world: physics, rapier } = useRapier();
   const world = useMemo(() => {
     const w = createWorld();
-    w.perches = findPerches;
+    w.perches = findPerches; w.cover = findCover; w.food = foodAt; w.conditions = { daylight: 1, rain: 0 };
     // The rootling walks right beside the player: stand it on the real terrain
     // collider (digs included). The 1 m analytic grid sat it up to half a metre
     // into slopes. A hit far above the creature is a roof overhead: ignore it.
@@ -221,7 +248,7 @@ export const WildlifeManager: React.FC<{ enabled: boolean }> = ({ enabled }) => 
   useEffect(() => {
     const api = {
       groups: groups.current,
-      summary: () => groups.current.map((g) => ({ kind: g.kind, state: g.state, n: g.members.length, x: Math.round(g.members[0].x), y: Math.round(g.members[0].y), z: Math.round(g.members[0].z) })),
+      summary: () => groups.current.map((g) => ({ kind: g.kind, state: g.state, aim: g.needs?.aim, thirst: g.needs && +g.needs.thirst.toFixed(2), n: g.members.length, x: Math.round(g.members[0].x), y: Math.round(g.members[0].y), z: Math.round(g.members[0].z) })),
       rootling: () => rootling.current,
       perches: (x: number, z: number, n = 6) => world.perches?.(x, z, n, Math.random) ?? [],
       /** Stand creatures still for pictures (`pose` over the agent's own fields); an empty list lets the world run on. */
@@ -257,6 +284,7 @@ export const WildlifeManager: React.FC<{ enabled: boolean }> = ({ enabled }) => 
     const player = { x: playerState.x, y: playerState.y, z: playerState.z, speed: playerSpeed };
     const daylight = THREE.MathUtils.smoothstep(sharedUniforms.uSunDir.value.y, -0.1, 0.15);
     const rain = sharedUniforms.uRain.value;
+    if (world.conditions) { world.conditions.daylight = daylight; world.conditions.rain = rain; }
     const vitality = useGroveStore.getState().vitality;
     const life = 0.35 + 0.65 * vitality;
 
@@ -318,6 +346,7 @@ export const WildlifeManager: React.FC<{ enabled: boolean }> = ({ enabled }) => 
     } else for (const g of groups.current) {
       KINDS[g.kind].live(g, dt, player, world, rand);
     }
+    spreadAlarm(groups.current, rand);
     if (updateRootling(rootling.current, dt, player, world)) {
       const grove = useGroveStore.getState();
       grove.record('creaturesGuided');

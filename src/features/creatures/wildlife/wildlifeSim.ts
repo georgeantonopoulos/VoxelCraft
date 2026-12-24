@@ -21,15 +21,23 @@
  * terrain or a flat test world.
  */
 
+import { NEEDS, newNeeds, nextPlace, wantsCover, type Needs } from './needs';
+
 export interface WildlifeWorld {
   /** Ground height (m) at a column. */
   groundAt(x: number, z: number): number;
   /** Water surface height, or null when the column is dry. */
   waterAt(x: number, z: number): number | null;
-  /** 0..1: how suitable the biome at (x, z) is for a species. */
   /** Up to `n` places on branches of a tree near (x, z), if there is one with room. */
   perches?(x: number, z: number, n: number, rand: Rand): { x: number; y: number; z: number }[];
+  /** 0..1: how suitable the biome at (x, z) is for a species. */
   habitat(kind: GroupKind, x: number, z: number): number;
+  /** 0..1: how much there is to eat for it at (x, z). */
+  food?(kind: GroupKind, x: number, z: number): number;
+  /** A place under a tree near (x, z). */
+  cover?(x: number, z: number, reach: number): { x: number; z: number } | null;
+  /** Daylight 0..1 and rain 0..1, now. */
+  conditions?: { daylight: number; rain: number };
   /** Exact walkable surface under (x, yHint, z), e.g. a physics ray (dug terrain included). Optional. */
   surfaceAt?(x: number, z: number, yHint: number): number | null;
 }
@@ -57,7 +65,7 @@ export interface Agent {
 }
 
 export type FlockState = 'fly' | 'landing' | 'ground' | 'takeoff';
-export type HerdState = 'graze' | 'walk' | 'alert' | 'flee' | 'charge';
+export type HerdState = 'graze' | 'walk' | 'alert' | 'flee' | 'charge' | 'drink' | 'rest';
 
 export type GroupKind = 'bird' | 'deer' | 'fish' | 'hare' | 'boar' | 'butterfly';
 
@@ -68,6 +76,12 @@ export interface Group {
   /** Wander target / flock centre goal. */
   tx: number; ty: number; tz: number;
   members: Agent[];
+  /** Herds: what they lack and what they are after. */
+  needs?: Needs;
+  /** Has just taken fright (read and cleared by `spreadAlarm`). */
+  alarm?: boolean;
+  /** Birds: someone else's fright reached them. */
+  startled?: boolean;
 }
 
 export interface RootlingState {
@@ -120,7 +134,7 @@ function ground(a: Agent, world: WildlifeWorld): number {
 
 /** Give every bird of the flock its own place to land: branches of a tree near the goal, else open ground. */
 function chooseSpots(g: Group, world: WildlifeWorld, rand: Rand): boolean {
-  const branches = rand() < 0.75 ? world.perches?.(g.tx, g.tz, g.members.length, rand) ?? [] : [];
+  const branches = rand() < (wantsCover(world) ? 1 : 0.75) ? world.perches?.(g.tx, g.tz, g.members.length, rand) ?? [] : [];
   g.members.forEach((a, i) => {
     a.sat = false;
     const b = branches[i];
@@ -179,7 +193,7 @@ export function updateBirds(g: Group, dt: number, player: PlayerInfo, world: Wil
       }
       g.ty = world.groundAt(g.tx, g.tz) + T.altitude[0] + rand() * (T.altitude[1] - T.altitude[0]);
       g.timer = 6 + rand() * 8;
-      if (rand() < 0.5 && Math.hypot(player.x - g.tx, player.z - g.tz) > T.scatterHigh + 3 && world.waterAt(g.tx, g.tz) === null && chooseSpots(g, world, rand)
+      if (rand() < (wantsCover(world) ? 0.95 : 0.5) && Math.hypot(player.x - g.tx, player.z - g.tz) > T.scatterHigh + 3 && world.waterAt(g.tx, g.tz) === null && chooseSpots(g, world, rand)
         && m.every((b) => Math.hypot(player.x - b.spot!.x, player.z - b.spot!.z) > (b.spot!.high ? T.scatterHigh : T.scatter) + 1)) {
         g.state = 'landing'; g.timer = 25; g.ty = world.groundAt(g.tx, g.tz);
       }
@@ -191,7 +205,11 @@ export function updateBirds(g: Group, dt: number, player: PlayerInfo, world: Wil
     g.state = 'fly'; g.timer = 0;
   }
   const scared = (a: Agent) => (a.sat ?? g.state === 'ground') && Math.hypot(player.x - a.x, player.z - a.z, a.spot?.high ? player.y - a.y : 0) < (a.spot?.high ? T.scatterHigh : T.scatter);
-  if ((g.state === 'ground' || g.state === 'landing') && ((g.state === 'ground' && g.timer <= 0) || m.some(scared))) {
+  // In the rain and at night they stay on their branches.
+  if (g.state === 'ground' && g.timer <= 0 && wantsCover(world) && m.some((a) => a.spot?.high)) g.timer = 8 + rand() * 8;
+  const fright = m.some(scared);
+  if ((g.state === 'ground' || g.state === 'landing') && ((g.state === 'ground' && (g.timer <= 0 || g.startled)) || fright)) {
+    g.alarm = fright;
     g.state = 'takeoff'; g.timer = 1.2 + rand() * 0.6;
     g.ty = cy + 14;
     const away = Math.max(1, pd);
@@ -200,6 +218,7 @@ export function updateBirds(g: Group, dt: number, player: PlayerInfo, world: Wil
     for (const a of m) { a.spot = undefined; a.t = a.sat === false ? 0 : rand() * 0.35; a.sat = false; }
   }
 
+  g.startled = false;
   if (g.state === 'fly') for (const a of m) a.spot = undefined;
 
   for (const a of m) {
@@ -268,9 +287,12 @@ export function updateDeer(g: Group, dt: number, player: PlayerInfo, world: Wild
   cx /= m.length; cz /= m.length;
   const pd = Math.hypot(player.x - cx, player.z - cz);
 
+  const needs = g.needs ??= newNeeds(rand);
+  needs.thirst = g.state === 'drink' ? Math.max(0, needs.thirst - dt / 12) : Math.min(1, needs.thirst + dt / NEEDS.thirstEvery);
+
   // Herd decisions.
   if (g.state !== 'flee' && pd < T.fleeDist) {
-    g.state = 'flee'; g.timer = 6 + rand() * 3;
+    g.state = 'flee'; g.alarm = true; g.timer = 6 + rand() * 3;
     const ax = cx - player.x, az = cz - player.z, al = Math.hypot(ax, az) + 1e-3;
     g.tx = cx + (ax / al) * 60; g.tz = cz + (az / al) * 60;
   } else if (g.state === 'flee') {
@@ -286,18 +308,23 @@ export function updateDeer(g: Group, dt: number, player: PlayerInfo, world: Wild
       g.tx = cx + (ax / al) * 25; g.tz = cz + (az / al) * 25;
     }
   } else if (g.state === 'graze' && g.timer <= 0) {
-    g.state = 'walk'; g.timer = 8 + rand() * 8;
-    const a = rand() * Math.PI * 2, r = 10 + rand() * 18;
-    g.tx = cx + Math.cos(a) * r; g.tz = cz + Math.sin(a) * r;
-    if (world.waterAt(g.tx, g.tz) !== null) { g.tx = cx; g.tz = cz; }
+    const to = nextPlace(g.kind, needs, cx, cz, T.alertDist + 4, player, world, rand);
+    needs.aim = to.aim; needs.water = to.water;
+    g.state = 'walk'; g.tx = to.x; g.tz = to.z;
+    g.timer = 6 + Math.hypot(to.x - cx, to.z - cz) / T.walk * 1.4;
   } else if (g.state === 'walk' && (g.timer <= 0 || Math.hypot(g.tx - cx, g.tz - cz) < 3)) {
-    g.state = 'graze'; g.timer = 10 + rand() * 18;
+    const there = g.timer > 0;
+    g.state = there && needs.aim === 'drink' ? 'drink' : there && needs.aim === 'shelter' ? 'rest' : 'graze';
+    g.timer = g.state === 'drink' ? 14 + rand() * 10 : 10 + rand() * 18;
+  } else if ((g.state === 'drink' || g.state === 'rest') && g.timer <= 0) {
+    if (g.state === 'rest' && wantsCover(world)) g.timer = 8 + rand() * 12;
+    else { g.state = 'graze'; g.timer = 1 + rand() * 4; }
   }
 
   for (let i = 0; i < m.length; i++) {
     const a = m[i];
     a.t -= dt;
-    let desired = 0;
+    let desired = 0, atWater = false;
     let dirX = 0, dirZ = 0;
     if (g.state === 'flee' || g.state === 'walk') {
       // Individual offset around the herd goal keeps them spread out.
@@ -309,6 +336,17 @@ export function updateDeer(g: Group, dt: number, player: PlayerInfo, world: Wild
       // Step a pace every few seconds while grazing.
       if (a.t <= 0) { a.t = 3 + rand() * 5; a.yaw += (rand() - 0.5) * 1.2; }
       if (a.t < 0.7) { desired = 0.5; dirX = Math.sin(a.yaw); dirZ = Math.cos(a.yaw); } // one pace, then graze
+    } else if (g.state === 'drink' && needs.water) {
+      // Down to the water's edge, each a little apart, and no further.
+      // First its own place along the bank, then down to the water, facing it.
+      const wx = needs.water.x - g.tx, wz = needs.water.z - g.tz, wl = Math.hypot(wx, wz) + 1e-3, fx = wx / wl, fz = wz / wl;
+      const aside = (i - (m.length - 1) / 2) * 2.3 - ((a.z - g.tz) * fx - (a.x - g.tx) * fz), side = Math.sign(aside);
+      const wetAhead = world.waterAt(a.x + fx * 1.1, a.z + fz * 1.1) !== null;
+      const canSide = Math.abs(aside) > 0.35 && world.waterAt(a.x - fz * side * 1.1, a.z + fx * side * 1.1) === null;
+      if (canSide) { dirX = -fz * side + (wetAhead ? 0 : fx * 0.7); dirZ = fx * side + (wetAhead ? 0 : fz * 0.7); }
+      else { dirX = fx; dirZ = fz; }
+      atWater = !canSide && wetAhead;
+      if (atWater) a.yaw = approachAngle(a.yaw, Math.atan2(fx, fz), Math.min(1, dt * 2)); else desired = T.walk * 0.7;
     } else if (g.state === 'alert') {
       // Frozen, head up: the body stays where its feet are and only the head follows (`body/species.ts`).
     }
@@ -337,7 +375,7 @@ export function updateDeer(g: Group, dt: number, player: PlayerInfo, world: Wild
     // Gait: phase advances with distance; amplitude from speed.
     a.phase += ns * dt * (ns > 4 ? 2.4 : 5.5);
     a.amp += (Math.min(1, ns / 2.5) - a.amp) * Math.min(1, dt * 5);
-    const wantHead = g.state === 'graze' && ns < 0.2 ? 1 : 0;
+    const wantHead = (g.state === 'graze' || atWater) && ns < 0.2 ? 1 : 0;
     a.head += (wantHead - a.head) * Math.min(1, dt * (wantHead ? 1.2 : 5));
     a.pitch = 0;
   }
@@ -428,7 +466,7 @@ export function updateHares(g: Group, dt: number, player: PlayerInfo, world: Wil
   const pd = Math.min(...g.members.map((a) => Math.hypot(player.x - a.x, player.z - a.z)));
   // A walker gets close; someone running is noticed from further off.
   const hurry = Math.min(1, (player.speed ?? 0) / 7);
-  if (g.state !== 'flee' && pd < T.fleeDist * (0.7 + 0.9 * hurry)) { g.state = 'flee'; g.timer = 3 + rand() * 2; for (const a of g.members) a.t = 0; }
+  if (g.state !== 'flee' && pd < T.fleeDist * (0.7 + 0.9 * hurry)) { g.state = 'flee'; g.alarm = true; g.timer = 3 + rand() * 2; for (const a of g.members) a.t = 0; }
   else if (g.state === 'flee' && g.timer <= 0 && pd > T.calmDist) { g.state = 'alert'; g.timer = 3 + rand() * 3; }
   else if (g.state === 'graze' && pd < T.alertDist * (0.8 + 0.6 * hurry)) { g.state = 'alert'; g.timer = 2.5 + rand() * 3; }
   else if (g.state === 'alert' && g.timer <= 0 && pd > T.alertDist * 0.8) { g.state = 'graze'; g.timer = 0; }

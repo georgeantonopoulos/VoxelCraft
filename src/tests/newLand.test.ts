@@ -85,6 +85,20 @@ describe('things left behind before the land changed', () => {
     expect(out.objects.entities[0].p[1] - out.logs[0].position[1]).toBeCloseTo(23 - 20.7, 6);
   });
 
+  it('leave a dry hut by the water, and its jetty, where they are', () => {
+    const jetty = [log('j1', -1, 0), log('j2', -4, 0), log('j3', -7, 0)];
+    const dry = [log('a', 2, 0), log('b', 6, 0), log('c', 2, 4), log('d', 6, 4)];
+    const out = resettle({ logs: [...dry, ...jetty], objects: { items: [], entities: [] }, place: null }, heightAt);
+    expect(out.moved).toBe(0);
+    out.logs.forEach((l, i) => expect(l.position[0]).toBe([...dry, ...jetty][i].position[0]));
+  });
+
+  it('keep their height at the far end of a long wall log', () => {
+    const lying: LogData = { ...log('w', 40, 0, 22), length: 3, rotation: [0, 0, Math.SQRT1_2, Math.SQRT1_2] };
+    const out = resettle({ logs: [log('p', 40, 0), lying], objects: { items: [], entities: [{ id: 't', type: ItemType.TORCH, p: [41.9, 23, 0] }] }, place: null }, heightAt);
+    expect(out.objects.entities[0].p[1] - out.logs[1].position[1]).toBeCloseTo(1, 6);
+  });
+
   it('stay where they are when only the height changed', () => {
     const out = resettle({ logs: [], objects: { items: [thing('s', [50, 3, 5])], entities: [] }, place: null }, heightAt);
     expect(out.objects.items[0].position).toEqual([50, 12.4, 5]);

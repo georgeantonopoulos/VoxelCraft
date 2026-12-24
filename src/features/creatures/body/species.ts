@@ -85,7 +85,7 @@ const deer: Species['move'] = (pose, m) => {
   else if (speed > 2.3) pose.play('trot', dt, { metres, fade: 0.25 });
   else if (speed > 0.12) pose.play('walk', dt, { metres, fade: 0.35 });
   else if (state === 'alert') pose.play('stand', dt, { fade: 0.35 });
-  else if (state === 'graze' && Math.sin(time * 0.11 + agent.seed * 40) > -0.55) pose.play('graze', dt, { fade: 0.7, rate: 0.75, start: 0.02 });
+  else if ((state === 'graze' || (state === 'drink' && agent.head > 0.3)) && Math.sin(time * 0.11 + agent.seed * 40) > -0.55) pose.play('graze', dt, { fade: 0.7, rate: 0.75, start: 0.02 });
   else pose.play(Math.sin(time * 0.07 + agent.seed * 90) > 0 ? 'look' : 'idle', dt, { fade: 0.8, start: agent.seed });
   attend(pose, m, DEER_JOINTS, state === 'alert' ? 40 : 14);
 };

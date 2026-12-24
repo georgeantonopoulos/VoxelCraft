@@ -151,6 +151,12 @@ const setNoise = (type: WorldType, seed: number): void => {
   initializeNoise(seed);
   BiomeManager.setWorldType(type);
 };
+/** Before anything of a world is read: things saved on older land move to the present one. */
+const settleOnPresentLand = (type: WorldType, seed: number): number => {
+  setNoise(type, seed);
+  return resettleWorld(type, seed, (x, z) => TerrainService.getHeightAt(x, z), type === WorldType.SKY_ISLANDS);
+};
+
 
 const App: React.FC = () => {
   const [gameStarted, setGameStarted] = useState(false);
@@ -187,6 +193,8 @@ const App: React.FC = () => {
 
   // How far the player's builds had to move when the land changed under them.
   const movedBy = useRef(0);
+  // The autostart link skips the menu where this normally happens; the layers below read their saves as they mount.
+  useMemo(() => { if (!TEST && worldType) settleOnPresentLand(worldType, worldSeed); }, []);
   useEffect(() => {
     if (!gameStarted || movedBy.current < 5) return;
     movedBy.current = 0;
@@ -611,9 +619,7 @@ const App: React.FC = () => {
       {TEST ? null : !worldType ? (
         <WorldSelectionScreen onSelect={(type, seed) => {
           recordWorldEntered(type, seed);
-          // Before anything of the world is read: things saved on older land move to the present one.
-          setNoise(type, seed);
-          movedBy.current = resettleWorld(type, seed, (x, z) => TerrainService.getHeightAt(x, z), type === WorldType.SKY_ISLANDS);
+          movedBy.current = settleOnPresentLand(type, seed);
           setWorldSeed(seed);
           setWorldType(type);
         }} />

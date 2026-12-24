@@ -1,4 +1,5 @@
-import { GEN_VERSION } from '@/constants';
+import * as THREE from 'three';
+import { GEN_VERSION, WATER_LEVEL } from '@/constants';
 import { ItemType } from '@/types';
 import type { LogData } from './LogStore';
 import { settleLogs } from '@features/building/logic/settleLogs';
@@ -26,10 +27,18 @@ export interface Resettled extends Belongings {
 const TOGETHER = 9;
 /** The player counts as being at home this near to any of it. */
 const AT_HOME = 25;
-/** A thing this near to a built piece stands in or on the build, and keeps its height in it. */
+/** A thing this near to a built piece (any part of it) stands in or on the build, and keeps its height in it. */
 const IN_BUILD = 1.5;
 /** A planted stick's middle stands this high (PhysicsItem buries its foot). */
 const PLANTED_STICK = 0.275;
+
+/** Metres across the ground from a point to the nearest part of a piece. */
+const besidePiece = (l: LogData, x: number, z: number): number => {
+  const half = new THREE.Vector3(0, l.length / 2, 0).applyQuaternion(new THREE.Quaternion(...l.rotation));
+  const long = half.x * half.x + half.z * half.z, dx = x - l.position[0], dz = z - l.position[2];
+  const t = long > 1e-6 ? Math.max(-1, Math.min(1, (dx * half.x + dz * half.z) / long)) : 0;
+  return Math.hypot(dx - half.x * t, dz - half.z * t);
+};
 
 interface Thing { p: Vec3; built: boolean }
 
@@ -55,7 +64,7 @@ const homesteads = (things: Thing[]): number[] => {
   return of;
 };
 
-export const resettle = ({ logs, objects, place }: Belongings, heightAt: HeightAt, floating = false): Resettled => {
+export const resettle = ({ logs, objects, place }: Belongings, heightAt: HeightAt): Resettled => {
   const items = objects.items ?? [], entities = objects.entities ?? [];
   const things: Thing[] = [
     ...logs.map((l) => ({ p: l.position, built: l.state === 'placed' })),
@@ -71,8 +80,9 @@ export const resettle = ({ logs, objects, place }: Belongings, heightAt: HeightA
     const xs = core.map((t) => t.p[0]), zs = core.map((t) => t.p[2]);
     const lo = [Math.min(...xs), Math.min(...zs)], hi = [Math.max(...xs), Math.max(...zs)];
     const x = (lo[0] + hi[0]) / 2, z = (lo[1] + hi[1]) / 2;
-    // Between floating islands there is no dry land to look for.
-    const to = floating ? { x, z } : dryGround(x, z, heightAt, Math.min(8, Math.max(hi[0] - lo[0], hi[1] - lo[1]) / 2));
+    // Only water sends them away: a jetty, or a corner near the bank, is where it was meant to be.
+    const drowned = core.filter((t) => heightAt(t.p[0], t.p[2]) < WATER_LEVEL).length > core.length / 2;
+    const to = !drowned ? { x, z } : dryGround(x, z, heightAt, Math.min(8, Math.max(hi[0] - lo[0], hi[1] - lo[1]) / 2));
     shifts.push({ x: to.x - x, z: to.z - z });
     if (built.length) moved = Math.max(moved, Math.hypot(to.x - x, to.z - z));
   }
@@ -88,7 +98,7 @@ export const resettle = ({ logs, objects, place }: Belongings, heightAt: HeightA
     let near = -1, best = IN_BUILD;
     logs.forEach((l, i) => {
       if (l.state !== 'placed') return;
-      const d = Math.hypot(l.position[0] - p[0], l.position[2] - p[2]);
+      const d = besidePiece(l, p[0], p[2]);
       if (d < best) { best = d; near = i; }
     });
     return [x, near < 0 ? ground : Math.max(ground, p[1] + settled[near].position[1] - logs[near].position[1]), z];
@@ -115,13 +125,17 @@ export const resettle = ({ logs, objects, place }: Belongings, heightAt: HeightA
 
 export const logsKey = (seed: number) => `vc-logs-v1-${seed}`;
 
+const read = <T>(key: string): T | null => {
+  try { return JSON.parse(window.localStorage.getItem(key) ?? 'null') as T | null; } catch { return null; /* unreadable: the others still count */ }
+};
+
 /**
  * Settles a saved world on the present land, if it was saved on another. Call
  * with the world's noise already set. Returns how far builds had to move (0 = none).
+ * Floating islands never sink or drown: there everything stays where it was.
  */
 export const resettleWorld = (type: string, seed: number, heightAt: HeightAt, floating: boolean): number => {
   try {
-    const read = <T>(key: string): T | null => JSON.parse(window.localStorage.getItem(key) ?? 'null') as T | null;
     // Older saves of logs are a bare array, and of objects have no version.
     const savedLogs = read<LogData[] | { gen: number; logs: LogData[] }>(logsKey(seed));
     const objects = read<SavedWorldObjects>(worldObjectsKey(type, seed));
@@ -129,11 +143,14 @@ export const resettleWorld = (type: string, seed: number, heightAt: HeightAt, fl
     const logs = Array.isArray(savedLogs) ? savedLogs : savedLogs?.logs ?? [];
     const oldLogs = logs.length > 0 && (Array.isArray(savedLogs) || savedLogs?.gen !== GEN_VERSION);
     const oldObjects = !!objects && objects.gen !== GEN_VERSION;
-    if (!oldLogs && !oldObjects) return 0;
-    const out = resettle({ logs: oldLogs ? logs : [], objects: oldObjects ? objects : { items: [], entities: [] }, place: place && place.gen !== GEN_VERSION ? place : null }, heightAt, floating);
+    if (floating || (!oldLogs && !oldObjects)) return 0;
+    const out = resettle({ logs: oldLogs ? logs : [], objects: oldObjects ? objects : { items: [], entities: [] }, place: place && place.gen !== GEN_VERSION ? place : null }, heightAt);
     if (oldLogs) window.localStorage.setItem(logsKey(seed), JSON.stringify({ gen: GEN_VERSION, logs: out.logs }));
     if (oldObjects) window.localStorage.setItem(worldObjectsKey(type, seed), JSON.stringify(out.objects));
     if (out.place) window.localStorage.setItem(placeKey(type, seed), JSON.stringify(out.place));
     return out.moved;
-  } catch { return 0; /* storage blocked or corrupt: what can be read is loaded as it is */ }
+  } catch (e) {
+    console.warn('[resettle] left as it was', e);
+    return 0;
+  }
 };

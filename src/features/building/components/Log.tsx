@@ -136,11 +136,14 @@ export const LogsLayer: React.FC = () => {
     if (seed == null) return;
     // A different world: its own logs only.
     useLogStore.setState({ logs: {}, carried: [], carriedId: null });
+    let gen = GEN_VERSION;
     try {
       const raw = window.localStorage.getItem(logsKey(seed));
       const parsed = raw ? (JSON.parse(raw) as LogData[] | { gen: number; logs: LogData[] }) : [];
       // Already set on the present land by `resettleWorld` when it was saved on another.
       const saved: LogData[] = (Array.isArray(parsed) ? parsed : parsed.logs).map((l) => ({ ...l, state: l.state === 'placed' ? 'placed' as const : 'loose' as const }));
+      // Not settled after all: say so in the next save too, so that it is tried again.
+      if (saved.length) gen = Array.isArray(parsed) ? 0 : parsed.gen;
       if (saved.length) useLogStore.getState().addLogs(saved);
     } catch { /* storage unavailable or corrupt: start empty */ }
     let last = '';
@@ -161,7 +164,7 @@ export const LogsLayer: React.FC = () => {
         }
         return l;
       });
-      const json = JSON.stringify({ gen: GEN_VERSION, logs: list });
+      const json = JSON.stringify({ gen, logs: list });
       if (json === last) return;
       last = json;
       try { window.localStorage.setItem(logsKey(seed), json); } catch { /* ignore */ }
