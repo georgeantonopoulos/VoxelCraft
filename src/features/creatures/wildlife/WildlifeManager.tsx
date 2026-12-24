@@ -3,6 +3,7 @@ import { FLOWERS } from '@features/flora/flowers/flowerKinds';
 import { headOf, meadowFlowers } from '@features/flora/flowers/meadowFlowers';
 import React, { useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
+import { wildlifeInSight, type Seen } from '@features/grove/FieldNotes';
 import { useRapier } from '@react-three/rapier';
 import * as THREE from 'three';
 import { TerrainService } from '@features/terrain/logic/terrainService';
@@ -262,6 +263,16 @@ export const WildlifeManager: React.FC<{ enabled: boolean }> = ({ enabled }) => 
   const glowLight = useRef<VirtualPointLight>(null);
 
   const bodies = useCreatureBodies();
+
+  // What the field notes can see: every animal out now.
+  useEffect(() => {
+    wildlifeInSight.all = () => {
+      const r = rootling.current, out: Seen[] = r.active ? [{ page: 'rootling', state: r.mode, agent: r.agent }] : [];
+      for (const g of groups.current) for (const agent of g.members) out.push({ page: g.kind, state: g.state, agent });
+      return out;
+    };
+    return () => { wildlifeInSight.all = () => []; };
+  }, []);
 
   useEffect(() => () => {
     world.clear();

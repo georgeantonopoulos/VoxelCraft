@@ -6,6 +6,7 @@ import { audioManager } from '@core/audio/AudioManager';
 import { Paper } from '@ui/grove/Carved';
 import { Credits } from '@ui/grove/Credits';
 import { worldNameFor } from '@state/savedWorlds';
+import { useSketchbookStore, type Paper as PaperKind } from '@state/SketchbookStore';
 
 interface SettingsMenuProps {
   onRestartWorld?: () => void;
@@ -61,6 +62,9 @@ const Tick: React.FC<{ label: string; value: boolean; onChange: (v: boolean) => 
     <span>{label}</span>
   </label>
 );
+
+/** Without a pause plank (touch) the papers are opened from here. */
+const PAPERS: [PaperKind, string][] = [['notes', 'Field notes'], ['sketches', 'Sketchbook'], ['verses', 'Old verses']];
 
 const percent = (v: number) => (v === 0 ? 'off' : `${Math.round(v * 100)}%`);
 
@@ -146,6 +150,16 @@ export const SettingsMenu: React.FC<SettingsMenuProps> = ({ onRestartWorld }) =>
           <p className="paper-note">
             {worldNameFor(WorldSeed.get())}, {worldType ? WORLD_NAMES[worldType as WorldType] ?? worldType : 'The Grove'}, seed <span className="grove-num">{WorldSeed.get()}</span>. Saved as you play.
           </p>
+        )}
+
+        {onRestartWorld && !beside && (
+          <Section title="Your papers">
+            <div className="paper-foot" style={{ margin: 0 }}>
+              {PAPERS.map(([paper, word]) => (
+                <button key={paper} type="button" className="paper-button" onClick={() => { toggle(); useSketchbookStore.getState().setOpen(true, paper); }}>{word}</button>
+              ))}
+            </div>
+          </Section>
         )}
 
         <Section title="Sound">

@@ -35,7 +35,9 @@ export class SavedList<T> {
     let soon: ReturnType<typeof setTimeout> | null = null;
     this.save = () => { soon ??= setTimeout(() => { soon = null; write(); }, 2000); };
     const now = () => { if (soon) { clearTimeout(soon); soon = null; write(); } };
+    // Phones often skip beforeunload; pagehide comes on both.
     window.addEventListener('beforeunload', now);
-    return () => { now(); this.save = null; window.removeEventListener('beforeunload', now); this.load(null); };
+    window.addEventListener('pagehide', now);
+    return () => { now(); this.save = null; window.removeEventListener('beforeunload', now); window.removeEventListener('pagehide', now); this.load(null); };
   }
 }

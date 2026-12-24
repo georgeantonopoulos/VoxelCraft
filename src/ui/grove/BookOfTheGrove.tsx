@@ -48,7 +48,7 @@ export const BookOfTheGrove: React.FC = () => {
   const verse = page < known ? VERSES[page] : null;
   const left = HOLLOWS_FOR_HEART - known;
   return (
-    <WornPage onClose={close}>
+    <WornPage label="The Book of the Grove" onClose={close}>
       <div className="flex items-baseline justify-between">
         <div className="font-display text-[13px] italic tracking-wide opacity-70">The Book of the Grove</div>
         <button className="font-display text-[13px] italic opacity-70 hover:opacity-100" onClick={close}>close (B)</button>

@@ -31,11 +31,11 @@ const HudNote: React.FC = () => {
     }, []);
     useEffect(() => {
         if (!note) return;
-        const id = window.setTimeout(() => setNote(null), 2600);
+        const id = window.setTimeout(() => setNote(null), noteSeconds(note.text) * 1000);
         return () => window.clearTimeout(id);
     }, [note]);
     return (
-        <div className="grove-text-shadow mb-1 h-5 font-display text-[16px] italic text-[#e3b489] transition-opacity duration-500" style={{ opacity: note ? 1 : 0 }}>
+        <div className="grove-text-shadow mb-1 min-h-5 max-w-[92vw] text-center font-display text-[16px] leading-tight italic text-[#e3b489] transition-opacity duration-500" style={{ opacity: note ? 1 : 0 }}>
             {note?.text ?? ''}
         </div>
     );
@@ -49,6 +49,7 @@ import { getItemMetadata } from '@/features/interaction/logic/ItemRegistry';
 import { ItemType } from '@/types';
 import { useHudPresence } from '@/state/HudPresenceStore';
 import { ItemPicture } from '@/ui/grove/ItemPicture';
+import { noteSeconds } from '@/ui/hudNote';
 
 export const InventoryBar: React.FC = React.memo(() => {
     const inventorySlots = useInventoryStore(state => state.inventorySlots);

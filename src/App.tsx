@@ -29,6 +29,7 @@ import { CarpentryInterface } from '@features/building/components/CarpentryInter
 import { useCarpentryStore } from '@state/CarpentryStore';
 import { useSketchbookStore } from '@state/SketchbookStore';
 import { BookOfTheGrove } from '@ui/grove/BookOfTheGrove';
+import { FieldJournal } from '@ui/grove/FieldJournal';
 import { Sketchbook } from '@/ui/grove/Sketchbook';
 import { CommandLine } from '@/ui/CommandLine';
 import { useCraftingStore } from '@state/CraftingStore';
@@ -45,6 +46,7 @@ import { WildlifeManager } from '@features/creatures/wildlife/WildlifeManager';
 import { PointLightPool } from '@core/graphics/PointLightPool';
 import { DebugHandles } from '@core/utils/DebugHandles';
 import { GroveDirector } from '@features/grove/GroveDirector';
+import { FieldNotes } from '@features/grove/FieldNotes';
 import { useGroveStore } from '@state/GroveStore';
 import { useEnvironmentStore } from '@state/EnvironmentStore';
 
@@ -676,6 +678,7 @@ const App: React.FC = () => {
               {!gameStarted && <CinematicCamera spawnPos={spawnPos} />}
               <AmbientLife enabled={gameStarted} />
               {gameStarted && terrainLoaded && <WildlifeManager enabled />}
+              {gameStarted && terrainLoaded && worldType && <FieldNotes seed={worldSeed} worldType={worldType} />}
               {gameStarted && (
                 <Suspense fallback={null}>
                   <BeeManager enabled />
@@ -764,6 +767,7 @@ const App: React.FC = () => {
       {gameStarted && <Sketchbook />}
       {gameStarted && <CommandLine />}
       {gameStarted && <BookOfTheGrove />}
+      {gameStarted && <FieldJournal />}
 
       {gameStarted && <TouchControls />}
       <SettingsMenu onRestartWorld={worldType ? handleRestartWorld : undefined} />

@@ -37,7 +37,7 @@ export const PauseVeil: React.FC<{ onLeave?: () => void }> = ({ onLeave }) => {
 
   const resume = () => { if (settingsOpen) toggleSettings(); };
   const open = (what: () => void) => (e: React.MouseEvent) => { e.stopPropagation(); knock(); what(); };
-  const book = (page?: 'verses') => open(() => { if (settingsOpen) toggleSettings(); useSketchbookStore.getState().setOpen(true, page); });
+  const book = (page?: 'verses' | 'notes') => open(() => { if (settingsOpen) toggleSettings(); useSketchbookStore.getState().setOpen(true, page); });
 
   return (
     <div className="pause-veil" onClick={resume}>
@@ -46,6 +46,7 @@ export const PauseVeil: React.FC<{ onLeave?: () => void }> = ({ onLeave }) => {
         <nav ref={list} aria-label="Paused" onKeyDown={menuKeys}>
           <button type="button" onClick={knock}>Resume</button>
           <button type="button" onClick={book()}>Sketchbook</button>
+          <button type="button" onClick={book('notes')}>Field notes</button>
           <button type="button" onClick={book('verses')}>Old verses</button>
           <button type="button" aria-expanded={settingsOpen} onClick={open(toggleSettings)}>Settings</button>
           {onLeave && <button type="button" onClick={open(() => { resume(); onLeave(); })}>Leave</button>}

@@ -236,7 +236,7 @@ export const Sketchbook: React.FC = () => {
   if (!open) return null;
   const p = PAGES[page];
   return (
-    <WornPage onClose={() => setOpen(false)}>
+    <WornPage label="Sketches for building" onClose={() => setOpen(false)}>
         <div className="flex items-baseline justify-between">
           <div className="font-display text-[13px] italic tracking-wide opacity-70">Sketches for building, {page + 1} of {PAGES.length}</div>
           <button className="font-display text-[13px] italic opacity-70 hover:opacity-100" onClick={() => setOpen(false)}>close <K>J</K></button>
