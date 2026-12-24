@@ -60,8 +60,17 @@ interface Loose {
   still: number;
   rested: boolean;
   hold: Hold | null;
+  /** How long it has been inside the ground (s). */
+  buried: number;
   pose: { t: { x: number; y: number; z: number }; q: { x: number; y: number; z: number; w: number } } | null;
 }
+
+/** Under the surface by more than a thing lying on it can be: how far up the open is, or 0. */
+const sunk = (t: { x: number; y: number; z: number }, density: Density): number => {
+  for (const h of [0, 0.15, 0.3]) if (density(t.x, t.y + h, t.z) <= ISO_LEVEL) return 0;
+  for (let up = 0.4; up <= 6; up += 0.1) if (density(t.x, t.y + up, t.z) <= ISO_LEVEL) return up;
+  return 0;
+};
 
 const lay = (body: RigidBody) => { body.setLinvel(ZERO, false); body.setAngvel(ZERO, false); body.sleep(); };
 
@@ -70,7 +79,7 @@ const measure = (body: RigidBody): Loose | null => {
   if (!pieces.length) return null;
   const length = (h: number[]) => Math.hypot(...h);
   return {
-    body, pieces, under: 0, stir: 0, still: 0, rested: false, hold: null, pose: null,
+    body, pieces, under: 0, stir: 0, still: 0, rested: false, hold: null, buried: 0, pose: null,
     touches: pieces.map((p) => ({ x: p.x, y: p.y, z: p.z, share: p.share, size: Math.min(...p.half.map(length)) })),
     reach: Math.max(...pieces.map((p) => Math.hypot(p.x, p.y, p.z) + length(p.half[0]) + length(p.half[1]) + length(p.half[2]))),
   };
@@ -115,6 +124,15 @@ export class LooseBodies {
     }
     if (t.y < BELOW_ALL) { a.hold = a.pose = null; a.rested = false; a.still = 0; around.lost?.(body); return; }
     if (a.hold) { a.hold = a.pose = null; a.still = 0; body.wakeUp(); }
+
+    // The land closed over it, or it slipped in while the land was being changed: back on top of where it is.
+    a.buried = around.known(t.x, t.z) && sunk(t, around.density) ? a.buried + dt : 0;
+    if (a.buried > 0.1) {
+      body.setTranslation({ x: t.x, y: t.y + sunk(t, around.density) + 0.15, z: t.z }, true);
+      body.setLinvel(ZERO, true); body.setAngvel(ZERO, true);
+      a.buried = a.still = 0;
+      return;
+    }
 
     const asleep = body.isSleeping();
     if (!asleep && !solid) farGroundStep(body, a.touches, dt, around.density);

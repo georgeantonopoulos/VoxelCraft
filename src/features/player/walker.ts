@@ -40,6 +40,8 @@ export class Walker {
   stepped = 0;
   private sinceGround = 1;
   private sinceJump = 1;
+  /** How long the body has been falling without getting anywhere (s): wedged in a crack too steep to stand on. */
+  private wedged = 0;
 
   constructor(private readonly jumpSpeed: number) {}
 
@@ -91,7 +93,8 @@ export class Walker {
     const wantX = v.x * dt, wantZ = v.z * dt;
     const got = move(wantX, fall, wantZ, was && !rising && !free);
     this.at.x += got.x; this.at.y += got.y; this.at.z += got.z;
-    this.grounded = got.grounded && !rising && !free;
+    this.wedged = !free && !rising && fall < -1e-4 && got.y > fall * 0.1 ? this.wedged + dt : 0;
+    this.grounded = (got.grounded || this.wedged > 0.12) && !rising && !free;
     if (this.grounded) {
       if (!was) this.landed = Math.max(this.landed, -v.y);
       else this.stepped += got.y;

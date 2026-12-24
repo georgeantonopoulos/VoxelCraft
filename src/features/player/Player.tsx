@@ -7,6 +7,7 @@ import { MaterialType } from '@/types';
 import { useLogStore, CARRY_CAPACITY } from '@/state/LogStore';
 import { useGroveStore } from '@state/GroveStore';
 import { strideMultiplier } from '@features/grove/questLine';
+import { makeMover } from './mover';
 import { climbOut } from './climbOut';
 import { Eye, Walker, type Mover } from './walker';
 import { hand } from '@features/interaction/logic/pickup';
@@ -61,20 +62,18 @@ const EYE_HEIGHT_CROUCHED = 0.25;
 const CAMERA_CLIP_MARGIN = 0.15; // Larger than the near plane's corner distance (~0.09 m at near 0.05) so walls never clip
 
 // Crouch constants
+/** The eye is never nearer to rock (m): the corner of the near plane is 0.093 away. */
+const CAMERA_LEAST = 0.1;
+/** Under the lowest rock there is. */
+const BEDROCK_Y = -35.5;
 const CROUCH_SPEED_MULTIPLIER = 0.5;
 const CAPSULE_HALF_HEIGHT_NORMAL = 0.4;
 const CAPSULE_HALF_HEIGHT_CROUCHED = 0.1;
 const CAPSULE_RADIUS = 0.4;
-/** Ground steeper than this (normal.y = cos 50 degrees) is not stood on: the player slides. */
-const WALKABLE_NORMAL_Y = 0.64;
-/** Air kept between the body and everything else; what it steps up onto and down off without falling (metres). */
-const SKIN = 0.02, STEP_UP = 0.42, STEP_DOWN = 0.4;
-/** How hard walking into loose things pushes them (kg behind the push). */
-const PUSH_MASS = 12;
 /** How far below the spawn point to look for a terrain collider before releasing the player. */
 const SPAWN_GROUND_SEARCH = 64;
 /** Seconds the body's centre may sit in solid terrain before it is taken out. */
-const BURIED_GRACE = 0.2;
+const BURIED_GRACE = 0.1;
 /** Downward reach of the unloaded-ground guard (deeper than any column: surface to bedrock). */
 const UNLOADED_GROUND_SEARCH = 256;
 const CAMERA_PUSH_DIRECTIONS = [
@@ -174,6 +173,11 @@ export const Player = ({ position = [16, 32, 16], yaw = null }: { position?: [nu
         const hit = world.castRay(ray, max, true, undefined, undefined, undefined, undefined, isTerrainCollider);
         return hit ? y - hit.timeOfImpact : null;
       },
+      /** How far the solid ground is from (x, y, z) in a direction, or null. */
+      groundRay: (o: [number, number, number], d: [number, number, number], max = 12) => {
+        const ray = new rapier.Ray({ x: o[0], y: o[1], z: o[2] }, { x: d[0], y: d[1], z: d[2] });
+        return world.castRay(ray, max, true, undefined, undefined, undefined, undefined, isTerrainCollider)?.timeOfImpact ?? null;
+      },
       /** What the crosshair rests on (the player's own body skipped): hit point, distance, owner userData. */
       aim: (max = 12) => {
         const o = camera.getWorldPosition(new THREE.Vector3());
@@ -193,44 +197,9 @@ export const Player = ({ position = [16, 32, 16], yaw = null }: { position?: [nu
   // frame, sliding along what it meets, up small steps and down with the ground.
   const mover = useRef<Mover | null>(null);
   useEffect(() => {
-    const walk = world.createCharacterController(SKIN);
-    walk.setMaxSlopeClimbAngle(Math.acos(WALKABLE_NORMAL_Y));
-    walk.setMinSlopeSlideAngle(Math.acos(WALKABLE_NORMAL_Y));
-    walk.enableAutostep(STEP_UP, 0.12, true);
-    walk.setApplyImpulsesToDynamicBodies(true);
-    walk.setCharacterMass(PUSH_MASS);
-    const want = { x: 0, y: 0, z: 0 };
-    const feel = new rapier.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 });
-    mover.current = (dx, dy, dz, stick) => {
-      if (stick) walk.enableSnapToGround(STEP_DOWN); else walk.disableSnapToGround();
-      want.x = dx; want.y = dy; want.z = dz;
-      const self = body.current, shape = collider.current;
-      if (stick) {
-        // Walk along the slope, not into it: pressed into a hill, the sweep loses speed at every bump.
-        const { at } = walker;
-        feel.origin.x = at.x + dx; feel.origin.y = at.y; feel.origin.z = at.z + dz;
-        const hit = world.castRayAndGetNormal(feel, 2, true, rapier.QueryFilterFlags.EXCLUDE_SENSORS, undefined, undefined, self);
-        if (hit && hit.normal.y > WALKABLE_NORMAL_Y) {
-          const climb = -(hit.normal.x * dx + hit.normal.z * dz) / hit.normal.y;
-          // Uphill is a little slower than downhill.
-          const slow = 1 - 0.3 * Math.max(0, climb / Math.max(1e-6, Math.hypot(dx, dz)));
-          want.x = dx * slow; want.z = dz * slow; want.y = climb * slow - 0.002;
-        }
-      }
-      self.setTranslation(walker.at, true);
-      world.propagateModifiedBodyPositionsToColliders();
-      walk.computeColliderMovement(shape, want, rapier.QueryFilterFlags.EXCLUDE_SENSORS);
-      const { x, y, z } = walk.computedMovement();
-      let grounded = walk.computedGrounded();
-      if (grounded && walk.numComputedCollisions() > 0) {
-        // Too steep to stand on: it is a slide, not ground.
-        let flattest = -1;
-        for (let i = 0; i < walk.numComputedCollisions(); i++) flattest = Math.max(flattest, walk.computedCollision(i)?.normal1.y ?? 1);
-        grounded = flattest > WALKABLE_NORMAL_Y || flattest < 0.05;
-      }
-      return { x, y, z, grounded };
-    };
-    return () => { mover.current = null; world.removeCharacterController(walk); };
+    const made = makeMover(world, rapier, walker, () => ({ body: body.current, shape: collider.current }));
+    mover.current = made.move;
+    return () => { mover.current = null; made.free(); };
   }, [world, rapier, walker]);
 
   // Throttle WorldStore sync for backward compatibility (10Hz instead of 60fps)
@@ -287,10 +256,11 @@ export const Player = ({ position = [16, 32, 16], yaw = null }: { position?: [nu
     // Never lost inside the ground: a long stall while a chunk swaps its collider, or
     // earth built onto the player, can leave the body in solid terrain.
     if (spawnSettled && !isFlying && !isLuminaDashing) {
-      if (!terrainRuntime.isSolidAtWorld(pos.x, pos.y, pos.z)) {
+      const under = pos.y < BEDROCK_Y;
+      if (!under && !terrainRuntime.isSolidAtWorld(pos.x, pos.y, pos.z)) {
         lastClear.current.copy(scratchPos);
         buriedFor.current = 0;
-      } else if ((buriedFor.current += delta) > BURIED_GRACE) {
+      } else if (under || (buriedFor.current += delta) > BURIED_GRACE) {
         const out = climbOut(lastClear.current, (x, y, z) => terrainRuntime.isSolidAtWorld(x, y, z) === true);
         console.warn(`[Player] inside the ground at ${pos.x.toFixed(1)}, ${pos.y.toFixed(1)}, ${pos.z.toFixed(1)}; back to y ${out.y.toFixed(1)}`);
         walker.place(out.x, out.y, out.z);
@@ -581,6 +551,24 @@ export const Player = ({ position = [16, 32, 16], yaw = null }: { position?: [nu
     // Eased: a push that came and went with each bump shook the view.
     push.lerp(scratchPushDir, 1 - Math.exp(-dt / 0.05));
     scratchCameraPos.add(push);
+
+    // Eased or not, never nearer to rock than this: the picture's own edge would cut into it and show the caves behind.
+    for (let pass = 0; pass < 2; pass++) for (const dir of CAMERA_PUSH_DIRECTIONS) {
+      cameraRay.origin.x = scratchCameraPos.x; cameraRay.origin.y = scratchCameraPos.y; cameraRay.origin.z = scratchCameraPos.z;
+      cameraRay.dir = dir;
+      const hit = world.castRay(cameraRay, CAMERA_LEAST, true, undefined, undefined, undefined, undefined, isTerrainCollider);
+      if (hit) scratchCameraPos.addScaledVector(dir as THREE.Vector3, hit.timeOfImpact - CAMERA_LEAST);
+    }
+    // Nor through it: what lies between the body and the eye stops the eye.
+    scratchPushDir.set(scratchCameraPos.x - pos.x, scratchCameraPos.y - pos.y, scratchCameraPos.z - pos.z);
+    const far = scratchPushDir.length();
+    if (far > 0.01) {
+      scratchPushDir.divideScalar(far);
+      cameraRay.origin.x = pos.x; cameraRay.origin.y = pos.y; cameraRay.origin.z = pos.z;
+      cameraRay.dir = scratchPushDir;
+      const hit = world.castRay(cameraRay, far + CAMERA_LEAST, true, undefined, undefined, undefined, undefined, isTerrainCollider);
+      if (hit) scratchCameraPos.copy(pos).addScaledVector(scratchPushDir, Math.max(0, hit.timeOfImpact - CAMERA_LEAST));
+    }
 
     camera.position.copy(scratchCameraPos);
     frameProfiler.end('player');

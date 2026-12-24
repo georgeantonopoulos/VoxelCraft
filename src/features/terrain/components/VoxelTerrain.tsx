@@ -116,6 +116,10 @@ interface VoxelTerrainProps {
 
 const FRAME_BUDGET_MS = 4; // ms allocated per frame for processing worker messages
 
+interface RemeshBatch { keys: string[]; replies: Map<string, any>; sent: number }
+/** Longest that one side of a chunk's edge waits for the other. */
+const REMESH_PATIENCE_MS = 250;
+
 export const VoxelTerrain: React.FC<VoxelTerrainProps> = React.memo(({
   sunDirection,
   initialSpawnPos,
@@ -212,6 +216,10 @@ export const VoxelTerrain: React.FC<VoxelTerrainProps> = React.memo(({
    * collider is kept. Lower priority than shape changes from player edits.
    */
   const materialRemeshQueue = useRef<Set<string>>(new Set());
+  /** Chunks sent off together after a dig, and what has come back of them. */
+  const remeshBatches = useRef(new Map<string, RemeshBatch>());
+  /** Which version of its shape each chunk shows. */
+  const shownShape = useRef(new Map<string, number>());
   const initialLoadTriggered = useRef(false);
   // Phased initial loading: start with spawn chunk, expand outward in rings.
   // This prevents queuing all 49 chunks at once and reduces initial frame spikes.
@@ -1181,6 +1189,36 @@ export const VoxelTerrain: React.FC<VoxelTerrainProps> = React.memo(({
     const workerThrottleStartTime = performance.now();
     let appliedWorkerMessageThisFrame = false;
     const versionUpdates = new Set<string>();
+    const applyRemesh = (payload: any) => {
+      const { key, version } = payload;
+      // A chunk unloaded while its remesh was in flight must stay unloaded
+      // (re-adding it left an invisible, collider-less hole).
+      const current = chunkDataRef.current.has(key) ? chunkDataManager.getChunk(key) : undefined;
+      if (!current) return;
+      const wanted = current.terrainVersion ?? 0, shown = shownShape.current.get(key) ?? 0;
+      if (payload.materialOnly) {
+        // New colours never go before a new shape: they carry its mesh but not its solid ground.
+        if (version < wanted || remeshBatches.current.has(key) || remeshQueue.current.has(key)) { materialRemeshQueue.current.add(key); return; }
+      } else {
+        if (version < shown) return;
+        shownShape.current.set(key, version);
+      }
+      const updatedChunk = {
+        ...current,
+        ...payload,
+        colliderPositions: payload.colliderPositions ?? current.colliderPositions,
+        colliderIndices: payload.colliderIndices ?? current.colliderIndices,
+        colliderHeightfield: payload.colliderHeightfield ?? current.colliderHeightfield,
+        // Counts edits only: a reply that raised it made the reply to the next blow look old.
+        terrainVersion: wanted,
+        visualVersion: (current.visualVersion ?? 0) + 1,
+        // Only shape changes rebuild the physics collider.
+        colliderVersion: (current.colliderVersion ?? 0) + (payload.materialOnly ? 0 : 1),
+      };
+      chunkDataRef.current.set(key, updatedChunk);
+      versionUpdates.add(key);
+      chunkDataManager.addChunk(key, updatedChunk);
+    };
 
     while (
       workerMessageHead.current < workerMessageQueue.current.length &&
@@ -1279,48 +1317,15 @@ export const VoxelTerrain: React.FC<VoxelTerrainProps> = React.memo(({
           }
         }
       } else if (type === 'REMESHED') {
-        const { key, version: payloadVersion } = payload;
-        // A chunk unloaded while its remesh was in flight must stay unloaded
-        // (re-adding it left an invisible, collider-less hole).
-        if (!chunkDataRef.current.has(key)) continue;
-        const current = chunkDataManager.getChunk(key);
-        const currentVersion = current?.terrainVersion ?? 0;
-
-        // Skip stale REMESHED responses - if the chunk's terrainVersion is higher
-        // than the version this REMESH was based on, another modification happened
-        // since this REMESH was dispatched, so this mesh data is stale.
-        if (current && payloadVersion !== undefined && payloadVersion < currentVersion) {
-          continue;
-        }
-
-        if (current) {
-          const isDirty = chunkDataManager.isDirty(key);
-          const updatedChunk = {
-            ...current,
-            ...payload,
-            // Re-wrap collider buffers if they exist
-            colliderPositions: payload.colliderPositions ? new Float32Array(payload.colliderPositions) : current.colliderPositions,
-            colliderIndices: payload.colliderIndices ? new Uint32Array(payload.colliderIndices) : current.colliderIndices,
-            colliderHeightfield: payload.colliderHeightfield ? new Float32Array(payload.colliderHeightfield) : current.colliderHeightfield,
-            terrainVersion: (current.terrainVersion ?? 0) + 1,
-            visualVersion: (current.visualVersion ?? 0) + 1,
-            // Only shape changes rebuild the physics collider (10-30ms Rapier build).
-            colliderVersion: payload.materialOnly ? (current.colliderVersion ?? 0) : (current.colliderVersion ?? 0) + 1,
-          };
-
-          chunkDataRef.current.set(key, updatedChunk);
-          versionUpdates.add(key);
-
-          // Update ChunkDataManager (merges for dirty chunks)
-          chunkDataManager.addChunk(key, updatedChunk);
-
-          // DEBUG: Only log for dirty chunks (player digs)
-          if (isDirty) {
-            // const mgr = chunkDataManager.getChunk(key);
-            // console.log(`[DIG] ${key} remeshed: ${mgr?.meshPositions?.length / 3}v, ver=${mgr?.terrainVersion}`);
-          }
-        }
+        const batch = payload.materialOnly ? undefined : remeshBatches.current.get(payload.key);
+        if (batch) batch.replies.set(payload.key, payload); else applyRemesh(payload);
       }
+    }
+    // What was dug in one blow shows, and turns solid, in one frame on both sides of a chunk's edge.
+    for (const batch of new Set(remeshBatches.current.values())) {
+      if (batch.replies.size < batch.keys.length && performance.now() - batch.sent < REMESH_PATIENCE_MS) continue;
+      batch.keys.forEach((k) => { if (remeshBatches.current.get(k) === batch) remeshBatches.current.delete(k); });
+      batch.replies.forEach((payload) => applyRemesh(payload));
     }
 
     if (versionUpdates.size > 0) {
@@ -1444,6 +1449,7 @@ export const VoxelTerrain: React.FC<VoxelTerrainProps> = React.memo(({
           terrainRuntime.unregisterChunk(key);
           metadataDB.removeChunk(key);
           chunkDataRef.current.delete(key);
+          shownShape.current.delete(key); remeshBatches.current.delete(key);
           queueVersionRemoval(key);
 
           // Phase 1: Notify ChunkDataManager chunk is no longer visible
@@ -1482,9 +1488,11 @@ export const VoxelTerrain: React.FC<VoxelTerrainProps> = React.memo(({
     };
     if (remeshQueue.current.size > 0) {
       const iterator = remeshQueue.current.values();
+      const batch: RemeshBatch = { keys: [], replies: new Map(), sent: performance.now() };
       for (let i = 0; i < MAX_SHAPE_REMESH_PER_FRAME; i++) {
         const key = iterator.next().value as string | undefined;
         if (!key) break;
+        if (chunkDataRef.current.has(key) && metadataDB.getChunk(key)) { batch.keys.push(key); remeshBatches.current.set(key, batch); }
         remeshQueue.current.delete(key);
         materialRemeshQueue.current.delete(key); // a shape remesh covers it
         dispatchRemesh(key, false);

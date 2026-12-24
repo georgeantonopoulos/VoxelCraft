@@ -1601,6 +1601,49 @@ export class TerrainService {
      * captures every changed voxel. Unchanged voxels in the box are harmless to
      * persist: they store their current value.
      */
+    static readonly SCOOP_RADIUS = 1.05;
+
+    /**
+     * Digs a clean bowl (`fill`: heaps a mound) at a chunk-local point: the land is cut to the distance from a ball,
+     * so nothing is hollowed out behind the face and no paper-thin crust is left. The ball reaches `bite` metres past
+     * the face it is set against; hard rock gives way less. The same answer in every chunk that holds the voxel.
+     */
+    static scoop(
+        density: Float32Array, material: Uint8Array, wetness: Uint8Array | undefined,
+        at: { x: number, y: number, z: number }, bite: number, cx: number, cz: number,
+        fill?: { material: MaterialType; keepOff: (x: number, y: number, z: number) => number },
+    ): boolean {
+        const R = TerrainService.SCOOP_RADIUS, reach = R + 1.3;
+        const hx = at.x + PAD, hy = at.y - MESH_Y_OFFSET + PAD, hz = at.z + PAD;
+        const from = (h: number) => Math.max(0, Math.floor(h - reach));
+        const to = (h: number, size: number) => Math.min(size - 1, Math.ceil(h + reach));
+        let modified = false;
+        for (let z = from(hz); z <= to(hz, TOTAL_SIZE_XZ); z++) for (let y = from(hy); y <= to(hy, TOTAL_SIZE_Y); y++) for (let x = from(hx); x <= to(hx, TOTAL_SIZE_XZ); x++) {
+            const wx = x - PAD + cx * CHUNK_SIZE_XZ, wy = y - PAD + MESH_Y_OFFSET, wz = z - PAD + cz * CHUNK_SIZE_XZ;
+            const dist = Math.hypot(x - hx, y - hy, z - hz) - noise3D(wx * 0.8, wy * 0.8, wz * 0.8) * 0.08;
+            if (dist > reach) continue;
+            const idx = x + y * TOTAL_SIZE_XZ + z * TOTAL_SIZE_XZ * TOTAL_SIZE_Y, old = density[idx];
+            let next: number;
+            if (fill) next = Math.max(old, ISO_LEVEL + Math.min(R - dist, fill.keepOff(wx, wy, wz)));
+            else {
+                const hardness = old > ISO_LEVEL ? MATERIAL_HARDNESS[material[idx]] ?? 1 : 1;
+                if (hardness <= 0) continue;
+                next = Math.min(old, ISO_LEVEL + dist - (R - bite * (1 - Math.sqrt(hardness))));
+            }
+            if (Math.abs(next - ISO_LEVEL) < 0.001) next = ISO_LEVEL + (fill ? 0.001 : -0.001);
+            if (next === old) continue;
+            density[idx] = next;
+            if (fill && next > ISO_LEVEL && old <= ISO_LEVEL) material[idx] = fill.material;
+            if (!fill && next <= ISO_LEVEL) material[idx] = MaterialType.AIR;
+            // The turf is cut: bare earth under and around the hole.
+            else if (!fill && (material[idx] === MaterialType.GRASS || material[idx] === MaterialType.JUNGLE_GRASS)) material[idx] = MaterialType.DIRT;
+            // Keeps the light on the bed right in what is newly dug under the water.
+            if (wetness && wy <= WATER_LEVEL + 0.5) wetness[idx] = 255;
+            modified = true;
+        }
+        return modified;
+    }
+
     static brushVoxelIndices(localPoint: { x: number, y: number, z: number }, radius: number): number[] {
         const hx = localPoint.x + PAD;
         const hy = localPoint.y - MESH_Y_OFFSET + PAD;
