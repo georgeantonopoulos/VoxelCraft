@@ -7,6 +7,7 @@ import { useLogStore, lastPlaced, PLANK_THICKNESS, ROOF_THICKNESS, DOOR_THICKNES
 import { useMaterialsStore, MATERIALS_PREFIX } from '@/state/MaterialsStore';
 import { useGroveStore } from '@/state/GroveStore';
 import { BuildPreview } from './BuildPreview';
+import { freshProspect } from '../copperFinds';
 import { PieceMesh } from './PieceMeshes';
 import { playerState } from '@core/player/PlayerState';
 import { GEN_VERSION } from '@/constants';
@@ -184,6 +185,7 @@ export const LogsLayer: React.FC = () => {
   // The builder's pouch (copper, hinges) belongs to the same world.
   useEffect(() => {
     if (seed == null) return;
+    freshProspect();
     const key = MATERIALS_PREFIX + seed;
     try {
       const raw = window.localStorage.getItem(key);

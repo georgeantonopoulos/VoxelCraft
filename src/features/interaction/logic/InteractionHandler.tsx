@@ -23,6 +23,9 @@ const THROW_SPAWN_CLEARANCE = 0.8;
 const SET_DOWN_LOOK = -0.4;
 const SET_DOWN_REACH = 3;
 
+/** The hand strikes, where no action of its own says so. */
+const swing = (): void => { window.dispatchEvent(new CustomEvent('vc-swing', { detail: { style: 'SMASH' } })); };
+
 /** The first stone laid down: how a fire is made (once per browser). */
 const tellOfFire = () => {
   try {
@@ -134,13 +137,14 @@ export const InteractionHandler: React.FC<InteractionHandlerProps> = () => {
       return true;
     };
 
-    /** The fire looked at, within reach: whose it is, and which side of it the player stands on. */
+    /** The fire looked at, within reach and with nothing before it: whose it is, and which side of it the player stands on. */
     const aimedFire = (): { id: string; side: number } | null => {
       const direction = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
       const body = world.castRay(new rapier.Ray(camera.position, direction), 3.0, true, undefined, undefined, undefined, undefined,
-        (c: { parent: () => { userData?: unknown } | null }) => (c.parent()?.userData as { type?: ItemType } | undefined)?.type === ItemType.FIRE)?.collider.parent();
-      const id = (body?.userData as { id?: string } | undefined)?.id;
-      if (!body || !id) return null;
+        // The player's own body has no name.
+        (c: { parent: () => { userData?: unknown } | null }) => !!(c.parent()?.userData as { type?: string } | undefined)?.type)?.collider.parent();
+      const { id, type } = (body?.userData ?? {}) as { id?: string; type?: string };
+      if (!body || !id || type !== ItemType.FIRE) return null;
       const at = body.translation(), turn = body.rotation();
       const to = camera.position.clone().sub(at).applyQuaternion(new THREE.Quaternion(turn.x, turn.y, turn.z, turn.w).invert());
       return { id, side: Math.atan2(to.z, to.x) };
@@ -188,6 +192,7 @@ export const InteractionHandler: React.FC<InteractionHandlerProps> = () => {
         // Copper in the fire looked at: the blow is for that. (A stick still takes a light from it.)
         if (smithing.fire && selectedItem !== ItemType.STICK && aimedFire()?.id === smithing.fire) {
           const hammer = selectedItem === ItemType.STONE || capabilities.canSmash;
+          if (hammer) swing();
           window.setTimeout(() => { if (smithing.fire) beatCopper(hammer); }, STRIKE_CONTACT_MS);
           return;
         }
@@ -245,11 +250,13 @@ export const InteractionHandler: React.FC<InteractionHandlerProps> = () => {
                   // and never knap it (players broke their hearth stone into
                   // flakes while trying to light it).
                   const need = 4 - nearbySticks.length;
+                  swing();
                   emitSpark(hitPoint);
                   useEntityHistoryStore.getState().setProgress(kindlingId, 0, 10, `Kindling: ${need} more stick${need === 1 ? '' : 's'} around the stone`);
                   return;
                 }
                 if (nearbySticks.length >= 4) {
+                  swing();
                   // Only emit spark for fire-starting (knapping sparks are in useTerrainInteraction)
                   emitSpark(hitPoint);
                   // Heat builds: the bar fills and the kindling smokes more with every strike.

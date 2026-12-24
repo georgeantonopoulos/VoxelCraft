@@ -233,6 +233,9 @@ export const triplanarFragmentShader = `
     rough = mix(rough, 0.42, thread);
   }
 
+  // Rock that carries copper (COPPER_ROCK in copperVeins.ts).
+  float isOre(int c) { return c == 2 || c == 9 || c == 11 ? 1.0 : 0.0; }
+
   float isTurf(int c) { return c == 4 || c == 13 ? 1.0 : 0.0; }
 
   vec2 safeNormalize2(vec2 v) {
@@ -342,6 +345,7 @@ export const triplanarFragmentShader = `
     vec4 albedoH = A0; vec3 Nm = N0; float rough = r0; float ao = ao0;
     float wSum = w0 + w1;
     float turf = isTurf(c0); // share of the surface that is turf
+    float ore = isOre(c0);
     float rock = isRock(c0);
     float kLayer1 = 0.0; // share of the second layer in the final blend (for anti-tiling)
     if (w1 > 0.02 && !(distSq > 6400.0 && w1 < 0.25 * wSum)) {
@@ -375,6 +379,7 @@ export const triplanarFragmentShader = `
       k0 *= kInv; k1 *= kInv;
       kLayer1 = k1;
       turf = isTurf(c0) * k0 + isTurf(c1) * k1;
+      ore = isOre(c0) * k0 + isOre(c1) * k1;
       rock = isRock(c0) * k0 + isRock(c1) * k1;
       albedoH = A0 * k0 + A1 * k1;
       Nm = normalize(N0 * k0 + N1 * k1);
@@ -409,7 +414,12 @@ export const triplanarFragmentShader = `
       ao = mix(ao, ra, rock);
     }
 
-    if (vBaked.w > 0.02) copperVein(P, vBaked.w, albedoH.rgb, rough);
+    if (vBaked.w > 0.02 && ore > 0.02) {
+      vec3 cc = albedoH.rgb; float cr = rough;
+      copperVein(P, vBaked.w, cc, cr);
+      albedoH.rgb = mix(albedoH.rgb, cc, ore);
+      rough = mix(rough, cr, ore);
+    }
 
     // Turf takes the colour of the grass growing on it: thatch and shade between
     // the blades up close, the whole sward where the blades have faded out.

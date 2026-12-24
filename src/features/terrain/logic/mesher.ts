@@ -474,6 +474,15 @@ export function generateMesh(
 
   const light = lightGrid?.length ? lightSampler(lightGrid, density, getSkyLightConfig(0.5)) : null;
 
+  // The land's height by the metre, worked out once: many points ask for the same one.
+  const tops = new Map<number, number>();
+  const heightAt = (x: number, z: number): number => {
+    const key = (x - chunkWorldX + 16) * 128 + z - chunkWorldZ + 16;
+    let top = tops.get(key);
+    if (top === undefined) tops.set(key, top = TerrainService.getHeightAt(x, z));
+    return top;
+  };
+
   // --- Intermediate Buffers ---
   const tVerts: number[] = [];
   const tInds: number[] = [];
@@ -743,7 +752,7 @@ export function generateMesh(
             let copper = 0;
             for (const rock of COPPER_ROCK) copper += localWeights[resolveChannel(rock)];
             if (copper > 0.05) copper *= veinStrength(chunkWorldX + px, py, chunkWorldZ + pz);
-            if (copper > 0.05) copper *= Math.max(0, Math.min(1, TerrainService.getHeightAt(chunkWorldX + px, chunkWorldZ + pz) - VEIN_MIN_DEPTH - py));
+            if (copper > 0.05) copper *= Math.max(0, Math.min(1, TerrainService.landOver(chunkWorldX + px, chunkWorldZ + pz, py + VEIN_MIN_DEPTH + 1, heightAt) - VEIN_MIN_DEPTH - py));
             tLightColors.push(lr, lg, lb, copper);
 
             // Sample humidity field at vertex position

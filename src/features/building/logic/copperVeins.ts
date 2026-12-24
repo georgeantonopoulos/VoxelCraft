@@ -16,7 +16,7 @@ export const COPPER_ROCK = new Set<MaterialType>([
   MaterialType.STONE, MaterialType.MOSSY_STONE, MaterialType.TERRACOTTA,
 ]);
 
-/** How deep under the column surface veins begin (m). */
+/** How deep under the land veins begin (m); `surfaceY` below is `TerrainService.landOver`, so the face of a cliff counts as deep. */
 export const VEIN_MIN_DEPTH = 1.5;
 
 /** 0 far from a vein .. 1 on its centre sheet. */
@@ -62,18 +62,21 @@ export const DRY_HINT = 12;
 
 /** What a miner turns up blow after blow: chance, but never bad luck without end. */
 export class Prospect {
-  /** Blows into copper's rock since the last nugget, and whether green was seen among them. */
+  /** Blows into copper's rock since the last nugget, and since green was last seen. */
   private dry = 0;
-  private green = false;
+  private plain = 0;
+  private seen = false;
 
   strike(x: number, y: number, z: number, material: MaterialType, surfaceY: number, roll: number): { find: CopperFind; hint: 'near' | 'look' | null } {
     if (!COPPER_ROCK.has(material) || y > surfaceY - VEIN_MIN_DEPTH) return { find: 'none', hint: null };
     let find = copperFind(x, y, z, material, surfaceY, roll);
     if (++this.dry > DRY_SPELL) find = 'nugget';
-    if (find === 'nugget') { this.dry = 0; this.green = false; return { find, hint: null }; }
-    const first = find === 'trace' && !this.green;
-    if (first) this.green = true;
-    return { find, hint: first ? 'near' : this.dry === DRY_HINT && !this.green ? 'look' : null };
+    if (find === 'nugget') { this.dry = 0; this.plain = 0; return { find, hint: null }; }
+    if (find === 'none') return { find, hint: ++this.plain === DRY_HINT ? 'look' : null };
+    const again = this.seen && this.plain < DRY_HINT;
+    this.seen = true;
+    this.plain = 0;
+    return { find, hint: again ? null : 'near' };
   }
 }
 

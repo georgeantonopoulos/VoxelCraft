@@ -270,15 +270,18 @@ export const FirstPersonTools: React.FC = () => {
     // Debug controls
     const { debugPos, debugRot } = usePickaxeDebug();
 
-    // Throw: the same swing timeline in a flick style.
+    // Throw: the same swing timeline in a flick style. `vc-swing` { style }: a strike that is no action on the land.
     useEffect(() => {
-        const onThrow = () => {
-            swingStyle.current = 'THROW';
+        const start = (style: typeof swingStyle.current) => {
+            swingStyle.current = style;
             isDigging.current = true;
             digProgress.current = 0;
         };
+        const onThrow = () => start('THROW');
+        const onSwing = (e: Event) => start((e as CustomEvent<{ style: 'CHOP' | 'DIG' | 'SMASH' }>).detail.style);
         window.addEventListener('vc-throw', onThrow);
-        return () => window.removeEventListener('vc-throw', onThrow);
+        window.addEventListener('vc-swing', onSwing);
+        return () => { window.removeEventListener('vc-throw', onThrow); window.removeEventListener('vc-swing', onSwing); };
     }, []);
 
     // Swing whenever a strike starts (mouse or touch), in the style of the action.

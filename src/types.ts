@@ -117,7 +117,7 @@ export interface ChunkState {
   meshWetness: Float32Array;
   meshMossiness: Float32Array;
   meshCavity: Float32Array;
-  meshLightColors?: Float32Array;  // Per-vertex GI light (RGB, stride 3)
+  meshLightColors?: Float32Array;  // Per-vertex GI light and copper (stride 4)
   meshBaseHumidity?: Float32Array;  // Per-vertex base humidity from biome + water (0-1)
 
   floraPositions?: Float32Array;

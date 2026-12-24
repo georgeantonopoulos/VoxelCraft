@@ -24,6 +24,7 @@ export const layCopper = (fire: string, side: number, emptyHand: boolean): boole
     window.dispatchEvent(new CustomEvent('vc-audio-play', { detail: { soundId: 'rock_hit', options: { pitch: 1.9, volume: 0.35 } } }));
     return true;
   }
+  if (was === 'already') { note(smithing.soft ? 'It glows. Strike it with a stone' : 'Not hot yet. Wait until it glows'); return true; }
   if (was === 'few' && copper > 0 && emptyHand) { note('One more nugget makes a pair of hinges'); return true; }
   return false;
 };

@@ -27,6 +27,8 @@ await run(`t.give('copper:2'); await t.wait(1200);`);
 await click('right', 900);
 await shot('1-laid');
 await click('left', 500); // too soon
+await click('right', 700); // and once more, to see how it is doing
+const kept = await run(`return __inventoryStore.getState().getItemCount('stone');`);
 await page.waitForTimeout(8000);
 await shot('2-glowing');
 for (let k = 0; k < 5; k++) { await click('left', 650); if (k === 2) await shot('3-beaten'); if (k === 3) await shot('4-flat'); }
@@ -35,5 +37,13 @@ await shot('5-done');
 const end = await run(`const m = __materials.getState(); return { copper: m.copper, hinges: m.hinges, said: __said };`);
 console.log(end.said.map((s) => `  ${s}`).join('\n'));
 console.log(`copper ${end.copper}, hinges ${end.hinges} | errors: ${errors}`);
+// A shut door before the fire, copper in the pouch again: the click is the door's.
+const door = await run(`t.give('copper:2'); __said.length = 0;
+  const y = t.camera().yaw, dx = -Math.sin(y), dz = -Math.cos(y), p = t.player(), x = p.x + dx * 0.95, z = p.z + dz * 0.95;
+  __logStore.getState().addLogs([{ id: 'd1', kind: 'door', state: 'placed', length: 1.85, radius: 0.46, bark: '#5b4a38', position: [x, t.groundAt(x, z) + 0.93, z], rotation: [0, Math.sin(y / 2), 0, Math.cos(y / 2)] }]);
+  const s = __inventoryStore.getState(); s.setSelectedSlotIndex(0); await t.wait(1000); return t.aim()?.owner?.type;`);
+await click('right', 900);
+const opened = await run(`return { open: !!__logStore.getState().logs.d1.open, laid: __said.some((s) => /coals/.test(s)) };`);
+console.log(`looking at: ${door} | the door ${opened.open ? 'opened' : 'STAYED SHUT'}${opened.laid ? ', THE COPPER WENT THROUGH IT' : ''} | stones kept: ${kept} of 2`);
 await browser.close();
-process.exit(end.hinges === 1 && end.copper === 0 && !errors ? 0 : 1);
+process.exit(end.hinges === 1 && end.copper === 0 && kept === 2 && opened.open && !opened.laid && !errors ? 0 : 1);

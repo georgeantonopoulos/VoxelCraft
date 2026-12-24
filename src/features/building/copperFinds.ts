@@ -6,7 +6,9 @@ import { COPPER_COLOR, COPPER_TRACE_COLOR, Prospect, type CopperFind } from './l
 import type { MaterialType } from '@/types';
 import { SMITHING } from './logic/smithing';
 
-const prospect = new Prospect();
+let prospect = new Prospect();
+/** Another world: what was dug in the last one does not count. */
+export const freshProspect = (): void => { prospect = new Prospect(); };
 const HINTS = { near: 'Green in the chips: copper is close. Keep striking here', look: 'No copper just here. Green streaks on a cave wall or a cliff show where it runs' };
 
 /** A blow into the ground at `hit`: what comes out of it, and a word on where to look. */

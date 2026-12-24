@@ -1051,7 +1051,7 @@ export function useTerrainInteraction(
         }
         // Copper hides in veins in the rock a few metres down.
         if (action === 'DIG') {
-          digForCopper(hitPoint, sampledMat, TerrainService.getHeightAt(hitPoint.x, hitPoint.z), particlePos, particleDir);
+          digForCopper(hitPoint, sampledMat, TerrainService.landOver(hitPoint.x, hitPoint.z), particlePos, particleDir);
         }
         // Let the burst breathe a bit longer so it actually reads as impact.
         setTimeout(() => onParticle({ active: false }), 140);
