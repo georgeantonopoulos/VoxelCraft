@@ -116,7 +116,7 @@ interface VoxelTerrainProps {
 
 const FRAME_BUDGET_MS = 4; // ms allocated per frame for processing worker messages
 
-interface RemeshBatch { keys: string[]; replies: Map<string, any>; sent: number }
+interface RemeshBatch { keys: string[]; versions: Map<string, number>; replies: Map<string, any>; sent: number }
 /** Longest that one side of a chunk's edge waits for the other. */
 const REMESH_PATIENCE_MS = 250;
 
@@ -1318,7 +1318,9 @@ export const VoxelTerrain: React.FC<VoxelTerrainProps> = React.memo(({
         }
       } else if (type === 'REMESHED') {
         const batch = payload.materialOnly ? undefined : remeshBatches.current.get(payload.key);
-        if (batch) batch.replies.set(payload.key, payload); else applyRemesh(payload);
+        if (!batch) applyRemesh(payload);
+        // The answer to an earlier blow, from a slower worker, never stands in for this one's.
+        else if ((payload.version ?? 0) >= (batch.versions.get(payload.key) ?? 0)) batch.replies.set(payload.key, payload);
       }
     }
     // What was dug in one blow shows, and turns solid, in one frame on both sides of a chunk's edge.
@@ -1488,11 +1490,11 @@ export const VoxelTerrain: React.FC<VoxelTerrainProps> = React.memo(({
     };
     if (remeshQueue.current.size > 0) {
       const iterator = remeshQueue.current.values();
-      const batch: RemeshBatch = { keys: [], replies: new Map(), sent: performance.now() };
+      const batch: RemeshBatch = { keys: [], versions: new Map(), replies: new Map(), sent: performance.now() };
       for (let i = 0; i < MAX_SHAPE_REMESH_PER_FRAME; i++) {
         const key = iterator.next().value as string | undefined;
         if (!key) break;
-        if (chunkDataRef.current.has(key) && metadataDB.getChunk(key)) { batch.keys.push(key); remeshBatches.current.set(key, batch); }
+        if (chunkDataRef.current.has(key) && metadataDB.getChunk(key)) { batch.keys.push(key); batch.versions.set(key, chunkDataManager.getChunk(key)?.terrainVersion ?? 0); remeshBatches.current.set(key, batch); }
         remeshQueue.current.delete(key);
         materialRemeshQueue.current.delete(key); // a shape remesh covers it
         dispatchRemesh(key, false);

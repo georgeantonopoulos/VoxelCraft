@@ -96,6 +96,29 @@ describe('digging', () => {
     expect(biteOf(1, 1, (d) => d > 0.9)).toBeGreaterThan(1);
   });
 
+  it('a crust of any rock before a cave opens from the front, with no pocket behind the face', () => {
+    for (const rock of [MaterialType.DIRT, MaterialType.STONE, MaterialType.GLOW_STONE, MaterialType.OBSIDIAN]) for (const thick of [0.3, 0.5, 0.8]) {
+      const { density, material } = TerrainService.generateChunk(0, 0), land = new TerrainRuntime();
+      land.registerChunk('0,0', 0, 0, density, material);
+      const X = 36, Y = density.length / X / X;
+      for (let i = 0; i < density.length; i++) {
+        const y = Math.floor(i / X) % Y - 2 - 35, d = Math.min(0 - y, y + thick);
+        density[i] = ISO_LEVEL + Math.max(-3, d); material[i] = d > 0 ? rock : MaterialType.AIR;
+      }
+      const open = (y: number) => !land.isSolidAtWorld(16, y, 16);
+      let blows = 0;
+      for (; blows < 12; blows++) {
+        let face = 1; while (open(face) && face > -thick - 0.5) face -= 0.02;
+        if (face <= -thick - 0.4) break;
+        const bite = biteOf(1, MATERIAL_HARDNESS[rock], (t) => open(face - t));
+        TerrainService.scoop(density, material, undefined, { x: 16, y: face - bite + TerrainService.SCOOP_RADIUS, z: 16 }, bite, 0, 0);
+        let now = 1; while (open(now) && now > -thick - 0.5) now -= 0.02;
+        expect(face - now).toBeGreaterThan(0.02);
+      }
+      expect(blows).toBeLessThan(8);
+    }
+  });
+
   // name, frames a second, frames until the ground follows, share of blows that set rock down, tool
   it.each([['calm', 60, 1, 0, 1], ['slow', 18, 6, 0, 1], ['strong tool', 60, 10, 0, 2.3], ['filling too', 60, 10, 0.4, 1], ['filling, slow', 15, 4, 0.4, 1]] as const)(
     'nobody and nothing is lost in the rock: %s', (_name, fps, lag, fill, power) => {

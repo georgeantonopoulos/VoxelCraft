@@ -28,6 +28,7 @@ export const MATERIAL_HARDNESS: Record<number, number> = {
 import { TreeType } from './VegetationConfig';
 import { MAX_TREES_PER_CHUNK, TREE_CELL, rollTreeCell, treeRank, treeScale, treeSink, treeSlopeLimit, treeVariety } from './treePlacement';
 import { ChunkModification } from '@/state/WorldDB';
+import { SCOOP_RADIUS } from './digging';
 
 /** Within a few metres of a river's edge. */
 const isRiverBank = (x: number, z: number): boolean => {
@@ -1601,7 +1602,9 @@ export class TerrainService {
      * captures every changed voxel. Unchanged voxels in the box are harmless to
      * persist: they store their current value.
      */
-    static readonly SCOOP_RADIUS = 1.05;
+    static readonly SCOOP_RADIUS = SCOOP_RADIUS;
+    /** How far from its middle a scoop can change the land (m). */
+    static readonly SCOOP_REACH = SCOOP_RADIUS + 1.4;
 
     /**
      * Digs a clean bowl (`fill`: heaps a mound) at a chunk-local point: the land is cut to the distance from a ball,

@@ -7,11 +7,16 @@ const BITE = 0.7;
 /** Rock thinner than this behind the blow goes with it: a crust that thin is neither ground nor hole. */
 const CRUST = 0.6;
 
+/** The ball `scoop` cuts with (m). */
+export const SCOOP_RADIUS = 1.05;
+
 /** Depth of a blow (in soft ground). `openAt` says whether there is air that many metres behind the face. */
 export const biteOf = (power: number, hardness: number, openAt: (depth: number) => boolean): number => {
   if (power <= 0 || hardness <= 0) return 0;
   const bite = BITE * Math.min(1.4, Math.sqrt(power)), soft = Math.sqrt(hardness), deep = bite * soft;
-  for (let d = deep; d < deep + CRUST; d += 0.1) if (openAt(d)) return Math.min(1.6, (d + 0.2) / soft);
+  // Hard rock shrinks the ball: pushed in deeper than this it would no longer reach the face, and hollow out a pocket behind it.
+  const most = Math.min(1.6, 0.9 * 2 * SCOOP_RADIUS / (2 - soft));
+  for (let d = deep; d < deep + CRUST; d += 0.1) if (openAt(d)) return Math.max(bite, Math.min(most, (d + 0.2) / soft));
   return bite;
 };
 

@@ -48,7 +48,7 @@ import {
   buildChunkLocalHotspots,
 } from '@features/terrain/logic/raycastUtils';
 
-import { CHUNK_SIZE_XZ } from '@/constants';
+import { CHUNK_SIZE_XZ, PAD } from '@/constants';
 import { MaterialType, ChunkState, ItemType } from '@/types';
 
 // Audio System
@@ -909,18 +909,29 @@ export function useTerrainInteraction(
         : (selectedItem as ItemType);
       const capabilities = getToolCapabilities(currentTool);
 
+      // Smart build: if user hasn't manually selected a material recently, build what you're looking at.
+      const nowMs = Date.now();
+      const allowAutoMat = nowMs > manualBuildMatUntilMs.current;
+      const effectiveBuildMat =
+        action === 'BUILD' && allowAutoMat && buildMat === MaterialType.STONE && sampledMat !== MaterialType.AIR && sampledMat !== MaterialType.WATER
+          ? sampledMat
+          : buildMat;
       const filling = action === 'BUILD', radius = TerrainService.SCOOP_RADIUS;
       // One blow takes this much of soft ground; rock less (`scoop`).
       const bite = filling ? 0.5 : biteOf(capabilities.digPower, MATERIAL_HARDNESS[sampledMat] ?? 1,
         (t) => terrainRuntime.isSolidAtWorld(impactPoint.x + direction.x * t, impactPoint.y + direction.y * t, impactPoint.z + direction.z * t) !== true);
       // The ball stands before the face when digging and behind it when filling.
       const hitPoint = impactPoint.clone().addScaledVector(direction, (filling ? -1 : 1) * (bite - radius));
+      // Water goes on the ground, not into it.
+      if (filling && effectiveBuildMat === MaterialType.WATER) hitPoint.copy(impactPoint).addScaledVector(direction, -0.4);
       const keepOff = clearOfBody(origin);
+      // Every chunk that keeps a copy of a voxel the blow can change, its margin included.
+      const reach = TerrainService.SCOOP_REACH + PAD;
 
-      const minWx = hitPoint.x - (radius + 2);
-      const maxWx = hitPoint.x + (radius + 2);
-      const minWz = hitPoint.z - (radius + 2);
-      const maxWz = hitPoint.z + (radius + 2);
+      const minWx = hitPoint.x - reach;
+      const maxWx = hitPoint.x + reach;
+      const minWz = hitPoint.z - reach;
+      const maxWz = hitPoint.z + reach;
 
       const minCx = Math.floor(minWx / CHUNK_SIZE_XZ);
       const maxCx = Math.floor(maxWx / CHUNK_SIZE_XZ);
@@ -931,13 +942,6 @@ export function useTerrainInteraction(
       let primaryMat = MaterialType.DIRT;
       const affectedChunks: string[] = [];
       const touchedVoxels = new Map<string, number[]>();
-      // Smart build: if user hasn't manually selected a material recently, build what you're looking at.
-      const nowMs = Date.now();
-      const allowAutoMat = nowMs > manualBuildMatUntilMs.current;
-      const effectiveBuildMat =
-        action === 'BUILD' && allowAutoMat && buildMat === MaterialType.STONE && sampledMat !== MaterialType.AIR && sampledMat !== MaterialType.WATER
-          ? sampledMat
-          : buildMat;
 
       for (let cx = minCx; cx <= maxCx; cx++) {
         for (let cz = minCz; cz <= maxCz; cz++) {
