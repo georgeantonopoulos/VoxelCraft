@@ -61,6 +61,8 @@ import { bindInventoryToWorld } from '@state/inventoryPersistence';
 import { CHUNK_SIZE_XZ, GEN_VERSION } from '@/constants';
 import { bindPlace, loadPlace } from '@state/placePersistence';
 import { dryGround, findStart, trunksOf } from '@features/player/startSpot';
+import { useLogStore } from '@state/LogStore';
+import { resettleWorld } from '@state/resettle';
 import { bindWorldObjects, flushWorldObjects } from '@state/worldObjectsPersistence';
 import { usePhysicsItemStore } from '@state/PhysicsItemStore';
 import { SettingsMenu } from '@/ui/SettingsMenu';
@@ -142,6 +144,14 @@ const SUN_ORBIT_SPEED = 0.0087;
 
 /** The passes after the scene: one set per renderer. */
 
+/** The main thread's own copy of the world's noise (heights, biomes). */
+const setNoise = (type: WorldType, seed: number): void => {
+  WorldSeed.set(seed);
+  BiomeManager.reinitialize(seed);
+  initializeNoise(seed);
+  BiomeManager.setWorldType(type);
+};
+
 const App: React.FC = () => {
   const [gameStarted, setGameStarted] = useState(false);
   const [terrainLoaded, setTerrainLoaded] = useState(false);
@@ -175,12 +185,20 @@ const App: React.FC = () => {
     return bindInventoryToWorld(worldType, worldSeed);
   }, [worldType, worldSeed]);
 
+  // How far the player's builds had to move when the land changed under them.
+  const movedBy = useRef(0);
+  useEffect(() => {
+    if (!gameStarted || movedBy.current < 5) return;
+    movedBy.current = 0;
+    const id = window.setTimeout(() => window.dispatchEvent(new CustomEvent('vc-hud-note', { detail: { text: 'The land has changed. What you built was under water, and stands on the nearest shore now.' } })), 5000);
+    return () => window.clearTimeout(id);
+  }, [gameStarted]);
+
   // Fires, torches, planted flora and dropped items: restored once the ground
   // is solid (gameStarted), saved while playing.
   useEffect(() => {
     if (!worldType || !gameStarted) return;
-    const heightAt = (x: number, z: number) => TerrainService.getHeightAt(x, z);
-    return bindWorldObjects(worldType, worldSeed, worldType === WorldType.SKY_ISLANDS ? undefined : { heightAt, dryAt: (x, z) => dryGround(x, z, heightAt) });
+    return bindWorldObjects(worldType, worldSeed);
   }, [worldType, worldSeed, gameStarted]);
 
   useEffect(() => {
@@ -416,11 +434,7 @@ const App: React.FC = () => {
   useEffect(() => {
     if (!worldType) return;
 
-    // Initialize seed for main thread (BiomeManager + Perlin noise)
-    WorldSeed.set(worldSeed);
-    BiomeManager.reinitialize(worldSeed);
-    initializeNoise(worldSeed);
-    BiomeManager.setWorldType(worldType);
+    setNoise(worldType, worldSeed);
 
     // console.log(`[App] World initialized: type=${worldType}, seed=${worldSeed}`);
 
@@ -482,7 +496,9 @@ const App: React.FC = () => {
       const around = [-1, 0, 1].flatMap((dx) => [-1, 0, 1].map((dz) => chunkDataManager.getChunk(`${cx + dx},${cz + dz}`)));
       // Between floating islands there is nothing to stand on: far below the water, so never chosen.
       const islands = worldType === WorldType.SKY_ISLANDS;
-      const { x, z, yaw } = findStart(spawnPos[0], spawnPos[2], trunksOf(around), (px, pz) =>
+      // Not inside a wall of one's own hut either.
+      const walls = Object.values(useLogStore.getState().logs).map((l): [number, number] => [l.position[0], l.position[2]]);
+      const { x, z, yaw } = findStart(spawnPos[0], spawnPos[2], [...trunksOf(around), ...walls], (px, pz) =>
         islands ? TerrainService.skyIslandTop(px, pz) ?? -60 : TerrainService.getHeightAt(px, pz));
       setSpawnPos([x, TerrainService.getHeightAt(x, z) + 2.5, z]);
       setSpawnYaw(yaw);
@@ -595,6 +611,9 @@ const App: React.FC = () => {
       {TEST ? null : !worldType ? (
         <WorldSelectionScreen onSelect={(type, seed) => {
           recordWorldEntered(type, seed);
+          // Before anything of the world is read: things saved on older land move to the present one.
+          setNoise(type, seed);
+          movedBy.current = resettleWorld(type, seed, (x, z) => TerrainService.getHeightAt(x, z), type === WorldType.SKY_ISLANDS);
           setWorldSeed(seed);
           setWorldType(type);
         }} />

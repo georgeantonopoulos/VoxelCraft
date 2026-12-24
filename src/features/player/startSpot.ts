@@ -14,8 +14,17 @@ const SEARCH = 18;
 /** Clear of the water by this much counts as dry. */
 const DRY = WATER_LEVEL + 0.8;
 
-/** The nearest dry, walkable ground to a wanted spot (itself, when it is dry). */
-export const dryGround = (x0: number, z0: number, heightAt: HeightAt, reach = 1200): { x: number; z: number } => {
+/**
+ * The nearest dry, walkable ground to a wanted spot (itself, when it is dry).
+ * With `room`, a build this far across from its middle must fit there: dry at
+ * its corners, and level enough to stand on.
+ */
+export const dryGround = (x0: number, z0: number, heightAt: HeightAt, room = 0, reach = 1200): { x: number; z: number } => {
+  const fits = (x: number, z: number, h: number, here: boolean): boolean => !room || [[1, 1], [1, -1], [-1, 1], [-1, -1]].every(([a, b]) => {
+    const c = heightAt(x + a * room, z + b * room);
+    // Where it stands already, only water sends it away.
+    return c >= DRY && (here || Math.abs(c - h) < 1.2);
+  });
   for (let r = 0; r <= reach; r += r < 60 ? 6 : 16) {
     const around = Math.max(1, Math.round(r * 0.5));
     for (let k = 0; k < around; k++) {
@@ -23,10 +32,11 @@ export const dryGround = (x0: number, z0: number, heightAt: HeightAt, reach = 12
       const h = heightAt(x, z);
       if (h < DRY) continue;
       if (r > 0 && Math.hypot(heightAt(x + 2, z) - h, heightAt(x, z + 2) - h) > 0.8) continue;
+      if (!fits(x, z, h, r === 0)) continue;
       return { x, z };
     }
   }
-  return { x: x0, z: z0 };
+  return room ? dryGround(x0, z0, heightAt, 0, reach) : { x: x0, z: z0 };
 };
 
 /** Trunks of the loaded chunks in world metres; `treePositions` holds x, y, z, type, scale per tree within its chunk. */

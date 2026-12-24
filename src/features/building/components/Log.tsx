@@ -9,10 +9,8 @@ import { BuildPreview } from './BuildPreview';
 import { PieceMesh } from './PieceMeshes';
 import { playerState } from '@core/player/PlayerState';
 import { GEN_VERSION } from '@/constants';
+import { logsKey } from '@state/resettle';
 import { TerrainService } from '@features/terrain/logic/terrainService';
-import { BiomeManager, WorldType } from '@features/terrain/logic/BiomeManager';
-import { dryGround } from '@features/player/startSpot';
-import { settleLogs } from '../logic/settleLogs';
 import { findBenches, type Bench } from '../logic/benches';
 
 export { LogMesh, PlankMesh, PieceMesh } from './PieceMeshes';
@@ -126,8 +124,6 @@ const BenchDressing: React.FC<{ bench: Bench; top: LogData }> = ({ bench, top })
   );
 };
 
-const PLACED_PREFIX = 'vc-logs-v1-';
-
 /** Every loose and placed piece (the carried one is drawn in the player's hands). */
 export const LogsLayer: React.FC = () => {
   const logs = useLogStore((s) => s.logs);
@@ -141,16 +137,10 @@ export const LogsLayer: React.FC = () => {
     // A different world: its own logs only.
     useLogStore.setState({ logs: {}, carried: [], carriedId: null });
     try {
-      const raw = window.localStorage.getItem(PLACED_PREFIX + seed);
+      const raw = window.localStorage.getItem(logsKey(seed));
       const parsed = raw ? (JSON.parse(raw) as LogData[] | { gen: number; logs: LogData[] }) : [];
-      // Saved as { gen, logs }; older saves are a bare array (terrain version unknown).
-      const savedGen = Array.isArray(parsed) ? -1 : parsed.gen;
-      let saved: LogData[] = (Array.isArray(parsed) ? parsed : parsed.logs).map((l) => ({ ...l, state: l.state === 'placed' ? 'placed' as const : 'loose' as const }));
-      // The ground was regenerated since these were saved: re-seat builds on it.
-      if (saved.length && savedGen !== GEN_VERSION) {
-        const ground = (x: number, z: number) => TerrainService.getHeightAt(x, z);
-        saved = settleLogs(saved, ground, BiomeManager.getWorldType() === WorldType.SKY_ISLANDS ? undefined : (x, z) => dryGround(x, z, ground));
-      }
+      // Already set on the present land by `resettleWorld` when it was saved on another.
+      const saved: LogData[] = (Array.isArray(parsed) ? parsed : parsed.logs).map((l) => ({ ...l, state: l.state === 'placed' ? 'placed' as const : 'loose' as const }));
       if (saved.length) useLogStore.getState().addLogs(saved);
     } catch { /* storage unavailable or corrupt: start empty */ }
     let last = '';
@@ -174,7 +164,7 @@ export const LogsLayer: React.FC = () => {
       const json = JSON.stringify({ gen: GEN_VERSION, logs: list });
       if (json === last) return;
       last = json;
-      try { window.localStorage.setItem(PLACED_PREFIX + seed, json); } catch { /* ignore */ }
+      try { window.localStorage.setItem(logsKey(seed), json); } catch { /* ignore */ }
     };
     const unsubscribe = useLogStore.subscribe(save);
     // Loose logs roll and settle without touching the store: snapshot them now and then.

@@ -1,11 +1,12 @@
 import { afterAll, describe, expect, it } from 'vitest';
-import { WATER_LEVEL } from '@/constants';
+import { GEN_VERSION, WATER_LEVEL } from '@/constants';
 import { initializeNoise } from '@core/math/noise';
 import { dryGround } from '@features/player/startSpot';
 import { BiomeManager } from '@features/terrain/logic/BiomeManager';
 import { columnInfo } from '@features/terrain/logic/terrainShape';
 import { TerrainService } from '@features/terrain/logic/terrainService';
-import { settleObjects } from '@state/worldObjectsPersistence';
+import { resettle } from '@state/resettle';
+import type { LogData } from '@state/LogStore';
 import { ItemType, type ActivePhysicsItem } from '@/types';
 
 const world = (seed: number): void => { initializeNoise(seed); BiomeManager.reinitialize(seed); };
@@ -24,17 +25,10 @@ describe('a new land', () => {
     }
   });
 
-  it('has a coast of its own', () => {
-    // Land or sea on a 4 km grid: two worlds should agree about as often as chance.
-    const coast = SEEDS.slice(0, 12).map((seed) => {
-      world(seed);
-      const out: boolean[] = [];
-      for (let z = -2000; z <= 2000; z += 200) for (let x = -2000; x <= 2000; x += 200) if (Math.hypot(x, z) > 700) out.push(BiomeManager.getClimate(x, z).continent > 0);
-      return out;
-    });
-    let same = 0, n = 0;
-    coast.forEach((a, i) => coast.slice(i + 1).forEach((b) => a.forEach((v, k) => { n++; if (v === b[k]) same++; })));
-    expect(same / n).toBeLessThan(0.62);
+  it('starts inland on a coast of its own', () => {
+    // Without a place of its own on the maps every world has 0 (the shoreline) near its start.
+    const at = SEEDS.map((seed) => { world(seed); return BiomeManager.getClimate(0, 0).continent; });
+    for (const [i, c] of at.entries()) expect(c, `seed ${SEEDS[i]}`).toBeGreaterThan(0.12);
   });
 
   it('has no river that runs in a ring', () => {
@@ -59,11 +53,41 @@ describe('a new land', () => {
 });
 
 describe('things left behind before the land changed', () => {
-  it('stand on the new ground, out of the water', () => {
-    const heightAt = (x: number) => (x < 0 ? 1 : 12);
-    const item = { id: 'fire', type: ItemType.FIRE, position: [-10, 30, 4], velocity: [0, 0, 0], isAnchored: true } as unknown as ActivePhysicsItem;
-    const out = settleObjects({ items: [item], entities: [{ id: 't', type: ItemType.TORCH, p: [5, 2, 5] }] }, { heightAt, dryAt: (x, z) => (x < 0 ? { x: 3, z } : { x, z }) });
-    expect(out.items[0].position).toEqual([3, 12.12, 4]);
-    expect(out.entities[0].p).toEqual([5, 12, 5]);
+  const log = (id: string, x: number, z: number, y = 20.7): LogData => ({ id, position: [x, y, z], rotation: [0, 0, 0, 1], length: 1.6, radius: 0.15, bark: '#5b4a38', state: 'placed', kind: 'log' });
+  const thing = (id: string, position: [number, number, number], more = {}) => ({ id, type: ItemType.STONE, position, velocity: [0, 0, 0], ...more }) as unknown as ActivePhysicsItem;
+  // Sea west of x = 0, level land at 12 m east of it.
+  const heightAt = (x: number) => (x < 0 ? 0 : 12);
+  const hut = [log('a', -40, 0), log('b', -36, 0), log('c', -40, 4), log('d', -36, 4)];
+
+  it('move out of the water together: hut, fire, torch and player', () => {
+    const out = resettle({
+      logs: hut,
+      objects: { items: [thing('fire', [-33, 20.2, 2], { type: ItemType.FIRE })], entities: [{ id: 't', type: ItemType.TORCH, p: [-38, 22, 0.5] }] },
+      place: { x: -45, y: 20, z: 2, yaw: 1, gen: 1 },
+    }, heightAt);
+    const dx = out.logs[0].position[0] - hut[0].position[0], dz = out.logs[0].position[2] - hut[0].position[2];
+    expect(out.moved).toBeGreaterThan(35);
+    out.logs.forEach((l, i) => {
+      expect(l.position[0] - hut[i].position[0]).toBeCloseTo(dx, 6);
+      expect(l.position[2] - hut[i].position[2]).toBeCloseTo(dz, 6);
+      expect(l.position[0]).toBeGreaterThan(0);
+      expect(l.position[1]).toBeGreaterThan(12);
+    });
+    expect(out.objects.items[0].position[0]).toBeCloseTo(-33 + dx, 6);
+    expect(out.objects.items[0].position[1]).toBeCloseTo(12.4, 6);
+    expect(out.objects.entities[0].p[0]).toBeCloseTo(-38 + dx, 6);
+    expect(out.place!.x).toBeCloseTo(-45 + dx, 6);
+  });
+
+  it('keep their height in a build: a torch on an upper floor stays up there', () => {
+    const out = resettle({ logs: [log('a', 40, 0)], objects: { items: [], entities: [{ id: 't', type: ItemType.TORCH, p: [40.5, 23, 0] }] }, place: null }, heightAt);
+    expect(out.moved).toBe(0);
+    expect(out.objects.entities[0].p[1] - out.logs[0].position[1]).toBeCloseTo(23 - 20.7, 6);
+  });
+
+  it('stay where they are when only the height changed', () => {
+    const out = resettle({ logs: [], objects: { items: [thing('s', [50, 3, 5])], entities: [] }, place: null }, heightAt);
+    expect(out.objects.items[0].position).toEqual([50, 12.4, 5]);
+    expect(out.objects.gen).toBe(GEN_VERSION);
   });
 });

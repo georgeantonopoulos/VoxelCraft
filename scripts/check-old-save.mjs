@@ -63,6 +63,8 @@ const WATER = 4.5;
 if (now.player[1] < WATER) errors.push('the player is in the water');
 for (const t of now.things) if (t[2] < WATER) errors.push(`${t[0]} is in the water`);
 if (now.hut.lowest < WATER) errors.push('the hut is in the water');
+for (const t of now.things) if (Math.hypot(t[1] - now.hut.x, t[3] - now.hut.z) > 12) errors.push(`${t[0]} was left ${Math.round(Math.hypot(t[1] - now.hut.x, t[3] - now.hut.z))} m from the hut`);
+if (Math.hypot(now.player[0] - now.hut.x, now.player[2] - now.hut.z) > 40) errors.push('the player came back far from the hut');
 if (now.hut.standing !== hut.length) errors.push(`the hut lost pieces: ${now.hut.standing} of ${hut.length} stand`);
 console.log(errors.length ? errors.join('\n') : 'no errors');
 await b.close();
