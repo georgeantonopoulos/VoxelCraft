@@ -27,7 +27,7 @@ const CHUNK = 32;
 export const FORAGE_TUNING = {
   /** Emptied, a place stays bare this long (ms of real time). */
   bare: 15 * 60 * 1000,
-  feathers: 2, featherChance: 0.6,
+  feathers: 2, featherChance: 0.42,
   shells: 3, shellChance: 0.85,
   /** Metres above the water where it leaves shells, and how near the water has to be. */
   shore: [0.05, 0.75] as [number, number], reach: 4,
