@@ -719,7 +719,8 @@ export function useTerrainInteraction(
 
           // Use a slightly larger radius for trees to ensure we catch them
           // DIG_RADIUS is typically 2-3 units.
-          // Digging is stopped by the roots at the trunk only; an axe may land further off.
+          // Root anchoring: the ground directly under a tree is not dug away. Only the roots at the trunk
+          // stop a pickaxe (1.1 m); an axe may land further off and still hit the tree.
           const reach = action === 'DIG' ? 1.1 : 2;
 
           // 1. Generated lumina flora pickup uses Q (single-target ray pickup).

@@ -1,4 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
+import { generateLightGrid, getSkyLightConfig, lightSampler } from '@core/lighting/lightPropagation';
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { TerrainService, MATERIAL_HARDNESS } from '@features/terrain/logic/terrainService';
@@ -117,6 +118,23 @@ describe('digging', () => {
       }
       expect(blows).toBeLessThan(8);
     }
+  });
+
+  it('light agrees on both sides of a chunk border, however different the sky over them', () => {
+    const a = TerrainService.generateChunk(0, 0), b = TerrainService.generateChunk(1, 0), sky = getSkyLightConfig(0.5), X = 36;
+    // A shaft open to the sky on one side of the border, a gallery under a roof on the other.
+    for (const [c, dx] of [[a, 0], [b, 32]] as const) for (let z = 0; z < X; z++) for (let y = 0; y < c.density.length / X / X; y++) for (let x = 0; x < X; x++) {
+      const wx = x - 2 + dx, open = y > 60 || (wx < 32 && wx > 24 && y > 30) || (wx >= 32 && wx < 44 && y > 30 && y < 38);
+      c.density[x + y * X + z * X * (c.density.length / X / X)] = open ? 0 : 1;
+    }
+    const la = lightSampler(generateLightGrid(a.density, [], sky), a.density, sky), lb = lightSampler(generateLightGrid(b.density, [], sky), b.density, sky);
+    let worst = 0, step = 0;
+    for (let y = 20; y < 80; y += 1.3) for (let z = 0; z <= 32; z += 1.7) worst = Math.max(worst, Math.abs(la(32, y, z)[0] - lb(0, y, z)[0]));
+    for (let x = 26; x < 32; x += 0.25) step = Math.max(step, Math.abs(la(x, 34, 16)[0] - la(x + 0.25, 34, 16)[0]));
+    expect(worst).toBeLessThan(1e-6);
+    expect(step).toBeLessThan(0.2);
+    expect(la(28, 34, 16)[0]).toBeGreaterThan(0.6);
+    expect(lb(8, 34, 16)[0]).toBeLessThan(0.3);
   });
 
   // name, frames a second, frames until the ground follows, share of blows that set rock down, tool

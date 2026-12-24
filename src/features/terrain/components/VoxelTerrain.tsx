@@ -220,6 +220,10 @@ export const VoxelTerrain: React.FC<VoxelTerrainProps> = React.memo(({
   const remeshBatches = useRef(new Map<string, RemeshBatch>());
   /** Which version of its shape each chunk shows. */
   const shownShape = useRef(new Map<string, number>());
+  /** Which version of its shape each chunk was last sent off with. */
+  const sentShape = useRef(new Map<string, number>());
+  /** Colours wait while a chunk's new shape is on its way: sent along, they came back too early, went off again, and kept the workers from the next blow. */
+  const shapeOnItsWay = (key: string) => remeshQueue.current.has(key) || (sentShape.current.get(key) ?? -1) > (shownShape.current.get(key) ?? -1);
   const initialLoadTriggered = useRef(false);
   // Phased initial loading: start with spawn chunk, expand outward in rings.
   // This prevents queuing all 49 chunks at once and reduces initial frame spikes.
@@ -648,13 +652,20 @@ export const VoxelTerrain: React.FC<VoxelTerrainProps> = React.memo(({
           // Free the slot so streaming can re-request the chunk later.
           inFlightGenerations.current.delete(key);
           pendingChunks.current.delete(key);
+          sentShape.current.delete(key);
         }
         if (message && message.toLowerCase().includes('allocation')) allocationFailures.current += 3;
         console.warn('[VoxelTerrain] Worker job failed', key, message);
         return;
       }
 
-      workerMessageQueue.current.push(e.data);
+      // What was dug goes before land that is still far off.
+      if (e.data.type === 'REMESHED' && !e.data.payload.materialOnly) {
+        let at = workerMessageHead.current;
+        const queue = workerMessageQueue.current;
+        while (at < queue.length && queue[at].type === 'REMESHED' && !queue[at].payload.materialOnly) at++;
+        queue.splice(at, 0, e.data);
+      } else workerMessageQueue.current.push(e.data);
       const msgDuration = performance.now() - msgStart;
       if (msgDuration > 10) {
         console.warn(`[VoxelTerrain] Message handler took ${msgDuration.toFixed(1)}ms for ${e.data.type}`);
@@ -1198,7 +1209,7 @@ export const VoxelTerrain: React.FC<VoxelTerrainProps> = React.memo(({
       const wanted = current.terrainVersion ?? 0, shown = shownShape.current.get(key) ?? 0;
       if (payload.materialOnly) {
         // New colours never go before a new shape: they carry its mesh but not its solid ground.
-        if (version < wanted || remeshBatches.current.has(key) || remeshQueue.current.has(key)) { materialRemeshQueue.current.add(key); return; }
+        if (version < wanted || shapeOnItsWay(key)) { materialRemeshQueue.current.add(key); return; }
       } else {
         if (version < shown) return;
         shownShape.current.set(key, version);
@@ -1318,9 +1329,10 @@ export const VoxelTerrain: React.FC<VoxelTerrainProps> = React.memo(({
         }
       } else if (type === 'REMESHED') {
         const batch = payload.materialOnly ? undefined : remeshBatches.current.get(payload.key);
-        if (!batch) applyRemesh(payload);
-        // The answer to an earlier blow, from a slower worker, never stands in for this one's.
-        else if ((payload.version ?? 0) >= (batch.versions.get(payload.key) ?? 0)) batch.replies.set(payload.key, payload);
+        // The answer to an earlier blow never stands in for this one's, but it is shown: on a slow
+        // computer the next blow always came first, and the ground stood still for as long as one dug.
+        if (!batch || (payload.version ?? 0) < (batch.versions.get(payload.key) ?? 0)) applyRemesh(payload);
+        else batch.replies.set(payload.key, payload);
       }
     }
     // What was dug in one blow shows, and turns solid, in one frame on both sides of a chunk's edge.
@@ -1451,7 +1463,7 @@ export const VoxelTerrain: React.FC<VoxelTerrainProps> = React.memo(({
           terrainRuntime.unregisterChunk(key);
           metadataDB.removeChunk(key);
           chunkDataRef.current.delete(key);
-          shownShape.current.delete(key); remeshBatches.current.delete(key);
+          shownShape.current.delete(key); sentShape.current.delete(key); remeshBatches.current.delete(key);
           queueVersionRemoval(key);
 
           // Phase 1: Notify ChunkDataManager chunk is no longer visible
@@ -1497,12 +1509,16 @@ export const VoxelTerrain: React.FC<VoxelTerrainProps> = React.memo(({
         if (chunkDataRef.current.has(key) && metadataDB.getChunk(key)) { batch.keys.push(key); batch.versions.set(key, chunkDataManager.getChunk(key)?.terrainVersion ?? 0); remeshBatches.current.set(key, batch); }
         remeshQueue.current.delete(key);
         materialRemeshQueue.current.delete(key); // a shape remesh covers it
+        sentShape.current.set(key, chunkDataManager.getChunk(key)?.terrainVersion ?? 0);
         dispatchRemesh(key, false);
       }
     } else if (materialRemeshQueue.current.size > 0) {
-      const key = materialRemeshQueue.current.values().next().value as string;
-      materialRemeshQueue.current.delete(key);
-      dispatchRemesh(key, true);
+      for (const key of materialRemeshQueue.current) {
+        if (shapeOnItsWay(key)) continue;
+        materialRemeshQueue.current.delete(key);
+        dispatchRemesh(key, true);
+        break;
+      }
     }
 
     frameProfiler.end('terrain-remesh');
@@ -1517,6 +1533,7 @@ export const VoxelTerrain: React.FC<VoxelTerrainProps> = React.memo(({
         workerMessages: workerMessageQueue.current.length - workerMessageHead.current,
         removeQueue: removeQueue.current.length,
         remeshQueue: remeshQueue.current.size,
+        shapes: { sent: sentShape.current, shown: shownShape.current },
         colliderQueue: colliderEnableQueue.current.length,
         activeColliders: Array.from(chunkDataRef.current.values()).filter(c => c.colliderEnabled).length,
         terrainFrameTime: Math.max(diag.terrainFrameTime || 0, performance.now() - frameStart),

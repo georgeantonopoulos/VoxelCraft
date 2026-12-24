@@ -65,11 +65,19 @@ interface Loose {
   pose: { t: { x: number; y: number; z: number }; q: { x: number; y: number; z: number; w: number } } | null;
 }
 
-/** Under the surface by more than a thing lying on it can be: how far up the open is, or 0. */
-const sunk = (t: { x: number; y: number; z: number }, density: Density): number => {
-  for (const h of [0, 0.15, 0.3]) if (density(t.x, t.y + h, t.z) <= ISO_LEVEL) return 0;
-  for (let up = 0.4; up <= 6; up += 0.1) if (density(t.x, t.y + up, t.z) <= ISO_LEVEL) return up;
-  return 0;
+type Place = { x: number; y: number; z: number };
+
+/** Under the surface by more than a thing lying on it can be. */
+const isSunk = (t: Place, density: Density): boolean => [0, 0.15, 0.3].every((h) => density(t.x, t.y + h, t.z) > ISO_LEVEL);
+
+/** The nearest open place round a sunken thing: the pit it was lost in, not the meadow above. */
+const nearestOpen = (t: Place, density: Density): Place | null => {
+  for (let r = 0.4; r <= 6; r += 0.2) for (let i = 0, n = Math.ceil(12 * r) + 6; i < n; i++) {
+    const up = 1 - (i + 0.5) * 2 / n, out = Math.sqrt(1 - up * up), a = i * 2.399963;
+    const p = { x: t.x + Math.cos(a) * out * r, y: t.y + up * r, z: t.z + Math.sin(a) * out * r };
+    if ([0, 0.15, -0.15].every((h) => density(p.x, p.y + h, p.z) <= ISO_LEVEL)) return p;
+  }
+  return null;
 };
 
 const lay = (body: RigidBody) => { body.setLinvel(ZERO, false); body.setAngvel(ZERO, false); body.sleep(); };
@@ -125,10 +133,11 @@ export class LooseBodies {
     if (t.y < BELOW_ALL) { a.hold = a.pose = null; a.rested = false; a.still = 0; around.lost?.(body); return; }
     if (a.hold) { a.hold = a.pose = null; a.still = 0; body.wakeUp(); }
 
-    // The land closed over it, or it slipped in while the land was being changed: back on top of where it is.
-    a.buried = around.known(t.x, t.z) && sunk(t, around.density) ? a.buried + dt : 0;
+    // The land closed over it, or it slipped in while the land was being changed: out to the nearest open place.
+    a.buried = around.known(t.x, t.z) && isSunk(t, around.density) ? a.buried + dt : 0;
     if (a.buried > 0.1) {
-      body.setTranslation({ x: t.x, y: t.y + sunk(t, around.density) + 0.15, z: t.z }, true);
+      const open = nearestOpen(t, around.density);
+      if (open) body.setTranslation(open, true);
       body.setLinvel(ZERO, true); body.setAngvel(ZERO, true);
       a.buried = a.still = 0;
       return;

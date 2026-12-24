@@ -7,14 +7,14 @@ import { chromium } from 'playwright-core';
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
-const [oldDir, newDir, out] = process.argv.slice(2);
+const [oldDir, newDir, out] = process.argv.slice(2).map((a) => path.resolve(a));
 fs.mkdirSync(out, { recursive: true });
 let dir = oldDir;
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.webp': 'image/webp', '.jpg': 'image/jpeg' };
 const missing = [];
 const server = http.createServer((q, r) => {
   const name = decodeURIComponent(q.url.split('?')[0]), file = path.join(dir, name === '/' ? 'index.html' : name);
-  if (!file.startsWith(path.resolve(dir)) || !fs.existsSync(file)) { missing.push(name); r.writeHead(404).end(); return; }
+  if (!file.startsWith(dir) || !fs.existsSync(file)) { missing.push(name); r.writeHead(404).end(); return; }
   r.writeHead(200, { 'Content-Type': types[path.extname(file)] ?? 'application/octet-stream', 'Cache-Control': 'no-cache' }); fs.createReadStream(file).pipe(r);
 }).listen(0);
 const url = `http://localhost:${server.address().port}/`;
