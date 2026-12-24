@@ -209,7 +209,6 @@ export const VoxelTerrain: React.FC<VoxelTerrainProps> = React.memo(({
   // Phased initial loading: start with spawn chunk, expand outward in rings.
   // This prevents queuing all 49 chunks at once and reduces initial frame spikes.
   const initialLoadPhase = useRef(0); // Current ring distance (0 = spawn only, 1 = 3x3, etc.)
-  const initialLoadPhasePending = useRef(0); // Chunks pending in current phase
   const MAX_INITIAL_PHASE = RENDER_DISTANCE; // Final ring distance
 
   const streamDebug = useMemo(() => {
@@ -1008,9 +1007,6 @@ export const VoxelTerrain: React.FC<VoxelTerrainProps> = React.memo(({
           if (ringDist <= currentPhase && !chunkDataRef.current.has(key) && !pendingChunks.current.has(key)) {
             pendingChunks.current.add(key);
             generateQueue.current.push({ cx, cz, key });
-            if (!initialLoadTriggered.current) {
-              initialLoadPhasePending.current++;
-            }
           }
         }
       }
@@ -1244,9 +1240,15 @@ export const VoxelTerrain: React.FC<VoxelTerrainProps> = React.memo(({
             // versionUpdates is only for increments - new chunks need Add, not Increment
             queueVersionAdd(key);
 
-            // Track phase progress and advance to next ring when current phase completes
-            initialLoadPhasePending.current--;
-            if (initialLoadPhasePending.current <= 0 && initialLoadPhase.current < MAX_INITIAL_PHASE) {
+            // On to the next ring once this one really stands. (Counting chunks out and in
+            // got stuck when the start moved after the first was asked for: Continue
+            // from anywhere far off waited for ever.)
+            const { cx: ringX, cz: ringZ } = streamCenter.current, ring = initialLoadPhase.current;
+            let standing = true;
+            for (let x = -ring; x <= ring && standing; x++) for (let z = -ring; z <= ring; z++) {
+              if (!chunkDataRef.current.has(`${ringX + x},${ringZ + z}`)) { standing = false; break; }
+            }
+            if (standing && ring < MAX_INITIAL_PHASE) {
               initialLoadPhase.current++;
               // Force streaming window re-evaluation next frame by resetting last processed position
               // This ensures the next ring of chunks gets queued

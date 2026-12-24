@@ -268,6 +268,7 @@ export class BiomeManager {
     this.warpNoiseX = makeNoise2D(seededRandom(this.seed, 6));
     this.warpNoiseZ = makeNoise2D(seededRandom(this.seed, 7));
     this.climateDetailNoise = makeNoise2D(seededRandom(this.seed, 8));
+    this.home = null;
     this.groundCache.clear();
 
     // console.log(`[BiomeManager] Reinitialized with seed: ${this.seed}`);
@@ -325,6 +326,27 @@ export class BiomeManager {
    * - erosion: -1 (Flat) .. 1 (Peaky/Mountainous)
    */
   /**
+   * Where on the climate maps this world lies. Simplex noise is 0 at its origin
+   * whatever the seed, so without this every world began on a shoreline and had
+   * much the same coast. The place is picked so the start is well inland.
+   */
+  private static home: [number, number] | null = null;
+  private static getHome(): [number, number] {
+    if (this.home) return this.home;
+    const roll = seededRandom(this.seed, 9);
+    let best: [number, number] = [0, 0], bestOff = Infinity;
+    for (let i = 0; i < 400 && bestOff > 0; i++) {
+      const x = (roll() - 0.5) * 120000, z = (roll() - 0.5) * 120000;
+      const land = this.continentalNoise(x * this.CONT_SCALE, z * this.CONT_SCALE);
+      const range = this.erosionNoise(x * this.EROSION_SCALE, z * this.EROSION_SCALE);
+      const off = Math.max(0, 0.34 - land) + Math.max(0, land - 0.6) + Math.max(0, range + 0.05);
+      if (off < bestOff) { bestOff = off; best = [x, z]; }
+    }
+    this.home = best;
+    return best;
+  }
+
+  /**
    * Where the climate maps are read for a world position. The maps vary over
    * 1-2 km, so at walking scale every border between lands (and every
    * coastline) was an isoline of an almost linear field: ruler-straight edges.
@@ -340,7 +362,9 @@ export class BiomeManager {
   }
 
   static getClimate(x: number, z: number): { temp: number, humid: number, continent: number, erosion: number } {
-    const [qx, qz] = this.climateLookup(x, z);
+    const [lx, lz] = this.climateLookup(x, z);
+    const home = this.getHome();
+    const qx = lx + home[0], qz = lz + home[1];
 
     const P = CLIMATE_PRESETS[this.currentWorldType] ?? CLIMATE_PRESETS[WorldType.DEFAULT];
 
@@ -355,7 +379,7 @@ export class BiomeManager {
 
     // The land's preset: temperature = centre + latitude pull + noise spread;
     // humidity shifted and floored (a wet land never dries out).
-    const latitude = -qz * this.LATITUDE_SCALE;
+    const latitude = -lz * this.LATITUDE_SCALE;
     let temp = P.tempCenter + P.latitude * latitude + P.tempSpread * noiseTemp;
     humid = Math.max(P.humidFloor, humid + P.humidShift);
 
@@ -426,7 +450,8 @@ export class BiomeManager {
   }
   static getGround(x: number, z: number): Ground {
     const ix = Math.round(x), iz = Math.round(z);
-    if (!this.groundAt) return { height: 0, climate: this.getClimate(ix, iz) };
+    // Floating islands have no ground below to make a climate of its own.
+    if (!this.groundAt || this.currentWorldType === WorldType.SKY_ISLANDS) return { height: 0, climate: this.getClimate(ix, iz) };
     const key = ix * 4194304 + iz;
     let g = this.groundCache.get(key);
     if (g === undefined) {
@@ -461,7 +486,7 @@ export class BiomeManager {
     const baseBiome = this.getBiomeFromClimate(temp, humid);
 
     // --- Coastal Beach Biome ---
-    // Continentalness pivots at 0.1 in getTerrainParametersFromMetrics:
+    // Continentalness:
     // - continent < -0.3: deep ocean
     // - -0.3..0.1: coast transition
     // - 0.1..1.0: land

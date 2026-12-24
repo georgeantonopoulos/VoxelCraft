@@ -1,10 +1,12 @@
 import { writeFileSync } from 'node:fs';
 import { BiomeManager, WorldType } from '@features/terrain/logic/BiomeManager';
 import { columnInfo } from '@features/terrain/logic/terrainShape';
+import { initializeNoise } from '@core/math/noise';
 import { WATER_LEVEL } from '@/constants';
 
 /** node land-map.js <out.ppm> [seed] [metres per pixel] [centre x] [centre z] [land] [size] : the land from above, lit from the north-west. */
 const [out, seed = '1337', mpp = '2', cx = '0', cz = '0', land = 'DEFAULT', size = '900'] = process.argv.slice(2);
+initializeNoise(Number(seed)); // as the game does
 BiomeManager.reinitialize(Number(seed));
 BiomeManager.setWorldType(WorldType[land as keyof typeof WorldType]);
 const N = Number(size), s = Number(mpp), x0 = Number(cx) - (N * s) / 2, z0 = Number(cz) - (N * s) / 2;
@@ -14,7 +16,7 @@ const t0 = performance.now();
 for (let j = 0; j <= N; j++) for (let i = 0; i <= N; i++) {
   const c = columnInfo(x0 + i * s, z0 + j * s), k = i + j * (N + 1);
   H[k] = c.height;
-  B[k] = c.groveMod.useBarrenMaterial ? 'GROVE' : BiomeManager.getBiomeFromMetrics(c.climate.temp - Math.max(0, (c.height - 30) * 0.02), c.climate.humid, c.climate.continent, c.climate.erosion, c.height);
+  B[k] = c.groveMod.useBarrenMaterial ? 'GROVE' : BiomeManager.getBiomeFromMetrics(c.climate.temp, c.climate.humid, c.climate.continent, c.climate.erosion, c.height);
 }
 const ms = performance.now() - t0;
 const COL: Record<string, number[]> = { PLAINS: [165, 165, 90], THE_GROVE: [95, 135, 60], JUNGLE: [40, 95, 40], SAVANNA: [185, 150, 85], RED_DESERT: [195, 105, 65], DESERT: [215, 185, 120], SNOW: [235, 238, 245], ICE_SPIKES: [180, 215, 235], MOUNTAINS: [140, 135, 128], BEACH: [225, 205, 150], GROVE: [120, 85, 55] };

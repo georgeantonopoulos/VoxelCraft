@@ -185,10 +185,11 @@ describe('Tree cover', () => {
     BiomeManager.setWorldType(WorldType.LUSH);
     let near = 0, far = 0;
     try {
-      // The first few chunks standing wholly in damp woods (some of the land is sea or meadow).
+      // The first few chunks standing wholly in damp woods (damp ground under the sea reads as jungle too).
       const woods: [number, number][] = [];
       for (let cx = -30; cx < 30 && woods.length < 6; cx += 3) for (let cz = -30; cz < 30 && woods.length < 6; cz += 3) {
-        const inside = [[0, 0], [32, 0], [0, 32], [32, 32], [16, 16]].every(([x, z]) => BiomeManager.getBiomeAt(cx * CHUNK_SIZE_XZ + x, cz * CHUNK_SIZE_XZ + z) === 'JUNGLE');
+        const inside = [[0, 0], [32, 0], [0, 32], [32, 32], [16, 16]].every(([x, z]) => BiomeManager.getBiomeAt(cx * CHUNK_SIZE_XZ + x, cz * CHUNK_SIZE_XZ + z) === 'JUNGLE'
+          && BiomeManager.getGround(cx * CHUNK_SIZE_XZ + x, cz * CHUNK_SIZE_XZ + z).height > 7);
         if (inside) woods.push([cx, cz]);
       }
       for (const [cx, cz] of woods) {
@@ -198,7 +199,7 @@ describe('Tree cover', () => {
     } finally {
       BiomeManager.setWorldType(WorldType.DEFAULT);
     }
-    expect(near + far).toBeGreaterThan(40);
+    expect(near + far).toBeGreaterThan(100);
     expect(far / (near + far)).toBeGreaterThan(0.35);
   }, 120_000);
 });

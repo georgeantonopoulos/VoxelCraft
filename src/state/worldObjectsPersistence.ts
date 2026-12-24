@@ -1,3 +1,4 @@
+import { GEN_VERSION } from '@/constants';
 import { Quaternion, Vector3 } from 'three';
 import { ItemType, type ActivePhysicsItem } from '@/types';
 import { usePhysicsItemStore } from './PhysicsItemStore';
@@ -13,7 +14,26 @@ import { physicsItemBodies } from './physicsItemBodies';
 const PREFIX = 'vc-objects-v1-';
 
 interface SavedEntity { id: string; type: ItemType.TORCH | ItemType.FLORA; p: [number, number, number]; q?: [number, number, number, number] }
-interface SavedWorldObjects { items: ActivePhysicsItem[]; entities: SavedEntity[] }
+interface SavedWorldObjects { gen?: number; items: ActivePhysicsItem[]; entities: SavedEntity[] }
+
+/** The ground of the bound world, for things saved before the land changed. */
+export interface WorldGround { heightAt: (x: number, z: number) => number; dryAt: (x: number, z: number) => { x: number; z: number } }
+
+/** A planted stick's middle stands this high (PhysicsItem buries its foot). */
+const PLANTED_STICK = 0.275;
+
+/** Sets everything down on the new ground: what stood on the old one would hang in the air or lie buried. */
+export const settleObjects = (saved: SavedWorldObjects, ground: WorldGround): SavedWorldObjects => {
+  const seat = ([x0, , z0]: [number, number, number], lift: number): [number, number, number] => {
+    const { x, z } = ground.dryAt(x0, z0);
+    return [x, ground.heightAt(x, z) + lift, z];
+  };
+  return {
+    ...saved,
+    items: (saved.items ?? []).map((i) => ({ ...i, position: seat(i.position, i.isPlanted ? PLANTED_STICK : i.isAnchored ? 0.12 : 0.4) })),
+    entities: (saved.entities ?? []).map((e) => ({ ...e, p: seat(e.p, e.type === ItemType.FLORA ? 0.2 : 0) })),
+  };
+};
 
 export const worldObjectsKey = (type: string, seed: number) => `${PREFIX}${seed}:${type}`;
 
@@ -47,7 +67,7 @@ const snapshot = (): SavedWorldObjects => {
       entities.push({ id: e.id, type: ItemType.FLORA, p });
     }
   }
-  return { items, entities };
+  return { gen: GEN_VERSION, items, entities };
 };
 
 let flushCurrent: (() => void) | null = null;
@@ -60,11 +80,12 @@ export const flushWorldObjects = (): void => { flushCurrent?.(); };
  * keeps them saved: on changes, every 8 s (items roll and settle without
  * touching the store) and on unload. Returns a cleanup that saves and stops.
  */
-export const bindWorldObjects = (type: string, seed: number): (() => void) => {
+export const bindWorldObjects = (type: string, seed: number, ground?: WorldGround): (() => void) => {
   const key = worldObjectsKey(type, seed);
   try {
     const raw = window.localStorage.getItem(key);
-    const saved = raw ? (JSON.parse(raw) as SavedWorldObjects) : null;
+    let saved = raw ? (JSON.parse(raw) as SavedWorldObjects) : null;
+    if (saved && ground && saved.gen !== GEN_VERSION) saved = settleObjects(saved, ground);
     if (saved) {
       const have = new Set(usePhysicsItemStore.getState().items.map((i) => i.id));
       const items = (saved.items ?? []).filter((i) => !have.has(i.id)).map((i) => ({ ...i, velocity: [0, 0, 0] as [number, number, number] }));

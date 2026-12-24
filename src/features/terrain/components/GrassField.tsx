@@ -6,7 +6,7 @@ import { litMaterial } from '@core/render/materials';
 import { sharedUniforms } from '@core/graphics/SharedUniforms';
 import { BURN_GLSL, burnUniform } from '@core/graphics/burns';
 import { useSettingsStore } from '@state/SettingsStore';
-import { GROUND_ATLAS_GLSL, GroundAtlas, NO_GROUND, groundAtlas } from '../logic/groundAtlas';
+import { GROUND_ATLAS_GLSL, groundAtlas } from '../logic/groundAtlas';
 import { getMeadowMap } from '../logic/meadowMap';
 import { MEADOW_TINT_GLSL } from '../shaders/meadowTint';
 
@@ -318,9 +318,9 @@ export const GrassField: React.FC = () => {
           let lo = Infinity, hi = -Infinity, cover = 0;
           const stepBy = patch / 2;
           for (let a = 0; a <= 2; a++) for (let b = 0; b <= 2; b++) {
-            const o = GroundAtlas.index(px + a * stepBy, pz + b * stepBy);
+            const o = groundAtlas.at(px + a * stepBy, pz + b * stepBy);
+            if (o < 0) continue;
             const h = ground[o];
-            if (h === NO_GROUND) continue;
             if (h < lo) lo = h;
             if (h > hi) hi = h;
             cover += ground[o + 1];

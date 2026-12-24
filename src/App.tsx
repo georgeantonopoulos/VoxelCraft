@@ -60,7 +60,7 @@ import { gpuEngine } from '@core/gpu/gpu';
 import { bindInventoryToWorld } from '@state/inventoryPersistence';
 import { CHUNK_SIZE_XZ, GEN_VERSION } from '@/constants';
 import { bindPlace, loadPlace } from '@state/placePersistence';
-import { findStart, trunksOf } from '@features/player/startSpot';
+import { dryGround, findStart, trunksOf } from '@features/player/startSpot';
 import { bindWorldObjects, flushWorldObjects } from '@state/worldObjectsPersistence';
 import { usePhysicsItemStore } from '@state/PhysicsItemStore';
 import { SettingsMenu } from '@/ui/SettingsMenu';
@@ -179,7 +179,8 @@ const App: React.FC = () => {
   // is solid (gameStarted), saved while playing.
   useEffect(() => {
     if (!worldType || !gameStarted) return;
-    return bindWorldObjects(worldType, worldSeed);
+    const heightAt = (x: number, z: number) => TerrainService.getHeightAt(x, z);
+    return bindWorldObjects(worldType, worldSeed, worldType === WorldType.SKY_ISLANDS ? undefined : { heightAt, dryAt: (x, z) => dryGround(x, z, heightAt) });
   }, [worldType, worldSeed, gameStarted]);
 
   useEffect(() => {
@@ -457,14 +458,19 @@ const App: React.FC = () => {
     const saved = autoStart || requestedBiome ? null : loadPlace(worldType, worldSeed);
     // Between floating islands there is nothing to stand on.
     const place = saved && worldType === WorldType.SKY_ISLANDS && TerrainService.skyIslandTop(saved.x, saved.z) == null ? null : saved;
-    spawnIsFree.current = !autoStart && !requestedBiome && !place;
+    // A place saved before the land changed is only a wish: it may be under water now.
+    const kept = place?.gen === GEN_VERSION;
+    spawnIsFree.current = !autoStart && !requestedBiome && !kept;
     setSpawnYaw(place?.yaw ?? null);
     if (place) { targetX = place.x; targetZ = place.z; }
+    if (!kept && !testSpot && !requestedBiome && worldType !== WorldType.SKY_ISLANDS) {
+      ({ x: targetX, z: targetZ } = dryGround(targetX, targetZ, (x, z) => TerrainService.getHeightAt(x, z)));
+    }
 
     // Instant surface scan
     const surface = TerrainService.getHeightAt(targetX, targetZ);
     // The saved height counts in a cave or on a floor; not in mid-air, nor on ground that has changed since.
-    const onFoot = place && place.gen === GEN_VERSION && place.y < surface + 12;
+    const onFoot = place && kept && place.y < surface + 12;
     setSpawnPos([targetX, onFoot ? place.y + 0.15 : surface + 2.5, targetZ]);
     if (autoStart) setGameStarted(true);
   }, [worldType, worldSeed, findSpawnForBiome, autoStart]);

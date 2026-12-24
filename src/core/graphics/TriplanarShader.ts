@@ -203,7 +203,7 @@ export const triplanarFragmentShader = `
     n = normalize(n - vec3(0.0, lip * 3.2, 0.0));
   }
 
-  float isTurf(int c) { return c == 4 || c == 14 ? 1.0 : 0.0; }
+  float isTurf(int c) { return c == 4 || c == 13 ? 1.0 : 0.0; }
 
   vec2 safeNormalize2(vec2 v) {
       float len = length(v);

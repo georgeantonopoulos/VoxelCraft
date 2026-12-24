@@ -129,7 +129,7 @@ export function buildFarTile(tx: number, tz: number, step: number, withTrees: bo
       if (h > maxY) maxY = h;
 
       const c = climates[w];
-      const land = BiomeManager.getBiomeFromMetrics(c.temp, c.humid, c.continent, c.erosion, h);
+      const land = BiomeManager.getBiomeFromMetrics(c.temp, c.humid, c.continent, c.erosion, h + 0.5); // the column height, as the generator reads it
       const material = barren[w] ? MaterialType.DIRT : BiomeManager.getGroundCover(land, c.temp, Math.hypot(dx, dz) * (1 + step * 0.02), 0);
       const base = TINT[material] ?? ROCK;
       // Coarse steps flatten cliffs, so rock starts earlier than up close.

@@ -52,7 +52,9 @@ const LAPSE_FROM = 28;
 const SHORE = -0.06;
 /** Height of a river's bank and the plain beside it. */
 const PLAIN = WATER_LEVEL + 1.5;
-/** River noise frequency (1/m): meanders ~600 m long. */
+/** Metres between neighbouring rivers. */
+const RIVER_SPACING = 700;
+/** How often a river leans to one side (1/m). */
 const RIVER_FREQ = 0.0016;
 const SIDE_FREQ = 0.0052;
 
@@ -62,9 +64,18 @@ const STEP = 8;
 /** Values kept per lattice node. */
 const enum F { Land, River, Half, Coast, Cliff, Rugged, Damp, Temp, Humid, Continent, Soft, Count }
 
+/**
+ * Zero on the line of a river. A slow wave across the land, bent at two sizes:
+ * each bend shifts the ground by less than its own length, so the lines wander
+ * but do not fold into rings, and every river runs until it meets the sea.
+ */
 const riverAt = (x: number, z: number): number => {
-  const qx = noise3D(x * 0.006, 3.1, z * 0.006) * 58, qz = noise3D(x * 0.006 + 5.2, 3.1, z * 0.006 + 1.3) * 58;
-  return noise3D((x + qx) * RIVER_FREQ, 7.7, (z + qz) * RIVER_FREQ);
+  const wide = 0.00045, tight = 0.0034;
+  const bx = x + 560 * noise3D(x * wide, 3.1, z * wide) + 110 * noise3D(x * tight, 5.9, z * tight) + 36 * noise3D(x * 0.006, 3.1, z * 0.006);
+  const bz = z + 560 * noise3D(x * wide, 13.4, z * wide) + 110 * noise3D(x * tight, 17.2, z * tight) + 36 * noise3D(x * 0.006 + 5.2, 3.1, z * 0.006 + 1.3);
+  const lie = hash01(0, 0, 0, 9311) * Math.PI;
+  const across = (bx * Math.cos(lie) + bz * Math.sin(lie)) / RIVER_SPACING + 0.4 * noise3D(bx * RIVER_FREQ, 7.7, bz * RIVER_FREQ) + 0.35;
+  return Math.sin(across * Math.PI);
 };
 const sideAt = (x: number, z: number): number => {
   const qx = noise3D(x * 0.012, 9.4, z * 0.012) * 14, qz = noise3D(x * 0.012 + 8.1, 9.4, z * 0.012 - 2.2) * 14;
@@ -91,7 +102,7 @@ function makeNode(x: number, z: number): Float64Array {
   const inland = smoothstep(0, 0.45, coast);
   const damp01 = smoothstep(-0.6, 0.7, humid);
 
-  const river = lineDistance(riverAt, x, z, 0.0011);
+  const river = lineDistance(riverAt, x, z, 0.0028);
   const half = mix(9, 5.5, inland) * (1 + 0.5 * noise3D(x * 0.011, 21.5, z * 0.011));
 
   // How far the plain reaches from the river, then how quickly the land climbs.

@@ -10,6 +10,8 @@ import { PieceMesh } from './PieceMeshes';
 import { playerState } from '@core/player/PlayerState';
 import { GEN_VERSION } from '@/constants';
 import { TerrainService } from '@features/terrain/logic/terrainService';
+import { BiomeManager, WorldType } from '@features/terrain/logic/BiomeManager';
+import { dryGround } from '@features/player/startSpot';
 import { settleLogs } from '../logic/settleLogs';
 import { findBenches, type Bench } from '../logic/benches';
 
@@ -146,7 +148,8 @@ export const LogsLayer: React.FC = () => {
       let saved: LogData[] = (Array.isArray(parsed) ? parsed : parsed.logs).map((l) => ({ ...l, state: l.state === 'placed' ? 'placed' as const : 'loose' as const }));
       // The ground was regenerated since these were saved: re-seat builds on it.
       if (saved.length && savedGen !== GEN_VERSION) {
-        saved = settleLogs(saved, (x, z) => TerrainService.getHeightAt(x, z));
+        const ground = (x: number, z: number) => TerrainService.getHeightAt(x, z);
+        saved = settleLogs(saved, ground, BiomeManager.getWorldType() === WorldType.SKY_ISLANDS ? undefined : (x, z) => dryGround(x, z, ground));
       }
       if (saved.length) useLogStore.getState().addLogs(saved);
     } catch { /* storage unavailable or corrupt: start empty */ }

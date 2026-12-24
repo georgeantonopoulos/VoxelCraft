@@ -11,6 +11,23 @@ export interface StartSpot { x: number; z: number; yaw: number }
 /** Room to a trunk that keeps the head out of its leaves (metres). */
 const TREE_ROOM = 8;
 const SEARCH = 18;
+/** Clear of the water by this much counts as dry. */
+const DRY = WATER_LEVEL + 0.8;
+
+/** The nearest dry, walkable ground to a wanted spot (itself, when it is dry). */
+export const dryGround = (x0: number, z0: number, heightAt: HeightAt, reach = 1200): { x: number; z: number } => {
+  for (let r = 0; r <= reach; r += r < 60 ? 6 : 16) {
+    const around = Math.max(1, Math.round(r * 0.5));
+    for (let k = 0; k < around; k++) {
+      const a = (k / around) * Math.PI * 2, x = x0 + Math.cos(a) * r, z = z0 + Math.sin(a) * r;
+      const h = heightAt(x, z);
+      if (h < DRY) continue;
+      if (r > 0 && Math.hypot(heightAt(x + 2, z) - h, heightAt(x, z + 2) - h) > 0.8) continue;
+      return { x, z };
+    }
+  }
+  return { x: x0, z: z0 };
+};
 
 /** Trunks of the loaded chunks in world metres; `treePositions` holds x, y, z, type, scale per tree within its chunk. */
 export const trunksOf = (chunks: Iterable<{ cx: number; cz: number; treePositions?: Float32Array } | undefined>): [number, number][] => {
@@ -49,7 +66,7 @@ export const findStart = (x0: number, z0: number, trunks: [number, number][], he
       const slope = Math.hypot(heightAt(x + 2, z) - heightAt(x - 2, z), heightAt(x, z + 2) - heightAt(x, z - 2)) / 4;
       let room = Infinity;
       for (const [tx, tz] of trunks) room = Math.min(room, Math.hypot(tx - x, tz - z));
-      const cost = Math.max(0, TREE_ROOM - room) * 2 + Math.max(0, slope - 0.12) * 14 + Math.max(0, WATER_LEVEL + 0.8 - h) * 8 + r * 0.05;
+      const cost = Math.max(0, TREE_ROOM - room) * 2 + Math.max(0, slope - 0.12) * 14 + Math.max(0, DRY - h) * 8 + r * 0.05;
       if (cost < bestCost) { bestCost = cost; best = { x, z }; }
     }
   }

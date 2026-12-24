@@ -6,8 +6,14 @@ import * as THREE from 'three';
  * they appear or change; grass and plants anywhere can then be drawn from it in
  * world space, without knowing about chunks.
  *
- * Texel: surface height (NO_GROUND = none), grass cover 0..1, biome id,
- * baked daylight 0..1.
+ * Texel: surface height (NO_GROUND = none), grass cover 0..1, biome id plus
+ * whose it is, baked daylight 0..1.
+ *
+ * The map is smaller than what stands around the player plus what may ask about
+ * it, so a reader near one edge can land on ground from the opposite side (grass
+ * hung in the air at that ground's height). Each texel therefore says which
+ * repeat of the map it was written for (`repeatOf`); read through `groundTexel`
+ * or `at`, which answer "no ground" for a stranger's.
  */
 export const ATLAS_SIZE = 256;
 export const NO_GROUND = -999;
@@ -25,10 +31,17 @@ export interface GroundSource {
 /** Biomes where grass does not grow: deserts, snow, ice, beach. */
 const BARREN = new Set([2, 3, 5, 6, 8]);
 
+/** Room for biome ids below the repeat number. */
+const IDS = 32;
+/** Which repeat of the map a place lies in: neighbours differ along x and z. */
+const repeatOf = (x: number, z: number): number => ((Math.floor(x) & ATLAS_SIZE) ? 1 : 0) + ((Math.floor(z) & ATLAS_SIZE) ? 2 : 0);
+
 export class GroundAtlas {
   readonly data = new Float32Array(ATLAS_SIZE * ATLAS_SIZE * 4);
   readonly texture: THREE.DataTexture;
   private readonly owners = new Map<number, string>();
+  /** Every chunk now standing, so a slot can go back to one that is still there. */
+  private readonly standing = new Map<string, { cx: number; cz: number; src: GroundSource }>();
   /** Grows with every change, so consumers can refresh cached placement. */
   version = 0;
 
@@ -50,8 +63,16 @@ export class GroundAtlas {
     return ((Math.floor(z) & m) * ATLAS_SIZE + (Math.floor(x) & m)) * 4;
   }
 
+  /** Index of the texel for a place, or -1 when no ground of that place is there. */
+  at(x: number, z: number): number {
+    const o = GroundAtlas.index(x, z);
+    return this.data[o] !== NO_GROUND && Math.floor(this.data[o + 2] / IDS) === repeatOf(x, z) ? o : -1;
+  }
+
   write(cx: number, cz: number, src: GroundSource): void {
+    this.standing.set(`${cx},${cz}`, { cx, cz, src });
     this.owners.set(GroundAtlas.slot(cx, cz), `${cx},${cz}`);
+    const repeat = repeatOf(cx * CHUNK, cz * CHUNK);
     for (let z = 0; z < CHUNK; z++) {
       for (let x = 0; x < CHUNK; x++) {
         const i = x + z * CHUNK;
@@ -61,7 +82,7 @@ export class GroundAtlas {
         const grows = h > 5 && !BARREN.has(biome);
         this.data[o] = h > -900 ? h : NO_GROUND;
         this.data[o + 1] = grows ? src.cover[i] / 255 : 0;
-        this.data[o + 2] = biome;
+        this.data[o + 2] = biome + IDS * repeat;
         this.data[o + 3] = src.lightGrid ? sampleLight(src.lightGrid, x, h, z) : 1;
       }
     }
@@ -71,7 +92,13 @@ export class GroundAtlas {
 
   clear(cx: number, cz: number): void {
     const slot = GroundAtlas.slot(cx, cz);
+    this.standing.delete(`${cx},${cz}`);
     if (this.owners.get(slot) !== `${cx},${cz}`) return; // another chunk has taken the place
+    // After a long jump the old place's chunks can write last and leave last:
+    // give the slot back to the chunk that stands there now.
+    for (const other of this.standing.values()) {
+      if (GroundAtlas.slot(other.cx, other.cz) === slot) { this.write(other.cx, other.cz, other.src); return; }
+    }
     this.owners.delete(slot);
     for (let z = 0; z < CHUNK; z++) {
       for (let x = 0; x < CHUNK; x++) {
@@ -100,7 +127,13 @@ if (typeof window !== 'undefined') (window as unknown as { __groundAtlas?: Groun
 /** Smooth ground lookups in a vertex shader. */
 export const GROUND_ATLAS_GLSL = /* glsl */ `
   uniform highp sampler2D uGround;
-  vec4 groundTexel(ivec2 p) { return texelFetch(uGround, p & ivec2(${ATLAS_SIZE - 1}), 0); }
+  vec4 groundTexel(ivec2 p) {
+    vec4 g = texelFetch(uGround, p & ivec2(${ATLAS_SIZE - 1}), 0);
+    float repeat = float((p.x & ${ATLAS_SIZE}) / ${ATLAS_SIZE} + (p.y & ${ATLAS_SIZE}) / ${ATLAS_SIZE / 2});
+    float written = floor(g.z / ${IDS}.0);
+    float ours = 1.0 - step(0.5, abs(written - repeat));
+    return vec4(mix(${NO_GROUND}.0, g.x, ours), g.y * ours, g.z - written * ${IDS}.0, g.w);
+  }
   // xyz: height, cover, light (blended); w: 0 when any corner has no ground.
   // biome: that of one corner, picked by pick (0..1), for ragged borders.
   vec4 groundAt(vec2 xz, vec2 pick, out vec3 normal, out float biome) {

@@ -79,7 +79,8 @@ const DIRS = Array.from({ length: 16 }, (_, i) => (i / 16) * Math.PI * 2);
 
 /** Dry land a little above the water line with open water ahead. */
 const shoreSpot = (riverOnly: boolean): SpawnSpot | null =>
-  searchOut(1200, 6, (x, z) => {
+  searchOut(riverOnly ? 1200 : 3600, riverOnly ? 6 : 12, (x, z) => {
+    if (!riverOnly && BiomeManager.getClimate(x, z).continent > 0.2) return null; // inland: only rivers here
     const h = TerrainService.getHeightAt(x, z);
     if (h < WATER_LEVEL + 0.6 || h > WATER_LEVEL + 3) return null;
     for (const a of DIRS) {
@@ -88,7 +89,7 @@ const shoreSpot = (riverOnly: boolean): SpawnSpot | null =>
       if (TerrainService.getHeightAt(wx, wz) > WATER_LEVEL - 1.2) continue;
       if (TerrainService.getHeightAt(x + dx * 24, z + dz * 24) > WATER_LEVEL - 0.5) continue;
       const there = columnInfo(wx, wz);
-      if (riverOnly && Math.abs(there.river) > there.riverHalf) continue;
+      if (riverOnly ? Math.abs(there.river) > there.riverHalf : Math.abs(there.river) < 90 || columnInfo(x + dx * 140, z + dz * 140).height > WATER_LEVEL - 3) continue;
       return { x, z, yaw: yawToward(x, z, wx, wz), pitch: -0.18 };
     }
     return null;
@@ -218,7 +219,7 @@ export const SCENARIOS: Record<string, Scenario> = {
       let best: SpawnSpot | null = null, bestCover = 0;
       searchOut(700, 16, (x, z) => {
         if (TerrainService.getHeightAt(x, z) < WATER_LEVEL + 2) return null;
-        const c = BiomeManager.getClimate(x, z);
+        const c = BiomeManager.getGround(x, z).climate;
         const cover = BiomeManager.getTreeCover(c.temp, c.humid, c.erosion, BiomeManager.getBiomeAt(x, z));
         if (cover > bestCover) { bestCover = cover; best = { x, z }; }
         return null;
@@ -236,7 +237,7 @@ export const SCENARIOS: Record<string, Scenario> = {
     spawn: () => searchOut(900, 8, (x, z) => {
       const h = TerrainService.getHeightAt(x, z);
       if (h < WATER_LEVEL + 2 || BiomeManager.getBiomeAt(x, z) === 'BEACH') return null;
-      const c = BiomeManager.getClimate(x, z);
+      const c = BiomeManager.getGround(x, z).climate;
       if (BiomeManager.getTreeCover(c.temp, c.humid, c.erosion, BiomeManager.getBiomeAt(x, z)) > 0.25) return null;
       for (const a of DIRS) for (const d of [3, 6, 9]) if (Math.abs(TerrainService.getHeightAt(x + Math.cos(a) * d, z + Math.sin(a) * d) - h) > 0.09 * d + 0.15) return null;
       return { x, z, yaw: openViewYaw(x, z) };

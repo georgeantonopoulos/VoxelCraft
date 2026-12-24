@@ -66,7 +66,10 @@ const groundGap = (l: LogData, seg: Seg, groundAt: (x: number, z: number) => num
   return lowest - (ground - 0.15 * seg.r);
 };
 
-export function settleLogs(logs: LogData[], groundAt: (x: number, z: number) => number): LogData[] {
+type DryAt = (x: number, z: number) => { x: number; z: number };
+
+/** `dryAt` gives the nearest dry ground (the spot itself when it is dry): a build now standing in water moves there as one piece. */
+export function settleLogs(logs: LogData[], groundAt: (x: number, z: number) => number, dryAt?: DryAt): LogData[] {
   const placed = logs.filter((l) => l.state === 'placed');
   const segs = new Map(placed.map((l) => [l.id, segmentOf(l)]));
 
@@ -92,11 +95,18 @@ export function settleLogs(logs: LogData[], groundAt: (x: number, z: number) => 
   // Each build moves by the median gap of the logs that bear on the ground
   // (those within 1 m of its lowest point).
   const shift = new Map<number, number>();
+  const move = new Map<number, { x: number; z: number }>();
   for (let g = 0; g < groups; g++) {
     const members = placed.filter((l) => group.get(l.id) === g);
+    const mid = { x: 0, z: 0 };
+    for (const l of members) { mid.x += l.position[0] / members.length; mid.z += l.position[2] / members.length; }
+    const dry = dryAt?.(mid.x, mid.z) ?? mid;
+    const by = { x: dry.x - mid.x, z: dry.z - mid.z };
+    move.set(g, by);
+    const ground = (x: number, z: number) => groundAt(x + by.x, z + by.z);
     const lows = members.map((l) => { const s = segs.get(l.id)!; return Math.min(s.a.y, s.b.y) - (s.upright ? 0 : s.r); });
     const floor = Math.min(...lows);
-    const gaps = members.filter((_, i) => lows[i] <= floor + 1.0).map((l) => groundGap(l, segs.get(l.id)!, groundAt)).sort((x, y) => x - y);
+    const gaps = members.filter((_, i) => lows[i] <= floor + 1.0).map((l) => groundGap(l, segs.get(l.id)!, ground)).sort((x, y) => x - y);
     const median = gaps[Math.floor(gaps.length / 2)] ?? 0;
     shift.set(g, Math.abs(median) >= MIN_SHIFT ? -median : 0);
   }
@@ -104,13 +114,15 @@ export function settleLogs(logs: LogData[], groundAt: (x: number, z: number) => 
   return logs.map((l) => {
     if (l.state === 'placed') {
       const dy = shift.get(group.get(l.id)!) ?? 0;
-      return dy ? { ...l, position: [l.position[0], l.position[1] + dy, l.position[2]] } : l;
+      const by = move.get(group.get(l.id)!) ?? { x: 0, z: 0 };
+      return dy || by.x || by.z ? { ...l, position: [l.position[0] + by.x, l.position[1] + dy, l.position[2] + by.z] } : l;
     }
     if (l.state === 'loose') {
       // Out of any ground that rose over it; physics drops it onto the rest.
-      const g = groundAt(l.position[0], l.position[2]);
-      const minY = g + l.radius + 0.25;
-      return l.position[1] < minY ? { ...l, position: [l.position[0], minY, l.position[2]] } : l;
+      const { x, z } = dryAt?.(l.position[0], l.position[2]) ?? { x: l.position[0], z: l.position[2] };
+      const minY = groundAt(x, z) + l.radius + 0.25;
+      const moved = x !== l.position[0] || z !== l.position[2];
+      return moved || l.position[1] < minY ? { ...l, position: [x, minY, z] } : l;
     }
     return l;
   });
