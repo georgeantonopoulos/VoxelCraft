@@ -14,7 +14,7 @@ import { ATMOSPHERE_GLSL, SUN_ILLUMINANCE } from './atmosphereModel';
  */
 
 const CLOUD_SIZE = 1024;
-const CLOUD_STRIPS = 48;
+const CLOUD_STRIPS = 96;
 const NOISE_SIZE = 64;
 
 /** Lookups shared by the dome, the environment map and the water. */
@@ -149,16 +149,32 @@ const CLOUD_FRAGMENT = /* glsl */ `
     d = d.xzy;
     float t0 = shell(d.y, LOW), t1 = min(shell(d.y, HIGH), t0 + 16.0);
     float mu = dot(d, uKey);
-    float dt = (t1 - t0) / 44.0;
     float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+    // Long strides through clear air, short ones inside a cloud. With one length for both, the edges of
+    // far clouds (strides of 360 m) showed the scatter that hides the strides, like the teeth of a comb.
+    float stride = (t1 - t0) / 44.0, dt = min(stride, max(0.07, (t1 - t0) / 128.0));
+    float t = t0 + jitter * dt, clearFor = 1.0, strode = 0.0;
     vec3 L = vec3(0.0);
     float T = 1.0, seen = 0.0, weight = 0.0;
     const float SIGMA = 26.0; // extinction per km at full density
-    for (int i = 0; i < 44; i++) {
-      float t = t0 + (float(i) + jitter) * dt;
+    for (int i = 0; i < 128; i++) {
+      if (t > t1) break;
       vec3 p = d * t;
       float alt = length(p + vec3(0.0, R, 0.0)) - R;
+      if (clearFor > 0.5) {
+        // Something ahead? Then go on from one stride back, in short ones.
+        if (cloudDensity(p, alt, false) <= 0.0) { t += stride; strode = 1.0; continue; }
+        clearFor = 0.0;
+        // (Not after short ones: that ground is walked already, and low rays ran out of steps before their far clouds.)
+        if (strode > 0.5) {
+          t = max(t - stride + dt, t0 + jitter * dt);
+          p = d * t;
+          alt = length(p + vec3(0.0, R, 0.0)) - R;
+          strode = 0.0;
+        }
+      }
       float dens = cloudDensity(p, alt, true);
+      clearFor = dens > 0.002 ? 0.0 : clearFor + dt / (stride * 2.0 + dt);
       if (dens > 0.002) {
         float h = clamp((alt - LOW) / (HIGH - LOW), 0.0, 1.0);
         float od = 0.0, st = 0.07;
@@ -183,6 +199,7 @@ const CLOUD_FRAGMENT = /* glsl */ `
         T *= stepT;
         if (T < 0.01) break;
       }
+      t += dt;
     }
     // High ice cloud: thin combed streaks.
     float tc = shell(d.y, 8.5);
