@@ -104,6 +104,8 @@ export const triplanarFragmentShader = `
   varying vec3 vWorldPosition;
   varying vec3 vWorldNormal;
   varying vec3 vLightColor;  // GI light interpolated from vertices
+  // Of the baked light, what the sky gave: glowing plants give almost no red.
+  #define DAYLIGHT (vLightColor.r)
 
   vec3 safeNormalize(vec3 v) {
       float len = length(v);
@@ -188,8 +190,9 @@ export const triplanarFragmentShader = `
     crack *= upright * (1.0 - smoothstep(35.0, 90.0, dist));
     // Water stains run down from the ledges.
     float stain = smoothstep(0.52, 0.70, texture(uNoiseTexture, vec3(p.x * 0.21, p.y * 0.018, p.z * 0.21)).b) * upright;
-    // Lichen on what the rain and light reach.
-    float lichen = smoothstep(0.56, 0.68, texture(uNoiseTexture, p * 0.9).g) * smoothstep(0.1, 0.7, n.y) * near;
+    // Lichen on what the rain and light reach, crumbling at its edges; none in a cave.
+    float crust = texture(uNoiseTexture, p * 0.9).g + (texture(uNoiseTexture, p * 5.3 + 0.21).r - 0.5) * 0.35;
+    float lichen = smoothstep(0.56, 0.70, crust) * smoothstep(0.1, 0.7, n.y) * near * smoothstep(0.15, 0.5, DAYLIGHT);
     col *= tone * mix(1.0, 0.55, stain * 0.7);
     col = mix(col, vec3(0.30, 0.31, 0.22), lichen * 0.35);
     col *= 1.0 - crack * 0.6;
@@ -435,9 +438,12 @@ export const triplanarFragmentShader = `
     float wettabilityFactor = clamp(wettableMaterials / max(wettableMaterials + nonWettableMaterials, 0.001), 0.0, 1.0);
     float humidityWetness = totalHumidity * wettabilityFactor * 0.7;
     // Rain wets open ground (sky-lit per the baked GI), not cave floors.
-    float skyOpenWet = smoothstep(0.35, 0.8, dot(vLightColor, vec3(0.3333)));
+    float skyOpenWet = smoothstep(0.35, 0.8, DAYLIGHT);
     float rainWetness = uRain * 0.7 * wettabilityFactor * skyOpenWet;
-    float combinedWetness = max(max(vSoil.x, humidityWetness), rainWetness);
+    // Where no daylight comes the rock is damp in wide patches, most of all underfoot.
+    float caveDamp = smoothstep(0.42, 0.62, texture(uNoiseTexture, P * vec3(0.11, 0.05, 0.11) + 0.63).r) * mix(0.45, 0.85, smoothstep(0.2, 0.8, N.y))
+                   * (1.0 - smoothstep(0.05, 0.25, DAYLIGHT)) * max(wettabilityFactor, rock);
+    float combinedWetness = max(max(max(vSoil.x, humidityWetness), rainWetness), caveDamp);
     // Water pools in low texels: wet darkening follows the height map.
     float wetMask = combinedWetness * mix(1.0, 1.4 - albedoH.a, 0.6);
     if (uWetnessEnabled > 0.5) col = mix(col, col * 0.5, clamp(wetMask, 0.0, 1.0) * 0.9);
@@ -499,7 +505,8 @@ export const triplanarFragmentShader = `
     csm_Emissive = glow + keeperGlow + giLamp;
     // Apply combined wetness (simulation + humidity) to roughness - wet surfaces are shinier
     if (uWetnessEnabled > 0.5) {
-      float roughnessWetness = max(max(vSoil.x, totalHumidity * wettabilityFactor * 0.7), uRain * 0.7 * wettabilityFactor * smoothstep(0.35, 0.8, dot(vLightColor, vec3(0.3333))));
+      float roughnessWetness = max(max(vSoil.x, totalHumidity * wettabilityFactor * 0.7), uRain * 0.7 * wettabilityFactor * smoothstep(0.35, 0.8, DAYLIGHT));
+      roughnessWetness = max(roughnessWetness, caveDamp);
       // Damp soil, not a mirror: at 0.2 wet ground below sea level caught the
       // sun as a white glare patch.
       accRoughness = mix(accRoughness, 0.45, roughnessWetness * 0.8);

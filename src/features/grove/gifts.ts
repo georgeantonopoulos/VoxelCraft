@@ -16,7 +16,7 @@ export interface Gift {
 export const GIFTS: readonly Gift[] = [
   { id: 'softStep', title: 'Soft step', does: 'Walk quietly, and animals let you come nearer' },
   { id: 'nightEyes', title: 'Night eyes', does: 'You see further in caves and in the dark of night' },
-  { id: 'strongBack', title: 'Strong back', does: 'What you carry weighs half as much on you' },
+  { id: 'strongBack', title: 'Strong back', does: 'A load slows you only half as much' },
   { id: 'farSense', title: 'Far sense', does: 'You feel sleeping hollows from twice as far' },
   { id: 'riverFriend', title: 'Friend of the river', does: 'You swim half as fast again' },
 ];

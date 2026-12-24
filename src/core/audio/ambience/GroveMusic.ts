@@ -20,7 +20,7 @@ export interface MusicMood {
   underwater: number;
 }
 
-export type MusicCue = 'quest-complete' | 'quest-start' | 'rank-up' | 'discovery' | 'hollow-restored';
+export type MusicCue = 'quest-complete' | 'quest-start' | 'rank-up' | 'discovery' | 'hollow-restored' | 'gift' | 'offering' | 'verse';
 
 const midiHz = (m: number) => 440 * Math.pow(2, (m - 69) / 12);
 
@@ -140,8 +140,11 @@ export class GroveMusic {
       'discovery': [3, 5, 8],
       'rank-up': [2, 4, 6, 9],
       'hollow-restored': [0, 2, 4, 7, 9],
+      'gift': [5, 7, 9],
+      'offering': [3],
+      'verse': [6, 4],
     };
-    seqs[kind].forEach((idx, i) => this.note(midiHz(set[idx]), t + i * 0.32, 0.05, 4.5));
+    (seqs[kind] ?? []).forEach((idx, i) => this.note(midiHz(set[idx]), t + i * 0.32, 0.05, 4.5));
     // Keep the next ambient phrase from crowding the motif.
     this.nextPhraseAt = Math.max(this.nextPhraseAt, this.ctx.currentTime + 12);
   }

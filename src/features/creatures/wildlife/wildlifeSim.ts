@@ -234,7 +234,8 @@ export function updateBirds(g: Group, dt: number, player: PlayerInfo, world: Wil
   } else if (g.state === 'takeoff' && g.timer <= 0) {
     g.state = 'fly'; g.timer = 0;
   }
-  const scared = (a: Agent) => (a.sat ?? g.state === 'ground') && Math.hypot(player.x - a.x, player.z - a.z, a.spot?.high ? player.y - a.y : 0) < (a.spot?.high ? T.scatterHigh : T.scatter);
+  const wary = wariness(cx, cz, player, world);
+  const scared = (a: Agent) => (a.sat ?? g.state === 'ground') && Math.hypot(player.x - a.x, player.z - a.z, a.spot?.high ? player.y - a.y : 0) < (a.spot?.high ? T.scatterHigh : T.scatter) * wary;
   // In the rain and at night they stay on their branches.
   if (g.state === 'ground' && g.timer <= 0 && wantsCover(world) && m.some((a) => a.spot?.high)) g.timer = 8 + rand() * 8;
   const fright = m.some(scared);
@@ -623,6 +624,7 @@ export function updateFish(g: Group, dt: number, player: PlayerInfo, world: Wild
     }
     g.timer = 4 + rand() * 6;
   }
+  const shy = T.fleeDist * wariness(cx, cz, player, world);
   for (const a of m) {
     const surface = world.waterAt(a.x, a.z);
     const bed = ground(a, world);
@@ -630,7 +632,7 @@ export function updateFish(g: Group, dt: number, player: PlayerInfo, world: Wild
     const pd = Math.hypot(pdx, pdz);
     let dx = g.tx - a.x + Math.cos(a.seed * 50) * 1.5, dz = g.tz - a.z + Math.sin(a.seed * 50) * 1.5;
     let speed = T.speed;
-    if (pd < T.fleeDist && Math.abs(player.y - a.y) < 4) { dx = pdx; dz = pdz; speed = T.dart; }
+    if (pd < shy && Math.abs(player.y - a.y) < 4) { dx = pdx; dz = pdz; speed = T.dart; }
     for (const b of m) {
       if (b === a) continue;
       const sx = a.x - b.x, sz = a.z - b.z, d2 = sx * sx + sz * sz;
