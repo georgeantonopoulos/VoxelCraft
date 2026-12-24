@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { BiomeManager, WorldType } from '@features/terrain/logic/BiomeManager';
 import { TerrainService } from '@features/terrain/logic/terrainService';
 import { columnInfo } from '@features/terrain/logic/terrainShape';
+import { TreeType } from '@features/terrain/logic/VegetationConfig';
 import { rollTreeCell, TREE_CELL } from '@features/terrain/logic/treePlacement';
 import { findRing, type StoneRing } from '@features/terrain/logic/stoneRings';
 import { findNearestGroveCenter } from '@features/grove/hollowSense';
@@ -54,12 +55,12 @@ const ORIGIN = 16;
 export const yawToward = (x: number, z: number, tx: number, tz: number): number => Math.atan2(-(tx - x), -(tz - z));
 
 /** First spot outward from the origin (rings of `step` m) where `test` returns a result. */
-function searchOut<T>(maxR: number, step: number, test: (x: number, z: number) => T | null): T | null {
+function searchOut<T>(maxR: number, step: number, test: (x: number, z: number) => T | null, from: [number, number] = [ORIGIN, ORIGIN]): T | null {
   for (let r = 0; r <= maxR; r += step) {
     const n = Math.max(1, Math.round((2 * Math.PI * r) / step));
     for (let k = 0; k < n; k++) {
       const a = (k / n) * Math.PI * 2;
-      const hit = test(Math.round(ORIGIN + Math.cos(a) * r), Math.round(ORIGIN + Math.sin(a) * r));
+      const hit = test(Math.round(from[0] + Math.cos(a) * r), Math.round(from[1] + Math.sin(a) * r));
       if (hit) return hit;
     }
   }
@@ -490,6 +491,34 @@ export const SCENARIOS: Record<string, Scenario> = {
       const mid = at(2.6, 0);
       (window as unknown as { __wb?: unknown }).__wb = { fwd: [fwd.x, fwd.z], right: [right.x, right.z], site: [mid.x, mid.z] };
       t.lookAt(mid.x, t.groundAt(mid.x, mid.z), mid.z);
+    },
+  },
+  desert: {
+    description: 'Sand under an open sky, a cactus a few steps ahead (window.__cactus: where it stands), others and the hills behind.',
+    time: 9.5,
+    // Far from the start: the nearest desert of this land.
+    spawn: () => searchOut(500, 5, (x, z) => {
+      const cell = rollTreeCell(Math.floor(x / TREE_CELL) * TREE_CELL - 2, Math.floor(z / TREE_CELL) * TREE_CELL - 2);
+      if (cell?.kind !== TreeType.CACTUS || TerrainService.getHeightAt(x, z) < WATER_LEVEL + 2) return null;
+      const here = TerrainService.getHeightAt(x, z);
+      if (DIRS.some((a) => [4, 9].some((r) => Math.abs(TerrainService.getHeightAt(x + Math.cos(a) * r, z + Math.sin(a) * r) - here) > r * 0.22))) return null;
+      const yaw = openViewYaw(x, z);
+      return { x: Math.round(x + Math.sin(yaw) * 7), z: Math.round(z + Math.cos(yaw) * 7), yaw };
+    }, [-1100, -3420]),
+    setup: (t) => {
+      const p = t.player();
+      let best: { x: number; y: number; z: number } | null = null, near = Infinity;
+      for (const key of chunkDataManager.getLoadedKeys()) {
+        const c = chunkDataManager.getChunk(key), all = c?.treePositions;
+        if (c && all) for (let i = 0; i < all.length; i += 5) {
+          if (all[i + 3] !== TreeType.CACTUS) continue;
+          const at = { x: c.cx * CHUNK_SIZE_XZ + all[i], y: all[i + 1], z: c.cz * CHUNK_SIZE_XZ + all[i + 2] };
+          const d = Math.hypot(at.x - p.x, at.z - p.z);
+          if (d < near && d > 3) { near = d; best = at; }
+        }
+      }
+      (window as unknown as { __cactus: unknown }).__cactus = best;
+      if (best) t.lookAt(best.x, best.y + 1.6, best.z);
     },
   },
   hut: {

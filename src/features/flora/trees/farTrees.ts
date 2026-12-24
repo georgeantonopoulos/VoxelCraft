@@ -93,7 +93,7 @@ async function bake(renderer: THREE.WebGLRenderer): Promise<FarTreeSheet> {
     renderer.setClearColor(isShape ? new THREE.Color().setRGB(0.5, 0.9, 0.5) : new THREE.Color().setRGB(0.24, 0.3, 0.13), isShape ? 0.8 : 0);
     renderer.clear();
     FAR_TREE_ROWS.forEach(({ type, variant }, row) => {
-      const geo = TreeGeometryFactory.getTreeGeometry(type, variant, false);
+      const geo = TreeGeometryFactory.getTreeGeometry(type, variant, type === TreeType.CACTUS);
       const woodMesh = new THREE.Mesh(geo.wood, wood);
       scene.add(woodMesh);
       wood.uniforms.uMap.value = maps[row].bark ?? white;

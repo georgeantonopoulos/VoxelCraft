@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import * as THREE from 'three';
 import { growTree } from '@features/flora/trees/treeGrowth';
+import { CACTUS_FLESH, CACTUS_SPINES } from '@features/flora/trees/cactusGrowth';
 import { getFelledStumpGeometry } from '@features/flora/trees/felledStump';
 import { TreeType } from '@features/terrain/logic/VegetationConfig';
 
@@ -25,7 +26,9 @@ describe('wood faces outward', () => {
   for (const type of [TreeType.OAK, TreeType.PINE, TreeType.PALM, TreeType.JUNGLE, TreeType.ACACIA, TreeType.CACTUS]) {
     it(`type ${TreeType[type]}`, () => {
       const { wood } = growTree(type, 1, 'high');
-      expect(facing(wood.positions, wood.normals, wood.indices)).toBeGreaterThan(0.97);
+      // The combs of spines on a cactus are seen from both sides.
+      const skin = Array.from({ length: wood.indices.length / 3 }, (_, i) => Array.from(wood.indices.slice(i * 3, i * 3 + 3))).filter(([i]) => type !== TreeType.CACTUS || wood.uvs[i * 2] < CACTUS_SPINES || wood.uvs[i * 2] >= CACTUS_FLESH);
+      expect(facing(wood.positions, wood.normals, skin.flat())).toBeGreaterThan(0.97);
       const { bark } = getFelledStumpGeometry(type);
       expect(facing(bark.getAttribute('position').array, bark.getAttribute('normal').array, bark.index!.array)).toBeGreaterThan(0.97);
     });

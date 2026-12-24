@@ -118,6 +118,8 @@ export const FLOWER_PAGES = {
   knapweed: { ...flower('Knapweed', 'A purple brush on a hard dark bud.', 'Purple, in rough grass.'), notIn: ['SKY_ISLANDS'] },
   bluebell: flower('Bluebell', 'All its bells hang to one side.', 'Blue, but only under trees.'),
   anemone: flower('Wood anemone', 'Flowers before the wood gets too dark, and shuts at night.', 'White, on the floor of the woods.'),
+  brittlebush: { ...flower('Brittlebush', 'Its leaves wear a coat of white felt against the sun.', 'A silvery bush with yellow flowers, in the desert.'), notIn: ['SKY_ISLANDS'] },
+  needlegrass: { ...flower('Needlegrass', 'Looks dead. It is only waiting for rain.', 'Dry tufts, where nothing else will grow.'), notIn: ['SKY_ISLANDS'] },
   fern: flower('Fern', 'No flowers at all. It likes the shade more than the sun.', 'Green and feathered, under trees.'),
 } satisfies Record<string, JournalPage>;
 

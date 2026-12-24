@@ -33,7 +33,7 @@ describe('tree growth', () => {
         // The trunk always gets a collider.
         expect(t.collision.length).toBeGreaterThan(0);
         // Budget per template (triangles).
-        expect((wood.indices.length + leaves.indices.length) / 3).toBeLessThan(lod === 'high' ? 9000 : 4000);
+        expect((wood.indices.length + leaves.indices.length) / 3).toBeLessThan(lod === 'high' ? type === TreeType.CACTUS ? 12000 : 9000 : 4000);
       }
     });
   }

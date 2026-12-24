@@ -23,7 +23,9 @@ const ANIMALS = {
   fish: { who: 'fish', ahead: 5, turn: 1.7, wide: 0.7, up: 0, lift: 2.5, state: 'swim' },
   rootling: { who: 'rootling', ahead: 4, turn: 2.8, wide: 1.4, up: 0.45, state: 'wait' },
 };
-const FLOWERS = ['daisy', 'buttercup', 'poppy', 'cornflower', 'knapweed', 'bluebell', 'anemone', 'fern'];
+const FLOWERS = ['daisy', 'buttercup', 'poppy', 'cornflower', 'knapweed', 'bluebell', 'anemone', 'fern', 'brittlebush', 'needlegrass'];
+/** Taken whole, not by their heads: metres across. */
+const WHOLE = { fern: 1.1, brittlebush: 1.15, needlegrass: 0.75 };
 /** The finds, and how many metres of ground the picture shows. */
 const FINDS = { flute: 0.36, comb: 0.32, amber: 0.22, whorl: 0.22, arrowhead: 0.22 };
 const wanted = args.length ? args : [...Object.keys(ANIMALS), ...FLOWERS, 'stones', ...Object.keys(FINDS)];
@@ -112,7 +114,7 @@ for (const name of animals) {
 }
 
 const flowers = wanted.filter((n) => FLOWERS.includes(n));
-for (const scene of flowers.length ? ['meadow', 'forest'] : []) {
+for (const scene of flowers.length ? ['meadow', 'forest', 'desert'] : []) {
   const left = flowers.filter((n) => !taken.has(n));
   if (!left.length) break;
   await open(scene, '&time=10');
@@ -122,13 +124,13 @@ for (const scene of flowers.length ? ['meadow', 'forest'] : []) {
       const t = window.__vcTest, p = t.player(), all = window.__flowers.meadow.near(p.x, p.z, 90).filter((o) => o.kind === kind && o.age > 0.95);
       if (!all.length) return null;
       const crowd = (o) => all.filter((q) => Math.hypot(q.x - o.x, q.z - o.z) < 0.5).length;
-      const best = all.sort((a, b) => crowd(b) - crowd(a))[0];
+      const best = kind === 'brittlebush' ? all.sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z))[0] : all.sort((a, b) => crowd(b) - crowd(a))[0]; // a bush alone is enough, on the sand
       await t.goto(best.x + 0.9, best.z + 0.9);
       await t.wait(1500);
       return { x: best.x, y: best.y, z: best.z, tall: best.tall };
     }, name);
     if (!f) { console.log(`${name}: none in ${scene}`); continue; }
-    await shoot(name, { ...f, y: f.y + f.tall * (name === 'fern' ? 0.5 : 0.85) }, name === 'fern' ? 1.1 : 0.34);
+    await shoot(name, { ...f, y: f.y + f.tall * (WHOLE[name] ? 0.5 : 0.85) }, WHOLE[name] ?? 0.34);
   }
 }
 await browser.close();

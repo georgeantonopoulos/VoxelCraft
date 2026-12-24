@@ -18,8 +18,8 @@ interface TreeLayerProps {
     lodLevel?: number;
 }
 
-/** Limb shapes are scaled from these (half sizes; `collisionData.scale.y` is the length). */
-const LIMB = { radius: 0.225, cactus: { x: 0.25, z: 0.0625 } };
+/** Limb shapes are scaled from this (`collisionData.scale.y` is the length). */
+const LIMB_RADIUS = 0.225;
 
 /** Groups trees in __vcTest.cost(). */
 const TREE_COST = { cost: 'trees' };
@@ -92,9 +92,7 @@ const InstancedTreeBatch: React.FC<{
                     place.multiplyMatrices(tree, limb).decompose(pos, quat, scl);
                     const half = scl.y / 2;
                     pos.add(new THREE.Vector3(0, half, 0).applyQuaternion(quat));
-                    const shape = type === TreeType.CACTUS
-                        ? rapier.ColliderDesc.cuboid(LIMB.cactus.x * scl.x, half, LIMB.cactus.z * scl.z)
-                        : rapier.ColliderDesc.cylinder(half, LIMB.radius * Math.max(scl.x, scl.z));
+                    const shape = rapier.ColliderDesc.cylinder(half, LIMB_RADIUS * Math.max(scl.x, scl.z));
                     return shape.setTranslation(pos.x, pos.y, pos.z).setRotation(quat);
                 }),
             };

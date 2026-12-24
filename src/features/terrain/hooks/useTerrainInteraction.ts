@@ -65,7 +65,7 @@ function getLeafColorForTreeType(treeType: number): string {
     case TreeType.PINE: return '#1B5E20';
     case TreeType.PALM: return '#8BC34A';
     case TreeType.ACACIA: return '#CDDC39';
-    case TreeType.CACTUS: return '#43A047';
+    case TreeType.CACTUS: return '#7f8c5a';
     case TreeType.JUNGLE: return '#2E7D32';
     default: return '#4CAF50'; // Default green
   }

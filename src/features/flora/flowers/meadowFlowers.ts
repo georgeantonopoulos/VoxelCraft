@@ -56,8 +56,9 @@ function hills(x: number, z: number, size: number, salt: number): number {
 
 /** How thickly a kind stands here, 0..1: broad drifts with ragged edges, and a few strays anywhere. */
 export function drift(kind: number, x: number, z: number): number {
-  const wood = (FLOWERS[FLOWER_IDS[kind]] as FlowerKind).woodland;
+  const { woodland: wood, bare } = FLOWERS[FLOWER_IDS[kind]] as FlowerKind;
   const v = hills(x, z, 27, kind * 3) * 0.62 + hills(x, z, 9, kind * 3 + 1) * 0.38;
+  if (bare) return ease(0.42, 0.72, v) * 0.75 + 0.05; // room between them, nowhere none
   return wood ? ease(0.42, 0.68, v) * 0.6 + 0.03 : ease(0.6, 0.76, v) * 0.9 + 0.006;
 }
 
@@ -88,8 +89,9 @@ export function groundUnder(atlas: GroundAtlas, x: number, z: number) {
 
 function plant(atlas: GroundAtlas, kind: FlowerId, x: number, z: number, seed: number, age: number): Flower | null {
   const g = groundUnder(atlas, x, z);
-  if (!g || g.cover < 0.4 || g.slope > 0.9) return null;
-  const { above, tall }: FlowerKind = FLOWERS[kind];
+  if (!g || g.slope > 0.9) return null;
+  const { above, tall, bare }: FlowerKind = FLOWERS[kind];
+  if (bare ? g.cover > 0.2 || g.slope > 0.6 : g.cover < 0.4) return null;
   const grass = swardHeight(x, z, g.biome) * (1 - (1 - SHADED_HEIGHT) * woodShade.at(x, z));
   return { x, y: g.y, z, kind, seed, light: g.light, age, tall: tall ? tall[0] + (tall[1] - tall[0]) * seed : grass * 1.12 + above[0] + (above[1] - above[0]) * seed };
 }

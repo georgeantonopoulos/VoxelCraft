@@ -5,9 +5,11 @@
  */
 export interface FlowerKind {
   /** How the plant is built; missing = open heads on their stems. */
-  form?: 'bells' | 'fern';
+  form?: 'bells' | 'fern' | 'bush' | 'tussock';
   /** Grows in the shade of trees; missing = in the open. */
   woodland?: boolean;
+  /** Grows on bare ground, where no grass does; missing = in the turf. */
+  bare?: boolean;
   /** A height of its own (metres), whatever the grass does. */
   tall?: [number, number];
   /** Height of the plant above the sward around it (metres). */
@@ -98,6 +100,22 @@ export const FLOWERS = {
     disc: { radius: 0, height: 0, colour: [0, 0, 0], rim: [0, 0, 0] },
     leaf: { count: 9, length: 0.52, width: 0.15 },
     lands: { THE_GROVE: 0.1, PLAINS: 0.09, JUNGLE: 0.16, MOUNTAINS: 0.12, SKY_ISLANDS: 0.09 }, sleeps: 0,
+  },
+  brittlebush: {
+    form: 'bush', bare: true, tall: [0.42, 0.85],
+    above: [0, 0], heads: [7, 13],
+    petals: { count: 11, rings: 1, length: 0.0165, width: 0.0085, open: 0.15, shut: 0.9, curl: 0.25, widest: 0.6, notch: 0.1, base: [0.74, 0.44, 0.012], tip: [0.84, 0.58, 0.03] },
+    disc: { radius: 0.0075, height: 0.005, colour: [0.52, 0.29, 0.02], rim: [0.30, 0.13, 0.015] },
+    leaf: { count: 62, length: 0.052, width: 0.024 },
+    lands: { DESERT: 0.05, RED_DESERT: 0.05 }, sleeps: 0,
+  },
+  needlegrass: {
+    form: 'tussock', bare: true, tall: [0.3, 0.62],
+    above: [0, 0], heads: [0, 0],
+    petals: { count: 0, rings: 0, length: 0, width: 0, open: 0, shut: 0, curl: 0, widest: 0.5, notch: 0, base: [0.62, 0.44, 0.20], tip: [0.78, 0.64, 0.38] },
+    disc: { radius: 0, height: 0, colour: [0, 0, 0], rim: [0, 0, 0] },
+    leaf: { count: 90, length: 0.24, width: 0.0034 },
+    lands: { DESERT: 0.085, RED_DESERT: 0.1 }, sleeps: 0,
   },
 } satisfies Record<string, FlowerKind>;
 

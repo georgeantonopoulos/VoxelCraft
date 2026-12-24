@@ -1,3 +1,4 @@
+import { CACTUS_GLSL, CACTUS_SPINES } from './cactusGrowth';
 import { AIR_BLOCK_GLSL } from '@core/render/airBlock';
 import * as THREE from 'three';
 import { litMaterial } from '@core/render/materials';
@@ -125,7 +126,7 @@ export const treeBarkColor = (type: number): string => {
   if (type === TreeType.PINE) return '#4d3b2a';
   if (type === TreeType.PALM) return '#795548';
   if (type === TreeType.ACACIA) return '#6e5b45';
-  if (type === TreeType.CACTUS) return '#2E7D32';
+  if (type === TreeType.CACTUS) return '#66704a';
   if (type === TreeType.JUNGLE) return '#56483a';
   return '#3e2723';
 };
@@ -221,6 +222,9 @@ const WOOD_FRAGMENT = /* glsl */ `
     uniform float uTime;
   #endif
 
+  #ifdef CACTUS_SKIN
+    ${CACTUS_GLSL}
+  #endif
   vec3 treeToWorld(vec3 v) { return vec3(vTurn.x * v.x - vTurn.y * v.z, v.y, vTurn.y * v.x + vTurn.x * v.z); }
 
   void main() {
@@ -230,9 +234,12 @@ const WOOD_FRAGMENT = /* glsl */ `
     float broad = texture(uNoiseTexture, vPos * 0.32 + vec3(7.0) + vTreeSeed * 5.0).r;
     float fine = texture(uNoiseTexture, vPos * 2.6).g;
     #ifdef CACTUS_SKIN
-      float rib = texture(uNoiseTexture, vPos * vec3(6.0, 0.8, 6.0)).r;
-      csm_DiffuseColor = vec4(uColorBase * mix(0.55, 1.15, rib) * mix(0.8, 1.1, broad), 1.0);
-      csm_Roughness = 0.62;
+      if (vBarkUv.x > ${CACTUS_SPINES + 50}.0) cactusFlesh(vPos, vBarkUv.y, fine);
+      else if (vBarkUv.x > 50.0) {
+        if (spineComb(vBarkUv.x - ${CACTUS_SPINES}.0, vBarkUv.y) < 0.06 + 0.9 * swapNoise()) discard;
+        csm_DiffuseColor = vec4(SPINE * mix(0.75, 1.15, fine), 1.0);
+        csm_Roughness = 0.6;
+      } else cactusSkin(vPos, vBarkUv, broad, vTreeSeed);
     #else
       vec2 buv = vBarkUv;
       vec2 gx = dFdx(buv), gy = dFdy(buv);
