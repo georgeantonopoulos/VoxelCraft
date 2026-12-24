@@ -115,6 +115,8 @@ class Ropes {
   readonly hand = new THREE.Vector3();
   private back: CustomTool[] = [];
   private climbedAt = 0;
+  /** Told that it is all out. */
+  private ended = false;
   private look = 0;
   private readonly held: Held = { tail: new THREE.Vector3(), hand: null };
   private readonly s = { a: new THREE.Vector3(), b: new THREE.Vector3(), n: new THREE.Vector3(), m: new THREE.Matrix4(), q: new THREE.Quaternion() };
@@ -299,6 +301,9 @@ class Ropes {
       if (this.inHand.state === 'held') this.letGo(); else this.takeBack(this.inHand);
     }
     if (this.climber.hanging && this.climber.climbed - this.climbedAt > 0.55) { this.climbedAt = this.climber.climbed; creak(0.45); }
+
+    if (this.climber.atEnd && !this.ended) note(touch() ? 'That is all the rope. Jump lets go' : 'That is all the rope. Jump to let go');
+    this.ended = this.climber.line !== null && (this.ended || this.climber.atEnd);
 
     this.look += dt;
     const check = this.look > 1;

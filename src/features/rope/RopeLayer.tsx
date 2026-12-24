@@ -65,8 +65,8 @@ class Tube {
     this.geometry.setIndex(index);
   }
 
-  /** `eye`: far off it is drawn a little thicker, or it breaks up into dots. */
-  draw(points: readonly THREE.Vector3[], still: boolean, eye: THREE.Vector3): void {
+  /** `inHand`: its end is out of sight, otherwise it is closed to a point. `eye`: far off it is drawn a little thicker, or it breaks up into dots. */
+  draw(points: readonly THREE.Vector3[], still: boolean, eye: THREE.Vector3, inHand = false): void {
     if (still && this.settled) return;
     this.settled = still && !this.fresh;
     const pos = this.place.array as Float32Array, was = this.last.array as Float32Array, nor = this.normal.array as Float32Array;
@@ -85,7 +85,7 @@ class Tube {
       if (side.lengthSq() < 1e-6) side.set(along.y, -along.x, 0.01).addScaledVector(along, -side.dot(along));
       side.normalize();
       up.crossVectors(along, side);
-      const thick = r === this.rings - 1 ? 0.002 : Math.max(RADIUS, p.distanceTo(eye) * 0.0014);
+      const thick = r === this.rings - 1 && !inHand ? 0.002 : Math.max(RADIUS, p.distanceTo(eye) * 0.0014);
       for (let k = 0; k <= SIDES; k++) {
         const o = (r * (SIDES + 1) + k) * 3, an = (k / SIDES) * Math.PI * 2, cs = Math.cos(an), sn = Math.sin(an);
         for (const [j, s, u, m] of [[0, side.x, up.x, p.x], [1, side.y, up.y, p.y], [2, side.z, up.z, p.z]]) {
@@ -112,7 +112,7 @@ const RopeSeen: React.FC<{ rope: RopeOut }> = ({ rope }) => {
     if (!seen) return;
     rope.middle(hook.current.position);
     hook.current.quaternion.copy(rope.turn);
-    if (rope.laid) tube.draw(rope.body.at, rope.body.still, camera.position);
+    if (rope.laid) tube.draw(rope.body.at, rope.body.still, camera.position, ropes.inHand === rope);
   });
   return (
     <>

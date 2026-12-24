@@ -28,6 +28,8 @@ export class Climber {
   hanging = false;
   /** Metres climbed since it was taken hold of: each grip of the hands is heard. */
   climbed = 0;
+  /** All of it is out: no further. */
+  atEnd = false;
   private over: { x: number; z: number; edge: number; time: number; gone: number; at: THREE.Vector3 } | null = null;
   private aloft = 0;
   private readonly hands = new THREE.Vector3();
@@ -36,7 +38,7 @@ export class Climber {
     this.line = new RopeLine(anchor.clone());
     this.line.take(this.handsAt(at), land);
     this.over = null;
-    this.hanging = false;
+    this.hanging = this.atEnd = false;
     this.climbed = this.aloft = 0;
   }
 
@@ -82,9 +84,13 @@ export class Climber {
       line.out = Math.min(ROPE.length, whole);
       // At its end: no further away.
       const left = ROPE.length - whole;
+      const off = walk.x * (at.x - pivot.x) + walk.z * (at.z - pivot.z) > 0;
+      this.atEnd = left < 0.3 && off;
+      // One rule wherever one stands: a jump lets go.
+      if (asked.leap) { this.letGo(); return walk; }
       // Walking up beside it, a hand on the rope helps over what is too steep for the feet alone.
       if (asked.on > 0.1 && pivot.y - hands.y > far * 0.2 && walk.x * (pivot.x - at.x) + walk.z * (pivot.z - at.z) > 0) return { ...walk, speed: Math.min(walk.speed, 2.4), steep: true };
-      return left < 0.8 && walk.x * (at.x - pivot.x) + walk.z * (at.z - pivot.z) > 0 ? { ...walk, speed: walk.speed * Math.max(0, left / 0.8) } : walk;
+      return left < 0.8 && off ? { ...walk, speed: walk.speed * Math.max(0, left / 0.8) } : walk;
     }
 
     this.hanging = true;
@@ -107,7 +113,7 @@ export class Climber {
         const l = Math.hypot(x, z) || 1;
         this.over = { x: x / l, z: z / l, edge: pivot.y, time: 0, gone: 0, at: at.clone() };
       }
-    } else if (asked.on < -0.1) line.out = Math.min(ROPE.length, line.out + ROPE.down * dt);
+    } else if (asked.on < -0.1) { line.out = Math.min(ROPE.length, line.out + ROPE.down * dt); this.atEnd = line.out > ROPE.length - 0.05; }
     return {
       x: asked.sideX * asked.side, z: asked.sideZ * asked.side, speed: ROPE.side, jump: false,
       rope: { x: pivot.x, y: pivot.y - ROPE.grip, z: pivot.z, free: line.free },

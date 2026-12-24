@@ -54,7 +54,7 @@ that is already running), `--out dir`, `--timeout seconds`.
 
 ## Scenarios (`src/testing/scenarios.ts`)
 
-meadow, forest, animals, shore, river, afloat, stones, valley, mountain, headland, desert, hollow, cave, night, rain, carpentry,
+meadow, forest, animals, shore, river, afloat, stones, cliff, valley, mountain, headland, desert, hollow, cave, night, rain, carpentry,
 workbench, hut, sky. In `animals`, `__animals([{ who: 'stag' | 'doe' | 'hare' |
 'bird' | 'fish', ahead, right, up, turn, speed, state }])` stands others in view. Each
 one can set the world, seed, time, weather and starting items. It can also
@@ -84,7 +84,7 @@ Playwright MCP tools. Angles are in degrees.
   owner), `t.groundAt(x,z)`, `t.player()`, `t.camera()`.
 - `t.setTime(h | 'live')`, `t.setWeather(phase, instant = true)`,
   `t.hud(mode)`.
-- `t.give(...)`: pickaxe, axe, torch[:n], stick[:n], stone[:n], shard[:n],
+- `t.give(...)`: pickaxe, axe, hook, rope, fibre[:n], torch[:n], stick[:n], stone[:n], shard[:n],
   flora[:n], saw, pick, flintaxe, maul, spear, copper[:n], hinge[:n], all.
   `t.select(slot)`.
 - `--do` steps with more than one statement need an explicit `return` for
