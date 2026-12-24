@@ -50,6 +50,19 @@ const VERTEX = /* glsl */ `
     return vec2(0.92, 0.38) * (0.05 + 0.34 * gust) + vec2(sin(own * 40.0), cos(own * 40.0)) * (0.16 + 0.2 * uRain)
       + vec2(sin(time * 2.3 + own * 30.0), cos(time * 1.9 + own * 50.0)) * (0.02 + 0.06 * gust);
   }
+  #ifdef WET
+    // Weed: the current (aLook.x its way, aLook.z its pull) lays the leaves over, and waves run down them.
+    vec3 ribbonAt(float t, float leaf, float tall, float time) {
+      vec2 way = vec2(cos(aLook.x), -sin(aLook.x)), side = vec2(-way.y, way.x);
+      float pull = aLook.z, own = aLook.y * 40.0 + leaf * 3.0;
+      float lean = 0.12 + pull * (1.15 + 0.12 * sin(time * 0.9 + own)) + leaf * 0.2, a = max(lean * t, 1e-3);
+      float along = (1.0 - cos(a)) / lean * tall, up = sin(a) / lean * tall;
+      float run = time * mix(0.8, 2.6, pull) - t * 5.0 + own, sway = sin(run) * mix(0.10, 0.055, pull) + sin(run * 0.43 + leaf * 9.0) * 0.08;
+      float swell = sin(time * 0.7 + dot(aAt.xz, vec2(0.21, 0.13))) * 0.22 * (1.0 - pull);
+      vec2 flat2 = way * (along + swell * t * tall) + side * (sway + (leaf - 0.5) * 0.24) * t * tall;
+      return vec3(flat2.x, up - 0.02 + sin(run * 1.3) * 0.02 * t * tall, flat2.y);
+    }
+  #endif
   vec3 stemAt(vec2 bend, float t, float tall) {
     return vec3(bend.x * t * t * tall, t * tall - dot(bend, bend) * t * t * tall * 0.4 - 0.01, bend.y * t * t * tall);
   }
@@ -57,13 +70,18 @@ const VERTEX = /* glsl */ `
   void main() {
     float own = aLook.y;
     float dist = length(aAt.xz - airEye.xz); // the player's eye, also while the sun's picture of the land is drawn
-    float grow = aLook.z * (1.0 - smoothstep(${(FAR - 12).toFixed(1)}, ${FAR.toFixed(1)}, dist + own * 6.0));
+    #ifdef WET
+      float whole = 1.0;
+    #else
+      float whole = aLook.z;
+    #endif
+    float grow = whole * (1.0 - smoothstep(${(FAR - 12).toFixed(1)}, ${FAR.toFixed(1)}, dist + own * 6.0));
     grow *= 1.0 - burnAt(aAt.xyz, own - 0.5);
     vec4 worn = wearAt(aAt.xz);
     grow *= 1.0 - smoothstep(0.3, 0.6, worn.x); // eaten with the grass (EATEN in meadowFlowers.ts)
     // A bud first; it opens when the stem is nearly grown. Each keeps its own hours.
     float shut = clamp(uAsleep * 1.4 - own * 0.4, 0.0, 1.0);
-    shut = max(shut, 1.0 - smoothstep(0.75, 1.0, aLook.z));
+    shut = max(shut, 1.0 - smoothstep(0.75, 1.0, whole));
     float tall = aAt.w * smoothstep(0.0, 0.85, grow);
     // From far off heads are drawn a little larger, or they vanish between pixels.
     float size = mix(0.8, 1.2, fract(own * 7.3)) * smoothstep(0.1, 0.9, grow) * (1.0 + 0.022 * max(dist - 8.0, 0.0));
@@ -77,10 +95,18 @@ const VERTEX = /* glsl */ `
     vec3 foot = aAt.xyz + turn * local;
     vec3 p = foot + stemAt(bendAt(own, uTime) + pushed, aPart.x, tall);
 
+    #ifdef WET
+      vec2 aside = pushed * aPart.x * aPart.x * tall * 0.6;
+      p = foot + ribbonAt(aPart.x, aPart.z, tall, uTime) + vec3(aside.x, 0.0, aside.y);
+    #endif
     vTint = aTint; vPart = aPart; vGi = aLook.w; vOwn = own;
     csm_Position = grow < 0.02 ? vec3(0.0, -9999.0, 0.0) : p;
     csm_PositionLast = dist < 30.0 && grow >= 0.02 ? foot + stemAt(bendAt(own, uTimeLast) + pushed, aPart.x, tall) : csm_Position;
     csm_Normal = normalize(turn * normal);
+    #ifdef WET
+      if (grow >= 0.02) csm_PositionLast = foot + ribbonAt(aPart.x, aPart.z, tall, uTimeLast) + vec3(aside.x, 0.0, aside.y);
+      csm_Normal = normalize(csm_Normal + vec3(0.0, 1.1, 0.0)); // light comes from above, and through them
+    #endif
   }
 `;
 
@@ -137,7 +163,7 @@ export const FlowerField: React.FC<{ seed: number; worldType: string }> = ({ see
     const beds = FLOWER_IDS.map((id) => {
       const kind: FlowerKind = FLOWERS[id];
       const material = litMaterial({
-        baseMaterial: THREE.MeshStandardMaterial, vertexShader: VERTEX, fragmentShader: FRAGMENT, side: THREE.DoubleSide, roughness: 0.55, metalness: 0,
+        baseMaterial: THREE.MeshStandardMaterial, vertexShader: kind.wet ? `#define WET\n${VERTEX}` : VERTEX, fragmentShader: FRAGMENT, side: THREE.DoubleSide, roughness: 0.55, metalness: 0,
         uniforms: { uMeadowMap: { value: getMeadowMap() }, uTime: sharedUniforms.uTime, uTimeLast: sharedUniforms.uTimeLast, uRain: sharedUniforms.uRain, uBurns: burnUniform, uWear: { value: swardWear.texture }, uAsleep: { value: 0 } },
       });
       materials.push(material);
@@ -182,7 +208,7 @@ export const FlowerField: React.FC<{ seed: number; worldType: string }> = ({ see
         if (n >= bed.room) continue;
         const at = bed.at.array as Float32Array, look = bed.look.array as Float32Array, o = n * 4;
         at[o] = f.x; at[o + 1] = f.y; at[o + 2] = f.z; at[o + 3] = f.tall;
-        look[o] = (f.seed * 37) % 1 * 2.4 - 1.2; look[o + 1] = f.seed; look[o + 2] = f.age; look[o + 3] = f.light;
+        look[o] = f.drawn ? f.drawn.way : (f.seed * 37) % 1 * 2.4 - 1.2; look[o + 1] = f.seed; look[o + 2] = f.drawn ? f.drawn.pull : f.age; look[o + 3] = f.light;
         counts[k][lod][v] = n + 1;
       }
     }

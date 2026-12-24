@@ -12,7 +12,7 @@ import { StumpLayer } from '@features/terrain/components/StumpLayer';
 import { LuminaLayer } from '@features/terrain/components/LuminaLayer';
 import { GroundItemsLayer } from '@features/terrain/components/GroundItemsLayer';
 import { ChunkTreeCards } from '@features/terrain/components/ChunkTreeCards';
-import { WaterMaterial } from '@features/terrain/materials/WaterMaterial';
+import { beforeWater, WaterMaterial } from '@features/terrain/materials/WaterMaterial';
 import { RockVariant } from '@features/terrain/logic/GroundItemKinds';
 import { TreeType } from '@features/terrain/logic/VegetationConfig';
 import { HollowFireflies } from '@features/flora/components/HollowFireflies';
@@ -81,7 +81,7 @@ const Prototypes: React.FC = React.memo(() => (
     <Suspense fallback={null}><LumaSwarm dissipating={false} /></Suspense>
     <LuminaTree seed={1} grown />
     <LuminaPlant />
-    <mesh geometry={ONE_POOL}><WaterMaterial seabedHeights={SEABED} cx={0} cz={0} /></mesh>
+    <mesh geometry={ONE_POOL} onBeforeRender={beforeWater}><WaterMaterial seabedHeights={SEABED} cx={0} cz={0} /></mesh>
   </>
 ));
 

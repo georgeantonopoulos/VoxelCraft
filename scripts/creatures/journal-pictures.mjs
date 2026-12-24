@@ -25,9 +25,9 @@ const ANIMALS = {
   pike: { who: 'pike', ahead: 5, turn: 1.7, wide: 1.25, up: 0, lift: 2.5, state: 'lurk' },
   rootling: { who: 'rootling', ahead: 4, turn: 2.8, wide: 1.4, up: 0.45, state: 'wait' },
 };
-const FLOWERS = ['daisy', 'buttercup', 'poppy', 'cornflower', 'knapweed', 'bluebell', 'anemone', 'fern', 'brittlebush', 'needlegrass'];
+const FLOWERS = ['daisy', 'buttercup', 'poppy', 'cornflower', 'knapweed', 'bluebell', 'anemone', 'fern', 'ribbonweed', 'brittlebush', 'needlegrass'];
 /** Taken whole, not by their heads: metres across. */
-const WHOLE = { fern: 1.1, brittlebush: 1.15, needlegrass: 0.75 };
+const WHOLE = { fern: 1.1, ribbonweed: 1.7, brittlebush: 1.15, needlegrass: 0.75 };
 /** The finds, and how many metres of ground the picture shows. */
 const FINDS = { flute: 0.36, comb: 0.32, amber: 0.22, whorl: 0.22, arrowhead: 0.22 };
 const wanted = args.length ? args : [...Object.keys(ANIMALS), ...FLOWERS, 'stones', ...Object.keys(FINDS)];
@@ -116,7 +116,7 @@ for (const name of animals) {
 }
 
 const flowers = wanted.filter((n) => FLOWERS.includes(n));
-for (const scene of flowers.length ? ['meadow', 'forest', 'desert'] : []) {
+for (const scene of flowers.length ? ['meadow', 'forest', 'desert', 'pike'] : []) {
   const left = flowers.filter((n) => !taken.has(n));
   if (!left.length) break;
   await open(scene, '&time=10');

@@ -21,7 +21,7 @@ class SceneBehind {
   /** The scene is about to be drawn. */
   nextFrame(): void { this.tick++; }
 
-  /** From a see-through mesh's onBeforeRender. Copies on the first call of each render. */
+  /** From a see-through mesh's onBeforeRender (never a material's: the WebGPU renderer does not call that). Copies on the first call of each render. */
   capture(renderer: THREE.WebGLRenderer, camera: THREE.Camera): void {
     if (this.tick === this.frame) return;
     this.frame = this.tick;

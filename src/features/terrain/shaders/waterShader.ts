@@ -1,6 +1,7 @@
 import { AIR_GLSL } from '@core/render/airAndSun';
 import { SKY_LOOKUP_GLSL } from '@core/render/skyRenderer';
 import { RIPPLE_TILE, RIPPLE_VARIANCE, SWELL_TILE, SWELL_VARIANCE } from '@core/render/waterWaves';
+import { GATHERED_GLSL, WATER_BODY_GLSL } from '@core/render/underWater';
 import { MAX_WATER_RIPPLES } from '@core/graphics/waterRipples';
 import { FLOW_GRID, FLOW_STEP } from '../logic/waterFlow';
 import { GROUND_ATLAS_GLSL } from '../logic/groundAtlas';
@@ -51,6 +52,16 @@ export const WATER_FRAGMENT = /* glsl */ `
   ${SKY_LOOKUP_GLSL}
   const float PI = 3.14159265;
 
+  // The waves without the squares of their map (a cubic read in four taps).
+  vec4 smoothWaves(vec2 uv) {
+    vec2 n = vec2(textureSize(uWaves, 0)), q = uv * n - 0.5, i = floor(q), f = q - i;
+    vec2 f2 = f * f, f3 = f2 * f;
+    vec2 w0 = (1.0 - f) * (1.0 - f) * (1.0 - f) / 6.0, w1 = (4.0 - 6.0 * f2 + 3.0 * f3) / 6.0, w3 = f3 / 6.0, w2 = 1.0 - w0 - w1 - w3;
+    vec2 g0 = w0 + w1, g1 = w2 + w3, a = (i - 0.5 + w1 / g0) / n, b = (i + 1.5 + w3 / g1) / n;
+    return (textureLod(uWaves, a, 0.0) * g0.x + textureLod(uWaves, vec2(b.x, a.y), 0.0) * g1.x) * g0.y
+         + (textureLod(uWaves, vec2(a.x, b.y), 0.0) * g0.x + textureLod(uWaves, b, 0.0) * g1.x) * g1.y;
+  }
+
   #ifdef FAR_WATER
     ${GROUND_ATLAS_GLSL}
   #else
@@ -97,22 +108,42 @@ export const WATER_FRAGMENT = /* glsl */ `
       return m > 0.35 ? g * (0.35 / m) : g;
     }
     // Ripples stretched along the current and carried by it: two copies half a
-    // cycle apart take turns, so the drift never jumps back.
-    vec3 currentSlope(vec2 p, vec2 dir, float t) {
+    // cycle apart take turns, so the drift never jumps back. Each point of the
+    // current's map draws its own patch, measured from itself (measured from the
+    // middle of the world, the least turn of the current shears them to bits),
+    // and the patches melt into each other.
+    vec3 currentSlope(vec2 local, float t, bool close) {
       const float PERIOD = 3.2;
-      vec2 perp = vec2(-dir.y, dir.x);
-      vec2 q = vec2(dot(p, dir), dot(p, perp));
+      vec2 g = local / ${FLOW_STEP.toFixed(1)}, base = floor(g), f = g - base;
+      f = f * f * (3.0 - 2.0 * f);
       vec3 acc = vec3(0.0);
-      for (int k = 0; k < 2; k++) {
-        float ph = fract(t / PERIOD + float(k) * 0.5);
-        vec2 qq = q - vec2(0.8 * PERIOD * ph, 0.0) + float(k) * vec2(3.7, 1.9);
-        vec4 w = texture(uWaves, qq * vec2(0.45, 1.25) / ${RIPPLE_TILE.toFixed(1)});
-        float fleck = smoothstep(0.66, 0.74, texture(uNoiseTexture, vec3(qq.x * 0.9, 0.17 + float(k) * 0.31, qq.y * 1.6)).b);
-        acc += vec3(w.xy, fleck) * (1.0 - abs(2.0 * ph - 1.0));
+      float square = 0.0;
+      for (int c = 0; c < 4; c++) {
+        vec2 corner = vec2(float(c % 2), float(c / 2)), share = mix(1.0 - f, f, corner);
+        float w = share.x * share.y;
+        vec2 dir = texelFetch(uFlow, ivec2(clamp(base + corner, vec2(0.0), vec2(${(FLOW_GRID - 1).toFixed(1)}))), 0).rg * 2.0 - 1.0;
+        dir /= max(length(dir), 1e-3);
+        vec2 world = floor(vWorldPos.xz - local + 0.5) / ${FLOW_STEP.toFixed(1)} + base + corner; // the same patch on both sides of a chunk's edge
+        vec2 own = fract(sin(vec2(dot(world, vec2(12.9898, 78.233)), dot(world, vec2(39.346, 11.135)))) * 437.585) * 6.0;
+        vec2 p = local - (base + corner) * ${FLOW_STEP.toFixed(1)}, perp = vec2(-dir.y, dir.x);
+        vec2 q = vec2(dot(p, dir), dot(p, perp)) + own;
+        for (int k = 0; k < 2; k++) {
+          float ph = fract(t / PERIOD + float(k) * 0.5);
+          vec2 qq = q - vec2(0.8 * PERIOD * ph, 0.0) + float(k) * vec2(3.7, 1.9);
+          vec2 at = qq * vec2(0.45, 1.25) / ${RIPPLE_TILE.toFixed(1)};
+          vec4 s = textureGrad(uWaves, at, dFdx(local) * 0.13, dFdy(local) * 0.13);
+          if (close) s = smoothWaves(at);
+          float fleck = smoothstep(0.66, 0.74, textureLod(uNoiseTexture, vec3(qq.x * 0.9, 0.17 + float(k) * 0.31, qq.y * 1.6), 0.0).b);
+          acc += vec3(dir * s.x + perp * s.y, fleck) * (1.0 - abs(2.0 * ph - 1.0)) * w;
+        }
+        square += w * w;
       }
-      return vec3(dir * acc.x + perp * acc.y, acc.z);
+      return vec3(acc.xy / sqrt(square), acc.z); // mixed patches would be calmer than one
     }
   #endif
+
+  ${GATHERED_GLSL}
+  ${WATER_BODY_GLSL}
 
   // Where a point of the view (-1..1, y up) lies on the copied picture.
   vec2 onPicture(vec2 ndc) {
@@ -191,12 +222,16 @@ export const WATER_FRAGMENT = /* glsl */ `
     const mat2 TURN = mat2(0.788, 0.616, -0.616, 0.788);
     vec2 uv1 = xz / ${RIPPLE_TILE.toFixed(1)}, uv2 = TURN * xz / ${(RIPPLE_TILE * 2.37).toFixed(2)}, uv3 = xz / ${SWELL_TILE.toFixed(1)};
     vec2 s1 = texture(uWaves, uv1).xy, s2 = texture(uWaves, uv2).xy * TURN, s3 = texture(uWaves, uv3).zw;
+    // From below the surface is a lens over your head: its rim would show the squares of the waves' map.
+    bool under = cameraPosition.y < vWorldPos.y;
+    if (under) { s1 = smoothWaves(uv1).xy; s2 = smoothWaves(uv2).xy * TURN; s3 = smoothWaves(uv3).zw; }
     vec2 slope = (s1 * 0.8 + s2 * 0.75) * wind + s3 * wind * open;
     // Waves too small to see from here become roughness.
     float px = length(fwidth(xz));
     float lost = smoothstep(0.05, 1.6, px), lostSwell = smoothstep(1.0, 14.0, px);
-    float rough = wind * wind * (${RIPPLE_VARIANCE.toFixed(4)} * 1.2 * lost + ${SWELL_VARIANCE.toFixed(4)} * lostSwell * open) + 0.00045;
+    float rough = wind * wind * (${RIPPLE_VARIANCE.toFixed(4)} * 1.2 * lost + ${SWELL_VARIANCE.toFixed(4)} * lostSwell * open) + 0.0003;
 
+    float silt = 0.0;
     #ifndef FAR_WATER
       float near = 1.0 - smoothstep(14.0, 40.0, dist);
       if (uRain > 0.01) slope += rainSlope(xz, uTime) * uRain * near;
@@ -205,9 +240,10 @@ export const WATER_FRAGMENT = /* glsl */ `
         vec3 fl = texture2D(uFlow, (vLocal / ${FLOW_STEP.toFixed(1)} + 0.5) / ${FLOW_GRID.toFixed(1)}).rgb;
         vec2 fdir = fl.rg * 2.0 - 1.0;
         float flen = length(fdir);
+        silt = fl.b * smoothstep(0.2, 0.6, flen);
         current = fl.b * smoothstep(0.2, 0.6, flen) * (1.0 - smoothstep(3.5, 6.0, depth));
         if (current > 0.01) {
-          vec3 cs = currentSlope(xz, fdir / flen, uTime);
+          vec3 cs = currentSlope(vLocal, uTime, under);
           slope = mix(slope, slope * 0.45 + cs.xy * 1.1, current);
           flecks = cs.z * current * near;
         }
@@ -227,19 +263,32 @@ export const WATER_FRAGMENT = /* glsl */ `
     // --- What lies below: bent by the surface ---
     vec2 screen = gl_FragCoord.xy / vec2(textureSize(uBehind, 0));
     float zHere = 1.0 / gl_FragCoord.w;
-    bool under = cameraPosition.y < vWorldPos.y;
     if (under) {
       // From below: the world above squeezed into a bright window, a mirror of the deep outside it.
       vec3 down = -N;
       float c = max(dot(V, down), 0.0);
       float s2t = 1.77 * (1.0 - c * c);
-      float open2 = 1.0 - smoothstep(0.86, 1.0, s2t);
-      vec3 deep = lit * vec3(0.018, 0.078, 0.082) * exp(-vec3(0.26, 0.075, 0.085) * min(depth, 6.0) * 0.5);
+      float open2 = 1.0 - smoothstep(0.90, 1.0, s2t);
+      vec3 sunk = exp(-waterTakesDown(silt) * min(depth, 6.0));
       vec3 R = reflect(-V, down);
-      vec4 bed = uHasBehind > 0.5 ? mirrored(vWorldPos - vec3(0.0, 0.03, 0.0), R, grain) : vec4(0.0);
-      deep = mix(deep, mix(deep, bed.rgb, exp(-vec3(0.330, 0.105, 0.112) * wentFar) * exp(-vec3(0.26, 0.075, 0.085) * min(depth, 6.0))), bed.a);
-      vec3 above = uHasBehind > 0.5 ? textureLod(uBehind, clamp(screen + slope * 0.12, 0.002, 0.998), 0.0).rgb : skyIn(vec3(0.0, 1.0, 0.0));
-      gl_FragColor = vec4(mix(deep, above * vec3(0.72, 0.92, 0.95), open2 * 0.95), 1.0);
+      R.y = min(R.y, -0.02);
+      vec4 bed = uHasBehind > 0.5 ? mirrored(vWorldPos - vec3(0.0, 0.03, 0.0), normalize(R), grain) : vec4(0.0);
+      vec3 deep = lit * waterBody(silt) * mix(vec3(1.25), sunk * 0.55, smoothstep(0.0, 0.8, -R.y));
+      deep = mix(deep, mix(deep, bed.rgb * sunk, exp(-waterTakes(silt) * wentFar)), bed.a);
+      // Through the window: sky, banks and trees, drawn together from horizon to horizon.
+      vec3 up = refract(-V, down, 1.33);
+      vec3 above = skyIn(vec3(0.0, 1.0, 0.0)) * daylight;
+      if (open2 > 0.0 && dot(up, up) > 0.5) {
+        up.y = max(up.y, 0.03);
+        up = normalize(up);
+        above = skyIn(up) * daylight;
+        vec4 bank = uHasBehind > 0.5 ? mirrored(vWorldPos + vec3(0.0, 0.03, 0.0), up, grain) : vec4(0.0);
+        above = mix(above, bank.rgb, bank.a);
+        above += uKeyLight * daylight * min(60.0 * exp((dot(up, sun) - 1.0) * 2200.0), 40.0);
+        float lost2 = pow(1.0 - clamp(up.y, 0.0, 1.0), 4.0); // little light gets in along the water
+        above *= 1.0 - 0.8 * lost2;
+      }
+      gl_FragColor = vec4(mix(deep, above * vec3(0.86, 0.96, 0.96), open2), 1.0);
       return;
     }
     vec3 behind = vec3(0.0);
@@ -255,15 +304,18 @@ export const WATER_FRAGMENT = /* glsl */ `
       behind = textureLod(uBehind, uv, 0.0).rgb;
       path = max(zBent - zHere, 0.0) * dist / zHere;
       drop = path * V.y;
+      #ifndef FAR_WATER
+        if (dist < 40.0 && drop < 6.0) behind *= mix(webOn(behind, uKeyLight * daylight, skyLight, xz - V.xz * path, sun, drop, smoothstep(6.0, 25.0, dist)), 1.0, smoothstep(25.0, 40.0, dist));
+      #endif
       #ifdef FAR_WATER
         water = drop;
         if (zBed < zHere) discard;
       #endif
     }
-    // Clear sea water takes red first; rivers carry a little silt.
-    vec3 absorb = mix(vec3(0.30, 0.098, 0.088), vec3(0.34, 0.20, 0.30), current);
+    // The same water as from below: clear in the sea, a little silt in rivers.
+    vec3 absorb = waterTakes(silt);
     vec3 T = exp(-absorb * (path + drop * 0.8));
-    vec3 body = lit * mix(vec3(0.0080, 0.024, 0.034), vec3(0.020, 0.030, 0.022), current);
+    vec3 body = lit * waterBody(silt) * 0.38;
     vec3 below = behind * T + body * (1.0 - T);
 
     // --- What it mirrors ---
@@ -282,7 +334,7 @@ export const WATER_FRAGMENT = /* glsl */ `
     vec3 H = normalize(V + sun);
     float hn = max(dot(H, N), 1e-3);
     float hn2 = hn * hn;
-    float spread = rough + 0.0006;
+    float spread = rough + 0.00015;
     float D = exp((hn2 - 1.0) / (hn2 * 2.0 * spread)) / (2.0 * PI * spread * hn2 * hn2);
     float Fh = 0.02 + 0.98 * pow(1.0 - max(dot(V, H), 0.0), 5.0);
     vec3 glitter = uKeyLight * daylight * min(D * Fh / (4.0 * max(cosV, 0.12)), 60.0) * smoothstep(-0.01, 0.04, sun.y) * (1.0 - bank.a);

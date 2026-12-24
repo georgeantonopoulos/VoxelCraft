@@ -49,6 +49,8 @@ export interface WildlifeWorld {
   voice?(what: 'howl' | 'answer', from: Agent, seconds: number): void;
   /** An open flower to feed on near (x, z), of the same kind as `like` if it can be. */
   flower?(x: number, z: number, reach: number, rand: Rand, like?: string): { x: number; z: number; kind: string; head(): { x: number; y: number; z: number }; stands(): boolean } | null;
+  /** How thick weed stands under water at a place, 0..1. */
+  weed?(x: number, z: number): number;
   /** Pollen from one flower has reached another of its kind. */
   pollinated?(flower: { x: number; z: number; kind: string }, rand: Rand): void;
   /** A place under a tree near (x, z). */
@@ -627,10 +629,11 @@ export function updateFish(g: Group, dt: number, player: PlayerInfo, world: Wild
   cx /= m.length; cz /= m.length;
   if (g.timer <= 0) {
     // New cruise target inside water.
-    for (let k = 0; k < 6; k++) {
+    let best = -1;
+    for (let k = 0; k < 6 && best < 0.5; k++) { // weed when there is some: food, and a place to hide
       const ang = rand() * Math.PI * 2, r = 4 + rand() * 12;
-      const tx = cx + Math.cos(ang) * r, tz = cz + Math.sin(ang) * r;
-      if (world.waterAt(tx, tz) !== null && world.groundAt(tx, tz) < (world.waterAt(tx, tz) ?? 0) - 1) { g.tx = tx; g.tz = tz; break; }
+      const tx = cx + Math.cos(ang) * r, tz = cz + Math.sin(ang) * r, weed = world.weed?.(tx, tz) ?? 1;
+      if (weed > best && world.waterAt(tx, tz) !== null && world.groundAt(tx, tz) < (world.waterAt(tx, tz) ?? 0) - 1) { best = weed; g.tx = tx; g.tz = tz; }
     }
     g.timer = 4 + rand() * 6;
   }

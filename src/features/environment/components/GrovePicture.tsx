@@ -9,6 +9,7 @@ import { ExposureMeter } from '@features/environment/effects/ExposureMeter';
 import { Picture } from '@core/render/picture';
 import { sharedUniforms } from '@core/graphics/SharedUniforms';
 import { WATER_LEVEL } from '@/constants';
+import { riverShare } from '@features/terrain/logic/waterFlow';
 
 /** Seconds the restoration pulse takes to sweep across the screen. */
 const PULSE_DURATION = 3.5;
@@ -73,7 +74,7 @@ function useLook(props: GrovePictureProps, grade: GradeSink, shafts: ShaftSink |
     grade.setUniform('uNight', night);
     grade.setUniform('uPulse', pulse);
     grade.setUniform('uPulseRadius', pulseRadius);
-    grade.setUniform('uVignette', vignetteDarkness + env.underwaterBlend * 0.35 + env.undergroundBlend * 0.15);
+    grade.setUniform('uVignette', vignetteDarkness + env.underwaterBlend * 0.15 + env.undergroundBlend * 0.15);
     grade.setUniform('uGrain', filmGrain);
     grade.setUniform('uAspect', aspect);
     grade.setUniform('uSeed', (state.clock.elapsedTime * 60) % 1000);
@@ -120,6 +121,7 @@ export const GrovePicture: React.FC<GrovePictureProps> = (props) => {
     water.wet = wet;
     if (wet > 0) {
       water.top = WATER_LEVEL;
+      water.silt = riverShare(camera.position.x, camera.position.z);
       water.key.copy(sharedUniforms.uKeyLight.value);
       water.sky.copy(sharedUniforms.uSkyTop.value).multiplyScalar(1.25);
       if (props.sunDirection) water.sun.copy(props.sunDirection);

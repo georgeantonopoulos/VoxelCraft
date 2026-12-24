@@ -120,10 +120,32 @@ function buildTussock(kind: FlowerKind, seed: number, detail: number): THREE.Buf
   return finish(m);
 }
 
+/** Ribbon weed: long flat leaves from one foot. The water shapes them (`WET` in FlowerField); here they only stand. */
+function buildRibbons(kind: FlowerKind, seed: number, detail: number): THREE.BufferGeometry {
+  const m = new Mesh(), rand = rng(seed * 3571 + 29), { leaf, petals } = kind;
+  const blades = detail === 0 ? leaf.count : detail === 1 ? 11 : 5, wide = leaf.width * (detail === 0 ? 1 : detail === 1 ? 1.5 : 3), rows = detail === 0 ? 12 : detail === 1 ? 7 : 4;
+  for (let k = 0; k < blades; k++) {
+    const a = k * 2.39996 + rand(), r = 0.16 * Math.sqrt(rand()), x = Math.cos(a) * r, z = Math.sin(a) * r;
+    const long = 0.45 + rand() * 0.55, turn = rand() * Math.PI, twist = (rand() - 0.5) * 2.6, own = rand(), old = rand() ** 3;
+    let last: number[] = [];
+    for (let row = 0; row <= rows; row++) {
+      const v = row / rows, half = wide * 0.5 * Math.min(1, 0.55 + v * 2) * (v > 0.85 ? 1 - ((v - 0.85) / 0.15) ** 2 * 0.85 : 1), ca = Math.cos(turn + twist * v), sa = Math.sin(turn + twist * v);
+      const next = [-1, 1].map((s) => {
+        const at: V3 = [x + ca * half * s, 0, z + sa * half * s];
+        return m.vertex(at, at, [v * long, s, own, 0], lerp(lerp(petals.base, petals.tip, v), [0.16, 0.12, 0.035], old * (0.4 + v * 0.6)));
+      });
+      if (last.length) m.quad(last[0], last[1], next[0], next[1]);
+      last = next;
+    }
+  }
+  return finish(m);
+}
+
 /** The plant from across the meadow: a stalk and a coloured head with its eye. */
 export function buildSpeck(kind: FlowerKind): THREE.BufferGeometry {
   if (kind.form === 'fern') return buildFern(kind, 1, 2);
   if (kind.form === 'tussock') return buildTussock(kind, 1, 2);
+  if (kind.form === 'ribbons') return buildRibbons(kind, 1, 2);
   if (kind.form === 'bush') {
     const m = new Mesh(), rand = rng(77);
     bushLeaves(m, kind, 1, 2);
@@ -160,6 +182,7 @@ export function buildSpeck(kind: FlowerKind): THREE.BufferGeometry {
 export function buildFlower(kind: FlowerKind, seed: number, fine: boolean): THREE.BufferGeometry {
   if (kind.form === 'fern') return buildFern(kind, seed, fine ? 0 : 1);
   if (kind.form === 'tussock') return buildTussock(kind, seed, fine ? 0 : 1);
+  if (kind.form === 'ribbons') return buildRibbons(kind, seed, fine ? 0 : 1);
   const m = new Mesh(), rand = rng(seed * 7919 + 13);
   const { petals, disc, leaf } = kind;
   const heads = kind.heads[0] + Math.round(rand() * (kind.heads[1] - kind.heads[0]));

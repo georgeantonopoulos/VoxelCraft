@@ -20,6 +20,8 @@ export const PIKE = {
   /** Water it needs above the bed, and how high it hangs over it (metres). */
   depth: 1.1, over: 0.4,
   shy: 2.8,
+  /** Weed this thick (0..1) hides a fish: it does not strike into it. */
+  thicket: 0.7,
 };
 
 type Rand = () => number;
@@ -36,7 +38,7 @@ export const lieNear = (x: number, z: number, reach: number, world: WildlifeWorl
     if (d < PIKE.depth || !clear(x, z, px, pz, world)) continue;
     // Which way the bed falls off: that is where the fish come from.
     const gx = depthAt(px + 3, pz, world) - depthAt(px - 3, pz, world), gz = depthAt(px, pz + 3, world) - depthAt(px, pz - 3, world), fall = Math.hypot(gx, gz);
-    const worth = Math.min(1.5, fall) + 1 / (0.6 + Math.abs(d - 1.7));
+    const worth = Math.min(1.5, fall) + 1 / (0.6 + Math.abs(d - 1.7)) + (world.weed?.(px, pz) ?? 0) * 1.2; // striped to be lost among weed
     if (worth > most) { most = worth; best = { x: px, z: pz, yaw: fall > 0.05 ? Math.atan2(gx, gz) : rand() * Math.PI * 2 }; }
   }
   return best;
@@ -92,7 +94,7 @@ export function updatePike(g: Group, dt: number, player: PlayerInfo, world: Wild
       turnTo(a, prey.x, prey.z, dt * 1.6);
       swim(a, far > PIKE.strikes ? PIKE.creep : 0, 0.5, dt, world);
       height = Math.max(bed + 0.3, prey.y - 0.15);
-      if (far < PIKE.strikes && Math.cos(Math.atan2(prey.x - a.x, prey.z - a.z) - a.yaw) > 0.94) { g.state = 'strike'; g.timer = PIKE.burst; }
+      if (far < PIKE.strikes && (world.weed?.(prey.x, prey.z) ?? 0) < PIKE.thicket && Math.cos(Math.atan2(prey.x - a.x, prey.z - a.z) - a.yaw) > 0.94) { g.state = 'strike'; g.timer = PIKE.burst; }
       break;
     case 'strike':
       if (prey) { turnTo(a, prey.x, prey.z, dt * 5); height = prey.y; }

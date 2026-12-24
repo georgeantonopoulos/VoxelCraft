@@ -5,11 +5,13 @@
  */
 export interface FlowerKind {
   /** How the plant is built; missing = open heads on their stems. */
-  form?: 'bells' | 'fern' | 'bush' | 'tussock';
+  form?: 'bells' | 'fern' | 'bush' | 'tussock' | 'ribbons';
   /** Grows in the shade of trees; missing = in the open. */
   woodland?: boolean;
   /** Grows on bare ground, where no grass does; missing = in the turf. */
   bare?: boolean;
+  /** Grows on the bed, under water; the current lays it over. */
+  wet?: boolean;
   /** A height of its own (metres), whatever the grass does. */
   tall?: [number, number];
   /** Height of the plant above the sward around it (metres). */
@@ -116,6 +118,14 @@ export const FLOWERS = {
     disc: { radius: 0, height: 0, colour: [0, 0, 0], rim: [0, 0, 0] },
     leaf: { count: 90, length: 0.24, width: 0.0034 },
     lands: { DESERT: 0.085, RED_DESERT: 0.1 }, sleeps: 0,
+  },
+  ribbonweed: {
+    form: 'ribbons', wet: true, tall: [0.55, 2.1],
+    above: [0, 0], heads: [0, 0],
+    petals: { count: 0, rings: 0, length: 0, width: 0, open: 0, shut: 0, curl: 0, widest: 0.5, notch: 0, base: [0.045, 0.085, 0.022], tip: [0.13, 0.22, 0.045] },
+    disc: { radius: 0, height: 0, colour: [0, 0, 0], rim: [0, 0, 0] },
+    leaf: { count: 22, length: 0, width: 0.017 },
+    lands: { THE_GROVE: 0.5, PLAINS: 0.5, JUNGLE: 0.6, SAVANNA: 0.35, MOUNTAINS: 0.3, BEACH: 0.45, DESERT: 0.25, RED_DESERT: 0.25 }, sleeps: 0,
   },
 } satisfies Record<string, FlowerKind>;
 

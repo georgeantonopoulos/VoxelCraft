@@ -18,6 +18,12 @@ const smoothstep = (a: number, b: number, x: number) => {
   return t * t * (3 - 2 * t);
 };
 
+/** 1 in the channel, fading toward the valley's rim (`across`: distance from the middle, in half widths). */
+const share = (across: number): number => 1 - smoothstep(0.5, 1.0, Math.abs(across) / 1.8);
+
+/** How much of a river the water at a place is: 0 the sea .. 1 the channel. */
+export const riverShare = (x: number, z: number): number => { const c = columnInfo(x, z); return share(c.river / c.riverHalf); };
+
 /** Per grid point: flow direction x, z (unit) and strength 0..1; length FLOW_GRID^2 * 3. */
 export function computeRiverFlow(cx: number, cz: number): Float32Array {
   const N = FLOW_GRID + 2; // one extra ring for the gradient
@@ -41,7 +47,7 @@ export function computeRiverFlow(cx: number, cz: number): Float32Array {
       if (len < 1e-9) continue;
       out[o] = -gz / len;
       out[o + 1] = gx / len;
-      out[o + 2] = 1 - smoothstep(0.5, 1.0, Math.abs(n[c]) / 1.8);
+      out[o + 2] = share(n[c]);
     }
   }
   return out;

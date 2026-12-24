@@ -5,7 +5,7 @@ import { packAttributes } from '@core/render/packAttributes';
 import { useRapier } from '@react-three/rapier';
 import { tiles, useStaticBodies } from '@core/physics/staticBodies';
 import { TriplanarMaterial } from '@core/graphics/TriplanarMaterial';
-import { WaterMaterial } from '@features/terrain/materials/WaterMaterial';
+import { beforeWater, WaterMaterial } from '@features/terrain/materials/WaterMaterial';
 import {
   VOXEL_SCALE, CHUNK_SIZE_XZ,
   LOD_DISTANCE_VEGETATION_ANY, LOD_DISTANCE_PHYSICS, LOD_DISTANCE_TREES_ANY, LOD_DISTANCE_TREES_REAL
@@ -231,6 +231,7 @@ export const ChunkMesh: React.FC<ChunkMeshProps> = React.memo(({
           geometry={waterGeometry}
           scale={[VOXEL_SCALE, VOXEL_SCALE, VOXEL_SCALE]}
           renderOrder={1}
+          onBeforeRender={beforeWater}
         >
           {/* Seabed heights give the shader true water depth (shoreline, colour, foam). */}
           <WaterMaterial seabedHeights={chunk.grassHeightTex} cx={chunk.cx} cz={chunk.cz} />

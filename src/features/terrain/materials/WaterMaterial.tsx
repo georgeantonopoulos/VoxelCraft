@@ -56,9 +56,11 @@ const createWaterMaterial = (uniforms: Record<string, THREE.IUniform>, far: bool
       ...uniforms,
     },
   });
-  material.onBeforeRender = (renderer, _scene, camera) => sceneBehind.capture(renderer, camera);
   return material;
 };
+
+/** `onBeforeRender` of every mesh of water: takes the copy its shader looks through. On the mesh, because the renderer never calls a material's. */
+export const beforeWater: THREE.Object3D['onBeforeRender'] = (renderer, _scene, camera) => sceneBehind.capture(renderer, camera);
 
 const createChunkWaterMaterial = (seabed: THREE.Texture | null, flow: THREE.Texture | null): UniformMaterial => createWaterMaterial({
   uChunkSize: { value: CHUNK_SIZE_XZ },

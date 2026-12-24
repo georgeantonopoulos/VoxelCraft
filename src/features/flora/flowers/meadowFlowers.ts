@@ -5,6 +5,7 @@ import { SHADED_HEIGHT, woodShade } from '@features/terrain/logic/woodShade';
 import { BIOME_IDS } from '@features/terrain/logic/biomeIds';
 import { groundAtlas, type GroundAtlas } from '@features/terrain/logic/groundAtlas';
 import { gustAt, swardHeight } from '@features/terrain/logic/meadowMap';
+import { RIVER_SPEED, RiverCurrent } from '@features/terrain/logic/waterFlow';
 import { TerrainService } from '@features/terrain/logic/terrainService';
 import { WATER_LEVEL } from '@/constants';
 import { FLOWERS, FLOWER_IDS, type FlowerId, type FlowerKind } from './flowerKinds';
@@ -26,6 +27,8 @@ export interface Flower {
   light: number;
   /** 0 a seed .. 1 grown. */
   age: number;
+  /** Of what grows under water: which way the current lays it (radians about up, from +x), and how hard (0..1). */
+  drawn?: { way: number; pull: number };
 }
 
 /** Where the middle of a grown flower's head is now, in the wind (the same bend as the shader in FlowerField). */
@@ -58,8 +61,9 @@ function hills(x: number, z: number, size: number, salt: number): number {
 
 /** How thickly a kind stands here, 0..1: broad drifts with ragged edges, and a few strays anywhere. */
 export function drift(kind: number, x: number, z: number): number {
-  const { woodland: wood, bare } = FLOWERS[FLOWER_IDS[kind]] as FlowerKind;
+  const { woodland: wood, bare, wet } = FLOWERS[FLOWER_IDS[kind]] as FlowerKind;
   const v = hills(x, z, 27, kind * 3) * 0.62 + hills(x, z, 9, kind * 3 + 1) * 0.38;
+  if (wet) return ease(0.5, 0.62, v); // beds of it, and clean gravel between them
   if (bare) return ease(0.42, 0.72, v) * 0.75 + 0.05; // room between them, nowhere none
   return wood ? ease(0.42, 0.68, v) * 0.6 + 0.03 : ease(0.6, 0.76, v) * 0.9 + 0.006;
 }
@@ -77,7 +81,7 @@ function abundance(biome: number): number[] {
 }
 
 /** What the shade of trees leaves of a kind: meadow flowers want the open, woodland ones the wood. */
-export const inShade = (kind: FlowerKind, shade: number): number => (kind.woodland ? ease(0.3, 0.75, shade) : 1 - 0.97 * ease(0.25, 0.65, shade));
+export const inShade = (kind: FlowerKind, shade: number): number => (kind.wet ? 1 - 0.5 * shade : kind.woodland ? ease(0.3, 0.75, shade) : 1 - 0.97 * ease(0.25, 0.65, shade));
 
 /** Ground under a place: height between the texels, how much grows, biome, light; null where nothing stands. */
 export function groundUnder(atlas: GroundAtlas, x: number, z: number) {
@@ -98,10 +102,20 @@ const DISTURBED = 0.6;
 const untouched = (atlas: GroundAtlas, g: { y: number; slope: number }, x: number, z: number, asMade?: AsMade): boolean =>
   g.slope <= 0.6 && g.y > WATER_LEVEL + 0.7 && !atlas.earth(x, z) && (!asMade || Math.abs(asMade(x, z) - g.y) < DISTURBED);
 
+/** Water over the bed that weed grows in (metres): from the least it wants to where too little light comes down. */
+const DEPTH = { least: 0.7, most: 7 };
+const current = new RiverCurrent(), pulled = { vx: 0, vz: 0 };
+
 function plant(atlas: GroundAtlas, asMade: AsMade | undefined, kind: FlowerId, x: number, z: number, seed: number, age: number): Flower | null {
   const g = groundUnder(atlas, x, z);
   if (!g || g.slope > 0.9) return null;
-  const { above, tall, bare }: FlowerKind = FLOWERS[kind];
+  const { above, tall, bare, wet }: FlowerKind = FLOWERS[kind];
+  if (wet && tall) {
+    const depth = WATER_LEVEL - g.y;
+    if (depth < DEPTH.least || depth > DEPTH.most || g.slope > 0.7) return null;
+    current.at(x, z, pulled);
+    return { x, y: g.y, z, kind, seed, light: g.light, age, tall: Math.min(tall[0] + (tall[1] - tall[0]) * seed, depth - 0.12), drawn: { way: Math.atan2(-pulled.vz, pulled.vx), pull: Math.min(1, Math.hypot(pulled.vx, pulled.vz) / RIVER_SPEED) } };
+  }
   if (bare ? !untouched(atlas, g, x, z, asMade) : g.cover < 0.4) return null;
   const grass = swardHeight(x, z, g.biome) * (1 - (1 - SHADED_HEIGHT) * woodShade.at(x, z));
   return { x, y: g.y, z, kind, seed, light: g.light, age, tall: tall ? tall[0] + (tall[1] - tall[0]) * seed : grass * 1.12 + above[0] + (above[1] - above[0]) * seed };
@@ -145,10 +159,10 @@ export class MeadowFlowers {
       const x = (cx + t(0)) * CELL + Math.cos(a) * r, z = (cz + t(1)) * CELL + Math.sin(a) * r;
       const o = this.atlas.at(x, z);
       if (o < 0) continue;
-      const here = abundance(this.atlas.biome(o)), shade = woodShade.at(x, z), bloom = 1 + HEALED_BLOOM * this.atlas.life(o);
+      const here = abundance(this.atlas.biome(o)), shade = woodShade.at(x, z), sunk = this.atlas.data[o] < WATER_LEVEL - DEPTH.least, bloom = 1 + HEALED_BLOOM * this.atlas.life(o);
       // Each kind has its share of the chance; where drifts meet, they mingle.
       let roll = h(2), kind = -1;
-      for (let k = 0; k < here.length && kind < 0; k++) if (here[k] > 0) { const p = here[k] * bloom * inShade(FLOWERS[FLOWER_IDS[k]], shade) * drift(k, x, z); if (roll < p) kind = k; else roll -= p; }
+      for (let k = 0; k < here.length && kind < 0; k++) if (here[k] > 0 && !!(FLOWERS[FLOWER_IDS[k]] as FlowerKind).wet === sunk) { const p = here[k] * bloom * inShade(FLOWERS[FLOWER_IDS[k]], shade) * drift(k, x, z); if (roll < p) kind = k; else roll -= p; }
       if (kind < 0) continue;
       const f = plant(this.atlas, this.asMade, FLOWER_IDS[kind], x, z, h(3), 1);
       if (f) list.push(f);
@@ -191,6 +205,13 @@ export class MeadowFlowers {
       }
     }
     return out;
+  }
+
+  /** How thick the weed stands under water here: 0 none .. 1 a thicket to hide in. */
+  weedAt(x: number, z: number): number {
+    let n = 0;
+    for (const f of this.near(x, z, 0.8)) if ((FLOWERS[f.kind] as FlowerKind).wet) n++;
+    return Math.min(1, n / 4);
   }
 
   /** One to feed on: a grown one, of the kind it was last on when there is any (they keep to a kind). */
