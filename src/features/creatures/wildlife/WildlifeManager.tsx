@@ -196,7 +196,7 @@ export const WildlifeManager: React.FC<{ enabled: boolean }> = ({ enabled }) => 
     const w = createWorld();
     w.flower = (x, z, reach, rand, like) => {
       const f = meadowFlowers.pick(x, z, reach, rand, like);
-      return f && { x: f.x, z: f.z, kind: f.kind, head: () => headOf(f, sharedUniforms.uTime.value, sharedUniforms.uRain.value) };
+      return f && { x: f.x, z: f.z, kind: f.kind, head: () => headOf(f, sharedUniforms.uTime.value, sharedUniforms.uRain.value), stands: () => meadowFlowers.stands(f) };
     };
     w.pollinated = (f, rand) => { meadowFlowers.setSeed(f, rand); };
     w.perches = findPerches; w.cover = findCover; w.food = foodAt; w.conditions = { daylight: 1, rain: 0 };

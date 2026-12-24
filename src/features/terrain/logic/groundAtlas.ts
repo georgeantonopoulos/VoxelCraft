@@ -47,9 +47,11 @@ export class GroundAtlas {
   /** `version` when each piece of the map last changed. */
   private readonly changed = new Uint32Array((ATLAS_SIZE / CHUNK) ** 2);
 
-  /** Changes when the ground of this chunk does, or of the next ones along x and z (which its last metre leans on). */
-  stamp(cx: number, cz: number): number {
-    return Math.max(this.changed[GroundAtlas.slot(cx, cz)], this.changed[GroundAtlas.slot(cx + 1, cz)], this.changed[GroundAtlas.slot(cx, cz + 1)], this.changed[GroundAtlas.slot(cx + 1, cz + 1)]);
+  /** Changes when the ground anywhere in this rectangle does (metres). */
+  stamp(x0: number, z0: number, x1: number, z1: number): number {
+    let latest = 0;
+    for (let cz = Math.floor(z0 / CHUNK); cz <= Math.floor(z1 / CHUNK); cz++) for (let cx = Math.floor(x0 / CHUNK); cx <= Math.floor(x1 / CHUNK); cx++) latest = Math.max(latest, this.changed[GroundAtlas.slot(cx, cz)]);
+    return latest;
   }
 
   constructor() {

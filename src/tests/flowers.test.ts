@@ -1,4 +1,6 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import * as THREE from 'three';
+import { setBurn } from '@core/graphics/burns';
 import { GroundAtlas, type GroundSource } from '@features/terrain/logic/groundAtlas';
 import { FLOWERS, FLOWER_IDS, type FlowerKind } from '@features/flora/flowers/flowerKinds';
 import { buildFlower } from '@features/flora/flowers/flowerShapes';
@@ -20,6 +22,7 @@ const land = (src = ground()) => {
 
 describe('meadow flowers', () => {
   beforeEach(() => sownFlowers.load(null));
+  afterEach(() => { setBurn('test', null); vi.unstubAllGlobals(); });
 
   it('grow in drifts on turf, the same every time, and nowhere else', () => {
     const a = land().meadow.near(0, 0, 50), b = land().meadow.near(0, 0, 50);
@@ -40,13 +43,71 @@ describe('meadow flowers', () => {
     expect(meadow.ready(-12, -12)).toBe(true);
     expect(meadow.ready(2, 2)).toBe(false);
     expect(meadow.cell(-12, -12)).toBe(far);
-    expect(near.length + meadow.cell(3, 3).length).toBeGreaterThanOrEqual(0);
+    expect(near.length).toBeGreaterThan(0);
     expect(meadow.cell(2, 2)).toHaveLength(0);
     // A seed shows in its own square at once.
     meadow.cell(-3, -3);
     sownFlowers.sow({ x: -10, z: -10, kind: 'poppy', born: Date.now() });
     expect(meadow.cell(-3, -3).some((f) => f.kind === 'poppy' && f.x === -10)).toBe(true);
     expect(meadow.cell(-12, -12)).toBe(far);
+  });
+
+  it('bared ground keeps no flower, also where tufts reach over the edge of a chunk, whatever loaded first', () => {
+    const { atlas, meadow } = land();
+    meadow.near(0, 0, 45);
+    for (let cz = -2; cz < 2; cz++) atlas.write(-1, cz, ground({ cover: new Uint8Array(N) }));
+    expect(meadow.near(0, 0, 45).filter((f) => f.x > -32 && f.x < -1)).toHaveLength(0);
+    expect(meadow.near(0, 0, 45)).toEqual(new MeadowFlowers(atlas).near(0, 0, 45));
+    const late = new GroundAtlas(), seen = new MeadowFlowers(late);
+    for (let cx = 1; cx >= -2; cx--) for (let cz = 1; cz >= -2; cz--) { late.write(cx, cz, ground()); seen.near(0, 0, 45); }
+    expect(seen.near(0, 0, 45)).toEqual(land().meadow.near(0, 0, 45));
+  });
+
+  it('a full world takes a new seed without looking at every square again', () => {
+    const { meadow } = land();
+    for (let i = 0; i < SOWN.most; i++) sownFlowers.sow({ x: -30 + (i % 8), z: -30, kind: 'daisy', born: 0 });
+    for (let c = -8; c < 8; c++) for (let d = -8; d < 8; d++) meadow.cell(c, d);
+    const before = meadow.cell(5, 5);
+    sownFlowers.sow({ x: 10, z: 10, kind: 'poppy', born: 0 });
+    expect(meadow.cell(2, 2).some((f) => f.x === 10 && f.kind === 'poppy')).toBe(true);
+    expect(meadow.cell(5, 5)).toBe(before);
+    expect(meadow.cell(-8, -8).filter((f) => f.x === -30 && f.z === -30)).toHaveLength(SOWN.most / 8 - 1);
+    // Another world's flowers replace them all.
+    sownFlowers.load([{ x: -10, z: -10, kind: 'poppy', born: 0 }]);
+    expect(meadow.cell(2, 2).some((f) => f.x === 10)).toBe(false);
+    expect(meadow.cell(-3, -3).some((f) => f.x === -10)).toBe(true);
+  });
+
+  it('nobody feeds on a burnt flower, and one dug up from under a butterfly lets it go', () => {
+    const { atlas, meadow } = land(), rand = mulberry32(2), f = meadow.near(0, 0, 12)[0];
+    expect(meadow.stands(f)).toBe(true);
+    setBurn('test', new THREE.Vector4(f.x, f.y, f.z, 2));
+    expect(meadow.stands(f)).toBe(false);
+    for (let i = 0; i < 40; i++) { const o = meadow.pick(f.x, f.z, 5, rand); if (o) expect(Math.hypot(o.x - f.x, o.z - f.z)).toBeGreaterThan(2); }
+    setBurn('test', null);
+    const a = Object.assign(makeAgent(f.x, 12.5, f.z, 0, rand), { sat: true, t: 100, spot: { ...headOf(f, 0, 0), high: true, flower: { ...f, head: () => headOf(f, 0, 0), stands: () => meadow.stands(f) } } });
+    const g: Group = { kind: 'butterfly', state: 'fly', timer: 1, tx: 0, ty: 13, tz: 0, members: [a] };
+    const world: WildlifeWorld = { groundAt: () => 12, waterAt: () => null, habitat: () => 1 }, player = { x: 200, y: 12, z: 200 };
+    updateButterflies(g, 1 / 30, player, world, rand);
+    expect(a.sat).toBe(true);
+    for (let cx = -2; cx < 2; cx++) for (let cz = -2; cz < 2; cz++) atlas.write(cx, cz, ground({ cover: new Uint8Array(N) }));
+    updateButterflies(g, 1 / 30, player, world, rand);
+    expect(a.sat).toBe(false);
+  });
+
+  it('each world keeps its own flowers', () => {
+    const kept = new Map<string, string>();
+    vi.stubGlobal('window', { localStorage: { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => { kept.set(k, v); } }, addEventListener: () => {}, removeEventListener: () => {} });
+    const leave = sownFlowers.bind(1, 'LUSH');
+    sownFlowers.sow({ x: 1, z: 1, kind: 'daisy', born: 5 });
+    leave();
+    const leaveOther = sownFlowers.bind(2, 'LUSH');
+    expect(sownFlowers.all).toHaveLength(0);
+    leaveOther();
+    const again = sownFlowers.bind(1, 'LUSH');
+    expect(sownFlowers.all).toEqual([{ x: 1, z: 1, kind: 'daisy', born: 5 }]);
+    again();
+    expect([...kept.keys()]).toEqual(['vc-flowers-v1-1:LUSH']);
   });
 
   it('every kind builds a whole plant whose petals close', () => {
@@ -65,7 +126,7 @@ describe('meadow flowers', () => {
     let fed = 0, spread = 0, time = 0;
     const world: WildlifeWorld = {
       groundAt: () => 12, waterAt: () => null, habitat: () => 1,
-      flower: (x, z, reach, r, like) => { const f = meadow.pick(x, z, reach, r, like); return f && { ...f, head: () => headOf(f, time, 0) }; },
+      flower: (x, z, reach, r, like) => { const f = meadow.pick(x, z, reach, r, like); return f && { ...f, head: () => headOf(f, time, 0), stands: () => meadow.stands(f) }; },
       pollinated: (f, r) => { spread++; meadow.setSeed(f, r, 1000); },
     };
     const start = meadow.near(0, 0, 20)[0];

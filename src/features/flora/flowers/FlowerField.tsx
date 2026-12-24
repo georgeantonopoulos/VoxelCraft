@@ -14,7 +14,7 @@ import { CELL, meadowFlowers } from './meadowFlowers';
 import { sownFlowers } from './sownFlowers';
 
 /** How far each version of a plant is used (metres), and how many of one there is room for. */
-const DETAIL = [{ to: 6, room: 400 }, { to: 20, room: 1800 }, { to: 62, room: 6000 }];
+const DETAIL = [{ to: 6, room: 400 }, { to: 20, room: 1800 }, { to: 62, room: 9000 }];
 const FAR = DETAIL[2].to;
 /** Squares worked out per frame while new land comes in. */
 const PER_FRAME = 40;

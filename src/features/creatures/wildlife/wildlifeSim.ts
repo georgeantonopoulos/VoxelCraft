@@ -37,7 +37,7 @@ export interface WildlifeWorld {
   /** The nearest animal a fox would hunt. */
   prey?(x: number, z: number, reach: number): Agent | null;
   /** An open flower to feed on near (x, z), of the same kind as `like` if it can be. */
-  flower?(x: number, z: number, reach: number, rand: Rand, like?: string): { x: number; z: number; kind: string; head(): { x: number; y: number; z: number } } | null;
+  flower?(x: number, z: number, reach: number, rand: Rand, like?: string): { x: number; z: number; kind: string; head(): { x: number; y: number; z: number }; stands(): boolean } | null;
   /** Pollen from one flower has reached another of its kind. */
   pollinated?(flower: { x: number; z: number; kind: string }, rand: Rand): void;
   /** A place under a tree near (x, z). */
@@ -63,7 +63,7 @@ export interface Agent {
   /** Per-agent timers. */
   t: number;
   /** Birds: where this one will sit, and whether it sits there (`high`: off the ground, on a branch). */
-  spot?: { x: number; y: number; z: number; high: boolean; yaw?: number; flower?: { x: number; z: number; kind: string; head(): { x: number; y: number; z: number } } };
+  spot?: { x: number; y: number; z: number; high: boolean; yaw?: number; flower?: { x: number; z: number; kind: string; head(): { x: number; y: number; z: number }; stands(): boolean } };
   sat?: boolean;
   /** Butterflies: the kind of flower whose pollen it carries. */
   pollen?: string;
@@ -443,6 +443,8 @@ export function updateButterflies(g: Group, dt: number, player: PlayerInfo, worl
     const near = Math.hypot(player.x - a.x, player.z - a.z);
     const startled = near < T.startle && (player.speed ?? 0) > 0.4;
     if (a.sat && (a.t <= 0 || startled)) { a.sat = false; a.t = 2 + rand() * 6; a.amp = T.low + rand() * (T.high - T.low); a.spot = undefined; if (startled) a.yaw = Math.atan2(a.x - player.x, a.z - player.z); }
+    // Dug up or burnt from under it: off it goes, with nothing to land on.
+    if (a.spot?.flower && !a.spot.flower.stands()) { a.spot = undefined; a.sat = false; a.t = 1 + rand() * 2; }
     if (a.sat && a.spot?.flower) Object.assign(a, a.spot.flower.head()); // it rides the flower in the wind
     if (a.sat) { a.vx = a.vy = a.vz = 0; a.pitch = 0; a.roll = 0; continue; }
     const gy = ground(a, world);

@@ -1,4 +1,5 @@
 import { hash01 } from '@core/math/noise';
+import { burntAt } from '@core/graphics/burns';
 import { BIOME_IDS } from '@features/terrain/logic/farLand';
 import { groundAtlas, type GroundAtlas } from '@features/terrain/logic/groundAtlas';
 import { gustAt, swardHeight } from '@features/terrain/logic/meadowMap';
@@ -33,7 +34,7 @@ export function headOf(f: Flower, time: number, rain: number): { x: number; y: n
 
 export const CELL = 4;
 /** Chances for a plant in one cell: they come in tufts of a few. */
-const TRIES = 56, TUFT = 4;
+const TRIES = 56, TUFT = 4, SCATTER = 0.42;
 const SALT = 7100;
 
 const ease = (a: number, b: number, v: number) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
@@ -85,30 +86,34 @@ export class MeadowFlowers {
   private readonly cells = new Map<string, { stamp: number; list: Flower[]; growing: boolean }>();
   private readonly sown = new Map<string, Sown[]>();
   private seen = -1;
-  private count = 0;
+  /** The sown flowers when they were last sorted into squares. */
+  private had: readonly Sown[] = [];
   constructor(private readonly atlas: GroundAtlas = groundAtlas) {}
 
   /** The flowers of one CELL x CELL square. */
   cell(cx: number, cz: number): readonly Flower[] {
     if (this.seen !== sownFlowers.version) {
       // A new seed touches its own square; another world touches them all.
-      const all = sownFlowers.all;
-      if (this.seen === sownFlowers.version - 1 && all.length > this.count) { const s = all[all.length - 1]; this.cells.delete(`${Math.floor(s.x / CELL)},${Math.floor(s.z / CELL)}`); }
+      const all = sownFlowers.all, had = this.had, forget = (s: Sown | undefined) => { if (s) this.cells.delete(`${Math.floor(s.x / CELL)},${Math.floor(s.z / CELL)}`); };
+      if (this.seen === sownFlowers.version - 1 && all.length > 0 && all[all.length - 2] === had[had.length - 1]) {
+        forget(all[all.length - 1]);
+        if (had[0] !== all[0]) forget(had[0]); // the oldest made room
+      }
       else this.cells.clear();
-      this.sown.clear(); this.seen = sownFlowers.version; this.count = all.length;
+      this.sown.clear(); this.seen = sownFlowers.version; this.had = all;
       for (const s of sownFlowers.all) {
         const k = `${Math.floor(s.x / CELL)},${Math.floor(s.z / CELL)}`, there = this.sown.get(k);
         if (there) there.push(s); else this.sown.set(k, [s]);
       }
     }
     const key = `${cx},${cz}`;
-    const stamp = this.atlas.stamp(Math.floor(cx * CELL / 32), Math.floor(cz * CELL / 32)), known = this.cells.get(key);
+    const stamp = this.stamp(cx, cz), known = this.cells.get(key);
     if (known?.stamp === stamp && !known.growing) return known.list; // what still grows is looked at afresh
     const list: Flower[] = [];
     for (let i = 0; i < TRIES; i++) {
       // Tufts: a middle, and plants scattered closely about it.
       const tuft = Math.floor(i / TUFT), h = (n: number) => hash01(cx, i + n * 64, cz, SALT + 1), t = (n: number) => hash01(cx, tuft + n * 64, cz, SALT + 2);
-      const a = h(0) * Math.PI * 2, r = 0.42 * Math.sqrt(h(1));
+      const a = h(0) * Math.PI * 2, r = SCATTER * Math.sqrt(h(1));
       const x = (cx + t(0)) * CELL + Math.cos(a) * r, z = (cz + t(1)) * CELL + Math.sin(a) * r;
       const o = this.atlas.at(x, z);
       if (o < 0) continue;
@@ -130,16 +135,28 @@ export class MeadowFlowers {
     return list;
   }
 
+  /** Of all the ground a square's plants can stand on: tufts reach over its edges, and height leans on the next metre. */
+  private stamp(cx: number, cz: number): number {
+    return this.atlas.stamp(cx * CELL - SCATTER, cz * CELL - SCATTER, (cx + 1) * CELL + SCATTER + 1, (cz + 1) * CELL + SCATTER + 1);
+  }
+
+  /** Whether a flower is still there: not dug up, not burnt. */
+  stands(f: Flower): boolean {
+    // Tufts reach over the edge of their square, so look in the ones around too.
+    return !burntAt(f.x, f.y, f.z) && this.near(f.x, f.z, 0.05).some((o) => o.kind === f.kind);
+  }
+
   /** Whether a square is worked out already (doing it takes ~20 microseconds: do not ask for a thousand at once). */
   ready(cx: number, cz: number): boolean {
-    return this.cells.get(`${cx},${cz}`)?.stamp === this.atlas.stamp(Math.floor(cx * CELL / 32), Math.floor(cz * CELL / 32));
+    return this.cells.get(`${cx},${cz}`)?.stamp === this.stamp(cx, cz);
   }
 
   /** Every flower within `reach` of a place. */
   near(x: number, z: number, reach: number): Flower[] {
     const out: Flower[] = [];
-    for (let cz = Math.floor((z - reach) / CELL); cz <= Math.floor((z + reach) / CELL); cz++) {
-      for (let cx = Math.floor((x - reach) / CELL); cx <= Math.floor((x + reach) / CELL); cx++) {
+    const far = reach + SCATTER;
+    for (let cz = Math.floor((z - far) / CELL); cz <= Math.floor((z + far) / CELL); cz++) {
+      for (let cx = Math.floor((x - far) / CELL); cx <= Math.floor((x + far) / CELL); cx++) {
         for (const f of this.cell(cx, cz)) if (Math.hypot(f.x - x, f.z - z) < reach) out.push(f);
       }
     }
@@ -148,7 +165,7 @@ export class MeadowFlowers {
 
   /** One to feed on: a grown one, of the kind it was last on when there is any (they keep to a kind). */
   pick(x: number, z: number, reach: number, rand: () => number, like?: string): Flower | null {
-    const all = this.near(x, z, reach).filter((f) => f.age > 0.9 && Math.hypot(f.x - x, f.z - z) > 0.4);
+    const all = this.near(x, z, reach).filter((f) => f.age > 0.9 && !burntAt(f.x, f.y, f.z) && Math.hypot(f.x - x, f.z - z) > 0.4);
     const same = all.filter((f) => f.kind === like);
     const from = same.length ? same : all;
     return from.length ? from[Math.floor(rand() * from.length)] : null;
@@ -160,7 +177,8 @@ export class MeadowFlowers {
     const a = rand() * Math.PI * 2, r = 0.3 + rand() * rand() * 3.2, x = f.x + Math.cos(a) * r, z = f.z + Math.sin(a) * r;
     const near = this.near(x, z, 1);
     if (near.length >= SEEDS.crowded || near.some((o) => Math.hypot(o.x - x, o.z - z) < 0.12)) return false;
-    if (!plant(this.atlas, f.kind as FlowerId, x, z, 0, 0)) return false;
+    const seedling = plant(this.atlas, f.kind as FlowerId, x, z, 0, 0);
+    if (!seedling || burntAt(x, seedling.y, z)) return false;
     sownFlowers.sow({ x: Math.round(x * 100) / 100, z: Math.round(z * 100) / 100, kind: f.kind as FlowerId, born: now });
     return true;
   }

@@ -14,6 +14,12 @@ export const burnUniform = { value: Array.from({ length: BURNS }, () => new THRE
 
 export const setBurn = (id: string, at: THREE.Vector4 | null): void => { if (at) places.set(id, at); else places.delete(id); };
 
+/** Whether a fire has burnt this place bare (for what lives there; the shaders draw a ragged edge around it). */
+export const burntAt = (x: number, y: number, z: number): boolean => {
+  for (const b of places.values()) if (Math.abs(y - b.y) < 1.2 && Math.hypot(x - b.x, z - b.z) < b.w * 1.2) return true;
+  return false;
+};
+
 /** Once in a while: the nearest burns take the few places there are. */
 export const updateBurns = (eye: THREE.Vector3): void => {
   const near = [...places.values()].sort((a, b) => Math.hypot(a.x - eye.x, a.z - eye.z) - Math.hypot(b.x - eye.x, b.z - eye.z));
