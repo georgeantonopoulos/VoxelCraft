@@ -695,7 +695,7 @@ export class BiomeManager {
     intensity: number;
     isCenter: boolean;
   } {
-    // Only create Sacred Groves in temperate, mid-humidity regions (THE_GROVE climate)
+    // Where it is mild for this land, and in the desert (an oasis, once woken)
     const { temp, humid, continent, erosion } = this.getClimate(x, z);
 
     // On land (not coastal/ocean), and not up in the ranges: a hollow oak wants deep soil.
@@ -709,7 +709,9 @@ export class BiomeManager {
     const isTemperate = Math.abs(temp - P.tempCenter) < 0.4;
     const isMidHumid = Math.abs(humid - P.humidShift) < 0.4;
 
-    if (!isTemperate || !isMidHumid) {
+    const isDesert = temp > 0.55 && humid < -0.3;
+
+    if (!(isTemperate && isMidHumid) && !isDesert) {
       return { inGrove: false, intensity: 0, isCenter: false };
     }
 
