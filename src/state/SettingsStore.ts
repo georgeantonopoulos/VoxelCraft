@@ -78,8 +78,8 @@ export const migrateSettings = (persisted: unknown, version: number): SettingsSt
   const s = (persisted ?? {}) as Partial<SettingsState>;
   if (version === 2) return { ...s, qualityBy: (s.qualityPreset ?? 'medium') === 'medium' && (s.resolutionScale ?? 1) === 1 ? 'default' : 'player' } as SettingsState;
   const chosen = version < 1 && s.qualityPreset !== 'low' ? 'medium' : s.qualityPreset ?? 'medium';
-  const scale = version < 1 ? Math.min(s.resolutionScale ?? 1, 1) : s.resolutionScale;
-  return { ...s, qualityBy: chosen === 'medium' ? 'default' : 'player', resolutionScale: scale ?? 1, qualityPreset: chosen, ...(chosen === 'custom' ? {} : PRESETS[chosen]) } as SettingsState;
+  const scale = version < 1 ? Math.min(s.resolutionScale ?? 1, 1) : s.resolutionScale ?? 1;
+  return { ...s, qualityBy: chosen === 'medium' && scale === 1 ? 'default' : 'player', resolutionScale: scale, qualityPreset: chosen, ...(chosen === 'custom' ? {} : PRESETS[chosen]) } as SettingsState;
 };
 
 export const useSettingsStore = create<SettingsState>()(

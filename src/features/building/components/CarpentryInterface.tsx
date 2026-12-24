@@ -34,7 +34,6 @@ const CutGlyph: React.FC<{ id: CutId }> = ({ id }) => {
     case 'short': body = (<g {...common}><path d="M7 7 V15 M13 7 V15 M19 7 V15 M7 18 V26 M13 18 V26 M19 18 V26" /></g>); break;
     case 'roof': body = (<g {...common}><path d="M4 24 L16 8 L28 24" /><path d="M8 24 L17 12" opacity={0.6} /></g>); break;
     case 'door': body = (<g {...common}><path d="M9 28 V5 H23 V28" /><path d="M9 11 H14 M9 22 H14" stroke="#c47a45" /><circle cx="20" cy="17" r="1" /></g>); break;
-    case 'hinges': body = (<g {...common}><path d="M6 12 H22 M6 20 H22" stroke="#c47a45" /><circle cx="24" cy="12" r="2" /><circle cx="24" cy="20" r="2" /></g>); break;
     case 'cut': body = (<g {...common}><path d="M4 16 H28" /><path d="M16 8 V24" strokeDasharray="2 2" /></g>); break;
     case 'apart': body = (<g {...common}><path d="M8 6 V26 M16 6 V26 M24 6 V26" /><path d="M5 16 H27" opacity={0.4} /></g>); break;
   }
@@ -256,21 +255,16 @@ export const CarpentryInterface: React.FC = () => {
 
         <div className="mt-4 border-t border-lichen/15 pt-3">
           <div className="grove-eyebrow mb-1.5">Comes off the bench</div>
-          {counts.size === 0 && result?.materials.hinges ? (
-            <p className="text-[16px]">A pair of hinges, into your pouch</p>
-          ) : (
-            [...counts].map(([label, k]) => <p key={label} className="text-[16px]">{k} × {label}</p>)
-          )}
+          {[...counts].map(([label, k]) => <p key={label} className="text-[16px]">{k} × {label}</p>)}
         </div>
 
         <div className="mt-3 space-y-1.5">
           <div className="grove-eyebrow mb-1">It takes</div>
           {need.axe && needRow('Flint axe', tools.axe)}
           {needsSawFor(cut, effOpts) && needRow('Flint saw', tools.saw)}
-          {need.copper ? needRow('Copper nuggets', copper >= need.copper, `${copper} / ${need.copper}`) : null}
           {need.hinges ? needRow('Pair of hinges', hinges >= need.hinges, `${hinges} / ${need.hinges}`) : null}
           {need.minLength ? needRow(`At least ${need.minLength.toFixed(1)} m long`, piece.length >= need.minLength - 1e-6) : null}
-          {!need.axe && !needsSawFor(cut, effOpts) && !need.copper && !need.hinges && needRow('Your hands', true)}
+          {!need.axe && !needsSawFor(cut, effOpts) && !need.hinges && needRow('Your hands', true)}
         </div>
         {missing && <p className="mt-3 font-display text-[15px] italic text-[#8c2f1c]">{missing}</p>}
         <p className="mt-3 text-[14px] text-lichen">Pouch: {copper} copper, {hinges} {hinges === 1 ? 'pair' : 'pairs'} of hinges</p>
@@ -280,7 +274,7 @@ export const CarpentryInterface: React.FC = () => {
         <button type="button" onClick={close} className="menu-back">Leave it on the bench</button>
         <button type="button" onClick={takeBack} className="menu-back">Take it back</button>
         <Sign onClick={doCut} disabled={!!missing}>
-          {cut.id === 'apart' ? 'Take apart' : cut.id === 'hinges' ? 'Carve' : 'Cut'}
+          {cut.id === 'apart' ? 'Take apart' : 'Cut'}
         </Sign>
       </div>
     </div>

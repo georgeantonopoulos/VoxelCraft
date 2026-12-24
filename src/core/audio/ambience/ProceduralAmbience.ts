@@ -61,7 +61,7 @@ export interface LeafSource {
 
 export type FootstepSurface = 'grass' | 'dirt' | 'sand' | 'stone' | 'snow' | 'water';
 /** Woodworking sounds: a saw stroke, a trunk sawn through, an axe biting a log, a log splitting open. */
-export type WoodworkSound = 'saw' | 'sawDone' | 'split' | 'splitDone' | 'fell' | 'crash' | 'leaves';
+export type WoodworkSound = 'saw' | 'sawDone' | 'split' | 'splitDone' | 'fell' | 'crash' | 'leaves' | 'copper';
 
 interface StepVoice {
   filter: BiquadFilterType;
@@ -762,6 +762,12 @@ export class ProceduralAmbience {
       noise(t + 0.08, 0.3, 'highpass', 5200 * j(), 3800, 0.5, 0.022 * L);
       for (let i = 0; i < 4; i++) noise(t + this.rand() * 0.34, 0.03, 'bandpass', 3000 + this.rand() * 3200, 2600, 2.5, 0.035 * L * j());
       if (this.rand() < 0.16 * L) noise(t + 0.1 + this.rand() * 0.15, 0.022, 'bandpass', 1500 * j(), 1100, 3, 0.07 * L);
+    } else if (kind === 'copper') {
+      // Stone on soft hot metal: a short dull ring over the knock.
+      noise(t, 0.03, 'highpass', 2200 * j(), 1800, 0.7, 0.07 * L);
+      thump(t, 210, 120, 0.09, 0.1 * L);
+      thump(t + 0.002, 1180 * j(), 1150, 0.2, 0.06 * L);
+      thump(t + 0.002, 1910 * j(), 1880, 0.13, 0.035 * L);
     } else if (kind === 'crash') {
       // The trunk lands, limbs snap under it, the leaves wash down after.
       thump(t, 92, 30, 0.7, 0.5 * L);

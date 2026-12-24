@@ -64,7 +64,7 @@ export interface MeshData {
   wetness: Float32Array; // Attribute for wetness
   mossiness: Float32Array; // Attribute for mossiness
   cavity: Float32Array; // Attribute for baked micro-occlusion (creases/cavities)
-  lightColors: Float32Array; // Per-vertex GI light color (RGB, stride 3)
+  lightColors: Float32Array; // Per-vertex GI light color, and copper in the rock (RGB + copper, stride 4)
   baseHumidity?: Float32Array; // Per-vertex base humidity from biome + water proximity (0-1)
 
   // Water Mesh Data

@@ -50,3 +50,11 @@ describe('the quality a computer gets on its first start', () => {
     expect(migrate({ qualityPreset: 'medium', resolutionScale: 0.75 }, 2)).toMatchObject({ qualityBy: 'player', resolutionScale: 0.75 });
   });
 });
+
+describe('settings older than version 2', () => {
+  it('a sharpness the player chose counts as their choice', () => {
+    expect(migrate({ qualityPreset: 'medium', resolutionScale: 0.75 }, 1).qualityBy).toBe('player');
+    expect(migrate({ qualityPreset: 'medium', resolutionScale: 1 }, 1).qualityBy).toBe('default');
+    expect(migrate({ qualityPreset: 'medium' }, 0).resolutionScale).toBe(1);
+  });
+});

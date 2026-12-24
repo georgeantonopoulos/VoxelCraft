@@ -12,7 +12,7 @@ export const triplanarVertexShader = `
   attribute float aVoxelWetness;
   attribute float aVoxelMossiness;
   attribute float aVoxelCavity;
-  attribute vec3 aLightColor;  // Per-vertex GI light from light grid
+  attribute vec4 aLightColor;  // Per-vertex GI light from light grid; w: copper in the rock
   attribute float aBaseHumidity;  // Per-vertex base humidity from biome + water proximity
 
   varying vec4 vWa;
@@ -22,7 +22,7 @@ export const triplanarVertexShader = `
   varying vec4 vSoil; // wetness, moss, cavity, humidity (biome and water)
   varying vec3 vWorldPosition;
   varying vec3 vWorldNormal;
-  varying vec3 vLightColor;  // Pass GI light to fragment shader
+  varying vec4 vBaked;  // GI light; w: copper in the rock
 
   void main() {
     vWa = aMatWeightsA;
@@ -30,7 +30,7 @@ export const triplanarVertexShader = `
     vWc = aMatWeightsC;
     vWd = aMatWeightsD;
     vSoil = vec4(aVoxelWetness, aVoxelMossiness, aVoxelCavity, aBaseHumidity);
-    vLightColor = aLightColor;  // Pass GI light to fragment
+    vBaked = aLightColor;
     vWorldPosition = (modelMatrix * vec4(position, 1.0)).xyz;
     vWorldNormal = normalize(mat3(modelMatrix) * normal);
     csm_Position = position;
@@ -42,7 +42,7 @@ export const triplanarFragmentShader = `
   precision highp float;
   precision highp sampler3D;
   // The air inside a cave seen from outside is dark (core/render/airAndSun.ts).
-  #define AIR_LIGHT mix(0.03, 1.0, smoothstep(0.03, 0.45, dot(vLightColor, vec3(0.3333))))
+  #define AIR_LIGHT mix(0.03, 1.0, smoothstep(0.03, 0.45, dot(vBaked.rgb, vec3(0.3333))))
 
   uniform sampler3D uNoiseTexture;
   ${GROUND_ATLAS_GLSL}
@@ -103,9 +103,9 @@ export const triplanarFragmentShader = `
   ${BURN_GLSL}
   varying vec3 vWorldPosition;
   varying vec3 vWorldNormal;
-  varying vec3 vLightColor;  // GI light interpolated from vertices
+  varying vec4 vBaked;  // GI light interpolated from vertices; w: copper in the rock
   // Of the baked light, what the sky gave: glowing plants give almost no red.
-  #define DAYLIGHT (vLightColor.r)
+  #define DAYLIGHT (vBaked.r)
 
   vec3 safeNormalize(vec3 v) {
       float len = length(v);
@@ -220,6 +220,19 @@ export const triplanarFragmentShader = `
     n = normalize(n - vec3(0.0, lip * 3.2, 0.0));
   }
 
+  // Copper where a vein comes out: a green crust in the hollows of the rock, threads of bare metal down the middle of it.
+  void copperVein(vec3 p, float vein, inout vec3 col, inout float rough) {
+    float broad = texture(uNoiseTexture, p * 0.31 + 0.17).g, fine = texture(uNoiseTexture, p * 2.7).r;
+    float crust = smoothstep(0.30, 0.62, vein * 0.75 + (broad - 0.5) * 0.9 + (fine - 0.5) * 0.45);
+    vec3 green = mix(vec3(0.022, 0.075, 0.055), vec3(0.075, 0.20, 0.155), smoothstep(0.3, 0.7, fine)) * mix(0.75, 1.2, broad);
+    col = mix(col, green * mix(0.8, 1.5, smoothstep(0.05, 0.3, dot(col, vec3(0.333)))), crust * 0.78);
+    // Lumps of metal in the heart of it, no lace: laid on blobs of noise, not on its lines.
+    float thread = smoothstep(0.60, 0.66, texture(uNoiseTexture, p * vec3(0.55, 1.3, 0.55) + 0.43).b + (fine - 0.5) * 0.12);
+    thread *= smoothstep(0.55, 0.9, vein + (broad - 0.5) * 0.6);
+    col = mix(col, vec3(0.50, 0.215, 0.105) * mix(0.55, 1.15, fine), thread * 0.9);
+    rough = mix(rough, 0.42, thread);
+  }
+
   float isTurf(int c) { return c == 4 || c == 13 ? 1.0 : 0.0; }
 
   vec2 safeNormalize2(vec2 v) {
@@ -234,8 +247,8 @@ export const triplanarFragmentShader = `
           // Fallback to simple ambient when GI is disabled
           return vec3(0.35);
       }
-      // vLightColor comes from the vertex attribute, already interpolated
-      return vLightColor * uGIIntensity;
+      // vBaked.rgb comes from the vertex attribute, already interpolated
+      return vBaked.rgb * uGIIntensity;
   }
 
   // Apply saturation adjustment (in-shader color grading)
@@ -396,6 +409,8 @@ export const triplanarFragmentShader = `
       ao = mix(ao, ra, rock);
     }
 
+    if (vBaked.w > 0.02) copperVein(P, vBaked.w, albedoH.rgb, rough);
+
     // Turf takes the colour of the grass growing on it: thatch and shade between
     // the blades up close, the whole sward where the blades have faded out.
     float turfUp = turf * smoothstep(0.45, 0.68, N.y);
@@ -443,7 +458,7 @@ export const triplanarFragmentShader = `
       // Moss settles in low texels first.
       float mossMix = smoothstep(threshold - 0.4, threshold + 0.4, organicNoise + (0.5 - albedoH.a) * 0.6);
       // Moss lives on light: thin and dark in a cave, full near its mouth.
-      float mossLight = smoothstep(0.04, 0.45, dot(vLightColor, vec3(0.3333)));
+      float mossLight = smoothstep(0.04, 0.45, dot(vBaked.rgb, vec3(0.3333)));
       mossMix *= mix(0.45, 1.0, mossLight);
       col = mix(col, uColorMoss * (0.65 + 0.5 * albedoH.a) * mix(0.4, 1.0, mossLight), mossMix);
       accRoughness = mix(accRoughness, 0.92, mossMix);

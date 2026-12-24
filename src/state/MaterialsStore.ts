@@ -2,9 +2,9 @@ import { create } from 'zustand';
 
 /**
  * The builder's pouch: small things that are never held in the hand, only
- * used at the workbench. Copper nuggets come out of veins in the rock when
- * digging; hinge pairs are carved at the bench (a plank and copper pins) and
- * hung on doors. Saved per world seed (`vc-materials-v1-<seed>`), bound by
+ * used up in making. Copper nuggets come out of veins in the rock when
+ * digging; two of them, heated in a campfire and beaten with a stone, are a
+ * pair of hinges (smithing.ts), which a door hangs on. Saved per world seed (`vc-materials-v1-<seed>`), bound by
  * LogsLayer alongside the logs.
  */
 export interface Materials {

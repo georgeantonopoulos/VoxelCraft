@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { useThree } from '@react-three/fiber';
 import { gpuEngine } from '@core/gpu/gpu';
 import { useSettingsStore } from '@/state/SettingsStore';
+import { warmAgain } from './SceneWarmup';
 import { qualityFor, quickest, type FrameTime } from '../logic/pickQuality';
 
 /** Frames in a burst, sent back to back and waited for once. In short bursts the graphics chip never gets up to speed: with 4 a frame seemed to take twice as long. */
@@ -24,7 +25,7 @@ export const QualityPicker: React.FC<{ onPicked: () => void }> = ({ onPicked }) 
       while (!gone && mine() && document.hidden) await new Promise((r) => window.setTimeout(r, 300));
       if (gone) return;
       if (mine()) {
-        const { gl, advance, clock } = get();
+        const { gl, scene, camera, advance, clock } = get();
         const engine = gpuEngine();
         const done = () => engine.finished(gl as unknown as Parameters<typeof engine.finished>[0]);
         const bursts: FrameTime[] = [];
@@ -40,12 +41,14 @@ export const QualityPicker: React.FC<{ onPicked: () => void }> = ({ onPicked }) 
             bursts.push({ all: (performance.now() - t) / BURST, processor: (sent - t) / BURST });
           }
           if (!gone && mine()) {
-            const preset = qualityFor(quickest(bursts));
+            const preset = qualityFor(quickest(bursts)), was = useSettingsStore.getState().qualityPreset;
             useSettingsStore.getState().pickQuality(preset);
             (window as unknown as { __qualityPicked?: object }).__qualityPicked = { preset, bursts: bursts.map((b) => `${b.all.toFixed(1)} (${b.processor.toFixed(1)})`) };
             // Another look may need other shaders: they are made before anyone steps in.
-            await new Promise((r) => window.setTimeout(r, 200));
-            await Promise.race([engine.allBuilt(), new Promise((r) => window.setTimeout(r, 8000))]);
+            if (preset !== was) {
+              await new Promise((r) => window.setTimeout(r, 200));
+              await warmAgain(gl, scene, camera);
+            }
           }
         } catch (e) {
           console.warn('[QualityPicker] could not time a frame; the quality stays as it is', e);

@@ -4,10 +4,10 @@ import { MaterialType } from '@/types';
 /**
  * Native copper, hidden in the rock. Veins are thin winding sheets (the zero
  * set of a stretched 3D noise field, like cracks that mineral water filled)
- * and only exist a few metres below the surface, so they are found by
- * digging, never seen from above. Digging through vein rock knocks nuggets
- * out; rock close to a vein shows copper-green flecks in its chips, a hint to
- * keep digging that way. Pure function of world position and seed (the
+ * and begin below the topsoil. Where a cave, a cliff or a dig cuts through one
+ * it shows as a green crust with threads of metal in it (baked per vertex by
+ * the mesher, drawn by TriplanarShader). Digging through vein rock knocks nuggets
+ * out; rock close to a vein has the green in its chips. Pure function of world position and seed (the
  * noise permutation is seeded per world in App).
  */
 
@@ -17,16 +17,16 @@ export const COPPER_ROCK = new Set<MaterialType>([
 ]);
 
 /** How deep under the column surface veins begin (m). */
-export const VEIN_MIN_DEPTH = 2.5;
+export const VEIN_MIN_DEPTH = 1.5;
 
 /** 0 far from a vein .. 1 on its centre sheet. */
 export const veinStrength = (x: number, y: number, z: number): number => {
   // Stretched sideways: veins run more along the ground than up and down.
   const n = noise(x * 0.07 + 311.7, y * 0.13 - 57.3, z * 0.07 + 91.1);
-  // Second field breaks sheets into patches (not endless planes).
+  // Second field breaks sheets into patches (not endless planes), leaving no wide land without any.
   const patch = noise(x * 0.03 - 17.9, y * 0.03 + 203.1, z * 0.03 + 44.4);
   const ridge = 1 - Math.min(1, Math.abs(n) / 0.12);
-  return patch > -0.05 ? ridge : 0;
+  return patch > -0.22 ? ridge : 0;
 };
 
 /** Offsets sampled around a dig (a strike breaks out a fist-sized volume, not a point). */
@@ -54,6 +54,28 @@ export const copperFind = (x: number, y: number, z: number, material: MaterialTy
   if (v > 0) return 'trace';
   return 'none';
 };
+
+/** So many blows into deep rock with nothing to show for it, and the next one opens a pocket: no honest hole is for nothing. */
+export const DRY_SPELL = 25;
+/** Half way there it is said where to look. */
+export const DRY_HINT = 12;
+
+/** What a miner turns up blow after blow: chance, but never bad luck without end. */
+export class Prospect {
+  /** Blows into copper's rock since the last nugget, and whether green was seen among them. */
+  private dry = 0;
+  private green = false;
+
+  strike(x: number, y: number, z: number, material: MaterialType, surfaceY: number, roll: number): { find: CopperFind; hint: 'near' | 'look' | null } {
+    if (!COPPER_ROCK.has(material) || y > surfaceY - VEIN_MIN_DEPTH) return { find: 'none', hint: null };
+    let find = copperFind(x, y, z, material, surfaceY, roll);
+    if (++this.dry > DRY_SPELL) find = 'nugget';
+    if (find === 'nugget') { this.dry = 0; this.green = false; return { find, hint: null }; }
+    const first = find === 'trace' && !this.green;
+    if (first) this.green = true;
+    return { find, hint: first ? 'near' : this.dry === DRY_HINT && !this.green ? 'look' : null };
+  }
+}
 
 /** Colour of a nugget and of the flecks in vein rock. */
 export const COPPER_COLOR = '#c47a45';

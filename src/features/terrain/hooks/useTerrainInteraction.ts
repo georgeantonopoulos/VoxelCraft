@@ -56,8 +56,7 @@ import { getRandomDigSound } from '@core/audio';
 import { treeVariant } from '@features/flora/logic/treeInstance';
 import { saveGroundPickup } from '@state/WorldDB';
 import { treeRecordIndex, addFelledStumps } from '@state/pickupKeys';
-import { copperFind } from '@features/building/logic/copperVeins';
-import { revealCopper } from '@features/building/copperFinds';
+import { digForCopper } from '@features/building/copperFinds';
 
 // Helper to get leaf color for tree type (matches TreeLayer.tsx colors)
 function getLeafColorForTreeType(treeType: number): string {
@@ -1052,8 +1051,7 @@ export function useTerrainInteraction(
         }
         // Copper hides in veins in the rock a few metres down.
         if (action === 'DIG') {
-          const find = copperFind(hitPoint.x, hitPoint.y, hitPoint.z, sampledMat, TerrainService.getHeightAt(hitPoint.x, hitPoint.z), Math.random());
-          revealCopper(find, particlePos, particleDir);
+          digForCopper(hitPoint, sampledMat, TerrainService.getHeightAt(hitPoint.x, hitPoint.z), particlePos, particleDir);
         }
         // Let the burst breathe a bit longer so it actually reads as impact.
         setTimeout(() => onParticle({ active: false }), 140);
