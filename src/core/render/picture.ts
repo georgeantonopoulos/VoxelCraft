@@ -40,7 +40,7 @@ export class Picture {
   readonly sun = { sunUv: new THREE.Vector2(0.5, 0.5), shaftColor: new THREE.Color(1, 0.86, 0.62), strength: 0, aspect: 1 };
   fringe = 0;
   /** The water round the eyes (`underWater.ts`); `wet` 0 = in the air. */
-  readonly water = { wet: 0, top: 0, silt: 0, sun: new THREE.Vector3(0, 1, 0), key: new THREE.Color(), sky: new THREE.Color() };
+  readonly water = { wet: 0, top: 0, silt: 0, cloudy: 0, sun: new THREE.Vector3(0, 1, 0), key: new THREE.Color(), sky: new THREE.Color() };
 
   private readonly scene: THREE.WebGLRenderTarget;
   private readonly ao = map(THREE.HalfFloatType, THREE.NearestFilter);
@@ -81,7 +81,7 @@ export class Picture {
       light: pass(LIGHT_FRAGMENT, {
         ...eye, uScene: { value: this.scene.texture }, uAo: { value: this.ao.texture }, uAoPower: { value: options.ao },
         uSunUv: { value: new THREE.Vector2() }, uShafts: { value: 0 }, uShaftColor: { value: this.sun.shaftColor },
-        uWet: { value: 0 }, uSilt: { value: 0 }, uEye: { value: new THREE.Vector4() }, uTurn: { value: new THREE.Matrix4() }, uWaves: { value: waterWaves.target.texture },
+        uWet: { value: 0 }, uSilt: { value: 0 }, uCloudy: { value: 0 }, uEye: { value: new THREE.Vector4() }, uTurn: { value: new THREE.Matrix4() }, uWaves: { value: waterWaves.target.texture },
         uWaterSun: { value: this.water.sun }, uWaterKey: { value: this.water.key }, uWaterSky: { value: this.water.sky },
       }, { ...(options.ao > 0 ? { AO: '1' } : {}), ...(options.shafts ? { SHAFTS: '1' } : {}) }),
       build: pass(BUILD_FRAGMENT, {
@@ -202,6 +202,7 @@ export class Picture {
     p.light.uniforms.uShafts.value = this.sun.strength;
     p.light.uniforms.uWet.value = this.water.wet;
     p.light.uniforms.uSilt.value = this.water.silt;
+    p.light.uniforms.uCloudy.value = this.water.cloudy;
     p.light.uniforms.uEye.value.set(camera.matrixWorld.elements[12], camera.matrixWorld.elements[13], camera.matrixWorld.elements[14], this.water.top);
     p.light.uniforms.uTurn.value.copy(camera.matrixWorld);
     this.draw(renderer, p.light, this.lit);

@@ -305,7 +305,7 @@ export const WATER_FRAGMENT = /* glsl */ `
       path = max(zBent - zHere, 0.0) * dist / zHere;
       drop = path * V.y;
       #ifndef FAR_WATER
-        if (dist < 40.0 && drop < 6.0) behind *= mix(webOn(behind, uKeyLight * daylight, skyLight, xz - V.xz * path, sun, drop, smoothstep(6.0, 25.0, dist)), 1.0, smoothstep(25.0, 40.0, dist));
+        if (dist < 40.0 && drop < 6.0) behind *= mix(webOn(behind, uKeyLight * daylight, skyLight, xz - V.xz * path, sun, drop, smoothstep(6.0, 25.0, dist), uOvercast), 1.0, smoothstep(25.0, 40.0, dist));
       #endif
       #ifdef FAR_WATER
         water = drop;

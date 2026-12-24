@@ -15,6 +15,16 @@ const walk = (dir: string): string[] => readdirSync(dir).flatMap((name) => {
 });
 
 describe('CustomShaderMaterial shader rules', () => {
+  it('hooks hang on meshes, never on materials (the WebGPU renderer does not call those), and all water has its own', () => {
+    for (const file of walk(join(__dirname, '..'))) {
+      const src = readFileSync(file, 'utf8');
+      expect(/[mM]aterial\.on(Before|After)Render\s*=/.test(src), file).toBe(false);
+      // Without the copy it takes, water neither mirrors the banks nor shows its bed.
+      const pools = src.match(/<WaterMaterial\b|= new THREE\.Mesh\(waterSquare/g)?.length ?? 0, hooks = src.match(/onBeforeRender ?= ?\{?beforeWater/g)?.length ?? 0;
+      expect(hooks, file).toBe(pools);
+    }
+  });
+
   it('no early return inside a CSM shader main()', () => {
     const offenders: string[] = [];
     for (const file of walk(join(__dirname, '..'))) {

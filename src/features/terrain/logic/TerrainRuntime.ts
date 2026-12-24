@@ -161,6 +161,15 @@ export class TerrainRuntime {
     return WATER_LEVEL;
   }
 
+  /** How far an eye here is under water (metres); below 0 in the air, also in a dry cave with a lake over it. */
+  depthOfEye(wx: number, wy: number, wz: number): number {
+    const top = this.getSeaSurfaceYAtWorld(wx, wz);
+    if (top === null) return this.isLiquidAtWorld(wx, wy, wz) ? 1 : -1;
+    // Down there voxels say whether it is water or air; close to the surface and the bed they round too coarsely, so ask a little higher as well.
+    if (top - wy > 1.2 && !this.isLiquidAtWorld(wx, wy, wz) && !this.isLiquidAtWorld(wx, wy + 1, wz)) return -1;
+    return top - wy;
+  }
+
   /**
    * Estimate how much "open sky" is visible from a world position.
    *

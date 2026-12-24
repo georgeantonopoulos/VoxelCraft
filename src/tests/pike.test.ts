@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { threatTo } from '@features/creatures/wildlife/hunting';
-import { PIKE, updatePike } from '@features/creatures/wildlife/pike';
+import { lieNear, PIKE, updatePike } from '@features/creatures/wildlife/pike';
 import { makeAgent, updateFish, type Group, type PlayerInfo, type WildlifeWorld } from '@features/creatures/wildlife/wildlifeSim';
 import { mulberry32 } from './random';
 
@@ -79,6 +79,25 @@ describe('the pike', () => {
     }
     expect(strikes.length).toBeGreaterThan(0);
     for (let i = 1; i < strikes.length; i++) expect(strikes[i] - strikes[i - 1]).toBeGreaterThan(PIKE.leave[0]);
+  });
+
+  it('fish are safe in thick weed, and seek it out; the pike lies among it too', () => {
+    // Weed along one side of the river, x 2..5.
+    const weed = (x: number) => (x > 2 && x < 5 ? 1 : 0);
+    let inside = 0, all = 0;
+    for (let seed = 1; seed <= 6; seed++) {
+      const { rand, pike, fish, world } = make(seed, 2);
+      world.weed = weed;
+      const seen = world.prey!;
+      world.prey = (...q) => { const f = seen(...q); return f && { ...f, x: Math.min(4.5, Math.max(2.5, f.x)) }; }; // a school that never leaves it
+      for (let i = 0; i < 60 / DT; i++) { updatePike(pike, DT, far, world, rand); expect(pike.state).not.toBe('strike'); }
+      for (let i = 0; i < 300 / DT; i++) { updateFish(fish, DT, far, world, rand); all += fish.members.length; for (const f of fish.members) if (weed(f.x)) inside++; }
+    }
+    expect(inside / all).toBeGreaterThan(0.3); // 3 m of 17
+    const { world, rand } = make(1, null);
+    world.weed = (x) => (x < 0 ? 1 : 0);
+    const lies = Array.from({ length: 60 }, () => lieNear(0, 0, 12, world, rand)).filter((l) => l !== null);
+    expect(lies.filter((l) => l.x < 0).length / lies.length).toBeGreaterThan(0.75);
   });
 
   it('shoots away from whoever comes too close', () => {

@@ -4,7 +4,7 @@ import { RIPPLE_TILE, SWELL_TILE } from './waterWaves';
 export const WATER_BODY_GLSL = /* glsl */ `
   vec3 waterTakes(float silt) { return mix(vec3(0.330, 0.088, 0.080), vec3(0.190, 0.146, 0.225), silt); }
   vec3 waterTakesDown(float silt) { return mix(vec3(0.260, 0.062, 0.055), vec3(0.118, 0.090, 0.145), silt); }
-  vec3 waterBody(float silt) { return mix(vec3(0.016, 0.070, 0.088), vec3(0.086, 0.090, 0.052), silt); }
+  vec3 waterBody(float silt) { return mix(vec3(0.016, 0.070, 0.088), vec3(0.080, 0.092, 0.058), silt); }
 `;
 
 /** Sunlight on a bed, gathered by the waves above it (needs `uWaves`). */
@@ -21,10 +21,10 @@ export const GATHERED_GLSL = /* glsl */ `
     return min(1.0 / max(abs(X.x * Z.y - X.y * Z.x), 0.16), 5.0);
   }
   /** The same on a thing as it is seen: no web where it lies in shade, told by how little light it sends back. */
-  float webOn(vec3 seen, vec3 key, vec3 sky, vec2 xz, vec3 sun, float drop, float blur) {
+  float webOn(vec3 seen, vec3 key, vec3 sky, vec2 xz, vec3 sun, float drop, float blur, float cloudy) {
     vec3 down = -refract(-sun, vec3(0.0, 1.0, 0.0), 0.75);
     float k = dot(key, vec3(0.3333)) * max(sun.y, 0.0) / 3.14159, s = dot(sky, vec3(0.3333)), lit = dot(seen, vec3(0.3333)) / (k + s + 1e-5);
-    float share = k / (k + s + 1e-5) * smoothstep(0.0, 0.12, sun.y) * smoothstep(0.1, 0.7, drop) * smoothstep(0.04, 0.12, lit) * 0.85;
+    float share = k / (k + s + 1e-5) * smoothstep(0.0, 0.12, sun.y) * smoothstep(0.1, 0.7, drop) * smoothstep(0.04, 0.12, lit) * 0.85 * (1.0 - cloudy);
     return share < 0.01 ? 1.0 : mix(1.0, gathered(xz + down.xz / max(down.y, 0.3) * drop, drop, blur), share);
   }
 `;
@@ -45,6 +45,7 @@ export const UNDER_WATER_GLSL = /* glsl */ `
   uniform vec3 uWaterKey;     // its light on a surface facing it
   uniform vec3 uWaterSky;     // light of an average piece of sky
   uniform sampler2D uWaves;
+  uniform float uCloudy;      // 0 clear .. 1 overcast: no sun to gather
   uniform float uSilt;        // 0 the sea .. 1 a river
   ${WATER_BODY_GLSL}
 
@@ -66,7 +67,7 @@ export const UNDER_WATER_GLSL = /* glsl */ `
       vec3 P = uEye.xyz + dir * dist;
       float drop = max(uEye.w - P.y, 0.0);
       float shade = 1.0 - smoothstep(0.05, 0.5, dot(c, vec3(1.0)) / (dot(uWaterKey, vec3(1.0)) * 0.318 + dot(uWaterSky, vec3(1.0)) + 1e-4));
-      c *= webOn(c, uWaterKey, uWaterSky, P.xz, uWaterSun, drop, smoothstep(6.0, 25.0, dist));
+      c *= webOn(c, uWaterKey, uWaterSky, P.xz, uWaterSun, drop, max(uCloudy, smoothstep(6.0, 25.0, dist)), uCloudy);
       c *= exp(-DOWN * drop) * (1.0 + 0.8 * shade * day); // the water scatters light into the shade
     }
 
@@ -87,7 +88,7 @@ export const UNDER_WATER_GLSL = /* glsl */ `
       float g = gathered(Q.xz + slant * drop, 3.0, 1.0);
       shafts += (smoothstep(1.0, 2.6, g)) * exp(-TAKES * s - DOWN * drop);
     }
-    c += shafts / 7.0 * reach * uWaterKey * day * waterBody(uSilt) * 0.24 * (0.35 + 1.6 * pow(max(ahead, 0.0), 4.0));
+    c += (1.0 - uCloudy) * shafts / 7.0 * reach * uWaterKey * day * waterBody(uSilt) * 0.24 * (0.35 + 1.6 * pow(max(ahead, 0.0), 4.0));
     return c;
   }
 `;

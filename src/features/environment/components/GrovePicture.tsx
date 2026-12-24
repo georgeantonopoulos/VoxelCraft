@@ -9,6 +9,7 @@ import { ExposureMeter } from '@features/environment/effects/ExposureMeter';
 import { Picture } from '@core/render/picture';
 import { sharedUniforms } from '@core/graphics/SharedUniforms';
 import { WATER_LEVEL } from '@/constants';
+import { terrainRuntime } from '@features/terrain/logic/TerrainRuntime';
 import { riverShare } from '@features/terrain/logic/waterFlow';
 
 /** Seconds the restoration pulse takes to sweep across the screen. */
@@ -116,13 +117,15 @@ export const GrovePicture: React.FC<GrovePictureProps> = (props) => {
   }, [picture]);
   useLook(props, grade, picture.sun);
   useFrame(({ gl: renderer, scene, camera }, dt) => {
-    const wet = useEnvironmentStore.getState().underwaterBlend, { water } = picture;
+    // The eye crosses the surface at once: no fade, or the bed shows as dry land for a hand's breadth.
+    const { x, y, z } = camera.position, wet = terrainRuntime.depthOfEye(x, y, z) > 0 ? 1 : 0, { water } = picture;
     picture.fringe = wet * 0.0015;
     water.wet = wet;
     if (wet > 0) {
       water.top = WATER_LEVEL;
-      water.silt = riverShare(camera.position.x, camera.position.z);
+      water.silt = riverShare(x, z);
       water.key.copy(sharedUniforms.uKeyLight.value);
+      water.cloudy = sharedUniforms.uOvercast.value;
       water.sky.copy(sharedUniforms.uSkyTop.value).multiplyScalar(1.25);
       if (props.sunDirection) water.sun.copy(props.sunDirection);
     }

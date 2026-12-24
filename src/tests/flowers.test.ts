@@ -9,6 +9,7 @@ import { SOWN, sownFlowers } from '@features/flora/flowers/sownFlowers';
 import { woodShade } from '@features/terrain/logic/woodShade';
 import { TreeType } from '@features/terrain/logic/VegetationConfig';
 import { BIOME_IDS } from '@features/terrain/logic/biomeIds';
+import { WATER_LEVEL } from '@/constants';
 import { makeAgent, updateButterflies, type Group, type WildlifeWorld } from '@features/creatures/wildlife/wildlifeSim';
 import { mulberry32 } from './random';
 
@@ -40,7 +41,7 @@ describe('meadow flowers', () => {
     const dry = land(ground({ biome: new Uint8Array(N).fill(BIOME_IDS.DESERT), cover: new Uint8Array(N) })).meadow.near(0, 0, 50);
     expect(dry.length).toBeGreaterThan(60);
     const red = { biome: new Uint8Array(N).fill(BIOME_IDS.RED_DESERT), cover: new Uint8Array(N) };
-    expect(land(ground({ ...red, height: new Float32Array(N).fill(3) })).meadow.near(0, 0, 50)).toHaveLength(0); // the bed of a river
+    expect(land(ground({ ...red, height: new Float32Array(N).fill(3) })).meadow.near(0, 0, 50).filter((f) => !f.drawn)).toHaveLength(0); // the bed of a river
     expect(land(ground({ ...red, cover: new Uint8Array(N).fill(1) })).meadow.near(0, 0, 50)).toHaveLength(0); // dead ground round a hollow
     // Dug out, they are gone, and nowhere else.
     const dug = land(ground({ ...red, height: new Float32Array(N).fill(12).fill(10, 0, N / 2) })), pit = new MeadowFlowers(dug.atlas, () => 12).near(0, 0, 50);
@@ -48,6 +49,24 @@ describe('meadow flowers', () => {
     for (const f of pit) expect(f.y).toBeGreaterThan(11.4);
     expect(dry.length).toBeLessThan(2500);
     expect(dry.every((f) => (FLOWERS[f.kind] as FlowerKind).bare)).toBe(true);
+  });
+
+  it('weed grows on the bed only, below the surface, in beds that hide a fish', () => {
+    const at = (y: number, biome: number = BIOME_IDS.PLAINS) => land(ground({ height: new Float32Array(N).fill(y), biome: new Uint8Array(N).fill(biome), cover: new Uint8Array(N) })).meadow;
+    const river = at(WATER_LEVEL - 2.5), all = river.near(0, 0, 50);
+    expect(all.length).toBeGreaterThan(200);
+    for (const f of all) {
+      expect((FLOWERS[f.kind] as FlowerKind).wet, f.kind).toBe(true);
+      expect(f.y + f.tall).toBeLessThan(WATER_LEVEL);
+      expect(f.drawn!.pull).toBeGreaterThanOrEqual(0); expect(f.drawn!.pull).toBeLessThanOrEqual(1);
+    }
+    const spots = Array.from({ length: 400 }, (_, i) => river.weedAt((i % 20) * 4 - 40, Math.floor(i / 20) * 4 - 40));
+    expect(Math.max(...spots)).toBe(1);
+    expect(spots.filter((w) => w === 0).length).toBeGreaterThan(100); // clean gravel between the beds
+    expect(at(WATER_LEVEL - 0.4).near(0, 0, 50)).toHaveLength(0); // too shallow
+    expect(at(WATER_LEVEL - 12).near(0, 0, 50)).toHaveLength(0); // too dark
+    expect(at(WATER_LEVEL - 2.5, BIOME_IDS.SNOW).near(0, 0, 50)).toHaveLength(0); // too cold
+    expect(land().meadow.near(0, 0, 50).some((f) => f.drawn)).toBe(false);
   });
 
   it('new ground brings its flowers, and leaves the rest as they were', () => {
@@ -139,7 +158,7 @@ describe('meadow flowers', () => {
     for (const id of FLOWER_IDS) {
       const kind: FlowerKind = FLOWERS[id];
       expect(inShade(kind, 0), id).toBe(kind.woodland ? 0 : 1);
-      expect(inShade(kind, 1), id).toBeCloseTo(kind.woodland ? 1 : 0.03);
+      expect(inShade(kind, 1), id).toBeCloseTo(kind.wet ? 0.5 : kind.woodland ? 1 : 0.03);
     }
     expect(land().meadow.setSeed({ x: 0, z: 0, kind: 'fern' }, () => 0)).toBe(false);
   });
