@@ -20,8 +20,6 @@ const HALF = H / 2;
 const RAIL = 0.24;
 const LEG_WOOD = '#7d6040';
 const TOP_WOOD = '#86694a';
-/** The scan drawn larger: thick timber from a good trunk has few knots. */
-const ZOOM = 2.4;
 const NO_REACH: readonly number[] = [0, 0, 0, 0];
 
 const rnd = (n: number): number => { const v = Math.sin(n * 127.1) * 43758.5453; return v - Math.floor(v); };
@@ -207,14 +205,14 @@ export const WorkbenchMesh: React.FC<{ bark: string; feet?: readonly number[]; s
       <group {...step(0)}>
         {parts.legs.map((l, k) => (
           <mesh key={k} geometry={l.geometry} position={l.position} quaternion={l.quaternion} castShadow receiveShadow>
-            <Wood skin="timber" zoom={ZOOM} color={LEG_WOOD} seed={seed + k * 1.9} pithX={0.05} pithZ={-0.07} />
+            <Wood skin="timber" color={LEG_WOOD} seed={seed + k * 1.9} pithX={0.05} pithZ={-0.07} />
           </mesh>
         ))}
       </group>
       <group {...step(1)}>
         {parts.rails.map((r, k) => (
           <mesh key={k} geometry={r.geometry} position={r.position} rotation={[0, 0, r.turn]} castShadow receiveShadow>
-            <Wood skin="timber" zoom={ZOOM} color={LEG_WOOD} seed={seed + 8 + k * 2.3} pithZ={-0.08} />
+            <Wood skin="timber" color={LEG_WOOD} seed={seed + 8 + k * 2.3} pithZ={-0.08} />
           </mesh>
         ))}
         <mesh geometry={parts.pegs} castShadow receiveShadow><Wood skin="timber" color={SAWN_WOOD} seed={seed + 15} /></mesh>
@@ -222,17 +220,17 @@ export const WorkbenchMesh: React.FC<{ bark: string; feet?: readonly number[]; s
       <group {...step(2)}>
         {parts.boards.map((g, k) => (
           <mesh key={k} geometry={g} position={[0, 0, HALF - T / 2]} castShadow receiveShadow>
-            <Wood skin="timber" zoom={ZOOM} color={TOP_WOOD} seed={seed + k * 3.1} pithX={k ? 0.05 : -0.05} pithZ={-0.16} />
+            <Wood skin="timber" color={TOP_WOOD} seed={seed + k * 3.1} pithX={k ? 0.05 : -0.05} pithZ={-0.16} />
           </mesh>
         ))}
         <mesh geometry={parts.bark} position={[0, 0, HALF - T / 2]} castShadow receiveShadow><Wood skin={barkOf(bark)} seed={seed} /></mesh>
         <mesh geometry={holes} material={dark} />
       </group>
       <group {...step(3)}>
-        <mesh geometry={parts.wedges} castShadow receiveShadow><Wood skin="timber" zoom={ZOOM} color={LEG_WOOD} seed={seed + 17} /></mesh>
+        <mesh geometry={parts.wedges} castShadow receiveShadow><Wood skin="timber" color={LEG_WOOD} seed={seed + 17} /></mesh>
       </group>
       <group {...step(4)}>
-        <mesh geometry={holdfasts} castShadow receiveShadow><Wood skin="timber" zoom={ZOOM} color={LEG_WOOD} seed={seed + 19} /></mesh>
+        <mesh geometry={holdfasts} castShadow receiveShadow><Wood skin="timber" color={LEG_WOOD} seed={seed + 19} /></mesh>
         <mesh geometry={shavings} material={curl} castShadow receiveShadow />
       </group>
     </group>

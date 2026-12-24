@@ -14,7 +14,7 @@ const REACH = 3.5;
  * Right click with empty hands on a placed piece: swing a door, or go back
  * to a workbench that has a piece waiting on it. Returns true if used.
  */
-export const tryUseBuildPiece = (world: World, rapier: RapierApi, origin: THREE.Vector3, dir: THREE.Vector3): boolean => {
+export const tryUseBuildPiece = (world: World, rapier: RapierApi, origin: THREE.Vector3, dir: THREE.Vector3, emptyHanded: boolean): boolean => {
   const store = useLogStore.getState();
   if (store.carriedId) return false;
   const hit = world.castRay(new rapier.Ray(origin, dir), REACH, true, undefined, undefined, undefined, undefined,
@@ -44,7 +44,7 @@ export const tryUseBuildPiece = (world: World, rapier: RapierApi, origin: THREE.
     useCarpentryStore.getState().open(benchId);
     return true;
   }
-  if (benchId && piece.kind === 'bench') {
+  if (emptyHanded && benchId && piece.kind === 'bench') {
     window.dispatchEvent(new CustomEvent('vc-hud-note', { detail: { text: 'Carry a log or a plank here to shape it' } }));
     return true;
   }

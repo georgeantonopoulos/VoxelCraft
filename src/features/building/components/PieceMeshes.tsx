@@ -16,6 +16,8 @@ import { WorkbenchMesh } from './WorkbenchMesh';
  * bench preview and the shader warm-up.
  */
 
+/** The timber scan drawn larger: at its own size it shows a knot every hand's breadth. */
+const TIMBER_ZOOM = 2.4;
 /** Fresh-cut wood (board faces, hewn timber). */
 export const SAWN_WOOD = '#7c674b';
 const HEWN_WOOD = '#7f6547';
@@ -28,7 +30,7 @@ const DOOR_WOOD = '#6b5740';
 const LOG_SHADE = 0.62;
 
 /** Scanned wood; pass the look's parts, they are compared one by one. */
-export const Wood: React.FC<Omit<WoodLook, 'pith' | 'shade'> & { pithX?: number; pithZ?: number; attach?: string }> = ({ skin, color, seed, spin, zoom, pithX = 0, pithZ = 0, attach }) => {
+export const Wood: React.FC<Omit<WoodLook, 'pith' | 'shade'> & { pithX?: number; pithZ?: number; attach?: string }> = ({ skin, color, seed, spin, zoom = skin === 'timber' ? TIMBER_ZOOM : 1, pithX = 0, pithZ = 0, attach }) => {
   const uniforms = useMemo(() => woodUniforms({ skin, color, seed, spin, zoom, shade: skin === 'timber' ? 1 : LOG_SHADE, pith: [pithX, pithZ] }), [skin, color, seed, spin, zoom, pithX, pithZ]);
   return (
     <LitMaterial attach={attach} baseMaterial={THREE.MeshStandardMaterial} vertexShader={STICK_SHADER.vertex} fragmentShader={STICK_SHADER.fragment} uniforms={uniforms} metalness={0} />

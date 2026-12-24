@@ -4,6 +4,7 @@ import { useCraftingStore } from '@/state/CraftingStore';
 import { isCarpentryOpen } from '@/state/CarpentryStore';
 import { isSketchbookOpen } from '@/state/SketchbookStore';
 import { useSettingsStore } from '@/state/SettingsStore';
+import { isPointerCaptured } from '@core/input/pointerCapture';
 
 /** One line to type a command on, opened with /. The mouse stays with the game; keys typed here reach nothing else. */
 export const CommandLine: React.FC = () => {
@@ -13,12 +14,15 @@ export const CommandLine: React.FC = () => {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== '/' || e.repeat || e.metaKey || e.ctrlKey || useCommandStore.getState().open) return;
-      if (useCraftingStore.getState().isOpen || isCarpentryOpen() || isSketchbookOpen() || useSettingsStore.getState().isSettingsOpen) return;
+      const { inputMode, isSettingsOpen } = useSettingsStore.getState();
+      // Paused: the mouse is free (touch never takes it).
+      if (isSettingsOpen || (inputMode !== 'touch' && !isPointerCaptured())) return;
+      if (useCraftingStore.getState().isOpen || isCarpentryOpen() || isSketchbookOpen()) return;
       e.preventDefault();
       useCommandStore.setState({ open: true });
     };
     // Letting go of the mouse (Esc) pauses the game, and the line goes with it.
-    const onLock = () => { if (!document.pointerLockElement) useCommandStore.setState({ open: false }); };
+    const onLock = () => { if (!isPointerCaptured()) useCommandStore.setState({ open: false }); };
     window.addEventListener('keydown', onKey);
     document.addEventListener('pointerlockchange', onLock);
     return () => {

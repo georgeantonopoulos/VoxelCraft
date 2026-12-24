@@ -5,9 +5,9 @@ import { useCommandStore, runCommand } from '@/state/CommandStore';
 import { benchInSight, boardsForBench, feetOf } from '@features/building/logic/workbench';
 import { computePlacement, type Placement, type SnapInput } from '@features/building/logic/buildSnap';
 import { findBenches } from '@features/building/logic/benches';
-import { isHeld } from '@features/building/logic/support';
+import { isHeld, supportedSet } from '@features/building/logic/support';
 import { settleLogs } from '@features/building/logic/settleLogs';
-import { lyingQuat } from '@features/building/logic/pieceFrame';
+import { basisQuat, lyingQuat } from '@features/building/logic/pieceFrame';
 import { placeModeOf, turnPiece, useBuildModeStore } from '@features/building/buildModeStore';
 
 let n = 0;
@@ -51,6 +51,24 @@ describe('a workbench out of the boards in the arms', () => {
     expect(place({ placed: [wall] }).valid).toBe(false);
   });
 
+  it('is refused through a thin wall, a board on edge or a door leaf', () => {
+    const upright = (x: number, z: number, width: THREE.Vector3, kind: LogData['kind'], radius: number): LogData => ({
+      ...plank(2, { kind, state: 'placed', radius, position: [x, 1, z] }), rotation: q4(basisQuat(width, new THREE.Vector3(0, 1, 0))),
+    });
+    const X = new THREE.Vector3(1, 0, 0);
+    const wall = [-0.72, -0.36, 0, 0.36, 0.72].map((x) => upright(x, -0.45, X, 'plank', 0.18));
+    for (const h of [0, 0.3, 0.6, 0.9]) expect(place({ placed: wall, point: new THREE.Vector3(0, h, -0.42) }).valid).toBe(false);
+    expect(place({ placed: wall.map((l) => ({ ...l, position: [l.position[0], 1, 1] })), point: new THREE.Vector3(0, 0, -0.42) }).valid).toBe(true);
+    expect(place({ placed: [upright(0.95, -2.5, X, 'plank', 0.2)] }).valid).toBe(false);
+    expect(place({ placed: [upright(0.95, -2.5, X, 'door', 0.46)] }).valid).toBe(false);
+  });
+
+  it('holds up no wall that stands beside it', () => {
+    const made = benchFrom(place());
+    const wall = [1, 2, 3].map((k): LogData => ({ ...plank(3, { id: `w${k}`, kind: 'log', state: 'placed', radius: 0.2, position: [0, 0.17 + k * 0.4, -2.5 - BENCH_SIZE.halfWidth - 0.22] }), rotation: q4(lyingQuat(new THREE.Vector3(1, 0, 0))) }));
+    expect([...supportedSet([made, ...wall], () => 0)]).toEqual(['bench']);
+  });
+
   it('never stands on the player, however near the look', () => {
     for (const turn of [0, 0.4, 0.8, 1.2]) {
       const view = new THREE.Vector3(Math.sin(turn), -3, -Math.cos(turn)).normalize();
@@ -85,6 +103,13 @@ describe('a workbench out of the boards in the arms', () => {
   it('is lost by nobody: a new land sets it on its new ground', () => {
     const [moved] = settleLogs([benchFrom(place())], () => 3);
     expect(moved.position[1] - BENCH_SIZE.height / 2).toBeCloseTo(3, 0);
+    // Onto a new slope: legs as long as it asks, and the log on it goes along.
+    const old = benchFrom(place());
+    const log = plank(2, { id: 'on', kind: 'log', radius: 0.2, state: 'placed', onBench: 'bench', position: [0, BENCH_SIZE.height + 0.2, -2.5], rotation: q4(lyingQuat(new THREE.Vector3(1, 0, 0))) });
+    const slope = (_: number, z: number) => 2 + 0.4 * (z + 2.5);
+    const [bench, on] = settleLogs([old, log], slope);
+    for (const foot of feetOf(bench)) expect(foot.y).toBeCloseTo(slope(foot.x, foot.z) - 0.03, 5);
+    expect(on.position[1] - bench.position[1]).toBeCloseTo(log.position[1] - old.position[1], 5);
     expect(loadOf({ kind: 'bench', length: BENCH_SIZE.length })).toBeLessThanOrEqual(CARRY_CAPACITY);
   });
 });

@@ -89,11 +89,13 @@ export const BuildPreview: React.FC<{ benches: Bench[] }> = ({ benches }) => {
 
   // Place on request.
   useEffect(() => {
-    const onPlace = () => {
+    // Cancelled when there is no place for it: the asker may do something else.
+    const onPlace = (e: Event) => {
       const logs = useLogStore.getState();
       const id = logs.carriedId;
       const p = placement.current;
       if (!id || !p || !p.valid) {
+        e.preventDefault();
         window.dispatchEvent(new CustomEvent('vc-audio-play', { detail: { soundId: 'wood_hit', options: { pitch: 1.6, volume: 0.25 } } }));
         return;
       }

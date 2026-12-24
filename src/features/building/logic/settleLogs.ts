@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { pieceHalfDepth, type LogData } from '@/state/LogStore';
+import { reseatBench } from './workbench';
 
 /**
  * Re-seat saved logs on terrain that changed under them (a new generator
@@ -101,7 +102,7 @@ export function settleLogs(logs: LogData[], groundAt: (x: number, z: number) => 
     shift.set(g, Math.abs(median) >= MIN_SHIFT ? -median : 0);
   }
 
-  return logs.map((l) => {
+  const moved = logs.map((l): LogData => {
     if (l.state === 'placed') {
       const dy = shift.get(group.get(l.id)!) ?? 0;
       return dy ? { ...l, position: [l.position[0], l.position[1] + dy, l.position[2]] } : l;
@@ -113,5 +114,20 @@ export function settleLogs(logs: LogData[], groundAt: (x: number, z: number) => 
       return l.position[1] < minY ? { ...l, position: [l.position[0], minY, l.position[2]] } : l;
     }
     return l;
+  });
+
+  // A bench has legs of its own: they are cut again to the ground (or floor)
+  // it stands on now, and what waits on it goes with it.
+  const standing = moved.filter((l) => l.state === 'placed');
+  const rise = new Map<string, number>();
+  const seated = moved.map((l) => {
+    if (l.kind !== 'bench' || l.state !== 'placed') return l;
+    const next = reseatBench(l, standing, groundAt);
+    rise.set(l.id, next.position[1] - l.position[1]);
+    return next;
+  });
+  return seated.map((l): LogData => {
+    const dy = l.onBench ? rise.get(l.onBench) : 0;
+    return dy ? { ...l, position: [l.position[0], l.position[1] + dy, l.position[2]] } : l;
   });
 }

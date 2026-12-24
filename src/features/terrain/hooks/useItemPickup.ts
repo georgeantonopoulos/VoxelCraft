@@ -113,10 +113,10 @@ export function useItemPickup({
         }
         return;
       }
-      // A bench alone in the arms is stood on its feet, ready for work, not dropped.
+      // A bench alone in the arms is stood on its feet, ready for work, where
+      // there is room for it; anywhere else it is let go of like any load.
       if (logs.carried.length === 1 && logs.logs[logs.carried[0]]?.kind === 'bench') {
-        window.dispatchEvent(new Event('vc-log-place-request'));
-        return;
+        if (window.dispatchEvent(new Event('vc-log-place-request', { cancelable: true }))) return;
       }
       if (carrying) {
         const flat = new THREE.Vector3(dir.x, 0, dir.z);

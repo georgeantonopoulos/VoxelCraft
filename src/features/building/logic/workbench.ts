@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { BENCH_SIZE, type LogData } from '@/state/LogStore';
+import { BENCH_SIZE, pieceHalfDepth, type LogData } from '@/state/LogStore';
 import { frameOf, isFlatFace, lyingQuat, type PieceFrame } from './pieceFrame';
 import type { Placement, SnapInput } from './buildSnap';
 
@@ -53,7 +53,7 @@ export const feetOf = (l: LogData): THREE.Vector3[] => {
 };
 
 /** The ground, or the floor laid over it, near the height aimed at. */
-const floorAt = (i: SnapInput, x: number, z: number): number => {
+const floorAt = (i: Pick<SnapInput, 'placed' | 'groundAt' | 'point'>, x: number, z: number): number => {
   let y = i.groundAt(x, z);
   for (const l of i.placed) {
     if (l.kind !== 'plank' || l.onBench) continue;
@@ -66,17 +66,66 @@ const floorAt = (i: SnapInput, x: number, z: number): number => {
   return y;
 };
 
-/** Does anything built stand where the bench would? */
-const isBlocked = (f: PieceFrame, placed: LogData[]): boolean => placed.some((l) => {
-  const o = frameOf(l);
-  const r = l.kind === 'bench' ? W : l.kind === 'plank' || l.kind === 'roof' || l.kind === 'door' ? 0.04 : l.radius;
-  const steps = Math.max(2, Math.ceil(l.length / 0.2));
-  for (let k = 0; k <= steps; k++) {
-    const d = o.center.clone().addScaledVector(o.axis, (k / steps - 0.5) * l.length).sub(f.center);
-    if (Math.abs(d.dot(f.width)) < W + r && Math.abs(d.dot(f.axis)) < L / 2 + r && Math.abs(d.dot(f.normal)) < H / 2 - 0.02) return true;
+/** A piece as the box it fills: its middle, its three directions, half its size along each. */
+interface Box { center: THREE.Vector3; axes: [THREE.Vector3, THREE.Vector3, THREE.Vector3]; half: [number, number, number] }
+const boxOf = (l: LogData): Box => {
+  const f = frameOf(l);
+  return { center: f.center, axes: [f.width, f.axis, f.normal], half: [l.radius, l.length / 2, pieceHalfDepth(l)] };
+};
+
+/** Where a line goes into a box and comes out of it, as a share of `dir` (null: it misses). */
+const throughBox = (origin: THREE.Vector3, dir: THREE.Vector3, box: Box): [number, number] | null => {
+  const o = origin.clone().sub(box.center);
+  let enter = 0, leave = Infinity;
+  for (let k = 0; k < 3; k++) {
+    const from = o.dot(box.axes[k]), step = dir.dot(box.axes[k]), half = box.half[k];
+    if (Math.abs(step) < 1e-6) { if (Math.abs(from) > half) return null; continue; }
+    const a = (-half - from) / step, b = (half - from) / step;
+    enter = Math.max(enter, Math.min(a, b));
+    leave = Math.min(leave, Math.max(a, b));
   }
-  return false;
-});
+  return enter <= leave ? [enter, leave] : null;
+};
+
+/** Do two boxes overlap? They are apart when some direction separates them. */
+const overlap = (a: Box, b: Box): boolean => {
+  const between = b.center.clone().sub(a.center);
+  const reach = (x: Box, dir: THREE.Vector3) => x.axes.reduce((sum, axis, k) => sum + Math.abs(axis.dot(dir)) * x.half[k], 0);
+  const dirs = [...a.axes, ...b.axes, ...a.axes.flatMap((x) => b.axes.map((y) => x.clone().cross(y)))];
+  return dirs.every((dir) => dir.lengthSq() < 1e-6 || Math.abs(between.dot(dir)) < reach(a, dir) + reach(b, dir));
+};
+
+/** Does anything built stand where the bench would, or between it and the player? */
+const isBlocked = (f: PieceFrame, i: SnapInput): boolean => {
+  const bench: Box = { center: f.center, axes: [f.width, f.axis, f.normal], half: [W, L / 2, H / 2 - 0.02] };
+  const boxes = i.placed.map((l) => ({ l, box: boxOf(l) }));
+  if (boxes.some(({ box }) => overlap(bench, box))) return true;
+  if (!i.eye) return false;
+  // Pushed clear of the player it must not end up behind a wall.
+  const way = f.center.clone().setY(f.center.y + H / 2).sub(i.eye);
+  return boxes.some(({ l, box }) => {
+    if (l.kind === 'door' && l.open) return false;
+    const cut = throughBox(i.eye!, way, box);
+    return !!cut && cut[0] < 1;
+  });
+};
+
+/** The heights a bench stands at over these grounds: its underside, and how far each leg reaches below it. */
+const standOn = (grounds: number[]): { bottom: number; feet: [number, number, number, number] } => {
+  const bottom = Math.min(Math.max(...grounds), Math.min(...grounds) + LONGEST_REACH);
+  return { bottom, feet: grounds.map((g) => Math.max(0, bottom - g) + FOOT_SINK) as [number, number, number, number] };
+};
+
+/** A bench of an old save set on its feet again where the land has changed under it. */
+export const reseatBench = (bench: LogData, placed: LogData[], groundAt: (x: number, z: number) => number): LogData => {
+  const f = frameOf(bench);
+  const point = f.center.clone().setY(f.center.y - H / 2);
+  const { bottom, feet } = standOn(LEGS.map((_, k) => {
+    const p = footAt(f, k);
+    return floorAt({ placed, groundAt, point }, p.x, p.z);
+  }));
+  return { ...bench, position: [bench.position[0], bottom + H / 2, bench.position[2]], feet };
+};
 
 /** Across the view on level feet, never on top of the player. `across`: the heading its long side takes. */
 export const placeWorkbench = (i: SnapInput, across: THREE.Vector3): Placement => {
@@ -99,13 +148,13 @@ export const placeWorkbench = (i: SnapInput, across: THREE.Vector3): Placement =
   });
   const high = Math.max(...grounds);
   const position = at.clone().setY(high + H / 2);
-  const feet = grounds.map((g) => high - g + FOOT_SINK) as [number, number, number, number];
+  const { feet } = standOn(grounds);
   const frame: PieceFrame = { center: position, q: rotation, axis, width, normal: new THREE.Vector3(0, 0, 1).applyQuaternion(rotation) };
   const valid = high - Math.min(...grounds) <= LONGEST_REACH
     // Not across a hump that would reach the top.
     && floorAt(i, at.x, at.z) < high + H * 0.5
     && Math.abs(high - i.point.y) < 1
-    && !isBlocked(frame, i.placed);
+    && !isBlocked(frame, i);
   return { position, rotation, valid, feet };
 };
 
@@ -117,17 +166,8 @@ export const benchInSight = (logs: Iterable<LogData>, origin: THREE.Vector3, dir
   let best: { bench: LogData; enter: number; leave: number } | null = null;
   for (const l of logs) {
     if (l.kind !== 'bench' || l.state !== 'placed') continue;
-    const f = frameOf(l);
-    const o = origin.clone().sub(f.center);
-    let enter = 0, leave = Infinity;
-    for (const [axis, half] of [[f.width, W], [f.axis, L / 2], [f.normal, H / 2]] as const) {
-      const from = o.dot(axis), step = dir.dot(axis);
-      if (Math.abs(step) < 1e-6) { if (Math.abs(from) > half) leave = -1; continue; }
-      const a = (-half - from) / step, b = (half - from) / step;
-      enter = Math.max(enter, Math.min(a, b));
-      leave = Math.min(leave, Math.max(a, b));
-    }
-    if (enter <= leave && enter <= reach && (!best || enter < best.enter)) best = { bench: l, enter, leave };
+    const cut = throughBox(origin, dir, boxOf(l));
+    if (cut && cut[0] <= reach && (!best || cut[0] < best.enter)) best = { bench: l, enter: cut[0], leave: cut[1] };
   }
   return best;
 };
