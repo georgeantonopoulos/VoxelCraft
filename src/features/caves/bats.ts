@@ -285,7 +285,7 @@ export function* findWay(from: P3, solid: (x: number, y: number, z: number) => b
   };
   let found = -1, known = -1, roof: { from: number; to: number } | null = null, least = Infinity, until = ENOUGH;
   for (let q = 0; q < queue.length && found < 0; q++) {
-    if (q % 120 === 119) yield;
+    if (q % 50 === 49) yield;
     if (q > until) break;
     const c = queue[q], i = c % n - REACH, j = Math.floor(c / n) % n - REACH, k = Math.floor(c / (n * n)) - REACH;
     for (const [di, dj, dk] of [[1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1], [0, 1, 0], [0, -1, 0]]) {

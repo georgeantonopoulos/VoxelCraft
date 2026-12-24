@@ -4,9 +4,14 @@ import { settle } from './caveGrowth';
 import type { CaveChunk, CaveSpot } from './caveSpots';
 
 /** Share of chunks whose caves bats have chosen, if there is a good roof in them. */
-export const ROOST_SHARE = 0.3;
+export const ROOST_SHARE = 0.34;
 
-export const chosenByBats = (cx: number, cz: number): boolean => hash01(cx, 5, cz, 970) < ROOST_SHARE;
+const liking = (cx: number, cz: number): number => hash01(cx, 5, cz, 970);
+/** Never two side by side: their ways out would meet. */
+export const chosenByBats = (cx: number, cz: number): boolean => {
+  const own = liking(cx, cz);
+  return own < ROOST_SHARE && [[1, 0], [-1, 0], [0, 1], [0, -1]].every(([i, j]) => liking(cx + i, cz + j) > own);
+};
 
 /**
  * Where the bats of a chunk hang: under a high roof with a little daylight on

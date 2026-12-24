@@ -153,9 +153,9 @@ const FUNGUS_FRAGMENT = /* glsl */ `
     float cap = vHow.y, under = vHow.z, out1 = length(vMore.xy) * 2.9, turn = atan(vMore.y, vMore.x + 1e-5);
     // Fine lines run in from the rim, where the gills show through.
     float lines = 0.5 + 0.5 * sin(turn * 30.0);
-    vec3 top = mix(vec3(0.30, 0.235, 0.155), vec3(0.42, 0.375, 0.30), smoothstep(0.05, 0.7, out1)) * mix(1.0, 0.76, lines * smoothstep(0.35, 0.9, out1));
-    vec3 gills = vec3(0.36, 0.31, 0.24) * mix(0.55, 1.0, lines);
-    vec3 stem = mix(vec3(0.27, 0.205, 0.135), vec3(0.40, 0.36, 0.295), smoothstep(0.0, 0.35, vHow.x)) * (0.85 + 0.3 * fract(vHow.w * 5.7));
+    vec3 top = mix(vec3(0.115, 0.066, 0.031), vec3(0.205, 0.158, 0.100), smoothstep(0.05, 0.7, out1)) * mix(1.0, 0.76, lines * smoothstep(0.35, 0.9, out1));
+    vec3 gills = vec3(0.175, 0.142, 0.100) * mix(0.5, 1.0, lines);
+    vec3 stem = mix(vec3(0.080, 0.048, 0.026), vec3(0.175, 0.145, 0.103), smoothstep(0.0, 0.35, vHow.x)) * (0.85 + 0.3 * fract(vHow.w * 5.7));
     csm_DiffuseColor = vec4(mix(stem, mix(top, gills, under), cap), 1.0);
     csm_Roughness = mix(0.62, 0.38, cap * (1.0 - under));
     // Thin flesh lets some of the light through to the shaded side.

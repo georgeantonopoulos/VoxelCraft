@@ -15,6 +15,7 @@ const BAT_VERTEX = /* glsl */ `
   attribute vec4 aTurned; // which way it faces
   attribute vec4 aHow;   // wingbeat, 1 folded, wingbeat a frame ago, own number
   attribute vec4 aWas;   // where it was a frame ago, how hard it beats
+  attribute vec4 aFaced; // which way it faced then
   varying vec4 vPart;
   varying vec4 vFur; // place on the body, own number
   varying float vDark;
@@ -55,7 +56,7 @@ const BAT_VERTEX = /* glsl */ `
       p.y += bob; was.y += before;
     }
     csm_Position = aPlace.xyz + turned(p * size, aTurned);
-    csm_PositionLast = aWas.xyz + turned(was * size, aTurned);
+    csm_PositionLast = aWas.xyz + turned(was * size, aFaced);
     csm_Normal = turned(n, aTurned);
     vDark = aPlace.w;
     vPart = aPart; vFur = vec4(position, aHow.w);
@@ -194,6 +195,9 @@ function facing(b: Bat, turn: THREE.Quaternion, dt: number, now: number): void {
 
 const turns = new WeakMap<Bat, { turn: THREE.Quaternion; x: number; y: number; z: number; beat: number; dark: number }>();
 
+/** Numbers per bat. */
+const WIDE = 20;
+
 export class BatPicture {
   readonly mesh: THREE.Mesh;
   private readonly numbers: Float32Array;
@@ -204,10 +208,10 @@ export class BatPicture {
   constructor(readonly most: number) {
     const shape = body();
     for (const [name, a] of Object.entries(shape.attributes)) this.geometry.setAttribute(name, a);
-    this.numbers = new Float32Array(most * 16);
-    this.buffer = new THREE.InstancedInterleavedBuffer(this.numbers, 16, 1);
+    this.numbers = new Float32Array(most * WIDE);
+    this.buffer = new THREE.InstancedInterleavedBuffer(this.numbers, WIDE, 1);
     this.buffer.setUsage(THREE.DynamicDrawUsage);
-    ['aPlace', 'aTurned', 'aHow', 'aWas'].forEach((name, i) => this.geometry.setAttribute(name, new THREE.InterleavedBufferAttribute(this.buffer, 4, i * 4)));
+    ['aPlace', 'aTurned', 'aHow', 'aWas', 'aFaced'].forEach((name, i) => this.geometry.setAttribute(name, new THREE.InterleavedBufferAttribute(this.buffer, 4, i * 4)));
     this.geometry.instanceCount = 0;
     this.mesh = new THREE.Mesh(this.geometry, litMaterial({
       baseMaterial: THREE.MeshStandardMaterial, metalness: 0, side: THREE.DoubleSide, vertexShader: BAT_VERTEX, fragmentShader: BAT_FRAGMENT, uniforms: { uNoiseTexture: { value: getNoiseTexture() } },
@@ -229,16 +233,17 @@ export class BatPicture {
     if (!was) turns.set(b, was = { turn: new THREE.Quaternion(), x, y, z, beat: b.beat, dark: under ? 1 : 0 });
     if (Math.hypot(was.x - x, was.y - y, was.z - z) > 1.5) { was.x = x; was.y = y; was.z = z; }
     was.dark += ((under ? 1 : 0) - was.dark) * (1 - Math.exp(-dt * 4));
+    const { x: fx, y: fy, z: fz, w: fw } = was.turn;
     facing(b, was.turn, dt, now);
     const { x: qx, y: qy, z: qz, w: qw } = was.turn;
-    this.numbers.set([x, y, z, was.dark, qx, qy, qz, qw, b.beat, fold, was.beat, b.own, was.x, was.y, was.z, b.effort], this.n++ * 16);
+    this.numbers.set([x, y, z, was.dark, qx, qy, qz, qw, b.beat, fold, was.beat, b.own, was.x, was.y, was.z, b.effort, fx, fy, fz, fw], this.n++ * WIDE);
     was.x = x; was.y = y; was.z = z; was.beat = b.beat;
   }
 
   end(): void {
     const had = this.geometry.instanceCount > 0;
     this.geometry.instanceCount = this.n; this.mesh.visible = this.n > 0;
-    if (this.n > 0 || had) { this.buffer.clearUpdateRanges(); this.buffer.addUpdateRange(0, this.n * 16); this.buffer.needsUpdate = true; }
+    if (this.n > 0 || had) { this.buffer.clearUpdateRanges(); this.buffer.addUpdateRange(0, this.n * WIDE); this.buffer.needsUpdate = true; }
   }
 
   dispose(): void { this.geometry.dispose(); (this.mesh.material as THREE.Material).dispose(); }
