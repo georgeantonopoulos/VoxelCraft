@@ -160,6 +160,7 @@ export const FallingTree: React.FC<FallingTreeProps> = React.memo(({ id, positio
             type={landed ? 'dynamic' : 'kinematicPosition'}
             linearDamping={0.5}
             angularDamping={1.6}
+            ccd={landed}
         >
             {limbs.map((l, i) => (
                 <CylinderCollider key={i} args={[l.length / 2, l.radius]} position={l.middle} quaternion={l.quaternion} density={40} friction={1.4} restitution={0} />

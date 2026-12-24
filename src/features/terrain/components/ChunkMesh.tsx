@@ -174,7 +174,7 @@ export const ChunkMesh: React.FC<ChunkMeshProps> = React.memo(({
       ? [() => rapier.ColliderDesc.heightfield(CHUNK_SIZE_XZ, CHUNK_SIZE_XZ, heights, { x: CHUNK_SIZE_XZ, y: 1, z: CHUNK_SIZE_XZ })
           .setTranslation(CHUNK_SIZE_XZ * 0.5, 0, CHUNK_SIZE_XZ * 0.5)]
       : (function* () {
-          for (const t of tiles(colliderPositions!, colliderIndices!, GROUND_TILE)) yield () => rapier.ColliderDesc.trimesh(t.positions, t.indices);
+          for (const t of tiles(colliderPositions!, colliderIndices!, GROUND_TILE)) yield Object.assign(() => rapier.ColliderDesc.trimesh(t.positions, t.indices), { id: t.id });
         })(),
   // Keyed on colliderVersion: material-only remeshes (moss, wetness) keep the collider.
   }] : null, [chunk.key, chunk.colliderVersion ?? 0], { urgent: lodLevel === 0 || chunk.spawnedAt === 0, hold: true });

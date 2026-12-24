@@ -381,3 +381,98 @@ export function getSkyLightConfig(sunNormalizedHeight: number): SkyLightConfig {
     return { r: 1.0, g: 0.95, b: 0.9, intensity: 0.8 };
   }
 }
+
+/** Light at a place in the chunk: x and z in metres from its corner, y in voxels above its bottom. RGB, 0 to 1. */
+export type LightSampler = (x: number, y: number, z: number) => [number, number, number];
+
+/** Sky light down a flat sheet of columns (or a single one), spread within the sheet as `generateLightGrid` spreads it within the chunk. */
+function lightSheet(density: Float32Array, at: { x: number; z: number }[], sky: SkyLightConfig): { light: Float32Array; occ: Float32Array } {
+  const n = at.length, Y = LIGHT_GRID_SIZE_Y, occ = new Float32Array(n * Y), light = new Float32Array(n * Y);
+  at.forEach(({ x, z }, i) => {
+    for (let y = 0; y < Y; y++) {
+      const vy = Math.min(y * LIGHT_CELL_SIZE + LIGHT_CELL_SIZE / 2 + PAD, TOTAL_SIZE_Y - 1);
+      const d = density[x + PAD + vy * TOTAL_SIZE_XZ + (z + PAD) * TOTAL_SIZE_XZ * TOTAL_SIZE_Y];
+      occ[i + y * n] = d > ISO_LEVEL ? Math.min((d - ISO_LEVEL) * 2, 1) : 0;
+    }
+    let down = sky.intensity;
+    for (let y = Y - 1; y >= 0 && down > 0.003; y--) { light[i + y * n] += down; down *= 1 - occ[i + y * n] * (1 - SKY_LIGHT_ATTENUATION); }
+    if (occ[i] > 0.05) return;
+    let up = sky.intensity * HAZE_FROM_BELOW;
+    for (let y = 0; y < Y && up > 0.003; y++) { light[i + y * n] += up; up *= 1 - occ[i + y * n] * (1 - SKY_LIGHT_ATTENUATION); }
+  });
+  for (let k = 0; k < LIGHT_PROPAGATION_ITERATIONS; k++) {
+    const prev = light.slice();
+    for (let y = 0; y < Y; y++) for (let i = 0; i < n; i++) {
+      const o = i + y * n;
+      if (occ[o] > 0.9) continue;
+      let sum = 0, count = 0;
+      const take = (q: number) => { const t = 1 - occ[q] * 0.7; sum += prev[q] * t; count++; };
+      if (i > 0) take(o - 1);
+      if (i < n - 1) take(o + 1);
+      if (y > 0) take(o - n);
+      if (y < Y - 1) take(o + n);
+      if (count) light[o] += (sum / count) * LIGHT_FALLOFF * (1 - occ[o] * 0.5) * 0.15;
+    }
+  }
+  return { light, occ };
+}
+
+/**
+ * Reads the light grid smoothly, and so that two chunks agree where they meet. A chunk knows nothing of the sky over
+ * its neighbour: a pit across a border was bright on one side and black on the other, with a straight line between,
+ * like a hole in the wall. On the border itself the light therefore comes only from the columns that stand on it,
+ * which both chunks hold; within half a cell it passes over into the chunk's own. Lamps (glowing plants) are added to it
+ * as this chunk has them: it does not know its neighbour's, so their light may still differ a little across a border.
+ */
+export function lightSampler(grid: Uint8Array, density: Float32Array, sky: SkyLightConfig): LightSampler {
+  const N = LIGHT_GRID_SIZE_XZ, Y = LIGHT_GRID_SIZE_Y, C = LIGHT_CELL_SIZE, size = N * C, M = N + 2;
+  // Knots along x and z: the border, the middles of the cells, the other border.
+  const middles = Array.from({ length: N }, (_, i) => i * C + C / 2);
+  const own = [sky.r, sky.g, sky.b], out = new Float32Array(M * Y * M * 3);
+  // How much a knot has a say: what lies in solid ground says little, or every wall would be darkened by the rock behind it.
+  const say = new Float32Array(M * Y * M);
+  // Sky light is never greener than red; lamps are. Without lamps there is nothing to add.
+  let lamps = false;
+  for (let i = 0; i < grid.length && !lamps; i += 4) lamps = grid[i + 1] > grid[i];
+  const skyOnly = lamps ? generateLightGrid(density, [], sky) : null;
+  const inner = (i: number) => Math.max(0, Math.min(N - 1, i - 1));
+  const put = (i: number, y: number, k: number, v: number, occ: number) => {
+    say[i + y * M + k * M * Y] = 1.02 - occ;
+    const cell = (inner(i) + y * N + inner(k) * N * Y) * 4;
+    for (let c = 0; c < 3; c++) { const l = v * own[c], lamp = skyOnly ? Math.max(0, grid[cell + c] - skyOnly[cell + c]) / 255 : 0; out[(i + y * M + k * M * Y) * 3 + c] = Math.min(1, (l / (1 + l)) * 2 + lamp); }
+  };
+  for (let k = 0; k < N; k++) for (let y = 0; y < Y; y++) for (let i = 0; i < N; i++) {
+    const o = i + 1 + y * M + (k + 1) * M * Y;
+    say[o] = 1.02 - getCellOcclusion(density, i, y, k);
+    for (let c = 0; c < 3; c++) out[o * 3 + c] = grid[(i + y * N + k * N * Y) * 4 + c] / 255;
+  }
+  for (const [knot, edge] of [[0, 0], [M - 1, size]]) {
+    const alongZ = lightSheet(density, middles.map((z) => ({ x: edge, z })), sky), alongX = lightSheet(density, middles.map((x) => ({ x, z: edge })), sky);
+    for (let y = 0; y < Y; y++) for (let i = 0; i < N; i++) { const o = i + y * N; put(knot, y, i + 1, alongZ.light[o], alongZ.occ[o]); put(i + 1, y, knot, alongX.light[o], alongX.occ[o]); }
+    for (const [other, far] of [[0, 0], [M - 1, size]]) {
+      const corner = lightSheet(density, [{ x: edge, z: far }], sky);
+      for (let y = 0; y < Y; y++) put(knot, y, other, corner.light[y], corner.occ[y]);
+    }
+  }
+  const knot = (v: number): [number, number] => {
+    if (v <= 0) return [0, 0];
+    if (v >= size) return [M - 2, 1];
+    if (v < C / 2) return [0, v / (C / 2)];
+    if (v >= size - C / 2) return [M - 2, (v - size + C / 2) / (C / 2)];
+    const q = v / C + 0.5, i = Math.floor(q);
+    return [i, q - i];
+  };
+  return (x, y, z) => {
+    const [i, fx] = knot(x), [k, fz] = knot(z), q = Math.max(0, Math.min(Y - 1.001, y / C - 0.5)), j = Math.floor(q), fy = q - j;
+    const rgb: [number, number, number] = [0, 0, 0];
+    let all = 0;
+    for (let n = 0; n < 8; n++) {
+      const at = i + (n & 1) + (j + (n >> 1 & 1)) * M + (k + (n >> 2)) * M * Y;
+      const w = (n & 1 ? fx : 1 - fx) * (n & 2 ? fy : 1 - fy) * (n & 4 ? fz : 1 - fz) * say[at];
+      if (!w) continue;
+      all += w;
+      for (let c = 0; c < 3; c++) rgb[c] += out[at * 3 + c] * w;
+    }
+    return [rgb[0] / all, rgb[1] / all, rgb[2] / all];
+  };
+}

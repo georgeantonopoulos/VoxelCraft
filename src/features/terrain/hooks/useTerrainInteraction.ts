@@ -24,7 +24,9 @@ import { useWorldStore } from '@state/WorldStore';
 import { usePhysicsItemStore } from '@state/PhysicsItemStore';
 import { useEntityHistoryStore } from '@/state/EntityHistoryStore';
 
-import { TerrainService } from '@features/terrain/logic/terrainService';
+import { MATERIAL_HARDNESS, TerrainService } from '@features/terrain/logic/terrainService';
+import { biteOf, clearOfBody } from '@features/terrain/logic/digging';
+import { terrainRuntime } from '@features/terrain/logic/TerrainRuntime';
 import { metadataDB } from '@state/MetadataDB';
 import { simulationManager } from '@features/flora/logic/SimulationManager';
 import { chunkDataManager } from '@core/terrain/ChunkDataManager';
@@ -35,7 +37,7 @@ import { fallenTreeBodies } from '@features/flora/components/FallingTree';
 import { useLogStore } from '@/state/LogStore';
 import { logBodies } from '@features/building/components/Log';
 import { emitImpact, type ImpactKind } from '@features/interaction/components/ImpactFX';
-import { getTreeName, TreeType, VEGETATION_ASSETS } from '@features/terrain/logic/VegetationConfig';
+import { getTreeName, TreeType } from '@features/terrain/logic/VegetationConfig';
 import { RockVariant } from '@features/terrain/logic/GroundItemKinds';
 
 import {
@@ -46,7 +48,7 @@ import {
   buildChunkLocalHotspots,
 } from '@features/terrain/logic/raycastUtils';
 
-import { DIG_RADIUS, DIG_STRENGTH, CHUNK_SIZE_XZ } from '@/constants';
+import { CHUNK_SIZE_XZ, PAD } from '@/constants';
 import { MaterialType, ChunkState, ItemType } from '@/types';
 
 // Audio System
@@ -717,8 +719,9 @@ export function useTerrainInteraction(
 
           // Use a slightly larger radius for trees to ensure we catch them
           // DIG_RADIUS is typically 2-3 units.
-          const dist = origin.distanceTo(impactPoint);
-          const digRadius = (dist < 3.0) ? 1.5 : DIG_RADIUS;
+          // Root anchoring: the ground directly under a tree is not dug away. Only the roots at the trunk
+          // stop a pickaxe (1.1 m); an axe may land further off and still hit the tree.
+          const reach = action === 'DIG' ? 1.1 : 2;
 
           // 1. Generated lumina flora pickup uses Q (single-target ray pickup).
           // Keeping DIG from deleting it avoids "vacuum" pickup and accidental multi-removals.
@@ -744,12 +747,8 @@ export function useTerrainInteraction(
               // Tree trunk radius ~0.5, Dig Radius ~2.5
               const distSq = dx * dx + dz * dz + (dy > 0 && dy < 4.0 ? 0 : dy * dy); // Ignore Y diff if within trunk height
 
-              if (distSq < (digRadius + 0.5) ** 2) {
-                // AAA FIX: ROOT ANCHORING
-                // Prevent digging the ground directly under/near a tree
-                if (distSq < 2.5 * 2.5) {
-                  isNearTree = true;
-                }
+              if (distSq < reach * reach) {
+                isNearTree = true;
 
                 // AAA FIX: Tree Cutting Logic (All interaction has logic)
                 const treeId = `${key}-${i}`;
@@ -881,65 +880,6 @@ export function useTerrainInteraction(
             }
           }
 
-          // 2. Check Vegetation
-          if (chunk.vegetationData) {
-            let chunkModified = false;
-            const newVegData = { ...chunk.vegetationData };
-
-            for (const [typeStr, positions] of Object.entries(chunk.vegetationData)) {
-              const typeId = parseInt(typeStr);
-              const hitIndices: number[] = [];
-
-              // AAA FIX: Stride is 6!
-              for (let i = 0; i < positions.length; i += 6) {
-                const x = positions[i] + chunkOriginX;
-                const y = positions[i + 1];
-                const z = positions[i + 2] + chunkOriginZ;
-
-                const distSq = (impactPoint.x - x) ** 2 + (impactPoint.y - y) ** 2 + (impactPoint.z - z) ** 2;
-
-                const dist = origin.distanceTo(impactPoint);
-                const digRadius = (dist < 3.0) ? 1.5 : DIG_RADIUS;
-                const removalRadius = digRadius * 0.3;
-
-                if (distSq < removalRadius ** 2) {
-                  hitIndices.push(i);
-
-                  // Particles
-                  const asset = VEGETATION_ASSETS[typeId];
-                  const vegPos = new THREE.Vector3(x, y + 0.5, z);
-                  const vegDir = origin.clone().sub(vegPos).normalize();
-                  emitParticle({
-                    pos: vegPos,
-                    dir: vegDir,
-                    kind: 'debris',
-                    fx: 'leaf',
-                    color: asset ? asset.color : '#5d7a3a'
-                  });
-                }
-              }
-
-              if (hitIndices.length > 0) {
-                chunkModified = true;
-                anyFloraHit = true;
-
-                const newArr = new Float32Array(positions); // Clone
-                for (const idx of hitIndices) {
-                  // Move Y to -10000 (Subterranean Oblivion)
-                  newArr[idx + 1] = -10000;
-                }
-                newVegData[typeId] = newArr;
-              }
-            }
-
-            if (chunkModified) {
-              const updatedChunk = { ...chunk, vegetationData: newVegData };
-              chunkDataRef.current?.set(key, updatedChunk);
-              chunkDataManager.replaceChunk(key, updatedChunk);
-              chunkDataManager.markDirty(key);
-              queueVersionIncrement(key);
-            }
-          }
         }
 
         if (anyFloraHit) {
@@ -961,12 +901,6 @@ export function useTerrainInteraction(
         return;
       }
 
-      // AAA FIX: Raycast Offset for Accuracy
-      const digOffset = 0.6;
-      const buildOffset = 0.3;
-      const offset = action === 'DIG' ? digOffset : (action === 'BUILD' ? buildOffset : -0.1);
-
-      const hitPoint = impactPoint.clone().addScaledVector(direction, offset);
       const particlePos = impactPoint.clone().addScaledVector(direction, -0.08);
       const particleDir = direction.clone().multiplyScalar(-1);
       const { inventorySlots, selectedSlotIndex, customTools } = useInventoryStore.getState();
@@ -976,13 +910,29 @@ export function useTerrainInteraction(
         : (selectedItem as ItemType);
       const capabilities = getToolCapabilities(currentTool);
 
-      const delta = (action === 'DIG' || action === 'CHOP' || action === 'SMASH') ? -DIG_STRENGTH * capabilities.digPower : (action === 'BUILD' ? DIG_STRENGTH : 0);
-      const radius = (dist < 3.0) ? 1.1 : DIG_RADIUS;
+      // Smart build: if user hasn't manually selected a material recently, build what you're looking at.
+      const nowMs = Date.now();
+      const allowAutoMat = nowMs > manualBuildMatUntilMs.current;
+      const effectiveBuildMat =
+        action === 'BUILD' && allowAutoMat && buildMat === MaterialType.STONE && sampledMat !== MaterialType.AIR && sampledMat !== MaterialType.WATER
+          ? sampledMat
+          : buildMat;
+      const filling = action === 'BUILD', radius = TerrainService.SCOOP_RADIUS;
+      // One blow takes this much of soft ground; rock less (`scoop`).
+      const bite = filling ? 0.5 : biteOf(capabilities.digPower, MATERIAL_HARDNESS[sampledMat] ?? 1,
+        (t) => terrainRuntime.isSolidAtWorld(impactPoint.x + direction.x * t, impactPoint.y + direction.y * t, impactPoint.z + direction.z * t) !== true);
+      // The ball stands before the face when digging and behind it when filling.
+      const hitPoint = impactPoint.clone().addScaledVector(direction, (filling ? -1 : 1) * (bite - radius));
+      // Water goes on the ground, not into it.
+      if (filling && effectiveBuildMat === MaterialType.WATER) hitPoint.copy(impactPoint).addScaledVector(direction, -0.4);
+      const keepOff = clearOfBody(origin);
+      // Every chunk that keeps a copy of a voxel the blow can change, its margin included.
+      const reach = TerrainService.SCOOP_REACH + PAD;
 
-      const minWx = hitPoint.x - (radius + 2);
-      const maxWx = hitPoint.x + (radius + 2);
-      const minWz = hitPoint.z - (radius + 2);
-      const maxWz = hitPoint.z + (radius + 2);
+      const minWx = hitPoint.x - reach;
+      const maxWx = hitPoint.x + reach;
+      const minWz = hitPoint.z - reach;
+      const maxWz = hitPoint.z + reach;
 
       const minCx = Math.floor(minWx / CHUNK_SIZE_XZ);
       const maxCx = Math.floor(maxWx / CHUNK_SIZE_XZ);
@@ -993,13 +943,6 @@ export function useTerrainInteraction(
       let primaryMat = MaterialType.DIRT;
       const affectedChunks: string[] = [];
       const touchedVoxels = new Map<string, number[]>();
-      // Smart build: if user hasn't manually selected a material recently, build what you're looking at.
-      const nowMs = Date.now();
-      const allowAutoMat = nowMs > manualBuildMatUntilMs.current;
-      const effectiveBuildMat =
-        action === 'BUILD' && allowAutoMat && buildMat === MaterialType.STONE && sampledMat !== MaterialType.AIR && sampledMat !== MaterialType.WATER
-          ? sampledMat
-          : buildMat;
 
       for (let cx = minCx; cx <= maxCx; cx++) {
         for (let cz = minCz; cz <= maxCz; cz++) {
@@ -1022,17 +965,8 @@ export function useTerrainInteraction(
                 radius,
                 MaterialType.WATER
               )
-              : TerrainService.modifyChunk(
-                chunk.density,
-                chunk.material,
-                metadata?.wetness,
-                { x: localX, y: localY, z: localZ },
-                radius,
-                delta,
-                effectiveBuildMat,
-                cx,
-                cz
-              );
+              : bite > 0 && TerrainService.scoop(chunk.density, chunk.material, metadata?.wetness, { x: localX, y: localY, z: localZ }, bite, cx, cz,
+                filling ? { material: effectiveBuildMat, keepOff } : undefined);
 
             if (modified) {
               anyModified = true;

@@ -88,6 +88,7 @@ const Log: React.FC<{ log: LogData }> = ({ log }) => {
       angularDamping={1.2}
       friction={1.2}
       restitution={0.05}
+      ccd={type === 'dynamic'}
     >
       <PieceCollider log={log} />
       <PieceMesh piece={log} seed={seed} />

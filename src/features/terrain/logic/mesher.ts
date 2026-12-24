@@ -1,4 +1,8 @@
-import { TOTAL_SIZE_XZ, TOTAL_SIZE_Y, CHUNK_SIZE_XZ, CHUNK_SIZE_Y, PAD, ISO_LEVEL, MESH_Y_OFFSET, SNAP_EPSILON, WATER_LEVEL, LIGHT_CELL_SIZE, LIGHT_GRID_SIZE_XZ, LIGHT_GRID_SIZE_Y } from '@/constants';
+import { TOTAL_SIZE_XZ, TOTAL_SIZE_Y, CHUNK_SIZE_XZ, CHUNK_SIZE_Y, PAD, ISO_LEVEL, MESH_Y_OFFSET, SNAP_EPSILON, WATER_LEVEL } from '@/constants';
+import { getSkyLightConfig, lightSampler } from '@core/lighting/lightPropagation';
+
+/** Light on a mesh made without a light grid. */
+const NO_GRID = [0.35, 0.35, 0.35];
 import { MeshData, MaterialType } from '@/types';
 import { BiomeManager } from './BiomeManager';
 
@@ -166,46 +170,6 @@ for (let mat = 0; mat < 256; mat++) {
   BLEND_NEAREST_OK[mat] = mat !== MaterialType.AIR && !isLiquidMaterial(mat) ? 1 : 0;
   const channel = resolveChannel(mat);
   if (channel > -1 && mat !== MaterialType.AIR && mat !== MaterialType.WATER) BLEND_WEIGHT_CHANNEL[mat] = channel;
-}
-
-/**
- * Sample the light grid at a given local chunk position.
- * Returns RGB values as floats (0-1 range).
- */
-function sampleLightGrid(
-  lightGrid: Uint8Array | undefined,
-  localX: number,
-  localY: number,
-  localZ: number
-): [number, number, number] {
-  if (!lightGrid || lightGrid.length === 0) {
-    // Fallback ambient when no light grid
-    return [0.35, 0.35, 0.35];
-  }
-
-  // Mesh vertices are chunk-local in XZ but carry MESH_Y_OFFSET in Y. Light cells
-  // index chunk-relative voxels, so remove the offset exactly once. (The old code
-  // removed it and then added 35 again, sampling ~9 cells too high: caves and
-  // overhangs came out sky-lit.)
-  const chunkRelY = localY - MESH_Y_OFFSET;
-  const cellX = Math.floor(localX / LIGHT_CELL_SIZE);
-  const cellY = Math.floor(chunkRelY / LIGHT_CELL_SIZE);
-  const cellZ = Math.floor(localZ / LIGHT_CELL_SIZE);
-
-  // Clamp to grid bounds
-  const cx = Math.max(0, Math.min(LIGHT_GRID_SIZE_XZ - 1, cellX));
-  const cy = Math.max(0, Math.min(LIGHT_GRID_SIZE_Y - 1, cellY));
-  const cz = Math.max(0, Math.min(LIGHT_GRID_SIZE_XZ - 1, cellZ));
-
-  // Calculate grid index (RGBA stride of 4)
-  const idx = (cx + cy * LIGHT_GRID_SIZE_XZ + cz * LIGHT_GRID_SIZE_XZ * LIGHT_GRID_SIZE_Y) * 4;
-
-  // Read RGB and convert from 0-255 to 0-1
-  const r = lightGrid[idx + 0] / 255;
-  const g = lightGrid[idx + 1] / 255;
-  const b = lightGrid[idx + 2] / 255;
-
-  return [r, g, b];
 }
 
 export type WaterSurfaceMeshData = {
@@ -506,6 +470,8 @@ export function generateMesh(
   const wetData = wetness ?? new Uint8Array(SIZE_X * SIZE_Y * SIZE_Z);
   const mossData = mossiness ?? new Uint8Array(SIZE_X * SIZE_Y * SIZE_Z);
 
+  const light = lightGrid?.length ? lightSampler(lightGrid, density, getSkyLightConfig(0.5)) : null;
+
   // --- Intermediate Buffers ---
   const tVerts: number[] = [];
   const tInds: number[] = [];
@@ -770,7 +736,7 @@ export function generateMesh(
             tCavity.push(Math.max(0, Math.min(1, (solidFrac - 0.55) / (0.9 - 0.55))));
 
             // Sample GI light at vertex position
-            const [lr, lg, lb] = sampleLightGrid(lightGrid, px, py, pz);
+            const [lr, lg, lb] = light ? light(px, py - MESH_Y_OFFSET, pz) : NO_GRID;
             tLightColors.push(lr, lg, lb);
 
             // Sample humidity field at vertex position
