@@ -5,13 +5,15 @@ import { emitImpact } from '@features/interaction/components/ImpactFX';
 import { COPPER_COLOR, COPPER_TRACE_COLOR, Prospect, type CopperFind } from './logic/copperVeins';
 import type { MaterialType } from '@/types';
 import { WORKS } from './logic/smithing';
+import { showNugget } from './components/NuggetFlight';
+import { useHudPresence } from '@/state/HudPresenceStore';
 
 let prospect = new Prospect();
 /** Another world: what was dug in the last one does not count. */
 export const freshProspect = (): void => { prospect = new Prospect(); };
 const HINTS = { near: 'Green in the chips: copper is close. Keep striking here', look: 'No copper just here. Green streaks on a cave wall or a cliff show where it runs' };
 
-/** A blow into the ground at `hit`: what comes out of it, and a word on where to look. */
+/** A blow that strikes the ground at `hit` (the rock itself, not the ball that cuts it, which stands before the face): what comes out of it, and a word on where to look. */
 export const digForCopper = (hit: THREE.Vector3, material: MaterialType, surfaceY: number, at: THREE.Vector3, dir: THREE.Vector3): void => {
   const { find, hint } = prospect.strike(hit.x, hit.y, hit.z, material, surfaceY, Math.random());
   revealCopper(find, at, dir);
@@ -31,6 +33,8 @@ export const revealCopper = (find: CopperFind, at: THREE.Vector3, dir: THREE.Vec
   }
   emitImpact({ position: at, direction: dir, kind: 'stone', color: COPPER_COLOR, strength: 1.3, floorY: at.y - 0.6 });
   window.dispatchEvent(new CustomEvent('vc-audio-play', { detail: { soundId: 'rock_hit', options: { pitch: 1.7, volume: 0.7 } } }));
+  showNugget({ at: at.clone(), dir: dir.clone() });
+  useHudPresence.getState().wake();
   const mats = useMaterialsStore.getState();
   const first = mats.mined === 0;
   mats.add('copper', 1);

@@ -59,6 +59,7 @@ import { KeeperLight } from '@features/environment/components/KeeperLight';
 import { StartupScreen } from '@ui/StartupScreen';
 import { WorldSelectionScreen } from '@ui/WorldSelectionScreen';
 import { recordWorldEntered } from '@state/savedWorlds';
+import { bindFelledTrees } from '@state/FelledTreeStore';
 import { FrameLimiter } from '@core/graphics/FrameLimiter';
 import { gpuEngine } from '@core/gpu/gpu';
 import { RopeLayer } from '@features/rope/RopeLayer';
@@ -218,6 +219,11 @@ const App: React.FC = () => {
   useEffect(() => {
     if (!worldType || !gameStarted) return;
     return bindWorldObjects(worldType, worldSeed);
+  }, [worldType, worldSeed, gameStarted]);
+
+  useEffect(() => {
+    if (!worldType || !gameStarted) return;
+    return bindFelledTrees(worldType, worldSeed);
   }, [worldType, worldSeed, gameStarted]);
 
   useEffect(() => {

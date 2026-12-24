@@ -15,7 +15,7 @@ const remesh = (materialOnly: boolean) => buildRemeshedChunk({
   key: '0,0', cx: 0, cz: 0, version: 1, materialOnly,
   density: gen.density.slice(), material: gen.material.slice(),
   wetness: gen.metadata.wetness, mossiness: gen.metadata.mossiness,
-  floraPositions: gen.floraPositions,
+  lamps: gen.floraPositions,
 }).payload as Record<string, any>;
 
 describe('Chunk pipeline', () => {

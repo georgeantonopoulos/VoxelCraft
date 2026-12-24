@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { packAttributes } from '@core/render/packAttributes';
 import { TreeType } from '@features/terrain/logic/VegetationConfig';
 import { TreeGeometryFactory } from '@features/flora/logic/TreeGeometryFactory';
-import { felledCut, getFelledStumpGeometry } from './felledStump';
+import { felledCut } from './felledStump';
 
 /**
  * A felled tree is the standing one cut along the very line its stump ends at,
@@ -27,8 +27,11 @@ const cache = new Map<string, FelledTrunk>();
 /** Colliders keep this much clear of the stump, or the two would push each other away. */
 const CLEAR = 0.12;
 
-/** Keeps the part of a mesh above `topAt(angle)` around the trunk, cutting triangles where they cross it. */
-export const cutAbove = (source: THREE.BufferGeometry, topAt: (angle: number) => number): THREE.BufferGeometry => {
+/**
+ * Keeps the part of a mesh above `topAt(angle)` around the trunk, cutting triangles where they cross it.
+ * `edge` collects the line it was cut along: pairs of points, six numbers a pair.
+ */
+export const cutAbove = (source: THREE.BufferGeometry, topAt: (angle: number) => number, edge?: number[]): THREE.BufferGeometry => {
   const names = Object.keys(source.attributes);
   const from = names.map((n) => source.getAttribute(n));
   const pos = source.getAttribute('position');
@@ -58,18 +61,41 @@ export const cutAbove = (source: THREE.BufferGeometry, topAt: (angle: number) =>
   const idx = source.getIndex()!;
   for (let t = 0; t < idx.count; t += 3) {
     const tri = [idx.getX(t), idx.getX(t + 1), idx.getX(t + 2)];
-    const ring: number[] = [];
+    const ring: number[] = [], ends: number[] = [];
     for (let k = 0; k < 3; k++) {
       const a = tri[k], b = tri[(k + 1) % 3];
       if (above[a] > 0) ring.push(keep(a));
-      if ((above[a] > 0) !== (above[b] > 0)) ring.push(between(a, b));
+      if ((above[a] > 0) !== (above[b] > 0)) { const n = between(a, b); ring.push(n); if (above[a] > 0) ends.unshift(n); else ends.push(n); }
     }
+    if (edge && ends.length === 2) { const at = out[names.indexOf('position')]; for (const n of ends) edge.push(at[n * 3], at[n * 3 + 1], at[n * 3 + 2]); }
     for (let k = 2; k < ring.length; k++) index.push(ring[0], ring[k - 1], ring[k]);
   }
   const cut = new THREE.BufferGeometry();
   names.forEach((n, i) => cut.setAttribute(n, new THREE.Float32BufferAttribute(out[i], from[i].itemSize)));
   cut.setIndex(new THREE.BufferAttribute(new Uint32Array(index), 1));
   return cut;
+};
+
+/**
+ * The wood shown where it was cut, seen from below: a fan over the very edge the
+ * bark ends at. (A face of its own making left gaps to look through: a grown
+ * trunk is not as round as its formula.)
+ */
+export const cutFace = (edge: readonly number[], height: number): THREE.BufferGeometry => {
+  const pos = [0, height, 0], uv = [0.5, 0.5], index: number[] = [];
+  let rim = 0;
+  for (let i = 0; i < edge.length; i += 3) rim = Math.max(rim, Math.hypot(edge[i], edge[i + 2]));
+  for (let i = 0; i < edge.length; i += 3) {
+    pos.push(edge[i], edge[i + 1], edge[i + 2]);
+    uv.push(0.5 + (edge[i] / rim) * 0.5, 0.5 + (edge[i + 2] / rim) * 0.5);
+  }
+  for (let p = 1; p < pos.length / 3; p += 2) index.push(0, p + 1, p);
+  const face = new THREE.BufferGeometry();
+  face.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  face.setAttribute('normal', new THREE.Float32BufferAttribute(pos.map((_, k) => (k % 3 === 1 ? -1 : 0)), 3));
+  face.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  face.setIndex(index);
+  return face;
 };
 
 export const getFelledTrunk = (type: TreeType, variant: number): FelledTrunk => {
@@ -91,14 +117,8 @@ export const getFelledTrunk = (type: TreeType, variant: number): FelledTrunk => 
     if (length > 0.3) pieces.push({ position, quaternion: p.quaternion, length, radius: 0.225 * p.scale.x });
   }
 
-  let face: THREE.BufferGeometry | null = null;
-  if (stands) {
-    face = getFelledStumpGeometry(type).cut.clone();
-    const idx = face.getIndex()!; // seen from below
-    for (let t = 0; t < idx.count; t += 3) { const b = idx.getX(t + 1); idx.setX(t + 1, idx.getX(t + 2)); idx.setX(t + 2, b); }
-    face.computeVertexNormals();
-  }
-  const felled = { wood: stands ? packAttributes(cutAbove(wood, topAt)) : wood, leaves, face, pieces, cut };
+  const edge: number[] = [];
+  const felled = { wood: stands ? packAttributes(cutAbove(wood, topAt, edge)) : wood, leaves, face: stands ? cutFace(edge, height) : null, pieces, cut };
   cache.set(key, felled);
   return felled;
 };

@@ -341,10 +341,11 @@ export const triplanarFragmentShader = `
       else w2 = max(w2, wi);
     }
     w0 = max(w0, 0.0); w1 = max(w1, 0.0);
-    // Only two layers are sampled. Measure the second against the third so it fades
-    // in/out continuously when the pair changes (no seams along triangle edges).
-    w1 = max(w1 - w2, 0.0);
     if (w0 < 0.001) { c0 = 2; w0 = 1.0; }
+    // Only two layers are sampled. Both are measured against the third: the second fades in and out as the
+    // pair changes, and where the first two swap places each has half. (With the second alone measured so, the
+    // stronger one kept more than half right up to the swap, and three kinds of ground met in hard, toothed edges.)
+    w0 = max(w0 - w2, 1e-4); w1 = max(w1 - w2, 0.0);
 
     // === TRIPLANAR PBR ===
     // Softer where the way it lies jumps from triangle to triangle, so the textures melt over the edges.
@@ -362,7 +363,7 @@ export const triplanarFragmentShader = `
     float sand = isSand(c0);
     float rock = isRock(c0);
     float kLayer1 = 0.0; // share of the second layer in the final blend (for anti-tiling)
-    if (w1 > 0.02 && !(distSq > 6400.0 && w1 < 0.25 * wSum)) {
+    if (w1 > 0.02 * wSum && !(distSq > 6400.0 && w1 < 0.25 * wSum)) {
       vec4 A1; vec3 N1; float r1; float ao1;
       samplePbrLayer(c1, P, N, lies, tw, A1, N1, r1, ao1);
       // Height blend: the taller texel wins near the boundary (stones poke out of
@@ -374,7 +375,7 @@ export const triplanarFragmentShader = `
                    + (texture(uNoiseTexture, P * 0.45 + vec3(0.8, 0.4, 0.2)).b - 0.5) * 0.8;
       // The jitter must vanish where the second layer's weight does: at full
       // strength it could make that layer win outright right up to the
-      // w1 > 0.02 cutoff above, which follows the triangles and drew hard,
+      // cutoff above, which follows the triangles and drew hard,
       // jagged sand/grass lines. Fading it in keeps the boundary continuous
       // while the middle of the transition still follows the noise.
       float share1 = w1 / wSum;
@@ -470,7 +471,7 @@ export const triplanarFragmentShader = `
 
     vec3 accColor = albedoH.rgb;
     float accRoughness = mix(rough, 1.0, turfUp); // thatch has no shine
-    float accEmission = (c0 == 14 ? w0 : 0.0) + (c1 == 14 ? w1 : 0.0);
+    float accEmission = ((c0 == 14 ? w0 : 0.0) + (c1 == 14 ? w1 : 0.0)) / wSum;
     int dominantChannel = c0;
     // Glow stone emits only from its bright veins, not the dark host rock.
     vec3 glow = accEmission * 2.0 * accColor * smoothstep(0.3, 0.6, max(accColor.r, max(accColor.g, accColor.b)));

@@ -35,7 +35,7 @@ const HudNote: React.FC = () => {
         return () => window.clearTimeout(id);
     }, [note]);
     return (
-        <div className="grove-text-shadow mb-1 min-h-5 max-w-[92vw] text-center font-display text-[16px] leading-tight italic text-[#e3b489] transition-opacity duration-500" style={{ opacity: note ? 1 : 0 }}>
+        <div className="grove-text-shadow mb-1 min-h-5 max-w-[92vw] text-center font-display text-[19px] leading-tight italic text-[#f0c79c] transition-opacity duration-500" style={{ opacity: note ? 1 : 0 }}>
             {note?.text ?? ''}
         </div>
     );

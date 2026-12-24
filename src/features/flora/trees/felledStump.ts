@@ -92,9 +92,9 @@ export const getFelledStumpGeometry = (type: TreeType): FelledStumpGeometry => {
   const rim = radiusAt(0, cutAt);
   for (let i = 0; i < COLS; i++) {
     const a = (i / COLS) * TAU;
-    const r = radiusAt(a, topAt(a)) * 0.985;
+    const r = radiusAt(a, topAt(a)); // right up to the bark, or there is a gap to look through
     const x = Math.cos(a) * r, z = Math.sin(a) * r;
-    pos.push(x, topAt(a) + 0.002, z);
+    pos.push(x, topAt(a), z);
     uv.push(0.5 + (x / rim) * 0.5, 0.5 + (z / rim) * 0.5);
   }
   for (let i = 0; i < COLS; i++) idx.push(0, 1 + ((i + 1) % COLS), 1 + i);

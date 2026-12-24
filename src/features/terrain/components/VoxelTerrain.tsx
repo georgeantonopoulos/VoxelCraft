@@ -24,7 +24,10 @@ import { youngTrees } from '@features/flora/trees/youngTrees';
 import { emitGroveEvent } from '@features/grove/groveEvents';
 import { RootHollow } from '@features/flora/components/RootHollow';
 import { StumpLayer } from '@features/terrain/components/StumpLayer';
-import { FallingTree, fallenTreeBodies } from '@features/flora/components/FallingTree';
+import { lampsInReach, lampsKey } from '@features/terrain/logic/lampsInReach';
+import { NuggetFlight } from '@features/building/components/NuggetFlight';
+import { FallingTree } from '@features/flora/components/FallingTree';
+import { fallenTreeBodies, useFelledTreeStore, type FelledTree } from '@state/FelledTreeStore';
 import { LogsLayer } from '@features/building/components/Log';
 import { useLogStore, type LogData } from '@/state/LogStore';
 import { usePhysicsItemStore } from '@state/PhysicsItemStore';
@@ -43,7 +46,6 @@ import { buildFloraHotspots, buildChunkLocalHotspots } from '@features/terrain/l
 import {
   useTerrainInteraction,
   ParticleState,
-  FallingTreeData,
 } from '@features/terrain/hooks/useTerrainInteraction';
 import { useItemPickup } from '@features/terrain/hooks/useItemPickup';
 import { emitImpact } from '@features/interaction/components/ImpactFX';
@@ -55,12 +57,6 @@ import type { PickupEffect } from '@features/terrain/hooks/useItemPickup';
 /** Shape-changing remeshes dispatched per frame (player edits must feel instant). */
 const MAX_SHAPE_REMESH_PER_FRAME = 4;
 
-/**
- * A felled tree lies on the ground long enough to be sawn into logs (it used
- * to vanish after 12 s). At most MAX_FELLED_TREES stay; the oldest goes first.
- */
-const FALLING_TREE_LIFETIME_MS = 10 * 60 * 1000;
-const MAX_FELLED_TREES = 8;
 /**
  * Sawn logs come in two standard lengths, so logs from different trees make
  * even walls: 3 m from most trunks (about 2.1 m of floor inside a hut), 2.4 m
@@ -462,10 +458,13 @@ export const VoxelTerrain: React.FC<VoxelTerrainProps> = React.memo(({
   const colliderEnableQueue = useRef<string[]>([]);
   const colliderEnablePending = useRef<Set<string>>(new Set());
   const lastColliderCenterKey = useRef<string>('');
+  /** Which glowing plants each chunk was last coloured by (`lampsKey`). */
+  const lampsShown = useRef(new Map<string, number>());
+  const lampsAskedAt = useRef(0);
 
   const [floraPickups, setFloraPickups] = useState<PickupEffect[]>([]);
 
-  const [fallingTrees, setFallingTrees] = useState<FallingTreeData[]>([]);
+  const felledTrees = useFelledTreeStore((s) => s.trees);
 
   // Callbacks for terrain interaction hook
   // Bursts go straight to ImpactFX (an event, no React state): routing them
@@ -483,21 +482,8 @@ export const VoxelTerrain: React.FC<VoxelTerrainProps> = React.memo(({
     if (state.kind === 'spark') emitSpark(state.pos);
   }, []);
 
-  // Felled trees are transient physics props; drop them once they have settled so
-  // long sessions don't accumulate rigid bodies (previously this list only grew).
-  const fallingTreeTimers = useRef<Set<ReturnType<typeof setTimeout>>>(new Set());
-  useEffect(() => () => {
-    fallingTreeTimers.current.forEach(clearTimeout);
-    fallingTreeTimers.current.clear();
-  }, []);
-
-  const handleTreeFall = useCallback((tree: FallingTreeData) => {
-    setFallingTrees(prev => [...prev, tree].slice(-MAX_FELLED_TREES));
-    const timer = setTimeout(() => {
-      fallingTreeTimers.current.delete(timer);
-      setFallingTrees(prev => prev.filter(t => t.id !== tree.id));
-    }, FALLING_TREE_LIFETIME_MS);
-    fallingTreeTimers.current.add(timer);
+  const handleTreeFall = useCallback((tree: FelledTree) => {
+    useFelledTreeStore.getState().fell(tree);
     emitGroveEvent({ type: 'tree-felled' });
     youngTrees.felled(tree.type, tree.position.x, tree.position.z, undefined, undefined, tree.scale);
     woodShade.witness(tree.position.x, tree.position.z);
@@ -557,7 +543,7 @@ export const VoxelTerrain: React.FC<VoxelTerrainProps> = React.memo(({
         const p = crown.clone().add(new THREE.Vector3((Math.random() - 0.5) * 1.2, 0.3, (Math.random() - 0.5) * 1.2));
         physics.spawnItem(ItemType.STICK, [p.x, p.y, p.z], [0, 0, 0]);
       }
-      setFallingTrees(prev => prev.filter(tr => tr.id !== id));
+      useFelledTreeStore.getState().remove(id);
     };
     window.addEventListener('vc-tree-sawn', onSawn);
     return () => window.removeEventListener('vc-tree-sawn', onSawn);
@@ -1248,6 +1234,7 @@ export const VoxelTerrain: React.FC<VoxelTerrainProps> = React.memo(({
         inFlightGenerations.current.delete(key);
 
         if (neededKeysRef.current.has(key)) {
+          lampsShown.current.set(key, lampsKey(payload.floraPositions));
           if (metadata) {
             metadataDB.initChunk(key, metadata);
           }
@@ -1484,11 +1471,14 @@ export const VoxelTerrain: React.FC<VoxelTerrainProps> = React.memo(({
     // 6. REMESH REQUESTS
     // Shape changes (digs/builds, dirty regeneration) first; at most one
     // material-only remesh per frame, and only when no shape work is waiting.
+    const floraOf = (k: string) => (chunkDataRef.current.has(k) ? chunkDataManager.getChunk(k)?.floraPositions : undefined);
     const dispatchRemesh = (key: string, materialOnly: boolean) => {
       if (!chunkDataRef.current.has(key)) return; // unloaded since it was queued
       const chunk = chunkDataManager.getChunk(key);
       const metadata = metadataDB.getChunk(key);
       if (!chunk || !metadata || !poolRef.current) return;
+      const lamps = lampsInReach(chunk.cx, chunk.cz, floraOf);
+      lampsShown.current.set(key, lampsKey(lamps));
       poolRef.current.postPriority({
         type: 'REMESH',
         payload: {
@@ -1499,12 +1489,21 @@ export const VoxelTerrain: React.FC<VoxelTerrainProps> = React.memo(({
           material: chunk.material,
           wetness: metadata.wetness,
           mossiness: metadata.mossiness,
-          floraPositions: chunk.floraPositions,
+          lamps,
           version: chunk.terrainVersion,
           materialOnly,
         }
       });
     };
+    // Round the player the glow of plants has to agree from chunk to chunk: whichever was coloured without a plant that has come or gone is coloured again.
+    if (performance.now() > lampsAskedAt.current + 400) {
+      lampsAskedAt.current = performance.now();
+      const px = Math.floor(camera.position.x / CHUNK_SIZE_XZ), pz = Math.floor(camera.position.z / CHUNK_SIZE_XZ);
+      for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+        const key = `${px + dx},${pz + dz}`, shown = lampsShown.current.get(key);
+        if (shown !== undefined && chunkDataRef.current.has(key) && shown !== lampsKey(lampsInReach(px + dx, pz + dz, floraOf))) materialRemeshQueue.current.add(key);
+      }
+    }
     if (remeshQueue.current.size > 0) {
       const iterator = remeshQueue.current.values();
       const batch: RemeshBatch = { keys: [], versions: new Map(), replies: new Map(), sent: performance.now() };
@@ -1701,10 +1700,11 @@ export const VoxelTerrain: React.FC<VoxelTerrainProps> = React.memo(({
           </React.Fragment>
         );
       })}
-      {fallingTrees.map(tree => (
-        <FallingTree key={tree.id} id={tree.id} position={tree.position} type={tree.type} seed={tree.seed} scale={tree.scale} variant={tree.variant} push={tree.push} />
+      {felledTrees.map(tree => (
+        <FallingTree key={tree.id} id={tree.id} position={tree.position} type={tree.type} seed={tree.seed} scale={tree.scale} variant={tree.variant} push={tree.push} lies={tree.lies} />
       ))}
       <LogsLayer />
+      <NuggetFlight />
       {floraPickups.map((fx) => (
         <ItemPickupFlight
           key={fx.id}

@@ -33,7 +33,7 @@ import { chunkDataManager } from '@core/terrain/ChunkDataManager';
 import { getToolCapabilities } from '@features/interaction/logic/ToolCapabilities';
 import { emitSpark } from '@features/interaction/components/SparkSystem';
 import { sharedUniforms } from '@core/graphics/SharedUniforms';
-import { fallenTreeBodies } from '@features/flora/components/FallingTree';
+import { fallenTreeBodies, type FelledTree } from '@state/FelledTreeStore';
 import { useLogStore } from '@/state/LogStore';
 import { logBodies } from '@features/building/components/Log';
 import { emitImpact, type ImpactKind } from '@features/interaction/components/ImpactFX';
@@ -140,24 +140,11 @@ const fellingWay = (from: { x: number; z: number }, x: number, z: number, facing
   return way.lengthSq() < 1e-6 ? new THREE.Vector3(1, 0, 0) : way.normalize();
 };
 
-export interface FallingTreeData {
-  id: string;
-  position: THREE.Vector3;
-  type: number;
-  seed: number;
-  /** Render scale of the static instance (treePositions stride slot 4). */
-  scale: number;
-  /** Geometry variant of the static instance (see treeInstance.ts). */
-  variant: number;
-  /** Level direction it goes over: away from whoever felled it. */
-  push: THREE.Vector3;
-}
-
 export interface InteractionCallbacks {
   /** Called to trigger particle effects */
   onParticle: (state: Partial<ParticleState> & { burstId?: number | 'increment' }) => void;
   /** Called when a tree is felled */
-  onTreeFall: (tree: FallingTreeData) => void;
+  onTreeFall: (tree: FelledTree) => void;
   /** Called when a leaf is hit (for pickup effect) */
   onLeafHit: (position: THREE.Vector3, color?: string) => void;
   /** Called to queue a chunk version increment for re-render */
@@ -1051,7 +1038,7 @@ export function useTerrainInteraction(
         }
         // Copper hides in veins in the rock a few metres down.
         if (action === 'DIG') {
-          digForCopper(hitPoint, sampledMat, TerrainService.landOver(hitPoint.x, hitPoint.z), particlePos, particleDir);
+          digForCopper(samplePoint, sampledMat, TerrainService.landOver(samplePoint.x, samplePoint.z), particlePos, particleDir);
         }
         // Let the burst breathe a bit longer so it actually reads as impact.
         setTimeout(() => onParticle({ active: false }), 140);

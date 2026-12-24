@@ -41,16 +41,21 @@ export const veinStrengthInDig = (x: number, y: number, z: number): number => {
   return v;
 };
 
+/** From this strength on the rock wears its green crust (`copperVein` in TriplanarShader): what looks like copper has to give copper. */
+export const VEIN_SEEN = 0.4;
+/** So many blows into the green give a nugget at the latest. */
+export const GREEN_BLOWS = 3;
+
 export type CopperFind = 'none' | 'trace' | 'nugget';
 
 /**
- * What a dig at (x, y, z) in `material` turns up. `roll` is a uniform random
+ * What a blow that strikes the rock at (x, y, z) turns up. `roll` is a uniform random
  * number (a vein does not give a nugget on every strike).
  */
 export const copperFind = (x: number, y: number, z: number, material: MaterialType, surfaceY: number, roll: number): CopperFind => {
   if (!COPPER_ROCK.has(material) || y > surfaceY - VEIN_MIN_DEPTH) return 'none';
   const v = veinStrengthInDig(x, y, z);
-  if (v > 0.7 && roll < 0.65) return 'nugget';
+  if (roll < (v > 0.7 ? 0.65 : v > VEIN_SEEN ? 0.4 : 0)) return 'nugget';
   if (v > 0) return 'trace';
   return 'none';
 };
@@ -64,14 +69,16 @@ export const DRY_HINT = 12;
 export class Prospect {
   /** Blows into copper's rock since the last nugget, and since green was last seen. */
   private dry = 0;
+  private green = 0;
   private plain = 0;
   private seen = false;
 
   strike(x: number, y: number, z: number, material: MaterialType, surfaceY: number, roll: number): { find: CopperFind; hint: 'near' | 'look' | null } {
     if (!COPPER_ROCK.has(material) || y > surfaceY - VEIN_MIN_DEPTH) return { find: 'none', hint: null };
     let find = copperFind(x, y, z, material, surfaceY, roll);
-    if (++this.dry > DRY_SPELL) find = 'nugget';
-    if (find === 'nugget') { this.dry = 0; this.plain = 0; return { find, hint: null }; }
+    if (find !== 'none' && veinStrengthInDig(x, y, z) > VEIN_SEEN) this.green++;
+    if (++this.dry > DRY_SPELL || this.green >= GREEN_BLOWS) find = 'nugget';
+    if (find === 'nugget') { this.dry = 0; this.plain = 0; this.green = 0; return { find, hint: null }; }
     if (find === 'none') return { find, hint: ++this.plain === DRY_HINT ? 'look' : null };
     const again = this.seen && this.plain < DRY_HINT;
     this.seen = true;

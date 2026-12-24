@@ -7,24 +7,7 @@ import { getTreeLeafMaterial, getTreeWoodMaterial, treeBarkColor } from '@featur
 import { getFelledTrunk } from '@features/flora/trees/felledTrunk';
 import { emitImpact } from '@features/interaction/components/ImpactFX';
 import { TreeType } from '@features/terrain/logic/VegetationConfig';
-
-interface FallingTreeProps {
-    position: THREE.Vector3;
-    type: number;
-    seed: number; // treeSeed(localX, localZ) of the static tree
-    /** Static instance scale and geometry variant, so the felled copy matches. */
-    scale: number;
-    /** Identifies the trunk for sawing (userData and fallenTreeBodies). */
-    id: string;
-    variant: number;
-    /** Way it goes over: from the axe through the trunk (level). */
-    push: THREE.Vector3;
-}
-
-/** Live felled-tree bodies by id, so a saw stroke can find the trunk it hit. The body's origin is the cut. */
-export const fallenTreeBodies = new Map<string, { body: RapierRigidBody; type: number; scale: number; bark: string }>();
-
-if (typeof window !== 'undefined') (window as unknown as { __fallenTrees: typeof fallenTreeBodies }).__fallenTrees = fallenTreeBodies; // debug handle
+import { fallenTreeBodies, type FelledTree } from '@state/FelledTreeStore';
 
 const UP = new THREE.Vector3(0, 1, 0);
 /** The last fibres give: it starts to go over this slowly (radians, radians a second). */
@@ -42,12 +25,13 @@ const woodSound = (kind: 'fell' | 'crash', at: THREE.Vector3, eye: THREE.Vector3
  * on its trunk and limbs. The fall itself is worked out (a pole tipping about the
  * edge of its stump), which looks right every time; once it hits something
  * it is an ordinary loose body and comes to rest on the ground as it lies.
+ * With `lies` (a saved world) it is down already.
  */
-export const FallingTree: React.FC<FallingTreeProps> = React.memo(({ id, position, type, seed, scale, variant, push }) => {
+export const FallingTree: React.FC<FelledTree> = React.memo(({ id, position, type, seed, scale, variant, push, lies }) => {
     const bodyRef = useRef<RapierRigidBody>(null);
     const { world, rapier } = useRapier();
     const { wood, leaves, face, pieces, cut } = useMemo(() => getFelledTrunk(type, variant), [type, variant]);
-    const [landed, setLanded] = useState(false);
+    const [landed, setLanded] = useState(!!lies);
     const bark = treeBarkColor(type);
 
     // Drawn exactly as it stood: the standing trees' own materials, as one
@@ -82,14 +66,14 @@ export const FallingTree: React.FC<FallingTreeProps> = React.memo(({ id, positio
     }), [pieces, cut, turn, scale]);
     const tall = useMemo(() => Math.max(2, ...limbs.map((l) => l.base.y + l.along.y * l.length)), [limbs]);
 
-    const fall = useRef({ angle: LEAN, speed: START, begun: false, over: false });
+    const fall = useRef({ angle: LEAN, speed: START, begun: !!lies, over: !!lies });
     const axis = useMemo(() => UP.clone().cross(push).normalize(), [push]);
     const hinge = useMemo(() => foot.clone().addScaledVector(push, cut.radius * scale * 0.8), [foot, push, cut, scale]);
 
     useEffect(() => {
-        if (bodyRef.current) fallenTreeBodies.set(id, { body: bodyRef.current, type, scale, bark });
+        if (bodyRef.current) fallenTreeBodies.set(id, { body: bodyRef.current, type, scale, bark, landed });
         return () => { fallenTreeBodies.delete(id); };
-    }, [id, type, scale, bark]);
+    }, [id, type, scale, bark, landed]);
 
     const spin = useMemo(() => new THREE.Quaternion(), []);
     const spot = useMemo(() => new THREE.Vector3(), []);
@@ -143,18 +127,19 @@ export const FallingTree: React.FC<FallingTreeProps> = React.memo(({ id, positio
     // It has hit: hand over to physics with what is left of the swing.
     useEffect(() => {
         const body = bodyRef.current;
-        if (!landed || !body) return;
+        if (!landed || !body || lies) return;
         const left = axis.clone().multiplyScalar(fall.current.speed * REBOUND);
         const heart = body.worldCom();
         body.setAngvel(left, true);
         body.setLinvel(left.clone().cross(new THREE.Vector3(heart.x, heart.y, heart.z).sub(hinge)), true);
-    }, [landed, axis, hinge]);
+    }, [landed, lies, axis, hinge]);
 
     const offset: [number, number, number] = [-at.x, -at.y - cut.height * scale, -at.z];
     return (
         <RigidBody
             ref={bodyRef}
-            position={foot}
+            position={lies?.p ?? foot}
+            quaternion={lies?.q}
             userData={{ type: 'fallen_tree', id }}
             colliders={false}
             type={landed ? 'dynamic' : 'kinematicPosition'}
