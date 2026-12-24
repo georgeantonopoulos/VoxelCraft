@@ -1,4 +1,6 @@
+import { GIFT } from '@features/grove/gifts';
 import { gpuEngine } from '@core/gpu/gpu';
+import { gifted } from '@state/GroveStore';
 import { waterWaves } from '@core/render/waterWaves';
 import React, { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
@@ -299,7 +301,9 @@ export const AtmosphereManager: React.FC<AtmosphereProps> = ({ sunDirection, sun
     // Keeper's glow: enough to read a cave wall a few metres away.
     const caveGlow = THREE.MathUtils.smoothstep(undergroundBlend, 0.25, 0.85);
     const nightGlow = (1 - THREE.MathUtils.smoothstep(state.sun.y, -0.3, -0.05)) * 0.02;
-    sharedUniforms.uPlayerGlow.value = Math.max(caveGlow * 0.5, nightGlow);
+    const nightEyes = gifted('nightEyes');
+    sharedUniforms.uPlayerGlow.value = Math.max(caveGlow * 0.5, nightGlow) * (nightEyes ? GIFT.glow : 1);
+    sharedUniforms.uPlayerGlowReach.value = nightEyes ? GIFT.glowReach : 1;
 
     // --- Key light and its shadow maps ---
     const group = lights.current;

@@ -276,6 +276,7 @@ export type GroveNotice =
   | { kind: 'rank-up'; title: string }
   | { kind: 'discovery'; title: string; detail: string }
   | { kind: 'offering'; left: number }
+  | { kind: 'gift'; title: string; does: string }
   | { kind: 'verse'; title: string };
 
 export interface ProgressionState {

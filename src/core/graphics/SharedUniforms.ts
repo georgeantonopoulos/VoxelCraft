@@ -65,6 +65,7 @@ export const sharedUniforms = {
     uBrush: { value: new THREE.Vector4(0, -9999, 0, 0) },
     uBrushLast: { value: new THREE.Vector4(0, -9999, 0, 0) },
     uPlayerGlow: { value: 0.0 },
+    uPlayerGlowReach: { value: 1.0 },
     uPlayerGlowColor: { value: new THREE.Color('#d8e6cf') },
 };
 

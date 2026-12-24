@@ -120,7 +120,7 @@ export interface RootlingState {
   pace?: number;
 }
 
-export interface PlayerInfo { x: number; y: number; z: number; /** Horizontal speed (m/s), if known. */ speed?: number; /** An animal, not the player. */ beast?: boolean; }
+export interface PlayerInfo { x: number; y: number; z: number; /** Horizontal speed (m/s), if known. */ speed?: number; /** An animal, not the player. */ beast?: boolean; /** Share of the usual distance at which animals mind them while they walk quietly (default 1). */ softly?: number; }
 
 type Rand = () => number;
 

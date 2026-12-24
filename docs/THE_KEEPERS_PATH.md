@@ -92,6 +92,8 @@ Ranks already give Keeper's Stride. Replace generic ranks with **gifts from each
 - Deep Sense (Lumina Sense also shows heartstone)
 - Soft Step (wildlife no longer flees)
 
+Built (`src/features/grove/gifts.ts`): soft step, night eyes, strong back, far sense, friend of the river, one with each of the first five hollows.
+
 ### Endgame: the Heart Tree
 
 When the network links seven hollows, the compass points to the **Heart**, an enormous dead tree at the world's oldest Sacred Grove. Bringing the network's light to it plays a short, wordless sequence: threads converge, the dead tree fills with light, and the whole world's colour returns at once. The game continues afterwards (renewal, building, exploring), but the story has an ending.

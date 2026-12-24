@@ -284,6 +284,9 @@ const ToastItem: React.FC<{ toast: GroveToast }> = ({ toast }) => {
     case 'offering':
       eyebrow = 'The hollow drinks the light'; title = `${n.left} more`; detail = 'It is not enough yet to wake it'; tone = '#a4f2e4';
       break;
+    case 'gift':
+      eyebrow = 'The hollow gives you'; title = n.title; detail = n.does; tone = '#f2cf7c';
+      break;
     case 'verse':
       // Lore stays out of the way: it waits in the book for whoever wants it.
       eyebrow = 'A page for your book'; title = n.title; tone = '#a4f2e4';

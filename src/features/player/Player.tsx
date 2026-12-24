@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { GIFT } from '@features/grove/gifts';
 import { useCommandStore } from '@/state/CommandStore';
 import { useRef, useState, useEffect, useMemo } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
@@ -6,7 +7,7 @@ import { RigidBody, CapsuleCollider, useRapier } from '@react-three/rapier';
 import { PLAYER_SPEED, PLAYER_RUN_SPEED, JUMP_FORCE } from '@/constants';
 import { MaterialType } from '@/types';
 import { useLogStore, CARRY_CAPACITY } from '@/state/LogStore';
-import { useGroveStore } from '@state/GroveStore';
+import { gifted, useGroveStore } from '@state/GroveStore';
 import { strideMultiplier } from '@features/grove/questLine';
 import { makeMover } from './mover';
 import { climbOut } from './climbOut';
@@ -385,10 +386,10 @@ export const Player = ({ position = [16, 32, 16], yaw = null }: { position?: [nu
     const strideMul = strideMultiplier(useGroveStore.getState().progression.essence);
     // Carrying slows the walk, more for a heavier load (a full load: 0.65).
     const logStore = useLogStore.getState();
-    const heft = logStore.carried.length && !isFlying ? Math.min(1, logStore.carryLoad() / CARRY_CAPACITY) : 0;
+    const heft = logStore.carried.length && !isFlying ? Math.min(1, logStore.carryLoad() / CARRY_CAPACITY) * (gifted('strongBack') ? GIFT.strongBack : 1) : 0;
     const carryMul = underLoad.pace(heft) * paceThroughLeaves(amongLeaves.thick);
     const pace = shift && !isCrouching.current && move.z < 0 ? PLAYER_RUN_SPEED : PLAYER_SPEED;
-    const baseSpeed = isFlying ? FLY_SPEED : (inWater ? SWIM_SPEED : pace * crouchMul * strideMul * carryMul);
+    const baseSpeed = isFlying ? FLY_SPEED : (inWater ? SWIM_SPEED * (gifted('riverFriend') ? GIFT.swim : 1) : pace * crouchMul * strideMul * carryMul);
     const drag = (inWater && !isFlying) ? (1.0 - 0.35 * submersion) : 1.0;
 
     if (scratchMoveDir.lengthSq() > 1.0) scratchMoveDir.normalize();

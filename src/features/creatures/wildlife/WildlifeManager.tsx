@@ -1,3 +1,4 @@
+import { GIFT } from '@features/grove/gifts';
 import { FLOWERS } from '@features/flora/flowers/flowerKinds';
 import { headOf, meadowFlowers } from '@features/flora/flowers/meadowFlowers';
 import React, { useEffect, useMemo, useRef } from 'react';
@@ -13,7 +14,7 @@ import { TreeGeometryFactory } from '@features/flora/logic/TreeGeometryFactory';
 import { treeRotationY, treeVariant } from '@features/flora/logic/treeInstance';
 import { playerState } from '@core/player/PlayerState';
 import { sharedUniforms } from '@core/graphics/SharedUniforms';
-import { useGroveStore } from '@state/GroveStore';
+import { gifted, useGroveStore } from '@state/GroveStore';
 import { PooledPointLight, VirtualPointLight } from '@core/graphics/PointLightPool';
 import { frameProfiler } from '@core/utils/FrameProfiler';
 import { useCreatureBodies } from '../body/useCreatureBodies';
@@ -304,7 +305,7 @@ export const WildlifeManager: React.FC<{ enabled: boolean }> = ({ enabled }) => 
     const inst = lp && dt > 0 ? Math.min(40, Math.hypot(playerState.x - lp.x, playerState.z - lp.z) / dt) : 0;
     const playerSpeed = lp ? lp.speed + (inst - lp.speed) * Math.min(1, dt * 5) : 0;
     lastPlayer.current = { x: playerState.x, z: playerState.z, speed: playerSpeed };
-    const player = { x: playerState.x, y: playerState.y, z: playerState.z, speed: playerSpeed };
+    const player = { x: playerState.x, y: playerState.y, z: playerState.z, speed: playerSpeed, softly: gifted('softStep') ? GIFT.softStep : 1 };
     const daylight = THREE.MathUtils.smoothstep(sharedUniforms.uSunDir.value.y, -0.1, 0.15);
     const rain = sharedUniforms.uRain.value;
     if (world.conditions) { world.conditions.daylight = daylight; world.conditions.rain = rain; }

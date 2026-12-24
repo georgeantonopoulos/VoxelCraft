@@ -22,6 +22,7 @@ export const KeeperLight: React.FC = () => {
     if (light.current) {
       const cave = THREE.MathUtils.smoothstep(useEnvironmentStore.getState().undergroundBlend, 0.25, 0.85);
       light.current.intensity = cave * sharedUniforms.uPlayerGlow.value * 12;
+      light.current.distance = 14 * sharedUniforms.uPlayerGlowReach.value;
     }
   });
 

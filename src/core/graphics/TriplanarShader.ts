@@ -92,6 +92,7 @@ export const triplanarFragmentShader = `
   // Color grading (in-shader, not post-processing)
   uniform float uTerrainSaturation;      // 1.0=neutral, >1=more saturated
   uniform float uPlayerGlow;             // Keeper's glow strength (caves, deep night)
+  uniform float uPlayerGlowReach;        // how much further than usual it reaches
   uniform vec3 uPlayerGlowColor;
 
   varying vec4 vWa;
@@ -457,7 +458,8 @@ export const triplanarFragmentShader = `
     if (uPlayerGlow > 0.001) {
       vec3 toCam = cameraPosition - vWorldPosition;
       float d = length(toCam);
-      float fall = (1.0 / (1.0 + d * d * 0.08)) * (1.0 - smoothstep(6.0, 16.0, d));
+      float near = d / uPlayerGlowReach;
+      float fall = (1.0 / (1.0 + near * near * 0.08)) * (1.0 - smoothstep(6.0, 16.0, near));
       float facing = max(dot(N, toCam / max(d, 1e-3)), 0.0) * 0.75 + 0.25;
       keeperGlow = col * uPlayerGlowColor * (uPlayerGlow * fall * facing);
     }

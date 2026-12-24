@@ -208,6 +208,7 @@ Each shader has both `vertex` and `fragment` properties. **When modifying item v
 
 Gameplay layer that gives the world a goal: restore dormant Root Hollows.
 - `src/features/grove/questLine.ts` - **Pure** rules: quest chain (+ endless "Renewal" tiers), ranks, essence, `computeVitality`, `strideMultiplier`. Unit tested in `src/tests/grove.test.ts`.
+- `src/features/grove/gifts.ts` - What each woken hollow gives, in order: one entry in `GIFTS`, its numbers in `GIFT`, asked for with `gifted('<id>')` (GroveStore). Counted from the hollows awake, never saved, so older worlds have them too; `gifts.test.ts` fails when a gift does nothing. Told by a toast and on its verse's page in the book.
 - `src/state/GroveStore.ts` - Progression state, persisted to localStorage per world seed (`vc-grove-v1-<seed>`). Debug: `window.__groveStore.getState()`.
 - `src/features/grove/groveEvents.ts` - `vc-grove-event` bus (`hollow-awakened`, `hollow-restored`, `tree-felled`, `torch-placed`). Emit from gameplay code; never import GroveStore into terrain/flora logic.
 - `src/features/grove/GroveDirector.tsx` - Headless: inventory deltas → stats, biome discovery, nights endured, Lumina Sense compass (loaded-chunk hollows, else long-range Sacred Grove centre scan). Slow timers only.
@@ -533,4 +534,4 @@ Also resolved (2026-09, second pass):
 ## Future Features (TODO)
 
 ### Sacred Grove Ecosystem
-The drained zone, the hollow's oak and the healing of the land around it exist (see "Healing land"). Animals are drawn to it. Still to come: gifts from woken hollows.
+The drained zone, the hollow's oak and the healing of the land around it exist (see "Healing land"). Animals are drawn to it, and each of the first five hollows gives a gift (`grove/gifts.ts`).

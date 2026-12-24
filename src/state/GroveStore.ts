@@ -8,6 +8,7 @@ import {
   ProgressionState,
 } from '@features/grove/questLine';
 import { offeringFor, verseFor } from '@features/grove/story';
+import { giftFor, hasGift, type GiftId } from '@features/grove/gifts';
 
 /**
  * GroveStore — Keeper progression for the current world.
@@ -129,7 +130,7 @@ const toSet = (ids: string[]): Record<string, true> => {
   return out;
 };
 
-const MAX_TOASTS = 6;
+const MAX_TOASTS = 9;
 
 export const useGroveStore = create<GroveState>((set, get) => {
   const pushNotices = (notices: GroveNotice[]): GroveToast[] => {
@@ -214,9 +215,10 @@ export const useGroveStore = create<GroveState>((set, get) => {
         foundHollows: { ...get().foundHollows, [id]: true },
         lastRestoreAt: typeof performance !== 'undefined' ? performance.now() : 0,
       });
-      // The verse comes first, then whatever it completes.
+      // The gift and the verse come first, then whatever it completes.
       const verse = verseFor(get().progression.stats.hollowsRestored + 1);
-      if (verse) set({ toasts: pushNotices([{ kind: 'verse', title: verse.title }]) });
+      const gift = giftFor(get().progression.stats.hollowsRestored + 1);
+      set({ toasts: pushNotices([...(gift ? [{ kind: 'gift' as const, title: gift.title, does: gift.does }] : []), ...(verse ? [{ kind: 'verse' as const, title: verse.title }] : [])]) });
       apply('hollowsRestored', 1);
     },
 
@@ -264,3 +266,6 @@ export const useGroveStore = create<GroveState>((set, get) => {
 if (typeof window !== 'undefined') {
   (window as unknown as { __groveStore?: typeof useGroveStore }).__groveStore = useGroveStore;
 }
+
+/** Whether the Keeper has this gift in the present world. */
+export const gifted = (id: GiftId): boolean => hasGift(id, useGroveStore.getState().progression.stats.hollowsRestored);

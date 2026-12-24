@@ -1,6 +1,7 @@
+import { GIFT } from '@features/grove/gifts';
 import { useEffect } from 'react';
 import type * as THREE from 'three';
-import { useGroveStore } from '@state/GroveStore';
+import { gifted, useGroveStore } from '@state/GroveStore';
 import { useInventoryStore } from '@state/InventoryStore';
 import { playerState } from '@core/player/PlayerState';
 import { BiomeManager } from '@features/terrain/logic/BiomeManager';
@@ -147,7 +148,7 @@ export const GroveDirector: React.FC<{ seed: number; sunDirection: THREE.Vector3
         lastScanZ = pz;
         lastRestoredCount = restoredCount;
         const restoredPts = Object.keys(restored).map((id) => id.split(',').map(Number));
-        const hit = findNearestGroveCenter(px, pz, 384, 24, (x, z) =>
+        const hit = findNearestGroveCenter(px, pz, gifted('farSense') ? GIFT.farSense : GIFT.sense, 24, (x, z) =>
           restoredPts.some(([rx, rz]) => (rx - x) ** 2 + (rz - z) ** 2 < RESTORED_GROVE_EXCLUSION ** 2)
         );
         groveHit = hit ? { x: hit.x, z: hit.z } : null;
