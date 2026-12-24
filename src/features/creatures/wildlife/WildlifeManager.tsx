@@ -22,6 +22,7 @@ import {
 import { spreadAlarm } from './needs';
 import { threatTo, updateFox } from './hunting';
 import { groundAtlas } from '@features/terrain/logic/groundAtlas';
+import { swardWear } from '@features/terrain/logic/swardWear';
 
 /**
  * WildlifeManager: keeps the land around the player alive.
@@ -124,8 +125,18 @@ const findCover: NonNullable<WildlifeWorld['cover']> = (x, z, reach) => {
 const foodAt: NonNullable<WildlifeWorld['food']> = (kind, x, z) => {
   if (kind === 'boar') return findCover(x, z, 7) ? 1 : 0.35;
   const o = groundAtlas.at(x, z);
-  return o < 0 ? 0.5 : 0.2 + 0.8 * groundAtlas.data[o + 1];
+  return o < 0 ? 0.5 : 0.2 + 0.8 * groundAtlas.data[o + 1] * (1 - swardWear.at(x, z).eaten);
 };
+
+/** How wide a mouth reaches (m), and how much of the grass there it takes in a second. */
+const MOUTHS: Partial<Record<GroupKind, { reach: number; rate: number }>> = { deer: { reach: 0.3, rate: 0.13 }, hare: { reach: 0.05, rate: 0.07 } };
+const grazeAt: NonNullable<WildlifeWorld['graze']> = (kind, x, z, dt) => {
+  const m = MOUTHS[kind];
+  if (m) swardWear.graze(x, z, m.reach, m.rate * dt);
+};
+
+/** Hooves and paws leave their tracks in long grass: how wide, and how flat. */
+const HOOVES: Partial<Record<GroupKind, { reach: number; most: number }>> = { deer: { reach: 0.05, most: 0.45 }, boar: { reach: 0.15, most: 0.6 }, fox: { reach: 0, most: 0.3 } };
 
 /** Up to n places on the boughs of the nearest tree that has any, not all in one spot. */
 const findPerches: NonNullable<WildlifeWorld['perches']> = (x, z, n, rand) => {
@@ -199,7 +210,7 @@ export const WildlifeManager: React.FC<{ enabled: boolean }> = ({ enabled }) => 
       return f && { x: f.x, z: f.z, kind: f.kind, head: () => headOf(f, sharedUniforms.uTime.value, sharedUniforms.uRain.value), stands: () => meadowFlowers.stands(f) };
     };
     w.pollinated = (f, rand) => { meadowFlowers.setSeed(f, rand); };
-    w.perches = findPerches; w.cover = findCover; w.food = foodAt; w.conditions = { daylight: 1, rain: 0 };
+    w.perches = findPerches; w.cover = findCover; w.food = foodAt; w.graze = grazeAt; w.eaten = (x, z) => swardWear.at(x, z).eaten; w.conditions = { daylight: 1, rain: 0 };
     // The rootling walks right beside the player: stand it on the real terrain
     // collider (digs included). The 1 m analytic grid sat it up to half a metre
     // into slopes. A hit far above the creature is a roof overhead: ignore it.
@@ -346,6 +357,13 @@ export const WildlifeManager: React.FC<{ enabled: boolean }> = ({ enabled }) => 
       for (const g of groups.current) for (const a of g.members) { a.x += a.vx * dt; a.z += a.vz * dt; if (g.state !== 'fly' && g.state !== 'swim' && !a.spot?.high) a.y = world.groundAt(a.x, a.z); }
     } else for (const g of groups.current) {
       KINDS[g.kind].live(g, dt, g.kind === 'hare' ? threatTo(g, groups.current, player) : player, world, rand);
+    }
+    for (const g of groups.current) {
+      const h = HOOVES[g.kind];
+      if (h) for (const a of g.members) {
+        const step = Math.hypot(a.vx, a.vz) * dt;
+        if (step > 0.004) swardWear.tread(a.x, a.z, a.vx, a.vz, h.reach, step * 0.8, h.most);
+      }
     }
     spreadAlarm(groups.current, rand);
     if (!held.current && updateRootling(rootling.current, dt, player, world)) {

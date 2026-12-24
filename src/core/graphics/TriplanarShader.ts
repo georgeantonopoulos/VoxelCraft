@@ -1,3 +1,4 @@
+import { WEAR_GLSL } from '@features/terrain/logic/swardWear';
 import { GROUND_ATLAS_GLSL } from '@features/terrain/logic/groundAtlas';
 import { MEADOW_TINT_GLSL } from '@features/terrain/shaders/meadowTint';
 import { BURN_GLSL } from './burns';
@@ -46,6 +47,7 @@ export const triplanarFragmentShader = `
   uniform sampler3D uNoiseTexture;
   ${GROUND_ATLAS_GLSL}
   ${MEADOW_TINT_GLSL}
+  ${WEAR_GLSL}
   uniform vec3 uColorStone;
   uniform vec3 uColorGrass;
   uniform vec3 uColorDirt;
@@ -381,13 +383,15 @@ export const triplanarFragmentShader = `
       float detail = clamp(dot(albedoH.rgb, vec3(0.2126, 0.7152, 0.0722)) / 0.10, 0.35, 1.9);
       vec3 sward = farSward(m, P.xz) * mix(1.0, detail, 0.3);
       vec3 thatch = mix(m.root * 1.1, albedoH.rgb * vec3(0.62, 0.58, 0.42), 0.45) * mix(1.0, detail, 0.7);
+      // Blades cast no shadow of their own: long grass keeps its floor dark, cropped grass lets the sun in.
+      thatch *= mix(mix(0.62, 0.36, smoothstep(0.2, 0.5, m.height)), 0.95, wearAt(P.xz).x);
       float whole = smoothstep(12.0, 75.0, sqrt(distSq));
       albedoH.rgb = mix(albedoH.rgb, mix(thatch, sward, whole), turfUp);
       Nm = normalize(mix(Nm, N, turfUp * whole * 0.6));
     }
 
     vec3 accColor = albedoH.rgb;
-    float accRoughness = rough;
+    float accRoughness = mix(rough, 1.0, turfUp); // thatch has no shine
     float accEmission = (c0 == 14 ? w0 : 0.0) + (c1 == 14 ? w1 : 0.0);
     int dominantChannel = c0;
     // Glow stone emits only from its bright veins, not the dark host rock.

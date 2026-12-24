@@ -1,5 +1,6 @@
 import { hash01 } from '@core/math/noise';
 import { burntAt } from '@core/graphics/burns';
+import { swardWear } from '@features/terrain/logic/swardWear';
 import { BIOME_IDS } from '@features/terrain/logic/farLand';
 import { groundAtlas, type GroundAtlas } from '@features/terrain/logic/groundAtlas';
 import { gustAt, swardHeight } from '@features/terrain/logic/meadowMap';
@@ -27,10 +28,15 @@ export interface Flower {
 /** Where the middle of a grown flower's head is now, in the wind (the same bend as the shader in FlowerField). */
 export function headOf(f: Flower, time: number, rain: number): { x: number; y: number; z: number } {
   const gust = gustAt(f.x, f.z, time), own = f.seed, still = 0.16 + 0.2 * rain, stir = 0.02 + 0.06 * gust;
-  const bx = 0.92 * (0.05 + 0.34 * gust) + Math.sin(own * 40) * still + Math.sin(time * 2.3 + own * 30) * stir;
-  const bz = 0.38 * (0.05 + 0.34 * gust) + Math.cos(own * 40) * still + Math.cos(time * 1.9 + own * 50) * stir;
+  const worn = swardWear.at(f.x, f.z), lies = worn.trodden * 1.1;
+  const bx = worn.lx * lies + 0.92 * (0.05 + 0.34 * gust) + Math.sin(own * 40) * still + Math.sin(time * 2.3 + own * 30) * stir;
+  const bz = worn.lz * lies + 0.38 * (0.05 + 0.34 * gust) + Math.cos(own * 40) * still + Math.cos(time * 1.9 + own * 50) * stir;
   return { x: f.x + bx * f.tall, y: f.y + f.tall * (1 - (bx * bx + bz * bz) * 0.4) - 0.01, z: f.z + bz * f.tall };
 }
+
+/** Eaten this far, a flower is gone until the grass has grown back. */
+const EATEN = 0.4;
+const gone = (x: number, y: number, z: number) => burntAt(x, y, z) || swardWear.at(x, z).eaten > EATEN;
 
 export const CELL = 4;
 /** Chances for a plant in one cell: they come in tufts of a few. */
@@ -140,10 +146,10 @@ export class MeadowFlowers {
     return this.atlas.stamp(cx * CELL - SCATTER, cz * CELL - SCATTER, (cx + 1) * CELL + SCATTER + 1, (cz + 1) * CELL + SCATTER + 1);
   }
 
-  /** Whether a flower is still there: not dug up, not burnt. */
+  /** Whether a flower is still there: not dug up, burnt or eaten. */
   stands(f: Flower): boolean {
     // Tufts reach over the edge of their square, so look in the ones around too.
-    return !burntAt(f.x, f.y, f.z) && this.near(f.x, f.z, 0.05).some((o) => o.kind === f.kind);
+    return !gone(f.x, f.y, f.z) && this.near(f.x, f.z, 0.05).some((o) => o.kind === f.kind);
   }
 
   /** Whether a square is worked out already (doing it takes ~20 microseconds: do not ask for a thousand at once). */
@@ -165,7 +171,7 @@ export class MeadowFlowers {
 
   /** One to feed on: a grown one, of the kind it was last on when there is any (they keep to a kind). */
   pick(x: number, z: number, reach: number, rand: () => number, like?: string): Flower | null {
-    const all = this.near(x, z, reach).filter((f) => f.age > 0.9 && !burntAt(f.x, f.y, f.z) && Math.hypot(f.x - x, f.z - z) > 0.4);
+    const all = this.near(x, z, reach).filter((f) => f.age > 0.9 && !gone(f.x, f.y, f.z) && Math.hypot(f.x - x, f.z - z) > 0.4);
     const same = all.filter((f) => f.kind === like);
     const from = same.length ? same : all;
     return from.length ? from[Math.floor(rand() * from.length)] : null;

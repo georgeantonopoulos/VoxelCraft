@@ -6,6 +6,7 @@ import { litMaterial } from '@core/render/materials';
 import { sharedUniforms } from '@core/graphics/SharedUniforms';
 import { BURN_GLSL, burnUniform } from '@core/graphics/burns';
 import { getMeadowMap } from '@features/terrain/logic/meadowMap';
+import { swardWear, WEAR_GLSL } from '@features/terrain/logic/swardWear';
 import { groundAtlas } from '@features/terrain/logic/groundAtlas';
 import { useSettingsStore } from '@state/SettingsStore';
 import { FLOWERS, FLOWER_IDS, type FlowerKind } from './flowerKinds';
@@ -24,6 +25,7 @@ const VARIANTS = 2;
 const VERTEX = /* glsl */ `
   #define SWAYS
   ${BURN_GLSL}
+  ${WEAR_GLSL}
   attribute vec3 aShut;
   attribute vec3 aTint;
   attribute vec4 aPart;   // place up the stem, across, along, 0 green 1 petal 2 disc
@@ -54,6 +56,8 @@ const VERTEX = /* glsl */ `
     float dist = length(aAt.xz - cameraPosition.xz);
     float grow = aLook.z * (1.0 - smoothstep(${(FAR - 12).toFixed(1)}, ${FAR.toFixed(1)}, dist + own * 6.0));
     grow *= 1.0 - burnAt(aAt.xyz, own - 0.5);
+    vec4 worn = wearAt(aAt.xz);
+    grow *= 1.0 - smoothstep(0.3, 0.6, worn.x); // eaten with the grass (EATEN in meadowFlowers.ts)
     // A bud first; it opens when the stem is nearly grown. Each keeps its own hours.
     float shut = clamp(uAsleep * 1.4 - own * 0.4, 0.0, 1.0);
     shut = max(shut, 1.0 - smoothstep(0.75, 1.0, aLook.z));
@@ -66,7 +70,7 @@ const VERTEX = /* glsl */ `
 
     vec2 away = aAt.xz - cameraPosition.xz;
     float ad = max(length(away), 0.02);
-    vec2 pushed = away / ad * (1.0 - smoothstep(0.15, 0.7, ad)) * step(abs(cameraPosition.y - aAt.y - 1.2), 1.6) * 1.4;
+    vec2 pushed = away / ad * (1.0 - smoothstep(0.15, 0.7, ad)) * step(abs(cameraPosition.y - aAt.y - 1.2), 1.6) * 1.4 + worn.zw * worn.y * 1.1;
     vec3 foot = aAt.xyz + turn * local;
     vec3 p = foot + stemAt(bendAt(own, uTime) + pushed, aPart.x, tall);
 
@@ -130,7 +134,7 @@ export const FlowerField: React.FC<{ seed: number; worldType: string }> = ({ see
       const kind: FlowerKind = FLOWERS[id];
       const material = litMaterial({
         baseMaterial: THREE.MeshStandardMaterial, vertexShader: VERTEX, fragmentShader: FRAGMENT, side: THREE.DoubleSide, roughness: 0.55, metalness: 0,
-        uniforms: { uMeadowMap: { value: getMeadowMap() }, uTime: sharedUniforms.uTime, uTimeLast: sharedUniforms.uTimeLast, uRain: sharedUniforms.uRain, uBurns: burnUniform, uAsleep: { value: 0 } },
+        uniforms: { uMeadowMap: { value: getMeadowMap() }, uTime: sharedUniforms.uTime, uTimeLast: sharedUniforms.uTimeLast, uRain: sharedUniforms.uRain, uBurns: burnUniform, uWear: { value: swardWear.texture }, uAsleep: { value: 0 } },
       });
       materials.push(material);
       return { kind, asleep: (material as unknown as { uniforms: Record<string, THREE.IUniform<number>> }).uniforms.uAsleep, sets: DETAIL.map((_d, detail) => Array.from({ length: detail === 2 ? 1 : VARIANTS }, (_, v) => createBed(kind, v, detail, material))) };

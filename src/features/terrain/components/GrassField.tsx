@@ -8,6 +8,7 @@ import { BURN_GLSL, burnUniform } from '@core/graphics/burns';
 import { useSettingsStore } from '@state/SettingsStore';
 import { GROUND_ATLAS_GLSL, groundAtlas } from '../logic/groundAtlas';
 import { getMeadowMap } from '../logic/meadowMap';
+import { swardWear, WEAR_GLSL } from '../logic/swardWear';
 import { MEADOW_TINT_GLSL } from '../shaders/meadowTint';
 
 /**
@@ -39,6 +40,7 @@ const VERTEX = /* glsl */ `
   ${GROUND_ATLAS_GLSL}
   ${MEADOW_TINT_GLSL}
   ${BURN_GLSL}
+  ${WEAR_GLSL}
   attribute vec4 aBlade;   // xy place in the patch 0..1, zw random
   attribute vec3 aPatch;   // xz corner of the patch, y quarter turns
   uniform float uTime;
@@ -55,6 +57,7 @@ const VERTEX = /* glsl */ `
   varying float vGi;
   varying float vStalk;
   varying float vDepthIn;
+  varying float vFlat;
 
   vec4 h42(vec2 p) {
     vec4 q = fract(vec4(p.xyxy) * vec4(0.1031, 0.1030, 0.0973, 0.1099));
@@ -100,7 +103,7 @@ const VERTEX = /* glsl */ `
     // Too steep to hold turf.
     grow *= smoothstep(0.48, 0.66, up.y + (r.y - 0.5) * 0.16);
 
-    vT = position.y; vSide = position.x; vGi = g.z; vStalk = 0.0; vDepthIn = 0.0;
+    vT = position.y; vSide = position.x; vGi = g.z; vStalk = 0.0; vDepthIn = 0.0; vFlat = 0.0;
     vBladeColor = vec3(0.0); vBladeN = up;
     if (grow < 0.02) {
       csm_Position = vec3(0.0, -9999.0, 0.0);
@@ -116,6 +119,11 @@ const VERTEX = /* glsl */ `
       float stalk = step(1.0 - m.seed, kind);
       vStalk = stalk;
       if (stalk > 0.5) { len *= 1.75; lean *= 0.45; }
+      // Eaten: short, each blade bitten at its own height. Trodden: it lies the way the feet went.
+      vec4 worn = wearAt(xz + (r.xy - 0.5) * 0.3);
+      float flat01 = smoothstep(0.0, 0.6, worn.y);
+      vFlat = max(worn.x, flat01);
+      len *= 1.0 - worn.x * mix(0.55, 0.85, r.x) * (stalk > 0.5 ? 1.12 : 1.0);
       float ang = r.x * 6.2831853;
       vec2 dir = vec2(cos(ang), sin(ang));
 
@@ -125,18 +133,21 @@ const VERTEX = /* glsl */ `
       vec2 away = toCam;
       float ad = max(length(away), 0.02);
       float press = (1.0 - smoothstep(0.15, 0.75, ad)) * step(abs(cameraPosition.y - g.x - 1.2), 1.6);
-      vec2 pushed = away / ad * press * 2.2 + dir * lean;
+      vec2 pushed = away / ad * press * 2.2 + dir * lean + (worn.zw + dir * 0.3) * flat01 * mix(0.9, 1.7, r.y);
+      wind *= 1.0 - 0.7 * flat01;
+      float low = 1.0 - mix(0.55, 0.88, r.x) * flat01;
 
       vec2 bend = pushed + wind;
       float bl = length(bend);
       float a = min(bl * 1.05, 1.9);
       vec2 bd = bend / max(bl, 1e-3);
-      vec3 along = normalize(vec3(bd.x * sin(a * t), cos(a * t), bd.y * sin(a * t)));
+      vec3 along = normalize(vec3(bd.x * sin(a * t), cos(a * t) * low, bd.y * sin(a * t)) + 1e-4);
       vec3 base = vec3(xz.x, g.x - 0.02 - (1.0 - up.y) * 0.1, xz.y);
       vec3 rise = normalize(mix(vec3(0.0, 1.0, 0.0), up, 0.45));
       vec3 arc = arcOf(bend, t), arcLast = arc;
       // Where it was a frame ago, or it drags a pale trail through the picture. Too small to see far off.
-      if (uRange.x < 40.0) arcLast = arcOf(pushed + windAt(xz, r, dir, uTimeLast), t);
+      if (uRange.x < 40.0) arcLast = arcOf(pushed + windAt(xz, r, dir, uTimeLast) * (1.0 - 0.7 * flat01), t);
+      arc.z *= low; arcLast.z *= low;
       vec3 p = base + rise * (arc.z * len) + vec3(arc.x, 0.0, arc.y) * len;
 
       vec3 side = normalize(vec3(-bd.y, 0.0, bd.x) + 1e-4);
@@ -178,12 +189,13 @@ const FRAGMENT = /* glsl */ `
   varying float vGi;
   varying float vStalk;
   varying float vDepthIn;
+  varying float vFlat;
   // Sunlight through the blade (used by the light loop, core/render/airAndSun.ts).
   #define LEAF_TRANSMIT (vBladeColor * vec3(1.25, 1.35, 0.55) * smoothstep(0.1, 0.8, vT) * 0.9)
   void main() {
     csm_FragNormal = normalize((viewMatrix * vec4(vBladeN, 0.0)).xyz);
     // Down in the sward little light arrives.
-    float deep = mix(0.30, 1.0, smoothstep(0.0, 0.75, vT));
+    float deep = mix(mix(0.30, 0.6, vFlat), 1.0, smoothstep(0.0, 0.75, vT));
     vec3 col = vBladeColor * mix(deep, 1.0, 0.25);
     col *= 1.0 - 0.18 * (1.0 - abs(vSide)); // mid rib
     csm_DiffuseColor = vec4(col, 1.0);
@@ -268,6 +280,7 @@ const makeMaterial = (ring: Ring) => litMaterial({
     uTime: sharedUniforms.uTime,
     uTimeLast: sharedUniforms.uTimeLast,
     uBurns: burnUniform,
+    uWear: { value: swardWear.texture },
     uRain: sharedUniforms.uRain,
     uPatch: { value: ring.patch },
     uRange: { value: new THREE.Vector2(ring.from, ring.to) },

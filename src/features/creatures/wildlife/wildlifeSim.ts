@@ -34,6 +34,10 @@ export interface WildlifeWorld {
   habitat(kind: GroupKind, x: number, z: number): number;
   /** 0..1: how much there is to eat for it at (x, z). */
   food?(kind: GroupKind, x: number, z: number): number;
+  /** 0..1: how far the grass at (x, z) has been eaten down. */
+  eaten?(x: number, z: number): number;
+  /** A mouth at (x, z) feeds for `dt` seconds. */
+  graze?(kind: GroupKind, x: number, z: number, dt: number): void;
   /** The nearest animal a fox would hunt. */
   prey?(x: number, z: number, reach: number): Agent | null;
   /** An open flower to feed on near (x, z), of the same kind as `like` if it can be. */
@@ -293,6 +297,18 @@ export function updateBirds(g: Group, dt: number, player: PlayerInfo, world: Wil
 // Deer
 // ---------------------------------------------------------------------------
 
+/** Of a few ways to turn, the one with the most grass left a step ahead. */
+const freshest = (a: Agent, turn: number, world: WildlifeWorld, rand: Rand): number => {
+  let best = a.yaw + (rand() - 0.5) * turn;
+  if (!world.eaten) return best;
+  let least = world.eaten(a.x + Math.sin(best) * 1.5, a.z + Math.cos(best) * 1.5);
+  for (let i = 0; i < 2 && least > 0.1; i++) {
+    const yaw = a.yaw + (rand() - 0.5) * turn * 2, e = world.eaten(a.x + Math.sin(yaw) * 1.5, a.z + Math.cos(yaw) * 1.5);
+    if (e < least) { least = e; best = yaw; }
+  }
+  return best;
+};
+
 export function updateDeer(g: Group, dt: number, player: PlayerInfo, world: WildlifeWorld, rand: Rand, T: { walk: number; run: number; alertDist: number; fleeDist: number; calmDist: number } = TUNING.deer): void {
   g.timer -= dt;
   const m = g.members;
@@ -305,6 +321,8 @@ export function updateDeer(g: Group, dt: number, player: PlayerInfo, world: Wild
   needs.thirst = g.state === 'drink' ? Math.max(0, needs.thirst - dt / 12) : Math.min(1, needs.thirst + dt / NEEDS.thirstEvery);
 
   if (g.state === 'graze' && needs.thirst > NEEDS.thirsty) seekWater(needs, cx, cz, world, rand);
+  // Nothing left where they stand: on to the next place.
+  if (g.state === 'graze' && world.eaten && g.timer > 1 && m.reduce((n, a) => n + world.eaten!(a.x, a.z), 0) > 0.6 * m.length) g.timer = 1;
 
   // Herd decisions.
   if (g.state !== 'flee' && pd < T.fleeDist) {
@@ -351,7 +369,7 @@ export function updateDeer(g: Group, dt: number, player: PlayerInfo, world: Wild
       if (Math.hypot(dirX, dirZ) < 1) desired = 0;
     } else if (g.state === 'graze') {
       // Step a pace every few seconds while grazing.
-      if (a.t <= 0) { a.t = 3 + rand() * 5; a.yaw += (rand() - 0.5) * 1.2; }
+      if (a.t <= 0) { a.t = 3 + rand() * 5; a.yaw = freshest(a, 1.2, world, rand); }
       if (a.t < 0.7) { desired = 0.5; dirX = Math.sin(a.yaw); dirZ = Math.cos(a.yaw); } // one pace, then graze
     } else if (g.state === 'drink' && needs.water) {
       // Down to the water's edge, each a little apart, and no further.
@@ -394,6 +412,7 @@ export function updateDeer(g: Group, dt: number, player: PlayerInfo, world: Wild
     a.amp += (Math.min(1, ns / 2.5) - a.amp) * Math.min(1, dt * 5);
     const wantHead = (g.state === 'graze' || atWater) && ns < 0.2 ? 1 : 0;
     a.head += (wantHead - a.head) * Math.min(1, dt * (wantHead ? 1.2 : 5));
+    if (g.state === 'graze' && a.head > 0.7) world.graze?.(g.kind, a.x + Math.sin(a.yaw), a.z + Math.cos(a.yaw), dt);
     a.pitch = 0;
   }
 }
@@ -533,8 +552,9 @@ export function updateHares(g: Group, dt: number, player: PlayerInfo, world: Wil
         a.t = hops ? 0.6 + rand() * 1.4 : 3 + rand() * 7;
         a.head = hops ? 0 : 1;
         const home = Math.hypot(first.x - a.x, first.z - a.z) > 7;
-        if (hops) a.amp = home ? Math.atan2(first.x - a.x, first.z - a.z) : a.yaw + (rand() - 0.5) * 2.4;
+        if (hops) a.amp = home ? Math.atan2(first.x - a.x, first.z - a.z) : freshest(a, 2.4, world, rand);
       }
+      if (a.head > 0.5 && Math.hypot(a.vx, a.vz) < 0.1) world.graze?.(g.kind, a.x + Math.sin(a.yaw) * 0.25, a.z + Math.cos(a.yaw) * 0.25, dt);
       want = a.head > 0.5 ? 0 : T.hop;
     }
     const speed = Math.hypot(a.vx, a.vz);
