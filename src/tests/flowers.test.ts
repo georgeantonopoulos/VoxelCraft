@@ -4,7 +4,7 @@ import { setBurn } from '@core/graphics/burns';
 import { GroundAtlas, type GroundSource } from '@features/terrain/logic/groundAtlas';
 import { FLOWERS, FLOWER_IDS, type FlowerKind } from '@features/flora/flowers/flowerKinds';
 import { buildFlower } from '@features/flora/flowers/flowerShapes';
-import { headOf, MeadowFlowers } from '@features/flora/flowers/meadowFlowers';
+import { headOf, inShade, MeadowFlowers } from '@features/flora/flowers/meadowFlowers';
 import { SOWN, sownFlowers } from '@features/flora/flowers/sownFlowers';
 import { BIOME_IDS } from '@features/terrain/logic/farLand';
 import { makeAgent, updateButterflies, type Group, type WildlifeWorld } from '@features/creatures/wildlife/wildlifeSim';
@@ -116,9 +116,19 @@ describe('meadow flowers', () => {
       for (const v of [...open, ...shut, ...g.getAttribute('normal').array]) expect(Number.isFinite(v)).toBe(true);
       let wide = 0, narrow = 0;
       for (let i = 0; i < open.length / 3; i++) if (part[i * 4 + 3] === 1 && part[i * 4] === 1) { wide = Math.max(wide, Math.hypot(open[i * 3], open[i * 3 + 2])); narrow = Math.max(narrow, Math.hypot(shut[i * 3], shut[i * 3 + 2])); }
-      expect(narrow, id).toBeLessThan(wide);
-      expect(g.getIndex()!.count / 3).toBeLessThan(fine ? 2600 : 260);
+      const kind: FlowerKind = FLOWERS[id];
+      if (!kind.form) expect(narrow, id).toBeLessThan(wide); // bells hang open, a fern has none
+      expect(g.getIndex()!.count / 3, id).toBeLessThan(kind.form === 'fern' ? (fine ? 5400 : 900) : fine ? 2600 : kind.form ? 420 : 260);
     }
+  });
+
+  it('meadow flowers keep to the open, woodland ones to the shade, and nobody feeds on a fern', () => {
+    for (const id of FLOWER_IDS) {
+      const kind: FlowerKind = FLOWERS[id];
+      expect(inShade(kind, 0), id).toBe(kind.woodland ? 0 : 1);
+      expect(inShade(kind, 1), id).toBeCloseTo(kind.woodland ? 1 : 0.03);
+    }
+    expect(land().meadow.setSeed({ x: 0, z: 0, kind: 'fern' }, () => 0)).toBe(false);
   });
 
   it('butterflies feed on them, and pollinated ones set seed that grows', () => {

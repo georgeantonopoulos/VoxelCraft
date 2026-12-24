@@ -8,6 +8,7 @@ import { BURN_GLSL, burnUniform } from '@core/graphics/burns';
 import { getMeadowMap } from '@features/terrain/logic/meadowMap';
 import { swardWear, WEAR_GLSL } from '@features/terrain/logic/swardWear';
 import { groundAtlas } from '@features/terrain/logic/groundAtlas';
+import { woodShade } from '@features/terrain/logic/woodShade';
 import { useSettingsStore } from '@state/SettingsStore';
 import { FLOWERS, FLOWER_IDS, type FlowerKind } from './flowerKinds';
 import { buildFlower, buildSpeck } from './flowerShapes';
@@ -153,7 +154,7 @@ export const FlowerField: React.FC<{ seed: number; worldType: string }> = ({ see
     for (const b of beds) b.asleep.value = l.night * b.kind.sleeps;
 
     l.wait -= delta;
-    const seen = `${groundAtlas.version}|${sownFlowers.version}|${share}`, moved = Math.hypot(x - l.x, z - l.z);
+    const seen = `${groundAtlas.version}|${woodShade.version}|${sownFlowers.version}|${share}`, moved = Math.hypot(x - l.x, z - l.z);
     // Young ones are looked at again now and then: they grow.
     if (moved < 1.5 && (seen === l.seen || l.wait > 0) && (l.wait > -6 || !sownFlowers.growing)) return;
     if (l.wait > 0 && moved < 3) return;

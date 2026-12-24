@@ -1,8 +1,10 @@
-import { CHUNK_SIZE_XZ } from '@/constants';
+import { CHUNK_SIZE_XZ, GEN_VERSION, WATER_LEVEL } from '@/constants';
 import { burntAt } from '@core/graphics/burns';
 import { hash01 } from '@core/math/noise';
 import { chunkDataManager } from '@core/terrain/ChunkDataManager';
+import { useLogStore } from '@state/LogStore';
 import { SavedList } from '@state/savedList';
+import { besidePiece } from '@features/building/logic/beside';
 import { groundUnder } from '@features/flora/flowers/meadowFlowers';
 import { BiomeManager } from '@features/terrain/logic/BiomeManager';
 import { groundAtlas } from '@features/terrain/logic/groundAtlas';
@@ -21,8 +23,10 @@ export interface YoungTree {
   type: TreeType;
   /** When its seed fell (ms); a deer's bite moves it on. */
   born: number;
-  /** It was grown, and has been cut down: only its stump is left. */
-  felled?: boolean;
+  /** It was grown, and has been cut down at this size: only its stump is left. */
+  felled?: number;
+  /** The version of the land its height belongs to. */
+  gen: number;
 }
 
 const MINUTE = 60_000;
@@ -33,14 +37,16 @@ export const YOUNG = {
   grown: 180 * MINUTE,
   /** A new tree's share of its full size. */
   first: 0.4,
-  /** A world keeps this many. */
-  most: 400,
+  /** A world keeps this many; birds and wind leave the last ones to felled trees. */
+  most: 1200, spread: 800,
   /** Room a seed needs from a standing tree, and from another young one (m). */
   fromTree: 3, fromYoung: 1.6,
   /** Trees of any age within `around` metres at which it is a wood already. */
   crowd: 5, around: 10,
-  /** Birds and wind stop at this many young ones within `patch` metres: a meadow stays one. */
+  /** Birds and wind stop at this many sown ones, grown or not, within `patch` metres: a meadow stays one. */
   enough: 10, patch: 40,
+  /** None grow this near to anything built (m). */
+  fromBuild: 2.5,
   /** Deer reach this high (m); below `tender` a bite is the end of it. */
   bite: 1.5, tender: 0.14,
 };
@@ -80,9 +86,12 @@ export interface TreeGround {
   suits(type: TreeType, x: number, z: number): boolean;
   /** How far the standing trees within `reach` are. */
   trees(x: number, z: number, reach: number): number[];
+  /** Whether something the player built stands over or beside this place. */
+  built(x: number, z: number): boolean;
 }
 
 const real: TreeGround = {
+  built: (x, z) => Object.values(useLogStore.getState().logs).some((l) => l.state === 'placed' && Math.abs(l.position[0] - x) < 6 && Math.abs(l.position[2] - z) < 6 && besidePiece(l, x, z) < YOUNG.fromBuild),
   ground: (x, z) => groundUnder(groundAtlas, x, z),
   suits: (type, x, z) => {
     const biome = BiomeManager.getBiomeAt(x, z), { climate } = BiomeManager.getGround(x, z);
@@ -106,26 +115,32 @@ const real: TreeGround = {
 
 export class YoungTrees {
   readonly kept = new SavedList<YoungTree>(youngKey, (s) => (
-    [s.x, s.y, s.z, s.born].every(Number.isFinite) && SPREADS.has(s.type as number) ? s as YoungTree : null), YOUNG.most);
+    [s.x, s.y, s.z, s.born, s.gen].every(Number.isFinite) && SPREADS.has(s.type as number) ? s as YoungTree : null), YOUNG.most);
   constructor(private readonly world: TreeGround = real) {}
 
   get all(): readonly YoungTree[] { return this.kept.all; }
 
-  /** Those not yet trees. */
-  private young(now: number): YoungTree[] { return this.kept.all.filter((t) => !t.felled && growth(t, now) < 1); }
+  /** Those still growing up, or grown but not yet among the trees of their chunk. */
+  private young(now: number): YoungTree[] { return this.kept.all.filter((t) => !t.felled && (growth(t, now) < 1 || !this.world.trees(t.x, t.z, 0.1).length)); }
+
+  /** Dry ground a tree can stand on. Pines root in thin soil, the rest want ground that carries grass. */
+  private holds(type: TreeType, g: { y: number; cover: number; slope: number }): boolean {
+    return g.y > WATER_LEVEL + 0.3 && g.slope <= 0.8 && (type === TreeType.PINE || g.cover >= 0.25);
+  }
 
   /** A seed falls. Most find no room; true when one took. */
   sow(type: number, x: number, z: number, way: SeedWay, now = Date.now()): boolean {
     if (!SPREADS.has(type)) return false;
     x = snap(x); z = snap(z);
     const g = this.world.ground(x, z);
-    // Pines root in thin soil, the rest want ground that carries grass.
-    if (!g || g.slope > 0.8 || (type !== TreeType.PINE && g.cover < 0.25) || !this.world.suits(type, x, z) || burntAt(x, g.y, z)) return false;
+    if (!g || !this.holds(type, g) || !this.world.suits(type, x, z) || burntAt(x, g.y, z) || this.world.built(x, z)) return false;
     const near = this.world.trees(x, z, YOUNG.around);
-    const young = this.young(now).map((t) => Math.hypot(t.x - x, t.z - z));
-    if (near.some((d) => d < YOUNG.fromTree) || young.some((d) => d < YOUNG.fromYoung)) return false;
-    if (near.length + young.filter((d) => d < YOUNG.around).length >= YOUNG.crowd) return false;
-    if (way !== 'fall' && young.filter((d) => d < YOUNG.patch).length >= YOUNG.enough) return false;
+    const sown = this.kept.all.filter((t) => !t.felled && Math.abs(t.x - x) < YOUNG.patch && Math.abs(t.z - z) < YOUNG.patch).map((t) => ({ d: Math.hypot(t.x - x, t.z - z), grown: growth(t, now) >= 1 }));
+    if (near.some((d) => d < YOUNG.fromTree) || sown.some(({ d, grown }) => d < (grown ? YOUNG.fromTree : YOUNG.fromYoung))) return false;
+    // A grown one may be among the chunk's trees already: count it once.
+    const crowd = sown.filter(({ d }) => d < YOUNG.around && !near.some((n) => Math.abs(n - d) < 0.01)).length + near.length;
+    if (crowd >= YOUNG.crowd) return false;
+    if (way !== 'fall' && (sown.filter(({ d }) => d < YOUNG.patch).length >= YOUNG.enough || this.kept.all.length >= YOUNG.spread)) return false;
     let list = [...this.kept.all];
     if (list.length >= YOUNG.most) {
       // An old stump makes room; a living tree never does.
@@ -133,14 +148,14 @@ export class YoungTrees {
       if (stump < 0) return false;
       list = list.filter((_t, i) => i !== stump);
     }
-    this.kept.set([...list, { x, y: Math.round(g.y * 100) / 100, z, type, born: now }]);
+    this.kept.set([...list, { x, y: Math.round(g.y * 100) / 100, z, type, born: now, gen: GEN_VERSION }]);
     return true;
   }
 
   /** A tree has come down: if it was one of these its stump is remembered, and its crown throws seed. */
   felled(type: number, x: number, z: number, rand: () => number = Math.random, now = Date.now()): void {
     const mine = this.kept.all.find((t) => !t.felled && Math.hypot(t.x - x, t.z - z) < 0.1);
-    if (mine) this.kept.set(this.kept.all.map((t) => (t === mine ? { ...t, felled: true } : t)));
+    if (mine) this.kept.set(this.kept.all.map((t) => (t === mine ? { ...t, felled: treeSize(t, now) || YOUNG.first } : t)));
     let took = 0;
     for (let i = 0; i < 8 && took < 2; i++) {
       const a = rand() * Math.PI * 2, r = 3 + rand() * 6;
@@ -161,12 +176,19 @@ export class YoungTrees {
 
   private remove(gone: readonly YoungTree[]): void { if (gone.length) this.kept.set(this.kept.all.filter((t) => !gone.includes(t))); }
 
-  /** Now and then: those whose ground was dug away or burnt, and seedlings on a path, are gone. */
+  /** Now and then: those whose ground was dug away, burnt or built on, and seedlings on a path, are gone. */
   tend(now = Date.now()): void {
+    // Saved on another version of the land: set down on this one, or lost with their ground.
+    if (this.kept.all.some((t) => t.gen !== GEN_VERSION && this.world.ground(t.x, t.z))) {
+      this.kept.set(this.kept.all.flatMap((t) => {
+        const g = t.gen === GEN_VERSION ? null : this.world.ground(t.x, t.z);
+        return !g ? [t] : this.holds(t.type, g) ? [{ ...t, y: Math.round(g.y * 100) / 100, gen: GEN_VERSION }] : [];
+      }));
+    }
     this.remove(this.young(now).filter((t) => {
       const g = this.world.ground(t.x, t.z);
-      if (!g) return false; // not loaded
-      return Math.abs(g.y - t.y) > 0.6 || burntAt(t.x, t.y, t.z) || (heightOf(t, now) < 0.3 && swardWear.at(t.x, t.z).trodden > 0.6);
+      if (!g || t.gen !== GEN_VERSION) return false; // not loaded
+      return this.world.built(t.x, t.z) || Math.abs(g.y - t.y) > 0.6 || burntAt(t.x, t.y, t.z) || (heightOf(t, now) < 0.3 && swardWear.at(t.x, t.z).trodden > 0.6);
     }));
   }
 }

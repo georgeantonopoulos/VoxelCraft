@@ -9,6 +9,7 @@ import { useSettingsStore } from '@state/SettingsStore';
 import { GROUND_ATLAS_GLSL, groundAtlas } from '../logic/groundAtlas';
 import { getMeadowMap } from '../logic/meadowMap';
 import { swardWear, WEAR_GLSL } from '../logic/swardWear';
+import { SHADE_GLSL, SHADED_HEIGHT, woodShade } from '../logic/woodShade';
 import { MEADOW_TINT_GLSL } from '../shaders/meadowTint';
 
 /**
@@ -41,6 +42,7 @@ const VERTEX = /* glsl */ `
   ${MEADOW_TINT_GLSL}
   ${BURN_GLSL}
   ${WEAR_GLSL}
+  ${SHADE_GLSL}
   attribute vec4 aBlade;   // xy place in the patch 0..1, zw random
   attribute vec3 aPatch;   // xz corner of the patch, y quarter turns
   uniform float uTime;
@@ -103,6 +105,12 @@ const VERTEX = /* glsl */ `
     // Too steep to hold turf.
     grow *= smoothstep(0.48, 0.66, up.y + (r.y - 0.5) * 0.16);
 
+    // In a wood it stands in thin tufts, with fallen leaves between them, and leaves the foot of a trunk to moss.
+    vec2 wood = shadeAt(xz + (r.zw - 0.5) * 0.8);
+    float tuft = wood.x > 0.02 ? tuftAt(xz) : 1.0;
+    grow *= 1.0 - step(fract(r.x * 5.77 + r.w), wood.x * mix(0.94, 0.30, tuft));
+    grow *= 1.0 - step(fract(r.y * 7.31 + r.z), wood.y * 0.85);
+
     vT = position.y; vSide = position.x; vGi = g.z; vStalk = 0.0; vDepthIn = 0.0; vFlat = 0.0;
     vBladeColor = vec3(0.0); vBladeN = up;
     if (grow < 0.02) {
@@ -111,6 +119,9 @@ const VERTEX = /* glsl */ `
       csm_Normal = vec3(0.0, 1.0, 0.0);
     } else {
       Meadow m = meadowAt(xz, biome);
+      m.height *= mix(1.0, mix(${(SHADED_HEIGHT * 0.65).toFixed(3)}, ${(SHADED_HEIGHT * 1.15).toFixed(3)}, tuft), wood.x);
+      m.seed *= 1.0 - wood.x; m.dry *= 1.0 - 0.7 * wood.x;
+      m.tip = mix(m.tip, m.tip * vec3(0.72, 0.92, 0.78), wood.x);
       float t = position.y;
       float kind = r.w;
       // Sward: tussocks of long grass among short turf.
@@ -281,6 +292,7 @@ const makeMaterial = (ring: Ring) => litMaterial({
     uTimeLast: sharedUniforms.uTimeLast,
     uBurns: burnUniform,
     uWear: { value: swardWear.texture },
+    uShade: { value: woodShade.texture },
     uRain: sharedUniforms.uRain,
     uPatch: { value: ring.patch },
     uRange: { value: new THREE.Vector2(ring.from, ring.to) },

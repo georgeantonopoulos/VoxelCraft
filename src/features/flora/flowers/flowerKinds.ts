@@ -4,6 +4,12 @@
  * entry; nothing else needs to know its name.
  */
 export interface FlowerKind {
+  /** How the plant is built; missing = open heads on their stems. */
+  form?: 'bells' | 'fern';
+  /** Grows in the shade of trees; missing = in the open. */
+  woodland?: boolean;
+  /** A height of its own (metres), whatever the grass does. */
+  tall?: [number, number];
   /** Height of the plant above the sward around it (metres). */
   above: [number, number];
   /** Heads on one plant. */
@@ -68,6 +74,30 @@ export const FLOWERS = {
     disc: { radius: 0.006, height: 0.006, colour: [0.44, 0.12, 0.36], rim: [0.11, 0.09, 0.04] },
     leaf: { count: 5, length: 0.06, width: 0.01 },
     lands: { THE_GROVE: 0.7, PLAINS: 0.6, SAVANNA: 0.4, JUNGLE: 0.4, MOUNTAINS: 0.4 }, sleeps: 0.3,
+  },
+  bluebell: {
+    form: 'bells', woodland: true,
+    above: [0.1, 0.2], heads: [6, 10],
+    petals: { count: 6, rings: 1, length: 0.025, width: 0.0072, open: 1.5, shut: 1.62, curl: 1.5, widest: 0.6, notch: 0, base: [0.12, 0.10, 0.48], tip: [0.27, 0.28, 0.80] },
+    disc: { radius: 0.0052, height: 0.002, colour: [0.55, 0.55, 0.42], rim: [0.10, 0.08, 0.30] },
+    leaf: { count: 6, length: 0.24, width: 0.013 },
+    lands: { THE_GROVE: 1, PLAINS: 1, SKY_ISLANDS: 1 }, sleeps: 0,
+  },
+  anemone: {
+    woodland: true,
+    above: [0.02, 0.09], heads: [1, 1],
+    petals: { count: 7, rings: 1, length: 0.0185, width: 0.0115, open: 0.3, shut: 1.3, curl: 0.15, widest: 0.6, notch: 0, base: [0.74, 0.76, 0.70], tip: [0.86, 0.85, 0.86] },
+    disc: { radius: 0.0048, height: 0.004, colour: [0.32, 0.40, 0.06], rim: [0.82, 0.66, 0.12] },
+    leaf: { count: 9, length: 0.062, width: 0.024 },
+    lands: { THE_GROVE: 0.8, PLAINS: 0.7, MOUNTAINS: 0.6, SKY_ISLANDS: 0.5 }, sleeps: 1,
+  },
+  fern: {
+    form: 'fern', woodland: true, tall: [0.32, 0.72],
+    above: [0, 0], heads: [0, 0],
+    petals: { count: 0, rings: 0, length: 0, width: 0, open: 0, shut: 0, curl: 0, widest: 0.5, notch: 0, base: [0, 0, 0], tip: [0, 0, 0] },
+    disc: { radius: 0, height: 0, colour: [0, 0, 0], rim: [0, 0, 0] },
+    leaf: { count: 9, length: 0.52, width: 0.15 },
+    lands: { THE_GROVE: 0.1, PLAINS: 0.09, JUNGLE: 0.16, MOUNTAINS: 0.12, SKY_ISLANDS: 0.09 }, sleeps: 0,
   },
 } satisfies Record<string, FlowerKind>;
 

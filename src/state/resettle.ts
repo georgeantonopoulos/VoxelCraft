@@ -1,7 +1,7 @@
-import * as THREE from 'three';
 import { GEN_VERSION, WATER_LEVEL } from '@/constants';
 import { ItemType } from '@/types';
 import type { LogData } from './LogStore';
+import { besidePiece } from '@features/building/logic/beside';
 import { settleLogs } from '@features/building/logic/settleLogs';
 import { dryGround } from '@features/player/startSpot';
 import { placeKey, type SavedPlace } from './placePersistence';
@@ -31,14 +31,6 @@ const AT_HOME = 25;
 const IN_BUILD = 1.5;
 /** A planted stick's middle stands this high (PhysicsItem buries its foot). */
 const PLANTED_STICK = 0.275;
-
-/** Metres across the ground from a point to the nearest part of a piece. */
-const besidePiece = (l: LogData, x: number, z: number): number => {
-  const half = new THREE.Vector3(0, l.length / 2, 0).applyQuaternion(new THREE.Quaternion(...l.rotation));
-  const long = half.x * half.x + half.z * half.z, dx = x - l.position[0], dz = z - l.position[2];
-  const t = long > 1e-6 ? Math.max(-1, Math.min(1, (dx * half.x + dz * half.z) / long)) : 0;
-  return Math.hypot(dx - half.x * t, dz - half.z * t);
-};
 
 interface Thing { p: Vec3; built: boolean }
 

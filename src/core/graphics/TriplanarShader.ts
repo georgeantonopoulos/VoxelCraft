@@ -1,4 +1,5 @@
 import { WEAR_GLSL } from '@features/terrain/logic/swardWear';
+import { SHADE_GLSL } from '@features/terrain/logic/woodShade';
 import { GROUND_ATLAS_GLSL } from '@features/terrain/logic/groundAtlas';
 import { MEADOW_TINT_GLSL } from '@features/terrain/shaders/meadowTint';
 import { BURN_GLSL } from './burns';
@@ -48,6 +49,7 @@ export const triplanarFragmentShader = `
   ${GROUND_ATLAS_GLSL}
   ${MEADOW_TINT_GLSL}
   ${WEAR_GLSL}
+  ${SHADE_GLSL}
   uniform vec3 uColorStone;
   uniform vec3 uColorGrass;
   uniform vec3 uColorDirt;
@@ -384,8 +386,21 @@ export const triplanarFragmentShader = `
       vec3 sward = farSward(m, P.xz) * mix(1.0, detail, 0.3);
       vec3 thatch = mix(m.root * 1.1, albedoH.rgb * vec3(0.62, 0.58, 0.42), 0.45) * mix(1.0, detail, 0.7);
       // Blades cast no shadow of their own: long grass keeps its floor dark, cropped grass lets the sun in.
-      thatch *= mix(mix(0.62, 0.36, smoothstep(0.2, 0.5, m.height)), 0.95, wearAt(P.xz).x * step(abs(P.y - groundTexel(ivec2(floor(P.xz))).x), 2.0)); // not a cave's floor below it
+      float top = step(abs(P.y - groundTexel(ivec2(floor(P.xz))).x), 2.0); // not a cave's floor below it
+      vec2 wood = shadeAt(P.xz) * top;
+      thatch *= mix(mix(0.62, 0.36, smoothstep(0.2, 0.5, m.height) * (1.0 - wood.x)), 0.95, wearAt(P.xz).x * top);
       float whole = smoothstep(12.0, 75.0, sqrt(distSq));
+      if (wood.x > 0.01) {
+        // Under the trees: last year's leaves in drifts on dark soil, moss about the trunks.
+        float bare = 1.0 - tuftAt(P.xz) * 0.75;
+        vec4 leaves = texture(uPbrA, vec3(P.xz * uPbrScale[0] * 1.35, 0.0));
+        leaves.rgb = mix(vec3(0.92, 0.66, 0.42) * dot(leaves.rgb, vec3(0.3, 0.6, 0.1)), leaves.rgb, 0.35) * 0.74;
+        float lies = smoothstep(0.32, 0.62, wood.x * 0.55 + bare * 0.35 + (leaves.a - 0.5) * 0.5) * smoothstep(0.05, 0.35, wood.x);
+        vec3 mossy = vec3(0.050, 0.060, 0.012) * mix(0.45, 1.3, leaves.a);
+        float moss = smoothstep(0.55, 0.95, wood.y + (leaves.a - 0.5) * 0.7 + (tuftAt(P.xz * 2.3) - 0.5) * 0.5) * 0.85;
+        thatch = mix(mix(thatch, leaves.rgb, lies), mossy, moss);
+        sward = mix(sward, mix(sward * 0.8, vec3(0.060, 0.052, 0.024), bare * 0.7), wood.x);
+      }
       albedoH.rgb = mix(albedoH.rgb, mix(thatch, sward, whole), turfUp);
       Nm = normalize(mix(Nm, N, turfUp * whole * 0.6));
     }

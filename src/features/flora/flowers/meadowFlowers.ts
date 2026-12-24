@@ -1,6 +1,7 @@
 import { hash01 } from '@core/math/noise';
 import { burntAt } from '@core/graphics/burns';
 import { swardWear } from '@features/terrain/logic/swardWear';
+import { SHADED_HEIGHT, woodShade } from '@features/terrain/logic/woodShade';
 import { BIOME_IDS } from '@features/terrain/logic/farLand';
 import { groundAtlas, type GroundAtlas } from '@features/terrain/logic/groundAtlas';
 import { gustAt, swardHeight } from '@features/terrain/logic/meadowMap';
@@ -55,8 +56,9 @@ function hills(x: number, z: number, size: number, salt: number): number {
 
 /** How thickly a kind stands here, 0..1: broad drifts with ragged edges, and a few strays anywhere. */
 export function drift(kind: number, x: number, z: number): number {
+  const wood = (FLOWERS[FLOWER_IDS[kind]] as FlowerKind).woodland;
   const v = hills(x, z, 27, kind * 3) * 0.62 + hills(x, z, 9, kind * 3 + 1) * 0.38;
-  return ease(0.6, 0.76, v) * 0.9 + 0.006;
+  return wood ? ease(0.42, 0.68, v) * 0.6 + 0.03 : ease(0.6, 0.76, v) * 0.9 + 0.006;
 }
 
 const byBiome = new Map<number, number[]>();
@@ -71,6 +73,9 @@ function abundance(biome: number): number[] {
   return row;
 }
 
+/** What the shade of trees leaves of a kind: meadow flowers want the open, woodland ones the wood. */
+export const inShade = (kind: FlowerKind, shade: number): number => (kind.woodland ? ease(0.3, 0.75, shade) : 1 - 0.97 * ease(0.25, 0.65, shade));
+
 /** Ground under a place: height between the texels, how much grows, biome, light; null where nothing stands. */
 export function groundUnder(atlas: GroundAtlas, x: number, z: number) {
   const ix = Math.floor(x), iz = Math.floor(z), fx = x - ix, fz = z - iz;
@@ -84,8 +89,9 @@ export function groundUnder(atlas: GroundAtlas, x: number, z: number) {
 function plant(atlas: GroundAtlas, kind: FlowerId, x: number, z: number, seed: number, age: number): Flower | null {
   const g = groundUnder(atlas, x, z);
   if (!g || g.cover < 0.4 || g.slope > 0.9) return null;
-  const { above } = FLOWERS[kind];
-  return { x, y: g.y, z, kind, seed, light: g.light, age, tall: swardHeight(x, z, g.biome) * 1.12 + above[0] + (above[1] - above[0]) * seed };
+  const { above, tall }: FlowerKind = FLOWERS[kind];
+  const grass = swardHeight(x, z, g.biome) * (1 - (1 - SHADED_HEIGHT) * woodShade.at(x, z));
+  return { x, y: g.y, z, kind, seed, light: g.light, age, tall: tall ? tall[0] + (tall[1] - tall[0]) * seed : grass * 1.12 + above[0] + (above[1] - above[0]) * seed };
 }
 
 export class MeadowFlowers {
@@ -123,10 +129,10 @@ export class MeadowFlowers {
       const x = (cx + t(0)) * CELL + Math.cos(a) * r, z = (cz + t(1)) * CELL + Math.sin(a) * r;
       const o = this.atlas.at(x, z);
       if (o < 0) continue;
-      const here = abundance(this.atlas.data[o + 2] % 32);
+      const here = abundance(this.atlas.data[o + 2] % 32), shade = woodShade.at(x, z);
       // Each kind has its share of the chance; where drifts meet, they mingle.
       let roll = h(2), kind = -1;
-      for (let k = 0; k < here.length && kind < 0; k++) if (here[k] > 0) { const p = here[k] * drift(k, x, z); if (roll < p) kind = k; else roll -= p; }
+      for (let k = 0; k < here.length && kind < 0; k++) if (here[k] > 0) { const p = here[k] * inShade(FLOWERS[FLOWER_IDS[k]], shade) * drift(k, x, z); if (roll < p) kind = k; else roll -= p; }
       if (kind < 0) continue;
       const f = plant(this.atlas, FLOWER_IDS[kind], x, z, h(3), 1);
       if (f) list.push(f);
@@ -143,7 +149,8 @@ export class MeadowFlowers {
 
   /** Of all the ground a square's plants can stand on: tufts reach over its edges, and height leans on the next metre. */
   private stamp(cx: number, cz: number): number {
-    return this.atlas.stamp(cx * CELL - SCATTER, cz * CELL - SCATTER, (cx + 1) * CELL + SCATTER + 1, (cz + 1) * CELL + SCATTER + 1);
+    const at = [cx * CELL - SCATTER, cz * CELL - SCATTER, (cx + 1) * CELL + SCATTER + 1, (cz + 1) * CELL + SCATTER + 1] as const;
+    return this.atlas.stamp(...at) * 1e6 + woodShade.stamp(...at); // both only grow
   }
 
   /** Whether a flower is still there: not dug up, burnt or eaten. */
@@ -171,7 +178,7 @@ export class MeadowFlowers {
 
   /** One to feed on: a grown one, of the kind it was last on when there is any (they keep to a kind). */
   pick(x: number, z: number, reach: number, rand: () => number, like?: string): Flower | null {
-    const all = this.near(x, z, reach).filter((f) => f.age > 0.9 && !gone(f.x, f.y, f.z) && Math.hypot(f.x - x, f.z - z) > 0.4);
+    const all = this.near(x, z, reach).filter((f) => FLOWERS[f.kind].heads[1] > 0 && f.age > 0.9 && !gone(f.x, f.y, f.z) && Math.hypot(f.x - x, f.z - z) > 0.4);
     const same = all.filter((f) => f.kind === like);
     const from = same.length ? same : all;
     return from.length ? from[Math.floor(rand() * from.length)] : null;
@@ -179,7 +186,7 @@ export class MeadowFlowers {
 
   /** A pollinated flower sets seed: some fall on good ground near it and grow. */
   setSeed(f: { x: number; z: number; kind: string }, rand: () => number, now = Date.now()): boolean {
-    if (!Object.hasOwn(FLOWERS, f.kind) || rand() > SEEDS.chance) return false;
+    if (!Object.hasOwn(FLOWERS, f.kind) || FLOWERS[f.kind as FlowerId].heads[1] === 0 || rand() > SEEDS.chance) return false;
     const a = rand() * Math.PI * 2, r = 0.3 + rand() * rand() * 3.2, x = f.x + Math.cos(a) * r, z = f.z + Math.sin(a) * r;
     const near = this.near(x, z, 1);
     if (near.length >= SEEDS.crowded || near.some((o) => Math.hypot(o.x - x, o.z - z) < 0.12)) return false;

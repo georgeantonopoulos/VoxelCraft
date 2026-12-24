@@ -33,6 +33,12 @@ export const MEADOW_TINT_GLSL = /* glsl */ `
     return m;
   }
 
+  // Tufts and bare places of a wood's floor, 0 bare .. 1 tuft: grass stands on the one, leaves lie in the other.
+  float tuftAt(vec2 xz) {
+    float v = textureLod(uMeadowMap, xz / 11.0, 0.0).g * 0.6 + textureLod(uMeadowMap, xz.yx / 4.3 + 0.27, 0.0).r * 0.4;
+    return smoothstep(0.36, 0.54, v);
+  }
+
   // Clumps and hollows of ground seen from afar, around 1. Mip maps smooth it with distance.
   float farMottle(vec2 xz) {
     float fine = texture(uMeadowMap, xz / 9.0).g, mid = texture(uMeadowMap, xz.yx / 31.0 + 0.4).b;

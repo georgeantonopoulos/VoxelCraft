@@ -214,8 +214,8 @@ const WOOD_FRAGMENT = /* glsl */ `
       // Moss: on top of limbs, and up the damp foot of the trunk.
       float low = 1.0 - smoothstep(0.1, 2.4, vPos.y + (broad - 0.5) * 2.4);
       float mossy = max(smoothstep(0.15, 0.85, geo.y) * 0.9, low * (0.55 + 0.45 * smoothstep(-0.6, 0.5, geo.z)));
-      float moss = smoothstep(0.74, 1.02, mossy * 0.66 + broad * 0.34 + (0.10 - lum) * 1.2 + (fine - 0.5) * 0.35) * uMoss;
-      col = mix(col, mix(vec3(0.026, 0.030, 0.010), vec3(0.078, 0.082, 0.026), fine) * mix(0.7, 1.3, lum * 8.0), moss * 0.88);
+      float moss = smoothstep(0.74, 1.02, mossy * 0.66 + broad * 0.34 + (0.10 - lum) * 1.2 + (fine - 0.5) * 0.35 + (1.0 - smoothstep(0.0, 1.5, vPos.y + (broad - 0.5) * 1.6)) * 0.24) * uMoss;
+      col = mix(col, mix(vec3(0.026, 0.030, 0.010), vec3(0.080, 0.092, 0.024), fine) * mix(0.7, 1.3, lum * 8.0), moss * 0.88);
       // Pale crusts of lichen on the drier side.
       float crust = smoothstep(0.66, 0.74, texture(uNoiseTexture, vPos * 1.3 + 3.0).b) * smoothstep(0.45, 0.6, fine);
       col = mix(col, vec3(0.20, 0.22, 0.17), crust * (1.0 - moss) * uMoss * 0.55);

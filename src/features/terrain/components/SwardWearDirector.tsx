@@ -2,12 +2,16 @@ import React, { useEffect, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import { lastStood, playerState } from '@core/player/PlayerState';
 import { groundAtlas } from '../logic/groundAtlas';
+import { chunkDataManager } from '@core/terrain/ChunkDataManager';
 import { swardWear } from '../logic/swardWear';
+import { woodShade } from '../logic/woodShade';
 
-/** The walker's own feet on the grass, and the passing of time over it. Mounted once per world. */
+const treesOf = (cx: number, cz: number) => chunkDataManager.getChunk(`${cx},${cz}`)?.treePositions;
+
+/** The walker's own feet on the grass, the shade of the trees on it, and the passing of time over it. Mounted once per world. */
 export const SwardWearDirector: React.FC = () => {
   const last = useRef<{ x: number; z: number; steps: number } | null>(null);
-  useEffect(() => () => swardWear.clear(), []);
+  useEffect(() => () => { swardWear.clear(); woodShade.clear(); }, []);
 
   useFrame((_s, delta) => {
     const dt = Math.min(delta, 0.1), { x, y, z } = playerState, was = last.current;
@@ -22,6 +26,7 @@ export const SwardWearDirector: React.FC = () => {
     }
     last.current = { x, z, steps: lastStood.steps };
     swardWear.update(dt);
+    woodShade.update(x, z, dt, treesOf);
   });
   return null;
 };

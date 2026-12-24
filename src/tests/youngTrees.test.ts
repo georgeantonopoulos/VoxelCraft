@@ -1,4 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+vi.mock('@/state/WorldDB', () => ({ saveChunkModificationsBulk: async () => {}, getChunkModifications: async () => [] }));
+import { GEN_VERSION } from '@/constants';
 import { buildTreeBatches, treeVariant } from '@features/flora/logic/treeInstance';
 import { growTree, YOUNG_HEIGHT, type YoungStage } from '@features/flora/trees/treeGrowth';
 import { growth, heightOf, shapeOf, treeSize, YOUNG, YoungTrees, youngKey, type TreeGround, type YoungTree } from '@features/flora/trees/youngTrees';
@@ -7,8 +9,8 @@ import { TreeType } from '@features/terrain/logic/VegetationConfig';
 import { mulberry32 } from './random';
 
 const MIN = 60_000, NOW = 1e12;
-const open = (over: Partial<TreeGround> = {}): TreeGround => ({ ground: () => ({ y: 10, cover: 1, slope: 0 }), suits: () => true, trees: () => [], ...over });
-const tree = (over: Partial<YoungTree> = {}): YoungTree => ({ x: 0, y: 10, z: 0, type: TreeType.OAK, born: NOW, ...over });
+const open = (over: Partial<TreeGround> = {}): TreeGround => ({ ground: () => ({ y: 10, cover: 1, slope: 0 }), suits: () => true, trees: () => [], built: () => false, ...over });
+const tree = (over: Partial<YoungTree> = {}): YoungTree => ({ x: 0, y: 10, z: 0, type: TreeType.OAK, born: NOW, gen: GEN_VERSION, ...over });
 
 describe('young trees', () => {
   it('grow without a jump in height, then become a tree that keeps growing', () => {
@@ -48,20 +50,45 @@ describe('young trees', () => {
     expect(sows({ trees: () => [2] })).toBe(false);
     expect(sows({ trees: () => [4, 5, 6, 7, 8] })).toBe(false);
     expect(sows({}, TreeType.CACTUS)).toBe(false);
+    expect(sows({ ground: () => ({ y: 2, cover: 0, slope: 0 }) }, TreeType.PINE)).toBe(false); // a river bed
+    expect(sows({ built: () => true })).toBe(false);
   });
 
   it('do not turn a meadow into a wood, however many seeds fall', () => {
     const w = new YoungTrees(open()), rand = mulberry32(4);
-    for (let i = 0; i < 4000; i++) w.sow(TreeType.OAK, rand() * 40, rand() * 40, i % 2 ? 'bird' : 'wind', NOW);
+    // A day and a half of seeds, so that whole generations grow up.
+    for (let i = 0; i < 4000; i++) w.sow(TreeType.OAK, rand() * 40, rand() * 40, i % 2 ? 'bird' : 'wind', NOW + i * 0.5 * MIN);
     expect(w.all.length).toBeGreaterThan(3);
-    expect(w.all.length).toBeLessThan(40);
+    expect(w.all.length).toBeLessThan(25);
+  });
+
+  it('keep their distance from one that is grown but not yet among the trees', () => {
+    const w = new YoungTrees(open());
+    w.kept.set([tree({ born: NOW - 70 * MIN })]);
+    expect(w.sow(TreeType.OAK, 2.5, 0, 'fall', NOW)).toBe(false);
+    expect(w.sow(TreeType.OAK, 3.5, 0, 'fall', NOW)).toBe(true);
+  });
+
+  it('make way for what the player builds, but a grown tree stays', () => {
+    const w = new YoungTrees(open({ built: () => true, trees: (x) => (x === 9 ? [0] : []) }));
+    w.kept.set([tree(), tree({ x: 9, born: NOW - 300 * MIN })]);
+    w.tend(NOW);
+    expect(w.all.map((t) => t.x)).toEqual([9]);
+  });
+
+  it('are set down on new land, stumps and grown ones too, or go where it is water now', () => {
+    const w = new YoungTrees(open({ ground: (x) => (x === 99 ? null : { y: x === 50 ? 1 : 22, cover: 1, slope: 0 }) }));
+    const old = { gen: GEN_VERSION - 1 };
+    w.kept.set([tree(old), tree({ ...old, x: 9, born: NOW - 300 * MIN }), tree({ ...old, x: 20, felled: 0.5 }), tree({ ...old, x: 50 }), tree({ ...old, x: 99 })]);
+    w.tend(NOW);
+    expect(w.all.map((t) => [t.x, t.y, t.gen - GEN_VERSION])).toEqual([[0, 22, 0], [9, 22, 0], [20, 22, 0], [99, 10, -1]]);
   });
 
   it('come up around a felled tree; one that was sown leaves its stump on record', () => {
     const w = new YoungTrees(open());
     w.kept.set([tree({ born: NOW - 999 * MIN })]);
     w.felled(TreeType.OAK, 0, 0, mulberry32(1), NOW);
-    expect(w.all[0].felled).toBe(true);
+    expect(w.all[0].felled).toBeCloseTo(treeSize(tree({ born: NOW - 999 * MIN }), NOW)); // the stump stays this size
     const young = w.all.slice(1);
     expect(young).toHaveLength(2);
     for (const t of young) { expect(Math.hypot(t.x, t.z)).toBeLessThan(9.2); expect(growth(t, NOW)).toBe(0); }
@@ -107,7 +134,7 @@ describe('young trees', () => {
     });
     it('a full world gives up an old stump, never a living tree', () => {
       const w = new YoungTrees(open());
-      w.kept.set(Array.from({ length: YOUNG.most }, (_, i) => tree({ x: 100 + i * 50, felled: i === 7 })));
+      w.kept.set(Array.from({ length: YOUNG.most }, (_, i) => tree({ x: 100 + i * 50, ...(i === 7 ? { felled: 1 } : {}) })));
       expect(w.sow(TreeType.OAK, 0, 0, 'fall', NOW)).toBe(true);
       expect(w.all.some((t) => t.felled)).toBe(false);
       expect(w.sow(TreeType.OAK, 0, 50, 'fall', NOW)).toBe(false);

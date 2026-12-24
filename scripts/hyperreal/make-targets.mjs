@@ -32,6 +32,7 @@ What this view shows:
 const SCENES = {
   meadow: 'A rolling meadow valley in the morning between grassy hills, broadleaf trees at left and right, conifers in the distance. Dense natural meadow grass with mixed species, seed heads, dry blades, clover and a few small wildflowers.',
   forest: 'Inside an old forest among several massive trunks with root flares, close together. The screenshot is far too dark: expose it like a photograph, with soft green light through the canopy, dappled sun, leaf litter, moss, ferns and sticks on the ground.',
+  wood: 'The floor of an open oak wood in late spring, in shade with patches of sun. Under the crowns the meadow grass gives way: short, thin, dark green woodland grass in loose tufts, brown fallen oak leaves and twigs on dark soil between them, a few ferns, moss at the feet of the trunks, a loose drift of bluebells and some white wood anemones. Where the sun reaches the ground at the back the tall meadow grass begins again. Grey-brown fissured oak bark.',
   shore: 'A low sandy shore with a flat weathered rock slab in the sand at left, looking over calm open sea to the horizon. Clear shallow water turning blue with depth, small wavelets, thin foam at the edge, damp sand.',
   river: 'A river running away between steep grassy banks with sandy edges, hills beyond in haze. Clear moving water, sky reflections, wet sand.',
   hollow: 'A bare patch of drained reddish-brown earth on a grassy hilltop with one old broken hollow oak stump in the middle distance, small trees around, hazy hills.',

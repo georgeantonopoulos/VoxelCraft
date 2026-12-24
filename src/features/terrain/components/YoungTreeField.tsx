@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
-import { CHUNK_SIZE_XZ } from '@/constants';
+import { CHUNK_SIZE_XZ, GEN_VERSION } from '@/constants';
 import { DRAW_ORDER } from '@core/render/drawOrder';
 import { chunkDataManager } from '@core/terrain/ChunkDataManager';
 import { TreeGeometryFactory } from '@features/flora/logic/TreeGeometryFactory';
@@ -67,14 +67,15 @@ export const YoungTreeField: React.FC<{ seed: number; worldType: string; showChu
   const hand = (x: number, z: number, now: number) => {
     const byChunk = new Map<string, { trees: number[][]; stumps: number[] }>();
     for (const t of youngTrees.all) {
-      const size = treeSize(t, now);
-      if (!t.felled && size === 0) continue;
+      const size = t.felled ?? treeSize(t, now), far = Math.hypot(t.x - x, t.z - z);
+      if (size === 0 || t.gen !== GEN_VERSION) continue;
       const cx = Math.floor(t.x / CHUNK_SIZE_XZ), cz = Math.floor(t.z / CHUNK_SIZE_XZ), key = `${cx},${cz}`;
       const there = byChunk.get(key) ?? { trees: [], stumps: [] };
       byChunk.set(key, there);
       const row = [t.x - cx * CHUNK_SIZE_XZ, t.y - SUNK, t.z - cz * CHUNK_SIZE_XZ, t.type, Math.round(size / STEP) * STEP];
       if (t.felled) there.stumps.push(...row);
-      else if (arrived.current || fresh.current.has(key) || Math.hypot(t.x - x, t.z - z) > UNSEEN) there.trees.push(row);
+      else if (far > UNSEEN || (far > 2.5 && (arrived.current || fresh.current.has(key)))) // never around whoever stands there
+        there.trees.push(row);
     }
     for (const [key, { trees, stumps }] of byChunk) {
       const chunk = chunkDataManager.getChunk(key);
@@ -103,7 +104,7 @@ export const YoungTreeField: React.FC<{ seed: number; worldType: string; showChu
     for (const s of stands.current.values()) s.wood.count = s.leaves.count = 0;
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
     for (const t of youngTrees.all) {
-      if (t.felled || Math.hypot(t.x - x, t.z - z) > FAR || inChunk(t.x, t.z)) continue;
+      if (t.felled || t.gen !== GEN_VERSION || Math.hypot(t.x - x, t.z - z) > FAR || inChunk(t.x, t.z)) continue;
       const { stage, scale } = shapeOf(t, now), variant = Math.abs(Math.floor(t.x * 16) * 7 + Math.floor(t.z * 16) * 13) % VARIANTS;
       const key = `${t.type}:${variant}:${stage}`;
       let s = stands.current.get(key);
