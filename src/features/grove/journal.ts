@@ -3,8 +3,8 @@ import { SavedList } from '@state/savedList';
 import { WATER_LEVEL } from '@/constants';
 
 /**
- * The field notes: a page for every living thing one can meet, and on it what
- * it has been seen to do. Declared here once; the watcher (`FieldNotes.tsx`)
+ * The field notes: a page for every living thing one can meet, and for old
+ * things in the land, and on it what it has been seen to do. Declared here once; the watcher (`FieldNotes.tsx`)
  * and the pages (`FieldJournal.tsx`) only read this table.
  */
 
@@ -121,8 +121,22 @@ export const FLOWER_PAGES = {
   fern: flower('Fern', 'No flowers at all. It likes the shade more than the sun.', 'Green and feathered, under trees.'),
 } satisfies Record<string, JournalPage>;
 
-export const PAGES: Record<string, JournalPage> = { ...ANIMAL_PAGES, ...FLOWER_PAGES };
-/** The pages of one kind of world, animals first. */
+/** Old things in the land. */
+export const PLACE_PAGES = {
+  stones: {
+    name: 'Standing stones', near: 48, hint: 'Something stands on the open hilltops that no wind put there.',
+    about: 'Someone set them on end, long ago, and left.',
+    deeds: [
+      { id: 'inside', seen: 'From the middle, every stone turns its broad side to you.', hint: 'Go and stand in the middle.', when: inState('inside') },
+      { id: 'low', seen: 'When the sun is low their shadows reach far down the hill.', hint: 'Come when the sun is low.', when: inState('low') },
+      { id: 'night', seen: 'At night they are the darkest thing on the hill.', hint: 'Come back after dark.', when: inState('night') },
+    ],
+    notIn: ['SKY_ISLANDS'],
+  },
+} satisfies Record<string, JournalPage>;
+
+export const PAGES: Record<string, JournalPage> = { ...ANIMAL_PAGES, ...FLOWER_PAGES, ...PLACE_PAGES };
+/** The pages of one kind of world: animals, flowers, places. */
 export const pagesIn = (worldType: string | null | undefined): string[] => Object.keys(PAGES).filter((id) => !PAGES[id].notIn?.includes(worldType ?? ''));
 
 /** A page begun, or a line on it: `deed` is missing for the first meeting. */

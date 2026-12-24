@@ -14,11 +14,13 @@ import { inView, journal, newsOf, PAGES, type Sight } from './journal';
 /** Animals in the world now, each with the page it belongs to (set by WildlifeManager). */
 export interface Seen extends Sight { page: string }
 export const wildlifeInSight: { all: () => Seen[] } = { all: () => [] };
+/** The same for old things in the land (set by StoneRings); a place one stands in is seen whichever way one looks. */
+export const placesInSight: { all: (eye: THREE.Vector3, dir: THREE.Vector3) => Seen[] } = { all: () => [] };
 
 /** Seconds between looks, and looks before a first meeting counts. */
 const EVERY = 0.2, STEADY = 3;
 /** What stands between the eye and an animal: ground, builds, trunks. */
-const HIDES = new Set(['terrain', 'log', 'flora_tree', 'fallen_tree']);
+const HIDES = new Set(['terrain', 'log', 'flora_tree', 'fallen_tree', 'standing_stone']);
 const eye = new THREE.Vector3(), dir = new THREE.Vector3();
 
 /** Watches what the player looks at, and writes it down. */
@@ -65,7 +67,7 @@ export const FieldNotes: React.FC<{ seed: number; worldType: string }> = ({ seed
       if (first) note(useSettingsStore.getState().inputMode === 'touch' ? 'Your field notes are in the settings.' : 'Press N to read your field notes.');
     };
 
-    for (const s of wildlifeInSight.all()) {
+    for (const s of [...wildlifeInSight.all(), ...placesInSight.all(eye, dir)]) {
       const a = s.agent, y = a.y + (a.air ?? 0) + 0.4;
       const page = PAGES[s.page];
       if (!page || !inView(eye, dir, { x: a.x, y, z: a.z }, page.near)) continue;

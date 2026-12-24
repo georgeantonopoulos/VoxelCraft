@@ -317,6 +317,96 @@ export const ROCK_SHADER = {
   `
 };
 
+/**
+ * A great stone set on end (standingStone.ts), out in the weather for ages: the
+ * beds of the rock run up through it, and crusts of lichen have it nearly all.
+ * Always instanced; one metre of it is `drawnSize` metres of stone.
+ */
+export const STANDING_STONE_SHADER = {
+  vertex: /* glsl */ `
+    varying float vUpIt; // metres over the grass at its foot
+    ${SURFACE_VARYINGS}
+    ${LAY_GLSL}
+    void main() {
+        vec4 mid = placing() * vec4(0.0, 0.0, 0.0, 1.0);
+        vSeed = fract(dot(mid.xz, vec2(0.0731, 0.0531))) * 60.0;
+        vOwn = position * drawnSize();
+        vCut = normal;
+        vAt = (placing() * vec4(position, 1.0)).xyz;
+        vUpIt = vAt.y - mid.y;
+        vFacing = facing(normal);
+        csm_Position = position;
+        csm_Normal = normal;
+    }
+  `,
+  fragment: /* glsl */ `
+    ${SURFACE_FRAGMENT}
+    ${SCAN_UNIFORMS}
+    uniform float uMoss;
+    varying float vUpIt;
+    float grain(vec3 p) { return texture(uNoiseTexture, p).r; }
+    void main() {
+        vec3 geo = normalize(vFacing);
+        vec3 w = pow(abs(normalize(vCut)) + 1e-4, vec3(6.0));
+        w /= w.x + w.y + w.z;
+        vec3 off = vec3(fract(vSeed * 0.731), fract(vSeed * 0.317), fract(vSeed * 0.193));
+        vec2 mx = vOwn.zy / uScanSize + off.xy;
+        vec2 my = vOwn.xz / uScanSize + off.yz;
+        vec2 mz = vOwn.xy / uScanSize + off.zx;
+        vec3 col = (texture(uScanColor, mx).rgb * w.x + texture(uScanColor, my).rgb * w.y + texture(uScanColor, mz).rgb * w.z) * uTint;
+        vec3 sx = texture(uScanSurface, mx).rgb;
+        vec3 sy = texture(uScanSurface, my).rgb;
+        vec3 sz = texture(uScanSurface, mz).rgb;
+        float rough = sx.b * w.x + sy.b * w.y + sz.b * w.z;
+        vec3 lean = tilt(mx, sx.xy * 2.0 - 1.0) * w.x + tilt(my, sy.xy * 2.0 - 1.0) * w.y + tilt(mz, sz.xy * 2.0 - 1.0) * w.z;
+
+        float broad = grain(vOwn * 0.22 + off);
+        float mid = grain(vOwn * 0.9 + off.yzx);
+        float fine = grain(vOwn * 4.1 + off.zxy);
+        float grit = texture(uNoiseTexture, vOwn * 13.0 + off).g;
+
+        // Beds: thin leaves of light and dark rock, drawn out along the stone; quartz in a few.
+        float bed = grain(vec3(vOwn.x * 0.35 + vOwn.y * 0.05, vOwn.y * 0.16, vOwn.z * 5.5 + vOwn.x * 0.8) + off);
+        float cleft = smoothstep(0.56, 0.72, grain(vec3(vOwn.x * 2.4, vOwn.y * 0.24, vOwn.z * 6.0) + off.zxy));
+        col *= mix(0.5, 1.2, smoothstep(0.32, 0.68, bed)) * mix(0.85, 1.15, broad);
+        col = mix(col, vec3(0.42, 0.40, 0.36), smoothstep(0.70, 0.76, bed) * 0.55);
+        col *= 1.0 - cleft * 0.55;
+        // Dark runnels where the rain comes down.
+        float run = smoothstep(0.52, 0.72, grain(vec3(vOwn.x * 1.9, vOwn.y * 0.11, vOwn.z * 1.9) + off.xzy));
+        col *= 1.0 - run * 0.3 * (1.0 - abs(geo.y));
+
+        // Lichen: pale crusts with a torn edge, yellow-green maps, orange on the crown and the sunny edges.
+        // Colonies of every size: the three grains are added at strengths that change over the stone,
+        // so here it is one great patch and there a scatter of specks. The rim of a colony is paler than its middle.
+        float tiny = grain(vOwn * 9.7 + off.yxz), torn = (tiny - 0.5) * 0.30 + (grit - 0.5) * 0.34;
+        float crowd = smoothstep(0.35, 0.65, grain(vOwn * 0.37 + off.zyx));
+        float high = smoothstep(0.1, 1.6, vUpIt), sunny = 0.5 + 0.5 * dot(geo, normalize(vec3(0.3, 0.35, 0.85)));
+        float p1 = mix(mid, fine, 0.25 + 0.55 * crowd) + torn * 0.8 + (broad - 0.5) * 0.5 + high * 0.02 - cleft * 0.08;
+        float pale = smoothstep(0.545, 0.60, p1), rim1 = pale * (1.0 - smoothstep(0.60, 0.68, p1));
+        col = mix(col, mix(vec3(0.17, 0.18, 0.165), vec3(0.30, 0.31, 0.28), grit) * (1.0 + rim1 * 0.35), pale * 0.72);
+        float p2 = mix(grain(vOwn * 0.7 + off.zxy), grain(vOwn * 3.3 + off.zxy), 0.7 - 0.5 * crowd) + torn * 0.75 + (sunny - 0.5) * 0.10;
+        float map = smoothstep(0.64, 0.70, p2), rim2 = map * (1.0 - smoothstep(0.70, 0.76, p2));
+        col = mix(col, mix(vec3(0.17, 0.165, 0.06), vec3(0.29, 0.275, 0.11), grit) * (1.0 + rim2 * 0.3), map * 0.7);
+        float p3 = mix(grain(vOwn * 1.3 + off.xzy), grain(vOwn * 6.1 + off.xzy), 0.35 + 0.4 * crowd) + torn * 0.7 + (high - 0.8) * 0.16 + (sunny - 0.6) * 0.16 + max(geo.y, 0.0) * 0.10;
+        float gold = smoothstep(0.68, 0.75, p3);
+        col = mix(col, mix(vec3(0.19, 0.075, 0.012), vec3(0.37, 0.17, 0.03), grit), gold * 0.82);
+
+        // Moss in the shade low down, and on what faces the sky; earth thrown up on the foot.
+        float moss = uMoss * smoothstep(0.50, 0.66, mid * 0.4 + fine * 0.2 + 0.42 * (1.0 - smoothstep(0.0, 0.75, vUpIt)) + 0.22 * (0.5 - sunny) + 0.10 * max(geo.y, 0.0));
+        col = mix(col, mix(vec3(0.022, 0.028, 0.008), vec3(0.072, 0.082, 0.022), fine), moss * 0.92);
+        float soil = 1.0 - smoothstep(0.02, 0.16, vUpIt + (fine - 0.5) * 0.12);
+        col = mix(col, vec3(0.055, 0.043, 0.029), soil * 0.8);
+
+        col *= mix(1.0, 0.55, uRain * 0.8);
+        csm_DiffuseColor = vec4(col, 1.0);
+        csm_AO = clamp(cleft * 0.4 + soil * 0.35, 0.0, 1.0);
+        csm_Roughness = clamp(mix(mix(rough, 0.95, max(moss, pale)), 0.34, uRain * 0.6), 0.3, 1.0);
+        vec3 N = normalize(geo + lean * uRelief * (1.0 - moss * 0.6));
+        csm_FragNormal = normalize((viewMatrix * vec4(N, 0.0)).xyz);
+    }
+  `
+};
+
 /** Twisted cord: three strands about each other, on a tube whose uv.x runs along it. */
 export const CORD_SHADER = {
   vertex: /* glsl */ `

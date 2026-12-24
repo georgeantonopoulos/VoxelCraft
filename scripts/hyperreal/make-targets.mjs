@@ -10,7 +10,7 @@
  * One picture at a time, and none once the allowance is nearly at its limit (MOST_USED).
  * The targets are what the renderer is tuned toward. They never ship,
  * but for the menus' materials, which cut_ui.py takes from plate-* and ui-*.
- * One picture costs some 5% of the weekly allowance.
+ * One picture costs 5 to 11% of the weekly allowance.
  */
 import { spawn } from 'node:child_process';
 import fs from 'node:fs/promises';
@@ -65,6 +65,7 @@ const EXTRA = {
   'thing-torch': { from: null, text: THING + 'A hand-made torch, held up in view at the left against a dark forest at night (no hand, no arm): a rough ash stick with some bark left on, its head wrapped in resin-soaked birch bark and plant fibre bound tightly with twisted cord, blackened and glowing at the edges, a real flame with a dark root and torn tongues.' },
   'thing-crafts': { from: null, text: THING + 'Six stages of stone-age work laid out on bare earth, seen from above: a round cobble, a cobble with one flake struck off, sharp flint flakes, a stripped straight stick, twisted plant-fibre cord, a finished flint axe.' },
   'thing-young-trees': { from: null, text: THING + 'Young trees growing wild in short meadow grass at the edge of a wood, soft daylight, seen from standing height, side by side from left to right: an oak seedling a hand high with one thin stem and five full-size lobed leaves; a knee-high oak with a few thin side shoots; a two-metre oak sapling, thin smooth grey stem, sparse open crown of full-size leaves; a knee-high pine seedling, one upright shoot with a bottlebrush of long needles; a two-metre young pine, a clear leader with three whorls of upswept branches reaching nearly to the ground.' },
+  'thing-standing-stones': { from: null, text: PLACE + 'A small prehistoric ring of nine standing stones on the open top of a grassy hill, seen from thirty metres down the slope so that the stones stand against the sky, one great stone close at the right filling a third of the height of the picture. Rough unworked slabs of grey gneiss, one and a half to three and a half metres high, each its own shape, none straight: broad and thin, leaning, one fallen and half sunk in the turf, one broken off. Weathered edges, vertical runnels and cracks, quartz bands, crusts of pale grey, sulphur yellow and orange lichen on the sunny faces, dark moss low on the shaded ones, grass worn short and bare earth in a shallow hollow round each foot, longer grass against the stone where nothing grazes. In the middle a low flat slab. Wooded valley far below in haze.' },
   'thing-woken': { text: 'A real photograph of the very same view as the attached one, full-frame camera, 24mm, natural daylight. An old, broad, broken hollow oak stump, silver-grey and weathered, its thick buttress roots sinking into the ground, and out of its hollow a strong young oak has grown: real fissured brown-grey bark, moss at its foot, a full natural crown of fresh green leaves. It is quietly magical: hair-thin turquoise light glimmers deep in a few bark furrows, and here and there in the crown single small leaves are lit from within by a soft turquoise glow, no more than one in thirty. Around it lush healed meadow grass with wildflowers, a few ferns and seedlings, thinning to bare earth at the far edge. Subtle, believable, no fantasy glow, no text.' },
   'ui-title': { from: 'title', text: SCREEN + 'The title screen. The attached picture is the present one: keep the wooden, mossy word GROVE as the logo, but set the whole screen in a breathtaking photoreal forest at first light with depth, mist and sun shafts. Few choices: Continue, New land, Settings, as carved wooden or cut-in-bark entries at the lower left, one of them chosen and softly lit.' },
   'ui-lands': { from: null, text: SCREEN + 'The screen to choose a land for a new world: five hand-carved wooden tokens hanging on cord or lying on a mossy stump, each with a small landscape painted or burnt into it (temperate valley, sky islands, frozen waste, jungle, strange desert), the chosen one lifted and lit; its name and one line of text beneath; a small seed field; a Begin action.' },
@@ -91,7 +92,7 @@ const run = (cmd, args, { input, log, cwd = ROOT } = {}) => new Promise((resolve
 });
 
 /** Image generation shares its allowance with other work: never start a picture above this (percent of either window). */
-const MOST_USED = 60;
+const MOST_USED = 50;
 
 /** Percent used of the fuller window, as the newest session log has it; null when no log tells. */
 const used = async () => {

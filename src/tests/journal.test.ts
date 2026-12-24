@@ -1,6 +1,6 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { ANIMAL_PAGES, FLOWER_PAGES, inView, journal, newsOf, pagesIn, PAGES } from '@features/grove/journal';
+import { ANIMAL_PAGES, FLOWER_PAGES, PLACE_PAGES, inView, journal, newsOf, pagesIn, PAGES } from '@features/grove/journal';
 import { FLOWER_IDS } from '@features/flora/flowers/flowerKinds';
 import { type Group, makeAgent, updateFish } from '@features/creatures/wildlife/wildlifeSim';
 
@@ -21,7 +21,8 @@ describe('field notes', () => {
   it('asks only for states the animals really have', () => {
     const dir = 'src/features/creatures/wildlife/';
     const sim = readdirSync(dir).map((f) => readFileSync(dir + f, 'utf8')).join('\n');
-    const asked = [...readFileSync('src/features/grove/journal.ts', 'utf8').matchAll(/inState\(('[^)]*)\)/g)].flatMap((m) => m[1].match(/\w+/g) ?? []);
+    const table = readFileSync('src/features/grove/journal.ts', 'utf8');
+    const asked = [...table.slice(0, table.indexOf('PLACE_PAGES')).matchAll(/inState\(('[^)]*)\)/g)].flatMap((m) => m[1].match(/\w+/g) ?? []);
     expect(asked.length).toBeGreaterThan(8);
     for (const state of asked) expect(new RegExp(`(state|mode) = [^;]*'${state}'`).test(sim), state).toBe(true);
   });

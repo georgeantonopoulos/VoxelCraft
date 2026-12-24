@@ -174,7 +174,7 @@ function getCachedGeometry(key: string, factory: () => THREE.BufferGeometry): TH
 // Procedural shape helpers (deterministic; independent of the world seed)
 // ----------------------------------------------------------------------------
 
-const hash3 = (x: number, y: number, z: number, s: number): number => {
+export const hash3 = (x: number, y: number, z: number, s: number): number => {
     const h = Math.sin(x * 127.1 + y * 311.7 + z * 74.7 + s * 19.19) * 43758.5453;
     return h - Math.floor(h);
 };
@@ -193,7 +193,7 @@ function valueNoise(x: number, y: number, z: number, s: number): number {
     );
 }
 
-function fbm3(x: number, y: number, z: number, s: number, octaves: number): number {
+export function fbm3(x: number, y: number, z: number, s: number, octaves: number): number {
     let sum = 0, amp = 0.5, f = 1, norm = 0;
     for (let i = 0; i < octaves; i++) {
         sum += amp * valueNoise(x * f, y * f, z * f, s + i * 7.1);

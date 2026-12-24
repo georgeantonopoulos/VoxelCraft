@@ -126,6 +126,7 @@ export const eraseWorldData = async (type: WorldType, seed: number, seedWide: bo
     window.localStorage.removeItem(`vc-flowers-v1-${seed}:${type}`);
     window.localStorage.removeItem(`vc-trees-v1-${seed}:${type}`);
     window.localStorage.removeItem(`vc-journal-v1-${seed}:${type}`);
+    window.localStorage.removeItem(`vc-stones-v1-${seed}:${type}`);
   } catch { /* storage blocked */ }
   try {
     const { worldDB } = await import('./WorldDB');

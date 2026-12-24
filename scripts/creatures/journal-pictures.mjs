@@ -24,7 +24,7 @@ const ANIMALS = {
   rootling: { who: 'rootling', ahead: 4, turn: 2.8, wide: 1.4, up: 0.45, state: 'wait' },
 };
 const FLOWERS = ['daisy', 'buttercup', 'poppy', 'cornflower', 'knapweed', 'bluebell', 'anemone', 'fern'];
-const wanted = args.length ? args : [...Object.keys(ANIMALS), ...FLOWERS];
+const wanted = args.length ? args : [...Object.keys(ANIMALS), ...FLOWERS, 'stones'];
 const out = new URL('../../src/assets/journal/', import.meta.url).pathname;
 fs.mkdirSync(out, { recursive: true });
 
@@ -67,6 +67,17 @@ const shoot = async (name, spot, wide) => {
   taken.set(name, Buffer.from(webp, 'base64'));
   console.log(name);
 };
+
+if (wanted.includes('stones')) {
+  await open('stones', '&time=9');
+  const spot = await page.evaluate(async () => {
+    const t = window.__vcTest, p = t.player(), r = window.__stoneRings.found().sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z))[0];
+    const s = [...r.stones].sort((a, b) => b.tall - a.tall)[0];
+    await t.goto(s.x + 3, s.z + 9);
+    return { x: s.x, y: s.y + s.tall * 0.46, z: s.z };
+  });
+  await shoot('stones', spot, 5.8);
+}
 
 const animals = wanted.filter((n) => ANIMALS[n]);
 if (animals.length) await open('animals', '&time=10');
