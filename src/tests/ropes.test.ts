@@ -97,14 +97,14 @@ describe('a hook and its rope', () => {
   });
 
   /** A flat roof 4 m up, over level ground. */
-  const roof = (thing: Around['thing']): Partial<Around> => ({
+  const roof = (thing: Around['thing'], stands = () => true): Partial<Around> => ({
     density: (_x, y) => THREE.MathUtils.clamp(0.5 - y * 0.5, 0, 1), thing,
-    strike: (a, b) => (a.x > 3 && a.y >= 4 && b.y < 4 ? { at: new THREE.Vector3(b.x, 4.02, b.z), normal: new THREE.Vector3(0, 1, 0) } : null),
+    strike: (a, b) => (stands() && a.x > 3 && a.y >= 4 && b.y < 4 ? { at: new THREE.Vector3(b.x, 4.02, b.z), normal: new THREE.Vector3(0, 1, 0) } : null),
   });
 
   it('holds on a roof for as long as the roof stands', () => {
     let stands = true;
-    ropes.around = around(roof((_x, y) => (stands && y > 3.5 ? 'fixed' : null)));
+    ropes.around = around(roof((_x, y) => (stands && y > 3.5 ? 'fixed' : null), () => stands));
     const r = throwIt();
     expect(r.at.y).toBeGreaterThan(3.9);
     ropes.use(eye, up);
@@ -140,6 +140,36 @@ describe('a hook and its rope', () => {
     close = true;
     pass(6);
     expect(r.state).not.toBe('held');
+  });
+
+  it('is not looked for on a far standing stone, which is solid only near the eye', () => {
+    ropes.around = around({ upright: () => true, thing: () => 'fixed' });
+    const r = throwIt();
+    ropes.use(eye, up);
+    pass(6, () => r.state === 'held');
+    ropes.use(eye, up);
+    ropes.around = around();
+    ropes.body.set(-48, 0.95, 0);
+    pass(6);
+    expect(r.state).toBe('held');
+  });
+
+  it('comes home from the void, also when it brushed the rock on its way down', () => {
+    const r = throwIt();
+    ropes.use(eye, up);
+    pass(6, () => r.state === 'held');
+    ropes.use(eye, up);
+    ropes.around = around({ density: () => 0 });
+    pass(3, () => r.state === 'falling');
+    r.touched = 0.01;
+    pass(9, () => ropes.all.length === 0);
+    expect(inPack()).toEqual([hook.id]);
+  });
+
+  it('is written down the moment it leaves the pack', () => {
+    ropes.throw(hook, eye.clone(), up);
+    expect(inPack()).toEqual([]);
+    expect(kept.get(ropesKey(1, 'DEFAULT'))).toContain(hook.id);
   });
 
   it('another rope taken back leaves the one in the hands alone', () => {

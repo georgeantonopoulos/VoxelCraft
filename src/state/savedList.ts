@@ -5,6 +5,7 @@
 export class SavedList<T> {
   private list: T[] = [];
   private save: (() => void) | null = null;
+  private now: (() => void) | null = null;
   /** Grows with every change. */
   version = 0;
 
@@ -18,6 +19,9 @@ export class SavedList<T> {
     this.version++;
     this.save?.();
   }
+
+  /** Writes what has changed now, not in a moment. */
+  write(): void { this.now?.(); }
 
   load(saved: unknown): void {
     this.list = !Array.isArray(saved) ? [] : saved.flatMap((s: Partial<T> | null) => {
@@ -35,9 +39,10 @@ export class SavedList<T> {
     let soon: ReturnType<typeof setTimeout> | null = null;
     this.save = () => { soon ??= setTimeout(() => { soon = null; write(); }, 2000); };
     const now = () => { if (soon) { clearTimeout(soon); soon = null; write(); } };
+    this.now = now;
     // Phones often skip beforeunload; pagehide comes on both.
     window.addEventListener('beforeunload', now);
     window.addEventListener('pagehide', now);
-    return () => { now(); this.save = null; window.removeEventListener('beforeunload', now); window.removeEventListener('pagehide', now); this.load(null); };
+    return () => { now(); this.save = this.now = null; window.removeEventListener('beforeunload', now); window.removeEventListener('pagehide', now); this.load(null); };
   }
 }

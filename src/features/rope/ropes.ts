@@ -106,6 +106,9 @@ export const useRopeHands = create<{ hands: 'none' | 'thrown' | 'gripped'; list:
 interface SavedRope { id: string; gen: number; tool: CustomTool; /** Missing: it was not holding, and belongs in the pack. */ at?: number[]; out?: number[]; pull?: number[]; foot?: number[]; hold?: HoldKind }
 export const ropesKey = (seed: number, worldType: string): string => `vc-ropes-v1-${seed}:${worldType}`;
 const triple = (v: unknown): v is number[] => Array.isArray(v) && v.length === 3 && v.every(Number.isFinite);
+/** How near a hook must be (m) for what it hangs on to be asked whether it still stands. */
+const FELT = 40;
+
 const saved = new SavedList<SavedRope>(ropesKey, (s) => (
   typeof s.id === 'string' && s.tool && typeof s.tool.id === 'string' && isHook(s.tool)
     ? { id: s.id, gen: s.gen ?? 0, tool: s.tool, ...(s.gen === GEN_VERSION && triple(s.at) && triple(s.out) && triple(s.pull) ? { at: s.at, out: s.out, pull: s.pull, hold: s.hold ?? 'edge', foot: triple(s.foot) ? s.foot : s.at } : {}) }
@@ -195,6 +198,8 @@ class Ropes {
     useInventoryStore.getState().removeCustomTool(tool.id);
     this.show([...this.all, r]);
     this.keep();
+    // At once, before the pack is saved without it: a tab that dies in between must not lose it. (Coming home it is the other way round: the pack is written first.)
+    saved.write();
   }
 
   /** Right click with a rope in the hands, or near one that hangs. Returns whether it was for the rope. */
@@ -331,8 +336,8 @@ class Ropes {
   private test(r: RopeOut, land: Around): void {
     if (r.state !== 'held' && r.state !== 'loose') return;
     const p = this.s.a.copy(r.at).addScaledVector(r.out, -0.25), ground = land.density(p.x, p.y, p.z) > ISO_LEVEL - 0.02;
-    /** Far off nothing can be felt: then it is taken to be there. */
-    const on = land.solid(r.at.x, r.at.z) ? land.thing(r.at.x, r.at.y, r.at.z) : 'fixed';
+    /** Far off nothing can be felt (standing stones are solid only near the eye): then it is taken to be there. */
+    const on = this.body.distanceTo(r.at) < FELT && land.solid(r.at.x, r.at.z) ? land.thing(r.at.x, r.at.y, r.at.z) : 'fixed';
     const well = r.state === 'loose' ? ground || on !== null : r.hold === 'upright' ? on === 'fixed' : ground;
     r.doubts = well ? 0 : r.doubts + 1;
     if (r.doubts < (r.hold === 'edge' || r.hold === 'earth' ? 1 : 3)) return;
@@ -388,8 +393,9 @@ class Ropes {
     }
     if (r.age < LONGEST_FLIGHT) return;
     if (!mine) {
-      // Never came down: over the void there is no ground to look for it on.
-      if (r.touched === 0) this.home(r); else r.become('loose');
+      // Still in the air after all that time: over the void there is no ground to look for it on.
+      const lies = land.density(r.at.x, r.at.y - 0.3, r.at.z) > ISO_LEVEL - 0.02 || land.density(r.at.x - r.out.x * 0.25, r.at.y - r.out.y * 0.25, r.at.z - r.out.z * 0.25) > ISO_LEVEL - 0.02 || land.thing(r.at.x, r.at.y, r.at.z) !== null;
+      if (lies) r.become('loose'); else this.home(r);
       return;
     }
     r.become('lying');
