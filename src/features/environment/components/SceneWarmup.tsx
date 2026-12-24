@@ -18,6 +18,7 @@ import { TreeType } from '@features/terrain/logic/VegetationConfig';
 import { HollowFireflies } from '@features/flora/components/HollowFireflies';
 import { LumaSwarm } from '@features/flora/components/LumaSwarm';
 import { LuminaTree } from '@features/flora/components/LuminaTree';
+import { gpuEngine } from '@core/gpu/gpu';
 import type { Picture } from '@core/render/picture';
 import { ItemType } from '@/types';
 
@@ -35,7 +36,8 @@ import { ItemType } from '@/types';
  *   they are really drawn for a while, which builds their shadow half too.
  *
  * Anything new that is not there from the start belongs in <Prototypes>.
- * Check with `__vcTest.hitches(...)`: `built` must stay empty.
+ * Check with `__vcTest.hitches(...)`: `built` and `ahead` must stay empty
+ * (what is built late is seen late).
  */
 const DRAWN_MS = 700;
 /** A computer that builds shaders this slowly may start anyway. */
@@ -104,6 +106,11 @@ const compileAll = (gl: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.C
 };
 
 const picture = () => (window as unknown as { __picture?: Picture }).__picture;
+/** Shown for a while, which asks for what only drawing needs (shadows), and until that is built as well. */
+const drawn = async (): Promise<void> => {
+  await wait(DRAWN_MS);
+  await Promise.race([gpuEngine().allBuilt(), wait(LONGEST_MS)]);
+};
 const wait = (ms: number) => new Promise<void>((r) => window.setTimeout(r, ms));
 
 /** `playing`: the player is in the world. `onWarm` fires once, as soon as nothing is left to build. */
@@ -122,7 +129,7 @@ export const SceneWarmup: React.FC<{ playing: boolean; onWarm: () => void }> = (
       const culled: THREE.Object3D[] = [];
       group.current?.traverse((o) => { if (o.frustumCulled) { culled.push(o); o.frustumCulled = false; } });
       await compileAll(gl, scene, camera);
-      await wait(DRAWN_MS);
+      await drawn();
       culled.forEach((o) => { o.frustumCulled = true; });
       report.current();
     })();
@@ -137,7 +144,7 @@ export const SceneWarmup: React.FC<{ playing: boolean; onWarm: () => void }> = (
       await wait(1000);
       if (gone) return;
       await compileAll(gl, scene, camera);
-      await wait(500);
+      await drawn();
       if (!gone) window.dispatchEvent(new Event('vc-warmup-done'));
     })();
     return () => { gone = true; };

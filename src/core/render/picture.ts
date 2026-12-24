@@ -136,6 +136,7 @@ export class Picture {
   render(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera, dt: number): void {
     // The last pass writes finished screen values. The canvas (R3F) turns its own tone curve
     // back on whenever it is configured, which would grade the picture twice.
+    gpuEngine().buildAside(scene);
     renderer.toneMapping = THREE.NoToneMapping;
     renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
     const canvas = renderer.getDrawingBufferSize(new THREE.Vector2());

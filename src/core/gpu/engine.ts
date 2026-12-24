@@ -51,6 +51,41 @@ const keepVarsLocal = (backend: Fallback): void => {
   };
 };
 
+interface Pipelines { getForRender(renderObject: { scene: object }, promises?: Promise<unknown>[] | null): unknown }
+
+/** Scenes in which a thing may be left out of a few frames while its shader is built. */
+const patient = new WeakSet<object>();
+/** What is being built right now. */
+const building = new Set<Promise<unknown>>();
+
+/**
+ * Drawing something new makes three.js build its shader on the spot: everything
+ * waits, and what one frame asks for is built one after the other (32 s on a
+ * computer that sees the game for the first time). In a patient scene it is
+ * built aside, many at once (5 s), and the thing appears when it is ready.
+ */
+export const buildAside = (scene: object): void => { patient.add(scene); };
+
+const letDrawingWait = (renderer: THREE.WebGPURenderer): void => {
+  const pipelines = (renderer as unknown as { _pipelines: Pipelines })._pipelines;
+  const get = pipelines.getForRender.bind(pipelines);
+  pipelines.getForRender = (renderObject, promises = null) => {
+    if (promises || !patient.has(renderObject.scene)) return get(renderObject, promises);
+    const started: Promise<unknown>[] = [];
+    const pipeline = get(renderObject, started);
+    for (const p of started) {
+      building.add(p);
+      void p.finally(() => building.delete(p));
+    }
+    return pipeline;
+  };
+};
+
+/** Resolves once nothing that was drawn is still being built. */
+export const allBuilt = async (): Promise<void> => {
+  while (building.size > 0) await Promise.all(building);
+};
+
 /** Everything the game needs from the renderer, in one lazily loaded module. */
 export const createRenderer = async (canvas: HTMLCanvasElement, antialias = false): Promise<THREE.WebGPURenderer> => {
   const renderer = new THREE.WebGPURenderer({
@@ -59,6 +94,7 @@ export const createRenderer = async (canvas: HTMLCanvasElement, antialias = fals
   await renderer.init();
   keepWaitsShort(renderer.backend as unknown as Fallback);
   keepVarsLocal(renderer.backend as unknown as Fallback);
+  letDrawingWait(renderer);
   uploadVolume(renderer, getNoiseTexture() as unknown as THREE.Data3DTexture);
   // Plain three.js materials get the same sun, sky shade and air as our own.
   const library = renderer.library as unknown as { materialNodes: Map<string, unknown> };
