@@ -152,8 +152,8 @@ const CLOUD_FRAGMENT = /* glsl */ `
     float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
     // Long strides through clear air, short ones inside a cloud. With one length for both, the edges of
     // far clouds (strides of 360 m) showed the scatter that hides the strides, like the teeth of a comb.
-    float stride = (t1 - t0) / 44.0, dt = min(stride, 0.07);
-    float t = t0 + jitter * dt, clearFor = 1.0;
+    float stride = (t1 - t0) / 44.0, dt = min(stride, max(0.07, (t1 - t0) / 128.0));
+    float t = t0 + jitter * dt, clearFor = 1.0, strode = 0.0;
     vec3 L = vec3(0.0);
     float T = 1.0, seen = 0.0, weight = 0.0;
     const float SIGMA = 26.0; // extinction per km at full density
@@ -163,11 +163,15 @@ const CLOUD_FRAGMENT = /* glsl */ `
       float alt = length(p + vec3(0.0, R, 0.0)) - R;
       if (clearFor > 0.5) {
         // Something ahead? Then go on from one stride back, in short ones.
-        if (cloudDensity(p, alt, false) <= 0.0) { t += stride; continue; }
+        if (cloudDensity(p, alt, false) <= 0.0) { t += stride; strode = 1.0; continue; }
         clearFor = 0.0;
-        t = max(t - stride + dt, t0 + jitter * dt);
-        p = d * t;
-        alt = length(p + vec3(0.0, R, 0.0)) - R;
+        // (Not after short ones: that ground is walked already, and low rays ran out of steps before their far clouds.)
+        if (strode > 0.5) {
+          t = max(t - stride + dt, t0 + jitter * dt);
+          p = d * t;
+          alt = length(p + vec3(0.0, R, 0.0)) - R;
+          strode = 0.0;
+        }
       }
       float dens = cloudDensity(p, alt, true);
       clearFor = dens > 0.002 ? 0.0 : clearFor + dt / (stride * 2.0 + dt);
