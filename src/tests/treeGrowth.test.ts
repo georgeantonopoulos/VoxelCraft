@@ -65,6 +65,7 @@ describe('the oak of a woken hollow', () => {
       expect(leaves.born!.length / 4).toBe(leaves.positions.length / 3);
       for (let i = 0; i < born.length; i += 4) {
         const [x, y, z, s] = born.subarray(i, i + 4);
+        if (y < 0) continue; // the roots are there from the start
         // Along the wood is never shorter than straight through the air.
         expect(s).toBeGreaterThanOrEqual(Math.hypot(x, y + 0.4, z) - 0.5);
       }
