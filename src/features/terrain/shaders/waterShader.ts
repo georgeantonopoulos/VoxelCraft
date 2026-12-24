@@ -127,6 +127,7 @@ export const WATER_FRAGMENT = /* glsl */ `
   }
 
   // The banks and trees as they stand in the picture. a: how sure.
+  float wentFar = 0.0; // how far the mirrored thing is from the surface
   vec4 mirrored(vec3 from, vec3 r, float grain) {
     vec4 found = vec4(0.0);
     float t = 0.0, len = 0.35, last = 0.0;
@@ -151,6 +152,7 @@ export const WATER_FRAGMENT = /* glsl */ `
         if (c.w - viewZ(textureLod(uBehindDepth, uv, 0.0).r) > 0.4 + hi * 0.08) continue;
         vec2 edge = smoothstep(vec2(0.0), vec2(0.07), uv) * smoothstep(vec2(0.0), vec2(0.07), 1.0 - uv);
         found = vec4(textureLod(uBehind, uv, 0.0).rgb, edge.x * edge.y);
+        wentFar = hi;
         break;
       }
     }
@@ -232,7 +234,10 @@ export const WATER_FRAGMENT = /* glsl */ `
       float c = max(dot(V, down), 0.0);
       float s2t = 1.77 * (1.0 - c * c);
       float open2 = 1.0 - smoothstep(0.86, 1.0, s2t);
-      vec3 deep = lit * vec3(0.010, 0.050, 0.055);
+      vec3 deep = lit * vec3(0.018, 0.078, 0.082) * exp(-vec3(0.26, 0.075, 0.085) * min(depth, 6.0) * 0.5);
+      vec3 R = reflect(-V, down);
+      vec4 bed = uHasBehind > 0.5 ? mirrored(vWorldPos - vec3(0.0, 0.03, 0.0), R, grain) : vec4(0.0);
+      deep = mix(deep, mix(deep, bed.rgb, exp(-vec3(0.330, 0.105, 0.112) * wentFar) * exp(-vec3(0.26, 0.075, 0.085) * min(depth, 6.0))), bed.a);
       vec3 above = uHasBehind > 0.5 ? textureLod(uBehind, clamp(screen + slope * 0.12, 0.002, 0.998), 0.0).rgb : skyIn(vec3(0.0, 1.0, 0.0));
       gl_FragColor = vec4(mix(deep, above * vec3(0.72, 0.92, 0.95), open2 * 0.95), 1.0);
       return;

@@ -108,6 +108,14 @@ export const ANIMAL_PAGES = {
       { id: 'dart', seen: 'Darts off when a shadow falls on it.', hint: 'Swim up to it.', when: ({ agent: a }) => Math.hypot(a.vx, a.vz) > 3 },
     ],
   },
+  pike: {
+    name: 'Pike', near: 9, notIn: ['SKY_ISLANDS'], hint: 'Look along the bank under water, where nothing moves.',
+    about: 'Long, spotted and quite alone. You take it for a sunken branch.',
+    deeds: [
+      { id: 'lurk', seen: 'Hangs still above the bed and waits. Only its fins move.', hint: 'Keep your distance and watch it.', when: (s) => s.state === 'lurk' && Math.hypot(s.agent.vx, s.agent.vz) < 0.1 },
+      { id: 'strike', seen: 'Is suddenly there when small fish come by. It mostly misses.', hint: 'What is it waiting for?', when: inState('strike') },
+    ],
+  },
   rootling: {
     name: 'Rootling', near: 20, hint: 'It finds you, not the other way round.',
     about: 'A bundle of roots that has got up and walked.',

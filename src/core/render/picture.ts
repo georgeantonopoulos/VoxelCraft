@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { FULLSCREEN_VERTEX, shaderMaterial, type UniformMap, type UniformMaterial } from './materials';
 import { AO_FRAGMENT, BUILD_FRAGMENT, FAR_FRAGMENT, finishFragment, GROW_FRAGMENT, LIGHT_FRAGMENT, SHRINK_FRAGMENT } from './pictureShaders';
 import { sceneBehind } from './sceneBehind';
+import { waterWaves } from './waterWaves';
 import { gpuEngine } from '@core/gpu/gpu';
 
 /**
@@ -38,6 +39,8 @@ export class Picture {
   /** Shared with whoever sets the look (`GrovePicture`). */
   readonly sun = { sunUv: new THREE.Vector2(0.5, 0.5), shaftColor: new THREE.Color(1, 0.86, 0.62), strength: 0, aspect: 1 };
   fringe = 0;
+  /** The water round the eyes (`underWater.ts`); `wet` 0 = in the air. */
+  readonly water = { wet: 0, top: 0, sun: new THREE.Vector3(0, 1, 0), key: new THREE.Color(), sky: new THREE.Color() };
 
   private readonly scene: THREE.WebGLRenderTarget;
   private readonly ao = map(THREE.HalfFloatType, THREE.NearestFilter);
@@ -78,6 +81,8 @@ export class Picture {
       light: pass(LIGHT_FRAGMENT, {
         ...eye, uScene: { value: this.scene.texture }, uAo: { value: this.ao.texture }, uAoPower: { value: options.ao },
         uSunUv: { value: new THREE.Vector2() }, uShafts: { value: 0 }, uShaftColor: { value: this.sun.shaftColor },
+        uWet: { value: 0 }, uEye: { value: new THREE.Vector4() }, uTurn: { value: new THREE.Matrix4() }, uWaves: { value: waterWaves.target.texture },
+        uWaterSun: { value: this.water.sun }, uWaterKey: { value: this.water.key }, uWaterSky: { value: this.water.sky },
       }, { ...(options.ao > 0 ? { AO: '1' } : {}), ...(options.shafts ? { SHAFTS: '1' } : {}) }),
       build: pass(BUILD_FRAGMENT, {
         uNow: { value: this.lit.texture }, uLast: { value: this.built[1].texture }, ...eye, uWasFar: { value: this.wasFar.texture }, uMotion: { value: this.scene.textures[1] }, uOut: this.out,
@@ -195,6 +200,9 @@ export class Picture {
     if (this.options.ao > 0) this.draw(renderer, p.ao, this.ao);
     p.light.uniforms.uSunUv.value.set(this.sun.sunUv.x, 1 - this.sun.sunUv.y);
     p.light.uniforms.uShafts.value = this.sun.strength;
+    p.light.uniforms.uWet.value = this.water.wet;
+    p.light.uniforms.uEye.value.set(camera.matrixWorld.elements[12], camera.matrixWorld.elements[13], camera.matrixWorld.elements[14], this.water.top);
+    p.light.uniforms.uTurn.value.copy(camera.matrixWorld);
     this.draw(renderer, p.light, this.lit);
 
     // ---- built up over time ----

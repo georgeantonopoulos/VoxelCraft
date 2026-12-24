@@ -22,6 +22,7 @@ const ANIMALS = {
   bird: { who: 'bird', ahead: 2.5, turn: 2.1, wide: 0.34, up: 0.07, state: 'ground' },
   butterfly: { who: 'butterfly', ahead: 2, turn: 2.6, wide: 0.2, up: 0.02, lift: 0.75, state: 'fly', pose: { sat: true } },
   fish: { who: 'fish', ahead: 5, turn: 1.7, wide: 0.7, up: 0, lift: 2.5, state: 'swim' },
+  pike: { who: 'pike', ahead: 5, turn: 1.7, wide: 1.25, up: 0, lift: 2.5, state: 'lurk' },
   rootling: { who: 'rootling', ahead: 4, turn: 2.8, wide: 1.4, up: 0.45, state: 'wait' },
 };
 const FLOWERS = ['daisy', 'buttercup', 'poppy', 'cornflower', 'knapweed', 'bluebell', 'anemone', 'fern', 'brittlebush', 'needlegrass'];

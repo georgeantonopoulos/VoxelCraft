@@ -7,6 +7,8 @@ import { gifted, useGroveStore } from '@state/GroveStore';
 import { GRADE_FRAGMENT, gradeUniforms, type GradeUniform } from '@features/environment/effects/grade';
 import { ExposureMeter } from '@features/environment/effects/ExposureMeter';
 import { Picture } from '@core/render/picture';
+import { sharedUniforms } from '@core/graphics/SharedUniforms';
+import { WATER_LEVEL } from '@/constants';
 
 /** Seconds the restoration pulse takes to sweep across the screen. */
 const PULSE_DURATION = 3.5;
@@ -113,7 +115,15 @@ export const GrovePicture: React.FC<GrovePictureProps> = (props) => {
   }, [picture]);
   useLook(props, grade, picture.sun);
   useFrame(({ gl: renderer, scene, camera }, dt) => {
-    picture.fringe = useEnvironmentStore.getState().underwaterBlend * 0.007;
+    const wet = useEnvironmentStore.getState().underwaterBlend, { water } = picture;
+    picture.fringe = wet * 0.0015;
+    water.wet = wet;
+    if (wet > 0) {
+      water.top = WATER_LEVEL;
+      water.key.copy(sharedUniforms.uKeyLight.value);
+      water.sky.copy(sharedUniforms.uSkyTop.value).multiplyScalar(1.25);
+      if (props.sunDirection) water.sun.copy(props.sunDirection);
+    }
     picture.render(renderer, scene, camera as THREE.PerspectiveCamera, dt);
   }, 1);
   return null;

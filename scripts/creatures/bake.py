@@ -53,6 +53,9 @@ SPECS = {
         length=0.34, axis_meshes=['Sardinicus'], level=1, tiles=1,
         images={'Fish': ('Fish', 0, 0), 'Fish-PL': ('Fish', 0, 0), 'Eyes.001': ('Fish', 0, 0)},
         clips=dict(swim=('swim', 0, 80, 2)), stand=None, gait=None),
+    'pike': dict(
+        length=0.95, axis_meshes=['Esox-Lucios'], level=1, tiles=1, picture='tex/ESOX-V2.1001.png', images=None,
+        clips=dict(still=('Idle', 0, 480, 12), swim=('Swiming-Slow', 0, 180, 6), dash=('Swiming-Fast', 0, 60, 2)), stand=None, gait=None),
     'boar': dict(
         length=1.42, warm=0.0, dark=1.75, axis_meshes=['boar_mesh.000'], level=2, tiles=1, faces=1, uv='UVMap',
         images={'Material': ('boar', 0, 0)}, clips={}, stand='default',
@@ -79,7 +82,7 @@ SPECS = {
 }
 spec = SPECS[kind]
 FACES = spec.get('faces', -1)  # which way along Blender's Y the animal looks
-PLAIN = kind in ('fish', 'bird', 'butterfly')  # pictures with holes, no coat
+PLAIN = kind in ('fish', 'pike', 'bird', 'butterfly')  # pictures with holes, no coat
 if kind == 'bird':
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     import bird_rig
@@ -96,6 +99,9 @@ if kind == 'rootling':
 else:
     bpy.ops.wm.open_mainfile(filepath=os.path.abspath(source), use_scripts=False)
 scene = bpy.context.scene
+if spec.get('picture'):  # painted across tiles: only the first holds colours
+    painted = bpy.data.images.load(os.path.join(os.path.dirname(os.path.abspath(source)), spec['picture']))
+    spec['images'] = {m.name: (painted.name, 0, 0) for m in bpy.data.materials}
 rig = next(o for o in bpy.data.objects if o.type == 'ARMATURE')
 meshes = [o for o in bpy.data.objects if o.type == 'MESH' and o.parent == rig and o.name not in spec.get('skip', [])]
 if spec.get('crumbs'):  # whiskers: loose bits of a few faces, black sticks at our scale
@@ -141,7 +147,7 @@ if FACES > 0:
     TURN = TURN @ Matrix.Rotation(math.pi, 4, 'Z')
 rest_z = min((rig.matrix_world @ rig.matrix_world.inverted() @ o.matrix_world @ Vector(c)).z for o in meshes for c in o.bound_box)
 mid_y = (max(c.y for c in corners) + min(c.y for c in corners)) / 2
-CENTRE = Matrix.Translation(Vector((0, -(rig.matrix_world @ Vector((0, mid_y, 0))).y, 0 if kind == 'fish' else -rest_z)))
+CENTRE = Matrix.Translation(Vector((0, -(rig.matrix_world @ Vector((0, mid_y, 0))).y, 0 if kind in ('fish', 'pike') else -rest_z)))
 SPACE = TURN @ Matrix.Scale(scale, 4) @ CENTRE  # from Blender's world
 
 

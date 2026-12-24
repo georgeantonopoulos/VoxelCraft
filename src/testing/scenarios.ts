@@ -311,6 +311,38 @@ export const SCENARIOS: Record<string, Scenario> = {
       t.lookAt(mid.x, WATER_LEVEL, mid.z);
     },
   },
+  pike: {
+    description: 'Under water in the river, a pike a little way ahead and a school of fish beyond it. `__pike(metres, fishMetres)` puts them down again.',
+    spawn: () => shoreSpot(true),
+    setup: async (t) => {
+      const { at } = frameAt(t), floor = (x: number, z: number) => TerrainService.getHeightAt(x, z);
+      // The deepest water off this bank, and from there the way that stays deepest.
+      let mid = at(12, 0), way = 0, most = 0;
+      for (let d = 8; d < 30; d += 2) { const p = at(d, 0); if (floor(p.x, p.z) < floor(mid.x, mid.z)) mid = p; }
+      for (let i = 0; i < 24; i++) {
+        const a = (i / 24) * Math.PI * 2, deep = Math.min(...[2, 4, 6, 8].map((r) => WATER_LEVEL - floor(mid.x + Math.sin(a) * r, mid.z + Math.cos(a) * r)));
+        if (deep > most) { most = deep; way = a; }
+      }
+      t.fly(true);
+      t.teleport(mid.x, Math.max(floor(mid.x, mid.z) + 1.1, WATER_LEVEL - 2.4), mid.z);
+      await t.wait(1500);
+      t.lookAt(mid.x + Math.sin(way) * 6, Math.max(floor(mid.x, mid.z) + 0.9, WATER_LEVEL - 2.4), mid.z + Math.cos(way) * 6);
+      await t.frames(3);
+      const put = (metres = 4, fishMetres = 8) => {
+        const f = frameAt(t), life = (window as unknown as { __wildlife?: { hold: Hold; release: () => void; groups: { kind: string; timer: number; hunger?: number; leave?: number; members: { x: number; y: number; z: number }[] }[] } }).__wildlife;
+        if (!life) throw new Error('no wildlife in this scene');
+        const yaw = Math.atan2(f.fwd.x, f.fwd.z), a = f.at(metres, -0.6);
+        life.hold([{ kind: 'pike', x: a.x, z: a.z, yaw: yaw + 1.3, state: 'lurk', pose: {} }, ...Array.from({ length: 4 }, (_, i) => { const p = f.at(fishMetres + i * 0.35, (i % 2) * 0.5 + 1); return { kind: 'fish', x: p.x, z: p.z, yaw: yaw + 1.6, state: 'swim', pose: { seed: (i * 0.37 + 0.2) % 1 } }; })]);
+        const school = life.groups.filter((g) => g.kind === 'fish'), [pike] = life.groups;
+        school[0].members = school.flatMap((g) => g.members);
+        for (const m of [...school[0].members, ...pike.members]) m.y = Math.max(floor(m.x, m.z) + 0.5, WATER_LEVEL - 2.2);
+        life.groups.splice(0, life.groups.length, pike, school[0]);
+        Object.assign(pike, { timer: 60, hunger: 1, leave: 3 });
+      };
+      (window as unknown as { __pike: typeof put }).__pike = put;
+      put();
+    },
+  },
   stones: {
     description: 'By the nearest ring of standing stones, looking across it.',
     spawn: () => {

@@ -3,6 +3,8 @@
  * Every map has its first row on top; `vUv` runs the same way.
  */
 
+import { UNDER_WATER_GLSL } from './underWater';
+
 /** Position in front of the eye from depth. `uLens`: near, far, tan of half the view (x, y). */
 const VIEW_GLSL = /* glsl */ `
   uniform sampler2D uDepth;
@@ -73,7 +75,7 @@ export const AO_FRAGMENT = /* glsl */ `
   }
 `;
 
-/** Scene x openness, plus sun shafts; bad pixels removed. */
+/** Scene x openness, the water round your eyes, sun shafts; bad pixels removed. */
 export const LIGHT_FRAGMENT = /* glsl */ `
   varying vec2 vUv;
   uniform sampler2D uScene;
@@ -84,6 +86,7 @@ export const LIGHT_FRAGMENT = /* glsl */ `
   uniform vec3 uShaftColor;
   ${VIEW_GLSL}
   ${NOISE_GLSL}
+  ${UNDER_WATER_GLSL}
   vec3 clean(vec3 c) {
     // Fails for NaN too.
     return c.r >= 0.0 && c.g >= 0.0 && c.b >= 0.0 ? min(c, vec3(20000.0)) : vec3(0.0);
@@ -104,6 +107,7 @@ export const LIGHT_FRAGMENT = /* glsl */ `
       }
       c *= pow(sum / w, uAoPower);
     #endif
+    if (uWet > 0.001) c = mix(c, clean(underWater(c, eyeAt(gl_FragCoord.xy, z), grainAt(gl_FragCoord.xy))), uWet);
     #ifdef SHAFTS
       if (uShafts > 0.001) {
         float aspect = uSize.x / uSize.y;

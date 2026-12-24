@@ -114,7 +114,7 @@ export function updateFox(g: Group, dt: number, player: PlayerInfo, world: Wildl
 }
 
 /** Who is afraid of whom. */
-const FEARS: Partial<Record<GroupKind, readonly GroupKind[]>> = { hare: ['fox', 'wolf'], deer: ['wolf'], fox: ['wolf'] };
+const FEARS: Partial<Record<GroupKind, readonly GroupKind[]>> = { hare: ['fox', 'wolf'], deer: ['wolf'], fox: ['wolf'], fish: ['pike'] };
 
 /** What a herd runs from: whoever is nearest, the player or an animal that hunts it. */
 export const threatTo = (herd: Group, groups: Group[], player: PlayerInfo): PlayerInfo => {
@@ -123,7 +123,7 @@ export const threatTo = (herd: Group, groups: Group[], player: PlayerInfo): Play
   const to = (x: number, z: number) => Math.min(...herd.members.map((h) => Math.hypot(x - h.x, z - h.z)));
   let best = player, near = to(player.x, player.z);
   for (const g of groups) {
-    if (!fears.includes(g.kind)) continue;
+    if (!fears.includes(g.kind) || g.kind === 'pike' && g.state !== 'strike') continue; // nobody sees a pike until it comes
     for (const f of g.members) {
       const d = to(f.x, f.z);
       if (d < near) { near = d; best = { x: f.x, y: f.y, z: f.z, speed: Math.hypot(f.vx, f.vz), beast: true }; }

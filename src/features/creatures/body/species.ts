@@ -23,6 +23,8 @@ import blueColours from '@assets/creatures/butterfly-blue.webp?url';
 import whiteColours from '@assets/creatures/butterfly-white.webp?url';
 import fishFile from '@assets/creatures/fish.bin?url';
 import fishColours from '@assets/creatures/fish.webp?url';
+import pikeFile from '@assets/creatures/pike.bin?url';
+import pikeColours from '@assets/creatures/pike.webp?url';
 
 /** What an animal's body needs to know to move. */
 export interface Moment {
@@ -248,6 +250,14 @@ export const SPECIES = {
   fish: {
     file: fishFile, colours: fishColours, capacity: 48, size: [0.75, 1.3], lives: 'water', look: { cutout: true, roughness: 0.32, scales: true },
     move: (pose, { speed, dt, agent }) => pose.play('swim', dt, { rate: 0.7 + speed * 1.1, start: agent.seed }),
+  },
+  pike: {
+    file: pikeFile, colours: pikeColours, capacity: 2, size: [0.8, 1.15], lives: 'water', look: { cutout: true, roughness: 0.3, scales: true },
+    move: (pose, { speed, dt, agent }) => {
+      if (speed > 1.5) pose.play('dash', dt, { rate: 1.6 + speed * 0.5, fade: 0.08, start: agent.seed });
+      else if (speed > 0.12) pose.play('swim', dt, { rate: 1.2 + speed * 3, fade: 0.6, start: agent.seed });
+      else pose.play('still', dt, { rate: 1.3, fade: 0.9, start: agent.seed });
+    },
   },
 } satisfies Record<string, Species>;
 
