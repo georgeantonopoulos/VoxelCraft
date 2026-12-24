@@ -177,7 +177,7 @@ export const ImpactFX: React.FC = () => {
     geo.setAttribute('position', base.getAttribute('position'));
     geo.setAttribute('normal', base.getAttribute('normal'));
     geo.instanceCount = MAX_CHIPS;
-    const attr = (n: number) => new THREE.InstancedBufferAttribute(new Float32Array(MAX_CHIPS * n), n).setUsage(THREE.DynamicDrawUsage);
+    const attr = (n: number) => new THREE.InstancedBufferAttribute(new Float32Array(MAX_CHIPS * n), n);
     geo.setAttribute('aOrigin', attr(4));
     geo.setAttribute('aVel', attr(4));
     geo.setAttribute('aParams', attr(4));
@@ -201,7 +201,7 @@ export const ImpactFX: React.FC = () => {
   }, []);
 
   const dust = useMemo(() => {
-    const attr = (n: number) => new THREE.BufferAttribute(new Float32Array(MAX_DUST * n), n).setUsage(THREE.DynamicDrawUsage);
+    const attr = (n: number) => new THREE.BufferAttribute(new Float32Array(MAX_DUST * n), n);
     const aVel = attr(4);
     for (let i = 0; i < MAX_DUST; i++) aVel.setW(i, -1000);
     const mat = shaderMaterial({

@@ -9,6 +9,8 @@ import * as THREE from 'three';
  */
 export const sharedUniforms = {
     uTime: { value: 0 },
+    /** uTime of the frame before: where things in the wind were (csm_PositionLast). */
+    uTimeLast: { value: 0 },
     uSunDir: { value: new THREE.Vector3(0, 1, 0) },
     uSunDirection: { value: new THREE.Vector3(0, 1, 0) }, // Unified name
     uFogColor: { value: new THREE.Color('#87CEEB') },
@@ -103,6 +105,7 @@ export interface SharedUniformUpdateParams {
  * Update these uniforms once per frame from a central location (e.g. VoxelTerrain.tsx)
  */
 export const updateSharedUniforms = (state: { clock: THREE.Clock }, params?: SharedUniformUpdateParams) => {
+    sharedUniforms.uTimeLast.value = sharedUniforms.uTime.value;
     sharedUniforms.uTime.value = state.clock.getElapsedTime();
     if (!params) return;
 

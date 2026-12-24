@@ -44,6 +44,13 @@ export class GroundAtlas {
   private readonly standing = new Map<string, { cx: number; cz: number; src: GroundSource }>();
   /** Grows with every change, so consumers can refresh cached placement. */
   version = 0;
+  /** `version` when each piece of the map last changed. */
+  private readonly changed = new Uint32Array((ATLAS_SIZE / CHUNK) ** 2);
+
+  /** Changes when the ground of this chunk does, or of the next ones along x and z (which its last metre leans on). */
+  stamp(cx: number, cz: number): number {
+    return Math.max(this.changed[GroundAtlas.slot(cx, cz)], this.changed[GroundAtlas.slot(cx + 1, cz)], this.changed[GroundAtlas.slot(cx, cz + 1)], this.changed[GroundAtlas.slot(cx + 1, cz + 1)]);
+  }
 
   constructor() {
     for (let i = 0; i < this.data.length; i += 4) this.data[i] = NO_GROUND;
@@ -87,7 +94,7 @@ export class GroundAtlas {
       }
     }
     this.texture.needsUpdate = true;
-    this.version++;
+    this.changed[GroundAtlas.slot(cx, cz)] = ++this.version;
   }
 
   clear(cx: number, cz: number): void {
@@ -108,7 +115,7 @@ export class GroundAtlas {
       }
     }
     this.texture.needsUpdate = true;
-    this.version++;
+    this.changed[GroundAtlas.slot(cx, cz)] = ++this.version;
   }
 }
 

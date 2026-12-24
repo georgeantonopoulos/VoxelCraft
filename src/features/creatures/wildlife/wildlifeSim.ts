@@ -36,6 +36,10 @@ export interface WildlifeWorld {
   food?(kind: GroupKind, x: number, z: number): number;
   /** The nearest animal a fox would hunt. */
   prey?(x: number, z: number, reach: number): Agent | null;
+  /** An open flower to feed on near (x, z), of the same kind as `like` if it can be. */
+  flower?(x: number, z: number, reach: number, rand: Rand, like?: string): { x: number; z: number; kind: string; head(): { x: number; y: number; z: number } } | null;
+  /** Pollen from one flower has reached another of its kind. */
+  pollinated?(flower: { x: number; z: number; kind: string }, rand: Rand): void;
   /** A place under a tree near (x, z). */
   cover?(x: number, z: number, reach: number): { x: number; z: number } | null;
   /** Daylight 0..1 and rain 0..1, now. */
@@ -59,8 +63,10 @@ export interface Agent {
   /** Per-agent timers. */
   t: number;
   /** Birds: where this one will sit, and whether it sits there (`high`: off the ground, on a branch). */
-  spot?: { x: number; y: number; z: number; high: boolean; yaw?: number };
+  spot?: { x: number; y: number; z: number; high: boolean; yaw?: number; flower?: { x: number; z: number; kind: string; head(): { x: number; y: number; z: number } } };
   sat?: boolean;
+  /** Butterflies: the kind of flower whose pollen it carries. */
+  pollen?: string;
   /** Walkers: height above the ground while leaping, below it (negative) while in the soil (metres). */
   air?: number;
   /** Birds: lean into the turn (radians). */
@@ -110,7 +116,7 @@ export const TUNING = {
   bird: { speed: 7, groundHop: 0.8, scatter: 10, scatterHigh: 4.5, altitude: [9, 20] as [number, number] },
   deer: { walk: 1.3, run: 9.5, alertDist: 24, fleeDist: 14, calmDist: 45 },
   boar: { walk: 1.1, run: 7.5, alertDist: 15, fleeDist: 7, calmDist: 34, bluff: 0.6, stopShort: 2.4 },
-  butterfly: { speed: 1.5, startle: 1.6, low: 0.45, high: 1.7, perch: 0.3 },
+  butterfly: { sees: 7, speed: 1.5, startle: 1.6, low: 0.45, high: 1.7, perch: 0.3 },
   hare: { hop: 1.5, run: 11, alertDist: 13, fleeDist: 6.5, calmDist: 32 },
   fish: { speed: 1.6, dart: 5.5, fleeDist: 4.5 },
   rootling: { speed: 3.4, runSpeed: 9, leadGap: 7, waitDist: 18, startDist: 10, arriveDist: 5 },
@@ -437,10 +443,15 @@ export function updateButterflies(g: Group, dt: number, player: PlayerInfo, worl
     const near = Math.hypot(player.x - a.x, player.z - a.z);
     const startled = near < T.startle && (player.speed ?? 0) > 0.4;
     if (a.sat && (a.t <= 0 || startled)) { a.sat = false; a.t = 2 + rand() * 6; a.amp = T.low + rand() * (T.high - T.low); a.spot = undefined; if (startled) a.yaw = Math.atan2(a.x - player.x, a.z - player.z); }
+    if (a.sat && a.spot?.flower) Object.assign(a, a.spot.flower.head()); // it rides the flower in the wind
     if (a.sat) { a.vx = a.vy = a.vz = 0; a.pitch = 0; a.roll = 0; continue; }
     const gy = ground(a, world);
     if (a.t <= 0) {
-      if (a.spot === undefined && rand() < 0.4) { a.spot = { x: a.x, y: gy, z: a.z, high: false }; a.t = 6; }
+      if (a.spot === undefined && rand() < 0.6) {
+        const f = world.flower?.(a.x, a.z, T.sees, rand, a.pollen);
+        if (f) { a.spot = { ...f.head(), high: true, flower: f }; a.t = 16; }
+        else { a.spot = { x: a.x, y: gy, z: a.z, high: false }; a.t = 6; }
+      }
       else { a.spot = undefined; a.t = 2 + rand() * 5; a.amp = T.low + rand() * (T.high - T.low); }
     }
     // A crooked way: two slow swings and a quick one, never quite where it was going.
@@ -451,7 +462,28 @@ export function updateButterflies(g: Group, dt: number, player: PlayerInfo, worl
     if (home > 7) turn += wrapAngle(Math.atan2(hx, hz) - a.yaw) * 1.5;
     if (world.waterAt(a.x + a.vx, a.z + a.vz) !== null && home > 0.5) turn += wrapAngle(Math.atan2(hx, hz) - a.yaw) * 3;
     a.yaw = wrapAngle(a.yaw + turn * dt);
-    const landing = a.spot !== undefined;
+    const spot = a.spot, landing = spot !== undefined;
+    if (spot?.flower) {
+      Object.assign(spot, spot.flower.head());
+      // To a flower: still crooked, but it gets there, and drops onto it from just above.
+      const fx = spot.x - a.x, fz = spot.z - a.z, d = Math.hypot(fx, fz), near01 = Math.max(0, 1 - d / 1.2);
+      a.yaw = wrapAngle(a.yaw + (wrapAngle(Math.atan2(fx, fz) - a.yaw) * (2.5 + 6 * near01) - turn * 0.6 * near01) * dt);
+      const go = T.speed * Math.min(0.9, 0.12 + d * 0.8), up = spot.y + 0.04 * near01 + 0.35 * Math.min(1, d) - a.y;
+      const k = Math.min(1, dt * (4 + 5 * near01));
+      a.vx += ((d > 0.02 ? (fx / d) * near01 + Math.sin(a.yaw) * (1 - near01) : 0) * go - a.vx) * k;
+      a.vz += ((d > 0.02 ? (fz / d) * near01 + Math.cos(a.yaw) * (1 - near01) : 0) * go - a.vz) * k;
+      a.vy += (Math.max(-0.9, Math.min(1.2, up * 2.2)) + 0.45 * (1 - near01) * Math.sin(p * 21) - a.vy) * Math.min(1, dt * 12);
+      a.x += a.vx * dt; a.y = Math.max(gy + 0.12, a.y + a.vy * dt); a.z += a.vz * dt;
+      a.pitch = 0.35 * (1 - near01); a.roll = Math.max(-0.5, Math.min(0.5, -turn * 0.1)) * (1 - near01);
+      if (d < 0.06 && Math.abs(a.y - spot.y) < 0.07) {
+        a.sat = true; a.x = spot.x; a.y = spot.y; a.z = spot.z; a.t = 5 + rand() * 9;
+        if (a.pollen === spot.flower.kind) world.pollinated?.(spot.flower, rand);
+        a.pollen = spot.flower.kind;
+        // Where there is food is where they stay.
+        g.tx += (spot.x - g.tx) * 0.3; g.tz += (spot.z - g.tz) * 0.3;
+      }
+      continue;
+    }
     const pace = T.speed * (landing ? 0.35 : 0.7 + 0.5 * Math.sin(p * 2.3));
     const want = gy + (landing ? T.perch : a.amp + 0.3 * Math.sin(p * 1.1));
     // It is lifted by every wing beat and drops between them.

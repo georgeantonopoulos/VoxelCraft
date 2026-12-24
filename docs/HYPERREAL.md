@@ -18,7 +18,7 @@ better logic, more to create, a better story and progression. The parts are belo
 | 2 | Air | One aerial perspective for every material; shaded air under trees | done |
 | 3 | Ground | Photo-scanned layers | done |
 | 4 | Far land | Real terrain to 2 km, tree cards to ~800 m | done |
-| 5 | Grass | One field of blades to 110 m | blades done; ferns, flowers, litter to do |
+| 5 | Grass | One field of blades to 110 m | blades and flowers done; ferns, litter to do |
 | 6 | Trees | Scanned bark and leaves, full crowns, individuals per kind | done |
 | 7 | Water | Wave spectrum, refraction, traced banks, sky reflection | done; wet sand to do |
 | 8 | WebGPU | WebGPURenderer for everyone, WebGL 2 as its fallback | done; next: blades and trees chosen on the graphics chip |
@@ -41,7 +41,7 @@ story game; the lore is short, fun and optional (`THE_KEEPERS_PATH.md` holds it)
 | F | Land heals | Grass, flowers and animals return around each woken hollow, for good | to do |
 | G | Logic | One table of what each thing is and can do, instead of checks spread over files | to do |
 | H | Lore | Hollows ask for more each time; a page for the book from each; the Heart at the end | asking and book done, the Heart to do |
-| I | Living world | Every creature and plant has needs, affects others, and is something the player can notice or use: food web, seeds, pollination, grazing, cover, water; weather and felling have consequences | begun: thirst, food, shelter, alarm; a fox that hunts. Next: seeds, pollination, grazing |
+| I | Living world | Every creature and plant has needs, affects others, and is something the player can notice or use: food web, seeds, pollination, grazing, cover, water; weather and felling have consequences | begun: thirst, food, shelter, alarm; a fox that hunts; flowers that butterflies feed on and spread. Next: grazing, trees from seed |
 | J | Physics | One step at a time, each tuned before the next: weight of carried and thrown things, rolling, floating, plants and branches that give way | trees fall, pickups have weight |
 
 ## WebGPU (8)

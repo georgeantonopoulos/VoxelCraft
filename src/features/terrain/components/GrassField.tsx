@@ -41,6 +41,7 @@ const VERTEX = /* glsl */ `
   attribute vec4 aBlade;   // xy place in the patch 0..1, zw random
   attribute vec3 aPatch;   // xz corner of the patch, y quarter turns
   uniform float uTime;
+  uniform float uTimeLast;
   uniform float uPatch;
   uniform vec2 uRange;
   uniform vec2 uDense;     // share of blades kept at the near and far edge
@@ -58,6 +59,22 @@ const VERTEX = /* glsl */ `
     vec4 q = fract(vec4(p.xyxy) * vec4(0.1031, 0.1030, 0.0973, 0.1099));
     q += dot(q, q.wzxy + 33.33);
     return fract((q.xxyz + q.yzzw) * q.zywx);
+  }
+
+  // Wind: gusts roll over the field; the tips flutter.
+  vec2 windAt(vec2 xz, vec4 r, vec2 dir, float time) {
+    float gust = textureLod(uMeadowMap, (xz - vec2(0.92, 0.38) * time * 7.0) / 256.0, 1.0).a;
+    gust = smoothstep(0.35, 0.95, gust);
+    float flutter = sin(time * (3.2 + r.y * 2.6) + r.x * 30.0 + xz.x * 0.7) * (0.06 + 0.16 * gust);
+    return vec2(0.92, 0.38) * (0.10 + 0.75 * gust) + dir.yx * flutter;
+  }
+
+  // A blade is an arc: it starts upright and bends over. xy how far over, z how far up, for a blade one unit long.
+  vec3 arcOf(vec2 bend, float t) {
+    float bl = length(bend);
+    float a = min(bl * 1.05, 1.9);
+    float c = a < 0.02 ? 0.0 : (1.0 - cos(a * t)) / a;
+    return vec3(bend / max(bl, 1e-3) * c, a < 0.02 ? t : sin(a * t) / a);
   }
 
   void main() {
@@ -86,6 +103,7 @@ const VERTEX = /* glsl */ `
     vBladeColor = vec3(0.0); vBladeN = up;
     if (grow < 0.02) {
       csm_Position = vec3(0.0, -9999.0, 0.0);
+      csm_PositionLast = csm_Position;
       csm_Normal = vec3(0.0, 1.0, 0.0);
     } else {
       Meadow m = meadowAt(xz, biome);
@@ -100,29 +118,25 @@ const VERTEX = /* glsl */ `
       float ang = r.x * 6.2831853;
       vec2 dir = vec2(cos(ang), sin(ang));
 
-      // Wind: gusts roll over the field; the tips flutter.
-      float gust = textureLod(uMeadowMap, (xz - vec2(0.92, 0.38) * uTime * 7.0) / 256.0, 1.0).a;
-      gust = smoothstep(0.35, 0.95, gust);
-      float flutter = sin(uTime * (3.2 + r.y * 2.6) + r.x * 30.0 + xz.x * 0.7) * (0.06 + 0.16 * gust);
-      vec2 wind = vec2(0.92, 0.38) * (0.10 + 0.75 * gust) + dir.yx * flutter;
+      vec2 wind = windAt(xz, r, dir, uTime);
 
       // Step aside for the walker.
       vec2 away = toCam;
       float ad = max(length(away), 0.02);
       float press = (1.0 - smoothstep(0.15, 0.75, ad)) * step(abs(cameraPosition.y - g.x - 1.2), 1.6);
-      wind += away / ad * press * 2.2;
+      vec2 pushed = away / ad * press * 2.2 + dir * lean;
 
-      // A blade is an arc: it starts upright and bends over by lean + wind.
-      vec2 bend = dir * lean + wind;
+      vec2 bend = pushed + wind;
       float bl = length(bend);
       float a = min(bl * 1.05, 1.9);
       vec2 bd = bend / max(bl, 1e-3);
-      float s = a < 0.02 ? t : sin(a * t) / a;
-      float c = a < 0.02 ? 0.0 : (1.0 - cos(a * t)) / a;
       vec3 along = normalize(vec3(bd.x * sin(a * t), cos(a * t), bd.y * sin(a * t)));
       vec3 base = vec3(xz.x, g.x - 0.02 - (1.0 - up.y) * 0.1, xz.y);
       vec3 rise = normalize(mix(vec3(0.0, 1.0, 0.0), up, 0.45));
-      vec3 p = base + rise * (s * len) + vec3(bd.x, 0.0, bd.y) * (c * len);
+      vec3 arc = arcOf(bend, t), arcLast = arc;
+      // Where it was a frame ago, or it drags a pale trail through the picture. Too small to see far off.
+      if (uRange.x < 40.0) arcLast = arcOf(pushed + windAt(xz, r, dir, uTimeLast), t);
+      vec3 p = base + rise * (arc.z * len) + vec3(arc.x, 0.0, arc.y) * len;
 
       vec3 side = normalize(vec3(-bd.y, 0.0, bd.x) + 1e-4);
       // Turn blades partly to the eye: edge-on blades vanish and shimmer.
@@ -148,6 +162,7 @@ const VERTEX = /* glsl */ `
       vBladeColor = col * mix(0.78, 1.2, r.y);
       vDepthIn = len;
       csm_Position = p;
+      csm_PositionLast = p - rise * ((arc.z - arcLast.z) * len) - vec3(arc.x - arcLast.x, 0.0, arc.y - arcLast.y) * len;
       csm_Normal = vBladeN;
     }
   }
@@ -250,6 +265,7 @@ const makeMaterial = (ring: Ring) => litMaterial({
     uGround: { value: groundAtlas.texture },
     uMeadowMap: { value: getMeadowMap() },
     uTime: sharedUniforms.uTime,
+    uTimeLast: sharedUniforms.uTimeLast,
     uBurns: burnUniform,
     uRain: sharedUniforms.uRain,
     uPatch: { value: ring.patch },

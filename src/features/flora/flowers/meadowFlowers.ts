@@ -1,0 +1,173 @@
+import { hash01 } from '@core/math/noise';
+import { BIOME_IDS } from '@features/terrain/logic/farLand';
+import { groundAtlas, type GroundAtlas } from '@features/terrain/logic/groundAtlas';
+import { gustAt, swardHeight } from '@features/terrain/logic/meadowMap';
+import { FLOWERS, FLOWER_IDS, type FlowerId, type FlowerKind } from './flowerKinds';
+import { sownFlowers, type Sown } from './sownFlowers';
+
+/**
+ * Where the flowers stand. A pure function of the world's seed and the ground,
+ * plus the ones pollination has added, so the picture and the butterflies
+ * always agree about every single flower.
+ */
+export interface Flower {
+  x: number; y: number; z: number;
+  kind: FlowerId;
+  /** Height of the stem when grown (metres). */
+  tall: number;
+  /** 0..1, its own. */
+  seed: number;
+  /** Baked daylight on the ground there. */
+  light: number;
+  /** 0 a seed .. 1 grown. */
+  age: number;
+}
+
+/** Where the middle of a grown flower's head is now, in the wind (the same bend as the shader in FlowerField). */
+export function headOf(f: Flower, time: number, rain: number): { x: number; y: number; z: number } {
+  const gust = gustAt(f.x, f.z, time), own = f.seed, still = 0.16 + 0.2 * rain, stir = 0.02 + 0.06 * gust;
+  const bx = 0.92 * (0.05 + 0.34 * gust) + Math.sin(own * 40) * still + Math.sin(time * 2.3 + own * 30) * stir;
+  const bz = 0.38 * (0.05 + 0.34 * gust) + Math.cos(own * 40) * still + Math.cos(time * 1.9 + own * 50) * stir;
+  return { x: f.x + bx * f.tall, y: f.y + f.tall * (1 - (bx * bx + bz * bz) * 0.4) - 0.01, z: f.z + bz * f.tall };
+}
+
+export const CELL = 4;
+/** Chances for a plant in one cell: they come in tufts of a few. */
+const TRIES = 56, TUFT = 4;
+const SALT = 7100;
+
+const ease = (a: number, b: number, v: number) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
+
+/** Smooth random hills, 0..1, `size` metres across. */
+function hills(x: number, z: number, size: number, salt: number): number {
+  const gx = x / size, gz = z / size, ix = Math.floor(gx), iz = Math.floor(gz);
+  const fx = ease(0, 1, gx - ix), fz = ease(0, 1, gz - iz);
+  const at = (i: number, j: number) => hash01(ix + i, salt, iz + j, SALT);
+  return (at(0, 0) * (1 - fx) + at(1, 0) * fx) * (1 - fz) + (at(0, 1) * (1 - fx) + at(1, 1) * fx) * fz;
+}
+
+/** How thickly a kind stands here, 0..1: broad drifts with ragged edges, and a few strays anywhere. */
+export function drift(kind: number, x: number, z: number): number {
+  const v = hills(x, z, 27, kind * 3) * 0.62 + hills(x, z, 9, kind * 3 + 1) * 0.38;
+  return ease(0.6, 0.76, v) * 0.9 + 0.006;
+}
+
+const byBiome = new Map<number, number[]>();
+/** Abundance of every kind in a biome, in the order of FLOWER_IDS. */
+function abundance(biome: number): number[] {
+  let row = byBiome.get(biome);
+  if (!row) {
+    const name = Object.entries(BIOME_IDS).find(([, id]) => id === biome)?.[0] ?? '';
+    row = FLOWER_IDS.map((id) => (FLOWERS[id] as FlowerKind).lands[name] ?? 0);
+    byBiome.set(biome, row);
+  }
+  return row;
+}
+
+/** Ground under a place: height between the texels, how much grows, biome, light; null where nothing stands. */
+function groundUnder(atlas: GroundAtlas, x: number, z: number) {
+  const ix = Math.floor(x), iz = Math.floor(z), fx = x - ix, fz = z - iz;
+  const a = atlas.at(ix, iz), b = atlas.at(ix + 1, iz), c = atlas.at(ix, iz + 1), d = atlas.at(ix + 1, iz + 1);
+  if (a < 0 || b < 0 || c < 0 || d < 0) return null;
+  const g = atlas.data, mix = (k: number) => (g[a + k] * (1 - fx) + g[b + k] * fx) * (1 - fz) + (g[c + k] * (1 - fx) + g[d + k] * fx) * fz;
+  const slope = Math.hypot(g[b] - g[a], g[c] - g[a]);
+  return { y: mix(0), cover: Math.min(g[a + 1], g[b + 1], g[c + 1], g[d + 1]), biome: g[a + 2] % 32, light: mix(3), slope };
+}
+
+function plant(atlas: GroundAtlas, kind: FlowerId, x: number, z: number, seed: number, age: number): Flower | null {
+  const g = groundUnder(atlas, x, z);
+  if (!g || g.cover < 0.4 || g.slope > 0.9) return null;
+  const { above } = FLOWERS[kind];
+  return { x, y: g.y, z, kind, seed, light: g.light, age, tall: swardHeight(x, z, g.biome) * 1.12 + above[0] + (above[1] - above[0]) * seed };
+}
+
+export class MeadowFlowers {
+  private readonly cells = new Map<string, { stamp: number; list: Flower[]; growing: boolean }>();
+  private readonly sown = new Map<string, Sown[]>();
+  private seen = -1;
+  private count = 0;
+  constructor(private readonly atlas: GroundAtlas = groundAtlas) {}
+
+  /** The flowers of one CELL x CELL square. */
+  cell(cx: number, cz: number): readonly Flower[] {
+    if (this.seen !== sownFlowers.version) {
+      // A new seed touches its own square; another world touches them all.
+      const all = sownFlowers.all;
+      if (this.seen === sownFlowers.version - 1 && all.length > this.count) { const s = all[all.length - 1]; this.cells.delete(`${Math.floor(s.x / CELL)},${Math.floor(s.z / CELL)}`); }
+      else this.cells.clear();
+      this.sown.clear(); this.seen = sownFlowers.version; this.count = all.length;
+      for (const s of sownFlowers.all) {
+        const k = `${Math.floor(s.x / CELL)},${Math.floor(s.z / CELL)}`, there = this.sown.get(k);
+        if (there) there.push(s); else this.sown.set(k, [s]);
+      }
+    }
+    const key = `${cx},${cz}`;
+    const stamp = this.atlas.stamp(Math.floor(cx * CELL / 32), Math.floor(cz * CELL / 32)), known = this.cells.get(key);
+    if (known?.stamp === stamp && !known.growing) return known.list; // what still grows is looked at afresh
+    const list: Flower[] = [];
+    for (let i = 0; i < TRIES; i++) {
+      // Tufts: a middle, and plants scattered closely about it.
+      const tuft = Math.floor(i / TUFT), h = (n: number) => hash01(cx, i + n * 64, cz, SALT + 1), t = (n: number) => hash01(cx, tuft + n * 64, cz, SALT + 2);
+      const a = h(0) * Math.PI * 2, r = 0.42 * Math.sqrt(h(1));
+      const x = (cx + t(0)) * CELL + Math.cos(a) * r, z = (cz + t(1)) * CELL + Math.sin(a) * r;
+      const o = this.atlas.at(x, z);
+      if (o < 0) continue;
+      const here = abundance(this.atlas.data[o + 2] % 32);
+      // Each kind has its share of the chance; where drifts meet, they mingle.
+      let roll = h(2), kind = -1;
+      for (let k = 0; k < here.length && kind < 0; k++) if (here[k] > 0) { const p = here[k] * drift(k, x, z); if (roll < p) kind = k; else roll -= p; }
+      if (kind < 0) continue;
+      const f = plant(this.atlas, FLOWER_IDS[kind], x, z, h(3), 1);
+      if (f) list.push(f);
+    }
+    let growing = false;
+    for (const s of this.sown.get(key) ?? []) {
+      const f = plant(this.atlas, s.kind, s.x, s.z, hash01(s.x, 0, s.z, SALT + 3), sownFlowers.age(s));
+      if (f) { list.push(f); growing ||= f.age < 1; }
+    }
+    if (this.cells.size > 6000) this.cells.clear();
+    this.cells.set(key, { stamp, list, growing });
+    return list;
+  }
+
+  /** Whether a square is worked out already (doing it takes ~20 microseconds: do not ask for a thousand at once). */
+  ready(cx: number, cz: number): boolean {
+    return this.cells.get(`${cx},${cz}`)?.stamp === this.atlas.stamp(Math.floor(cx * CELL / 32), Math.floor(cz * CELL / 32));
+  }
+
+  /** Every flower within `reach` of a place. */
+  near(x: number, z: number, reach: number): Flower[] {
+    const out: Flower[] = [];
+    for (let cz = Math.floor((z - reach) / CELL); cz <= Math.floor((z + reach) / CELL); cz++) {
+      for (let cx = Math.floor((x - reach) / CELL); cx <= Math.floor((x + reach) / CELL); cx++) {
+        for (const f of this.cell(cx, cz)) if (Math.hypot(f.x - x, f.z - z) < reach) out.push(f);
+      }
+    }
+    return out;
+  }
+
+  /** One to feed on: a grown one, of the kind it was last on when there is any (they keep to a kind). */
+  pick(x: number, z: number, reach: number, rand: () => number, like?: string): Flower | null {
+    const all = this.near(x, z, reach).filter((f) => f.age > 0.9 && Math.hypot(f.x - x, f.z - z) > 0.4);
+    const same = all.filter((f) => f.kind === like);
+    const from = same.length ? same : all;
+    return from.length ? from[Math.floor(rand() * from.length)] : null;
+  }
+
+  /** A pollinated flower sets seed: some fall on good ground near it and grow. */
+  setSeed(f: { x: number; z: number; kind: string }, rand: () => number, now = Date.now()): boolean {
+    if (!Object.hasOwn(FLOWERS, f.kind) || rand() > SEEDS.chance) return false;
+    const a = rand() * Math.PI * 2, r = 0.3 + rand() * rand() * 3.2, x = f.x + Math.cos(a) * r, z = f.z + Math.sin(a) * r;
+    const near = this.near(x, z, 1);
+    if (near.length >= SEEDS.crowded || near.some((o) => Math.hypot(o.x - x, o.z - z) < 0.12)) return false;
+    if (!plant(this.atlas, f.kind as FlowerId, x, z, 0, 0)) return false;
+    sownFlowers.sow({ x: Math.round(x * 100) / 100, z: Math.round(z * 100) / 100, kind: f.kind as FlowerId, born: now });
+    return true;
+  }
+}
+
+/** Not every visit makes a flower, and none where they already stand close (plants within 1 m). */
+export const SEEDS = { chance: 0.3, crowded: 14 };
+
+export const meadowFlowers = new MeadowFlowers();
+if (typeof window !== 'undefined') (window as unknown as { __flowers?: unknown }).__flowers = { meadow: meadowFlowers, sown: sownFlowers };

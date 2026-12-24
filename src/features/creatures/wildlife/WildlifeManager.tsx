@@ -1,3 +1,4 @@
+import { headOf, meadowFlowers } from '@features/flora/flowers/meadowFlowers';
 import React, { useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import { useRapier } from '@react-three/rapier';
@@ -193,6 +194,11 @@ export const WildlifeManager: React.FC<{ enabled: boolean }> = ({ enabled }) => 
   const { world: physics, rapier } = useRapier();
   const world = useMemo(() => {
     const w = createWorld();
+    w.flower = (x, z, reach, rand, like) => {
+      const f = meadowFlowers.pick(x, z, reach, rand, like);
+      return f && { x: f.x, z: f.z, kind: f.kind, head: () => headOf(f, sharedUniforms.uTime.value, sharedUniforms.uRain.value) };
+    };
+    w.pollinated = (f, rand) => { meadowFlowers.setSeed(f, rand); };
     w.perches = findPerches; w.cover = findCover; w.food = foodAt; w.conditions = { daylight: 1, rain: 0 };
     // The rootling walks right beside the player: stand it on the real terrain
     // collider (digs included). The 1 m analytic grid sat it up to half a metre
@@ -301,6 +307,7 @@ export const WildlifeManager: React.FC<{ enabled: boolean }> = ({ enabled }) => 
         const ang = rand() * Math.PI * 2, r = nearest + rand() * (furthest - nearest);
         const x = player.x + Math.cos(ang) * r, z = player.z + Math.sin(ang) * r;
         if (rand() > world.habitat(kind, x, z)) continue;
+        if (kind === 'butterfly' && rand() > 0.15 && meadowFlowers.near(x, z, 5).length < 4) continue; // they go where the flowers are
         const n = k.together[0] + Math.floor(rand() * (k.together[1] - k.together[0] + 1));
         if (members(kind) + n > k.most) continue;
         const g: Group = { kind, state: k.begins, timer: 2 + rand() * 6, tx: x, ty: world.groundAt(x, z) + 15, tz: z, members: [] };
