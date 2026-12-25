@@ -9,6 +9,7 @@ import { Campfire } from '@features/interaction/components/Campfire';
 import { TorchModel } from '@features/interaction/components/TorchModel';
 import { UniversalTool } from '@features/interaction/components/UniversalTool';
 import { WorkbenchMesh } from '@features/building/components/WorkbenchMesh';
+import { BedMesh } from '@features/building/components/BedMesh';
 import { LogMesh, PlankMesh, PostMesh, RoofBoardMesh, DoorMesh } from '@features/building/components/PieceMeshes';
 import { TreeLayer } from '@features/terrain/components/TreeLayer';
 import { FelledStumpLayer } from '@features/terrain/components/FelledStumpLayer';
@@ -77,13 +78,14 @@ const Prototypes: React.FC = React.memo(() => (
     <PostMesh length={1} halfSide={0.12} />
     <RoofBoardMesh length={1} halfWidth={0.12} />
     <DoorMesh height={1.85} halfWidth={0.46} />
+    <WorkbenchMesh bark="#5b4a38" />
+    <BedMesh bark="#5b4a38" />
     <WindowMesh height={0.8} halfWidth={0.45} />
     <RopeSample />
     <KilnSample />
     <UniversalTool item={ItemType.ROPE} />
     {MADE_ITEMS.map((t) => <UniversalTool key={t} item={t} isThumbnail />)}
     {FORAGE_KINDS.map((k) => <ForageMesh key={k} kind={k} />)}
-    <WorkbenchMesh bark="#5b4a38" />
     {[ItemType.STICK, ItemType.STONE, ItemType.SHARD, ItemType.BLADE, ItemType.FLORA].map((t) => <UniversalTool key={t} item={t} />)}
     <TreeLayer data={ONE_OF_EACH_TREE} collidersEnabled={false} chunkKey="warmup" corner={BELOW} />
     <FelledStumpLayer data={ONE_OF_EACH_TREE} collidersEnabled={false} />

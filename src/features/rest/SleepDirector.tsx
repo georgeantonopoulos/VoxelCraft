@@ -6,6 +6,8 @@ import { frameOf } from '@features/building/logic/pieceFrame';
 import { furnitureOf } from '@features/building/logic/pieces';
 import { useWeatherStore } from '@/state/WeatherStore';
 import type { LogData } from '@/state/LogStore';
+import { useSettingsStore } from '@/state/SettingsStore';
+import { isPointerCaptured } from '@core/input/pointerCapture';
 import { isTired, sleepAt, untilDusk, untilMorning } from './night';
 import { isAsleep, sky, useSleepStore } from './sleep';
 
@@ -23,7 +25,7 @@ const pillowOf = (bed: LogData): { at: THREE.Vector3; look: THREE.Quaternion } =
 export const SleepDirector: React.FC<{ speed: number }> = ({ speed }) => {
   const { camera, clock } = useThree();
   const bed = useSleepStore((s) => s.bed);
-  const night = useRef<{ age: number; from: number; length: number; own: THREE.Quaternion; pillow: ReturnType<typeof pillowOf> } | null>(null);
+  const night = useRef<{ age: number; /** When the sky last moved. */ moved: number; from: number; length: number; own: THREE.Quaternion; pillow: ReturnType<typeof pillowOf> } | null>(null);
 
   useEffect(() => {
     const now = () => clock.elapsedTime + skyClock.ahead;
@@ -43,9 +45,10 @@ export const SleepDirector: React.FC<{ speed: number }> = ({ speed }) => {
 
   useEffect(() => {
     if (!bed) { night.current = null; return; }
-    night.current = { age: 0, from: skyClock.ahead, length: untilMorning(clock.elapsedTime + skyClock.ahead, speed), own: camera.quaternion.clone(), pillow: pillowOf(bed) };
-    // Asleep, hands and keys do nothing (Escape still pauses).
-    const hush = (e: Event) => { if (!(e instanceof KeyboardEvent && e.code === 'Escape')) e.stopImmediatePropagation(); };
+    night.current = { age: 0, moved: 0, from: skyClock.ahead, length: untilMorning(clock.elapsedTime + skyClock.ahead, speed), own: camera.quaternion.clone(), pillow: pillowOf(bed) };
+    // Asleep, hands and keys do nothing (Escape still pauses, and the pause has its own).
+    const paused = () => useSettingsStore.getState().inputMode === 'mouse' && !isPointerCaptured();
+    const hush = (e: Event) => { if (!paused() && !(e instanceof KeyboardEvent && e.code === 'Escape')) e.stopImmediatePropagation(); };
     const kinds = ['keydown', 'mousedown', 'pointerdown', 'touchstart', 'wheel'];
     for (const k of kinds) window.addEventListener(k, hush, true);
     return () => { for (const k of kinds) window.removeEventListener(k, hush, true); };
@@ -58,9 +61,10 @@ export const SleepDirector: React.FC<{ speed: number }> = ({ speed }) => {
     const now = sleepAt(n.age), { shut } = useSleepStore.getState();
     if (now.shut !== shut) useSleepStore.setState({ shut: now.shut });
     const before = skyClock.ahead;
-    skyClock.ahead = n.from + n.length * now.night;
+    // In steps: the whole sky is worked out anew each time it moves.
+    if (now.night === 1 || n.age - n.moved > 0.2) { n.moved = n.age; skyClock.ahead = n.from + n.length * now.night; }
     // What rained in the night has rained itself out.
-    if (now.night > 0.5 && before - n.from <= n.length * 0.5) {
+    if (skyClock.ahead - n.from > n.length * 0.5 && before - n.from <= n.length * 0.5) {
       const weather = useWeatherStore.getState();
       if (weather.phase === 'gathering' || weather.phase === 'rain') weather.setPhase('clearing', 60);
     }

@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import { isIdling } from '@core/graphics/FrameLimiter';
+import { isAsleep } from '@features/rest/sleep';
 import { Sharpness } from '../logic/sharpness';
 
 export interface AdaptiveResolutionProps {
@@ -26,7 +27,7 @@ export const AdaptiveResolution: React.FC<AdaptiveResolutionProps> = ({ baseDpr,
   useFrame((_, delta) => {
     if (!enabled) return;
     const before = rules.current.factor;
-    const factor = rules.current.frame(delta, document.hidden || isIdling());
+    const factor = rules.current.frame(delta, document.hidden || isIdling() || isAsleep());
     if (factor === before) return;
     setDpr(baseDpr * factor);
     tell(factor);

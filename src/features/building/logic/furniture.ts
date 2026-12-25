@@ -31,16 +31,21 @@ export const feetOf = (l: LogData): THREE.Vector3[] => {
   return legs.map((leg, k) => footAt(f, leg).addScaledVector(f.normal, -height / 2 - (l.feet?.[k] ?? 0)));
 };
 
+/** A board laid flat: a floor, where it lies, and its top. */
+interface Laid { f: PieceFrame; top: number; half: number; radius: number }
+const laidIn = (placed: readonly LogData[]): Laid[] => placed.flatMap((l) => {
+  if (l.kind !== 'plank' || l.onBench) return [];
+  const f = frameOf(l);
+  return isFlatFace(f) ? [{ f, top: f.center.y + 0.03, half: l.length / 2, radius: l.radius }] : [];
+});
+
 /** The ground, or the floor laid over it, near the height aimed at. */
-const floorAt = (i: Pick<SnapInput, 'placed' | 'groundAt' | 'point'>, x: number, z: number): number => {
+const floorAt = (i: Pick<SnapInput, 'groundAt' | 'point'>, floor: readonly Laid[], x: number, z: number): number => {
   let y = i.groundAt(x, z);
-  for (const l of i.placed) {
-    if (l.kind !== 'plank' || l.onBench) continue;
-    const f = frameOf(l);
-    const top = f.center.y + 0.03;
-    if (!isFlatFace(f) || top < y || top > i.point.y + 0.3) continue;
-    const d = new THREE.Vector3(x - f.center.x, 0, z - f.center.z);
-    if (Math.abs(d.dot(f.axis)) <= l.length / 2 && Math.abs(d.dot(f.width)) <= l.radius + 0.01) y = top;
+  for (const { f, top, half, radius } of floor) {
+    if (top < y || top > i.point.y + 0.3) continue;
+    const dx = x - f.center.x, dz = z - f.center.z;
+    if (Math.abs(dx * f.axis.x + dz * f.axis.z) <= half && Math.abs(dx * f.width.x + dz * f.width.z) <= radius + 0.01) y = top;
   }
   return y;
 };
@@ -68,6 +73,7 @@ const throughBox = (origin: THREE.Vector3, dir: THREE.Vector3, box: Box): [numbe
 
 /** Do two boxes overlap? They are apart when some direction separates them. */
 const overlap = (a: Box, b: Box): boolean => {
+  if (a.center.distanceTo(b.center) > Math.hypot(...a.half) + Math.hypot(...b.half)) return false;
   const between = b.center.clone().sub(a.center);
   const reach = (x: Box, dir: THREE.Vector3) => x.axes.reduce((sum, axis, k) => sum + Math.abs(axis.dot(dir)) * x.half[k], 0);
   const dirs = [...a.axes, ...b.axes, ...a.axes.flatMap((x) => b.axes.map((y) => x.clone().cross(y)))];
@@ -98,9 +104,10 @@ const standOn = (grounds: number[]): { bottom: number; feet: [number, number, nu
 export const reseat = (piece: LogData, placed: LogData[], groundAt: (x: number, z: number) => number): LogData => {
   const f = frameOf(piece), { legs, height } = shapeOf(piece);
   const point = f.center.clone().setY(f.center.y - height / 2);
+  const floor = laidIn(placed);
   const { bottom, feet } = standOn(legs.map((leg) => {
     const p = footAt(f, leg);
-    return floorAt({ placed, groundAt, point }, p.x, p.z);
+    return floorAt({ groundAt, point }, floor, p.x, p.z);
   }));
   return { ...piece, position: [piece.position[0], bottom + height / 2, piece.position[2]], feet };
 };
@@ -128,27 +135,29 @@ export const placeFurniture = (i: SnapInput, size: Furniture, across: THREE.Vect
 
   const far = size.length + 1;
   const boxes = i.placed.map(boxOf).filter((b) => b.center.distanceTo(aim) < far + Math.hypot(...b.half));
-  const standAt = (at: THREE.Vector3): Placement => {
+  const floor = laidIn(i.placed);
+  const blockedAt = (position: THREE.Vector3) => isBlocked({ center: position, q: rotation, axis, width, normal }, size, boxes, i.eye);
+  const standAt = (at: THREE.Vector3): Placement & { ground: boolean } => {
     const grounds = size.legs.map((leg) => {
       const p = footAt({ center: at, axis, width }, leg);
-      return floorAt(i, p.x, p.z);
+      return floorAt(i, floor, p.x, p.z);
     });
     const high = Math.max(...grounds);
     const position = at.clone().setY(high + size.height / 2);
-    const frame: PieceFrame = { center: position, q: rotation, axis, width, normal };
-    const valid = high - Math.min(...grounds) <= LONGEST_REACH
+    const ground = high - Math.min(...grounds) <= LONGEST_REACH
       // Not across a hump that would reach the top.
-      && floorAt(i, at.x, at.z) < high + size.height * 0.5
-      && Math.abs(high - i.point.y) < 1.2
-      && !isBlocked(frame, size, boxes, i.eye);
-    return { position, rotation, valid, feet: standOn(grounds).feet };
+      && floorAt(i, floor, at.x, at.z) < high + size.height * 0.5
+      && Math.abs(high - i.point.y) < 1.2;
+    return { position, rotation, ground, valid: ground && !blockedAt(position), feet: standOn(grounds).feet };
   };
   const first = standAt(aim);
-  // Only something built can be stepped clear of; on open ground the player aims elsewhere.
-  if (first.valid || !boxes.length) return first;
+  // Only something built can be stepped clear of; where the ground is wrong the player aims elsewhere.
+  if (first.valid || !first.ground) return first;
   for (const [a, b] of STEPS) {
     const at = aim.clone().addScaledVector(axis, a).addScaledVector(width, b);
     if (short(at) > 0.01) continue;
+    // Asked every frame: the ground, the dear part, only where nothing built is in the way at this height.
+    if (blockedAt(at.clone().setY(first.position.y))) continue;
     const p = standAt(at);
     if (p.valid) return p;
   }

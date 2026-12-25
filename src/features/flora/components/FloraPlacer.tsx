@@ -9,6 +9,9 @@ import { PlacedTorch } from '@features/interaction/components/PlacedTorch';
 import { ItemType } from '@/types';
 import { frameProfiler } from '@core/utils/FrameProfiler';
 import { isPointerCaptured } from '@core/input/pointerCapture';
+import { useRapier } from '@react-three/rapier';
+import { isAsleep } from '@features/rest/sleep';
+import { usesBuildPiece } from '@features/building/useBuildPiece';
 import { PooledPointLight, type VirtualPointLight } from '@core/graphics/PointLightPool';
 
 function isTextInputTarget(target: EventTarget | null): boolean {
@@ -19,6 +22,7 @@ function isTextInputTarget(target: EventTarget | null): boolean {
 
 export const FloraPlacer: React.FC = () => {
     const { camera, scene, raycaster } = useThree();
+    const { world, rapier } = useRapier();
 
     const addEntity = useWorldStore(s => s.addEntity);
     const floraEntities = useWorldStore(s => s.entities);
@@ -149,6 +153,7 @@ export const FloraPlacer: React.FC = () => {
 
         const place = () => {
             emitDebug('place');
+            if (isAsleep()) return;
 
             const state = useGameStore.getState();
             const selectedItem = state.inventorySlots[state.selectedSlotIndex];
@@ -164,6 +169,8 @@ export const FloraPlacer: React.FC = () => {
                 const now = performance.now();
                 if (now - lastPlaceTime.current < 200) return; // Debounce
                 emitDebug('placement attempt');
+                // A door swings, a bed is lain down on: the torch stays in the hand.
+                if (usesBuildPiece(world, rapier, camera.position, new Vector3(0, 0, -1).applyQuaternion(camera.quaternion))) return;
 
                 raycaster.setFromCamera(new Vector2(0, 0), camera);
                 // Optimize: instead of whole-scene traversal, just find top-level terrain or physics groups
@@ -255,7 +262,7 @@ export const FloraPlacer: React.FC = () => {
             document.removeEventListener('mousedown', handleDown, opts);
             window.removeEventListener('vc-touch-action', handleTouch);
         };
-    }, [camera, scene, raycaster, addEntity, debugMode]);
+    }, [camera, scene, raycaster, addEntity, debugMode, world, rapier]);
 
     return (
         <>

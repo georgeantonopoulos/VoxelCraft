@@ -77,13 +77,18 @@ await run(`const w = L.getState().logs['${made?.id}'].position; t.lookAt(w[0], w
 await shot('in-hut');
 const before = await run('return { tired: S.isNight(), look: S.look() };');
 check('it is evening', before.tired);
+await run(`t.give('torch:2'); await t.wait(200); for (let n = 1; n <= 12 && t.state().selected !== 'torch'; n++) { t.select(n); await t.wait(30); } await t.wait(900);`);
+check('a torch is in the hand', await run(`return t.state().selected === 'torch';`));
 await right(1000);
 await shot('lying-down');
 check('one lies down', await run('return S.asleep();'));
+check('the torch stays in the hand', await run(`return t.state().selected === 'torch';`));
 await page.keyboard.down('KeyW');
 await page.waitForTimeout(2200);
 await page.keyboard.up('KeyW');
 await shot('shut');
+await right(200);
+check('nothing is set down asleep', await run(`return t.state().selected === 'torch';`));
 check('the lids are shut', await run(`return document.querySelector('[data-asleep="true"]') !== null;`));
 await page.waitForFunction(() => window.__sleep.age() > 7.7, null, { timeout: 60000 });
 await shot('waking');
