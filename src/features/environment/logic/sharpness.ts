@@ -16,15 +16,25 @@ export const SHARPNESS = {
   retry: 12,
   /** Smallest share of the chosen resolution. */
   least: 0.55,
-  /** Not measured: the first seconds of play, and the first moment after a rest. */
+  /** Not measured: the first seconds of play, the first moment after a rest, and after a change of size (the buffers are made anew). */
   start: 3,
   settle: 1,
-  /** A smaller picture has to be this much quicker after `tries` steps, or pixels are not what the computer waits for. */
+  change: 0.2,
+  /**
+   * Whether fewer pixels help is found out by going back to the larger size for one measurement: right next to
+   * each other, so that a wood walked into or a stall that passes does not decide it. Tried after so many steps
+   * down, or after so many measurements at one smaller size; the smaller one must be this much quicker.
+   */
+  steps: 2,
+  still: 8,
   gain: 1.07,
-  tries: 2,
-  /** So long the picture then stays as it was (s), unless it gets slower still by `worse`. */
-  trust: 45,
-  worse: 0.75,
+  /** So much larger when it is tried after a while. */
+  stride: 0.25,
+  /** An answer holds for so long (s), twice as long each time it is the same again, up to `longest`. */
+  trust: 20,
+  longest: 320,
+  /** Where fewer pixels were no help: at this share of that pace it is worth another try before the time is up. */
+  worse: 0.85,
 } as const;
 
 export class Sharpness {
@@ -35,10 +45,15 @@ export class Sharpness {
   private wait: number = SHARPNESS.start;
   private slowAt = 2;
   private slowTwice = false;
-  /** Where the picture stood, and how quick it was, before pixels were given up. */
-  private tried: { factor: number; fps: number; steps: number } | null = null;
-  /** It was in vain at this pace; for so long nothing more is given up. */
-  private vain = { fps: 0, left: 0 };
+  /** Steps down since it was last known whether they help, and the size before the first. */
+  private steps = 0;
+  private before = 1;
+  /** Measurements since the size last changed. */
+  private still = 0;
+  /** Drawn larger for one measurement, to see whether that is slower: the smaller size and its pace. */
+  private test: { small: number; fps: number } | null = null;
+  /** Fewer pixels helped, or did not, at this pace; believed for `left` more seconds. */
+  private known = { helps: false, fps: 0, left: 0, span: 0 };
 
   /**
    * One frame that took `delta` seconds; returns the share to draw at.
@@ -57,36 +72,56 @@ export class Sharpness {
     this.frames++;
     if (this.time < SHARPNESS.window) return this.factor;
     const fps = this.frames / this.time;
-    this.vain.left -= this.time;
+    this.known.left -= this.time;
     this.time = this.frames = 0;
+    this.still++;
+
+    if (this.test) {
+      const { small, fps: smaller } = this.test, helps = fps * SHARPNESS.gain < smaller;
+      this.test = null;
+      this.learn(helps, fps);
+      if (helps) return this.to(small);
+      // Sharper costs nothing: further up, if there is any.
+      if (this.factor < 1 && fps < SHARPNESS.quick) return this.tryLarger(this.factor + SHARPNESS.stride, fps);
+    } else if (fps < SHARPNESS.quick && this.factor < 1 && this.known.left <= 0 && (this.steps >= SHARPNESS.steps || this.still >= SHARPNESS.still)) {
+      return this.tryLarger(this.steps ? this.before : this.factor + SHARPNESS.stride, fps);
+    }
 
     if (fps < SHARPNESS.slow) {
       this.healthy = 0;
-      if (this.vain.left > 0 && fps > this.vain.fps * SHARPNESS.worse) return this.factor;
-      if (this.tried && fps >= this.tried.fps * SHARPNESS.gain) this.tried = null; // it helps
-      if (this.tried && (this.tried.steps >= SHARPNESS.tries || this.factor <= SHARPNESS.least)) {
-        // Blurred for nothing: the processor is what is slow. Sharp again.
-        this.factor = this.tried.factor;
-        this.vain = { fps, left: SHARPNESS.trust };
-        this.tried = null;
-        return this.factor;
-      }
+      if (!this.known.helps && this.known.left > 0 && fps > this.known.fps * SHARPNESS.worse) return this.factor;
       // At the smallest size there is nothing left to learn: a stall that lasts must not count as "too slow twice".
       if (this.factor > SHARPNESS.least) {
-        if (this.tried) this.tried.steps++; else this.tried = { factor: this.factor, fps, steps: 1 };
+        if (this.steps++ === 0) this.before = this.factor;
         this.slowTwice = Math.abs(this.slowAt - this.factor) < 0.06;
         this.slowAt = this.factor;
-        this.factor = Math.max(SHARPNESS.least, this.factor - (fps < 35 ? 0.15 : 0.08)); // harder when far below
+        this.to(Math.max(SHARPNESS.least, this.factor - (fps < 35 ? 0.15 : 0.08))); // harder when far below
       }
     } else if (fps >= SHARPNESS.quick) {
       this.healthy++;
-      this.tried = null;
+      this.steps = 0;
       const up = Math.min(1, this.factor + 0.1);
       if (this.healthy >= (this.slowTwice && up > this.slowAt - 0.06 ? SHARPNESS.retry : SHARPNESS.back)) {
-        this.factor = up;
+        this.to(up);
         this.healthy = 0;
       }
     } else this.healthy = 0;
     return this.factor;
+  }
+
+  private to(factor: number): number {
+    if (factor !== this.factor) { this.still = 0; this.wait = SHARPNESS.change; }
+    return this.factor = factor;
+  }
+
+  private tryLarger(factor: number, fps: number): number {
+    this.test = { small: this.factor, fps };
+    return this.to(Math.min(1, factor));
+  }
+
+  private learn(helps: boolean, fps: number): void {
+    const span = helps === this.known.helps && this.known.span ? Math.min(SHARPNESS.longest, this.known.span * 2) : SHARPNESS.trust;
+    this.known = { helps, fps, left: span, span };
+    this.steps = 0;
   }
 }

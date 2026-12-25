@@ -144,7 +144,7 @@ export const FarLand: React.FC<{ seed?: number; worldType: WorldType }> = ({ see
   }, [gl]);
   useEffect(() => () => { treeMaterial?.dispose(); }, [treeMaterial]);
 
-  const work = useMemo(() => ({ slots: new Map<string, Slot>(), asked: new Map<string, number>(), inFlight: 0, tile: '', worker: null as Worker | null, healed: -1, healWait: 0, healing: false, pieces: new Map<string, THREE.Mesh>(), stale: new Set<string>(), sea: null as THREE.Mesh | null, seaStale: false, queue: [] as { x: number; z: number; d: number }[] }), []);
+  const work = useMemo(() => ({ slots: new Map<string, Slot>(), asked: new Map<string, number>(), inFlight: 0, tile: '', worker: null as Worker | null, healed: -1, healWait: 0, healing: false, pieces: new Map<string, THREE.Mesh>(), stale: new Set<string>(), sea: null as THREE.Mesh | null, seaStale: false, seaWait: 0, queue: [] as { x: number; z: number; d: number }[] }), []);
 
   useEffect(() => {
     if (!treeMaterial) return;
@@ -241,7 +241,10 @@ export const FarLand: React.FC<{ seed?: number; worldType: WorldType }> = ({ see
       piece.geometry = joined(tiles);
       break;
     }
-    if (work.seaStale && work.inFlight === 0) {
+    // While land keeps coming in, twice a second is often enough.
+    work.seaWait -= delta;
+    if (work.seaStale && (work.inFlight === 0 || work.seaWait <= 0)) {
+      work.seaWait = 0.5;
       work.seaStale = false;
       const wet = [...work.slots.values()].map((slot) => slot.tile).filter((tile) => tile.minY < WATER_LEVEL);
       work.sea?.geometry.dispose();

@@ -29,6 +29,13 @@ describe('What stands in crowds', () => {
     expect(gather([row([-1.5])], 4, sightOf(lookingDownX()), out)).toBe(0);
   });
 
+  it('leaves out what was taken', () => {
+    const rows = new Float32Array([5, 0, 0, 0, 6, -10000, 0, 1, 7, 0, 0, 2]);
+    const t = troop(rows, 4, (i, out, o) => { out.set(rows.subarray(i * 4, i * 4 + 3), o); out[o + 3] = 1; });
+    expect([t.count, t.rows[0], t.rows[4], t.whole.radius < 5]).toEqual([2, 5, 7, true]);
+    expect(rows[4]).toBe(6);
+  });
+
   it('takes everything without a view', () => expect(gather([row([-10, 5]), row([900])], 4, null, new Float32Array(64))).toBe(3));
 
   const kind = (): CrowdKind => ({ layout: { aAt: 4 }, cost: 'test', parts: [{ geometry: new THREE.PlaneGeometry(), material: new THREE.MeshBasicMaterial() }] });

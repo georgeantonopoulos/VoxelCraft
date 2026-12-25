@@ -13,14 +13,21 @@ import * as THREE from 'three';
 /** The four numbers of a thing's ball: where, and how far it reaches. */
 export interface Troop { rows: Float32Array; balls: Float32Array; count: number; whole: THREE.Sphere }
 
-/** Things of one chunk. `rows`: `stride` numbers each; `ball` writes the world ball of thing `i` into `out` at `o`. */
-export const troop = (rows: Float32Array, stride: number, ball: (i: number, out: Float32Array, o: number) => void): Troop => {
-  const count = Math.floor(rows.length / stride), balls = new Float32Array(count * 4), box = new THREE.Box3(), p = new THREE.Vector3();
-  let widest = 0;
-  for (let i = 0; i < count; i++) {
-    ball(i, balls, i * 4);
-    box.expandByPoint(p.fromArray(balls, i * 4));
-    widest = Math.max(widest, balls[i * 4 + 3]);
+/** What was taken keeps its row but is put far down (`-10000`, the pickups): it stands nowhere. */
+const NOWHERE = -5000;
+
+/** Things of one chunk. `all`: `stride` numbers each; `ball` writes the world ball of thing `i` into `out` at `o`. */
+export const troop = (all: Float32Array, stride: number, ball: (i: number, out: Float32Array, o: number) => void): Troop => {
+  const most = Math.floor(all.length / stride), rows = new Float32Array(most * stride), balls = new Float32Array(most * 4), box = new THREE.Box3(), p = new THREE.Vector3();
+  let widest = 0, count = 0;
+  for (let i = 0; i < most; i++) {
+    const o = count * 4;
+    ball(i, balls, o);
+    if (balls[o + 1] < NOWHERE) continue;
+    for (let k = 0; k < stride; k++) rows[count * stride + k] = all[i * stride + k];
+    box.expandByPoint(p.fromArray(balls, o));
+    widest = Math.max(widest, balls[o + 3]);
+    count++;
   }
   const whole = count ? box.getBoundingSphere(new THREE.Sphere()) : new THREE.Sphere();
   whole.radius += widest;
@@ -212,4 +219,5 @@ export class Crowds {
 }
 
 export const crowds = new Crowds();
-if (import.meta.env?.DEV) (globalThis as unknown as { __crowds?: Crowds }).__crowds = crowds;
+// In the built game too: the release checks ask it.
+(globalThis as unknown as { __crowds?: Crowds }).__crowds = crowds;

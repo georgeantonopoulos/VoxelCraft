@@ -31,7 +31,37 @@ describe('how sharp the picture is drawn', () => {
     const s = new Sharpness();
     let blurred = 0;
     for (let i = 0; i < 40 * 600; i++) if (s.frame(1 / (39 + (i % 200 < 100 ? 1.5 : 0)), false) < 1) blurred++;
-    expect(blurred / (40 * 600)).toBeLessThan(0.1);
+    expect(blurred / (40 * 600)).toBeLessThan(0.06);
+  });
+
+  /** Seconds a frame takes: the slower of what the processor and the pixels need. */
+  const play = (s: Sharpness, seconds: number, need: (t: number) => { cpu?: number; pixels: number }) => {
+    let frames = 0, sum = 0;
+    for (let t = 0; t < seconds;) {
+      const { cpu = 1 / 60, pixels } = need(t), d = Math.max(1 / 60, cpu, pixels * s.factor * s.factor);
+      s.frame(d, false);
+      sum += s.factor * d; t += d; frames++;
+    }
+    return { fps: frames / seconds, sharp: sum / seconds };
+  };
+
+  it('is not misled by a place that gets heavier while it looks', () => {
+    for (const ramp of [0.01, 3, 5, 9]) for (const heavy of [0.026, 0.032, 0.047]) for (let phase = 0; phase < 1.4; phase += 0.1) {
+      const s = new Sharpness();
+      play(s, 20 + phase, () => ({ pixels: 0.012 }));
+      play(s, ramp, (t) => ({ pixels: 0.012 + (heavy - 0.012) * t / ramp }));
+      play(s, 12, () => ({ pixels: heavy }));
+      expect(play(s, 45, () => ({ pixels: heavy })).fps, `${ramp} s to ${heavy}, ${phase}`).toBeGreaterThan(48);
+    }
+  });
+
+  it('comes back from a slow start where only the processor is slow', () => {
+    for (const fps of [40, 45, 53]) {
+      const s = new Sharpness();
+      play(s, 9, (t) => ({ cpu: 1 / (16 + (fps - 16) * t / 9), pixels: 0.01 }));
+      play(s, 40, () => ({ cpu: 1 / fps, pixels: 0.01 }));
+      expect(play(s, 600, () => ({ cpu: 1 / fps, pixels: 0.01 })).sharp, `${fps}`).toBeGreaterThan(0.97);
+    }
   });
 
   it('gives up pixels after all when it gets much slower', () => {
