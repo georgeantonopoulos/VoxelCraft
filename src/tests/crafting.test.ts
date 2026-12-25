@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { ItemType } from '@/types';
-import { fibreToBind, netAttachmentDebit, resolveFinish } from '@features/crafting/craftingTransaction';
+import { fibreToBind, netAttachmentDebit, resolveFinish, setAside } from '@features/crafting/craftingTransaction';
 
 describe('Crafting transaction', () => {
   it('cancelling a new tool refunds everything attached', () => {
@@ -42,5 +42,15 @@ describe('fibre binds tools', () => {
     expect(fibreToBind(pick, pick)).toBe(0);
     expect(fibreToBind(pick, { side_left: S })).toBe(0);
     expect(fibreToBind(pick, { ...pick, side_right: ItemType.BLADE })).toBe(1);
+  });
+});
+
+describe('leaving the stump for something else', () => {
+  it('leaves what was taken off a tool off, and gives back what was only tied on', () => {
+    const hook = { tail: ItemType.ROPE, side_right: ItemType.SHARD };
+    expect(setAside(hook, { side_right: ItemType.SHARD })).toEqual({ kept: { side_right: ItemType.SHARD }, loose: [] });
+    expect(setAside(hook, { ...hook, tip_center: ItemType.STONE })).toEqual({ kept: hook, loose: [ItemType.STONE] });
+    expect(setAside(hook, { tail: ItemType.ROPE, side_right: ItemType.BLADE })).toEqual({ kept: { tail: ItemType.ROPE }, loose: [ItemType.BLADE] });
+    expect(setAside({}, { tail: ItemType.ROPE })).toEqual({ kept: {}, loose: [ItemType.ROPE] });
   });
 });

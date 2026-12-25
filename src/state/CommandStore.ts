@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { note } from '@core/log/gameLog';
 import { playerState } from '@core/player/PlayerState';
 import { useEnvironmentStore } from './EnvironmentStore';
+import { inThePack } from './inThePack';
 import { useInventoryStore } from './InventoryStore';
 
 /** The command line (key /) and what its commands switch on. Nothing here is saved: a new visit starts plain. */
@@ -33,7 +34,7 @@ const COMMANDS: Record<string, (rest: string) => string> = {
   },
   bug: (rest) => {
     if (!rest) return 'Say what is wrong after it: /bug the copper will not come out';
-    note('bug', { text: rest, ...whereWeAre() }, true);
+    note('bug', { text: rest, ...whereWeAre(), ...inThePack() }, true);
     return 'Written down, with what the game knows about it';
   },
 };

@@ -4,14 +4,17 @@ import { useInventoryStore } from '@/state/InventoryStore';
 import { useMaterialsStore } from '@/state/MaterialsStore';
 import { Paper, Sign } from '@ui/grove/Carved';
 import { ItemPicture } from '@ui/grove/ItemPicture';
+import { useCraftingStore } from '@/state/CraftingStore';
+import { setAside } from '@features/crafting/craftingTransaction';
 import { atHand } from './atHand';
 import { MADE, MAKINGS, comesToMind, isMade, missing, type Making } from './makings';
 
 /** On the stump: what can be made of what is in the pouch (which shows beside the hotbar). */
 export const StumpList: React.FC<{ onMake: (m: Making) => void }> = ({ onMake }) => {
   useMaterialsStore();
-  useInventoryStore((s) => `${s.stickCount} ${s.torchCount} ${s.shardCount} ${s.bladeCount}`);
-  const at = atHand(), known = MAKINGS.filter((m) => comesToMind(m, at));
+  useInventoryStore((s) => `${s.stickCount} ${s.torchCount} ${s.shardCount} ${s.bladeCount} ${s.ropeCount}`);
+  const initial = useCraftingStore((s) => s.initialAttachments), tied = useCraftingStore((s) => s.attachedItems);
+  const at = atHand(setAside(initial, tied).loose), known = MAKINGS.filter((m) => comesToMind(m, at));
   if (known.length === 0) return null;
   const ready = known.filter((m) => missing(m, at).length === 0), wanting = known.filter((m) => missing(m, at).length > 0);
   return (

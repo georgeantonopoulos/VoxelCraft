@@ -129,14 +129,18 @@ export const someOf = (item: ItemType, n: number): string => (n === 1 ? `a ${ite
 /** "a rope", "an antler whistle". */
 export const oneOf = (name: string): string => `${/^[aeiou]/i.test(name) ? 'an' : 'a'} ${name}`;
 
-/** Is it worth speaking of: the find that gives the idea is in the pouch. */
-export const comesToMind = (m: Making, at: AtHand): boolean => at.pouch(Object.keys(m.of)[0] as MaterialId) > 0;
+/** Is it worth speaking of: the find that gives the idea is in the pouch, or there is a rope for it. */
+export const comesToMind = (m: Making, at: AtHand): boolean =>
+  at.pouch(Object.keys(m.of)[0] as MaterialId) > 0 || !!m.from?.some(({ item }) => item === ItemType.ROPE && at.pack(item) > 0);
 
 /** What is still missing, in words; empty when it can be made now. */
 export const missing = (m: Making, at: AtHand): string[] => {
   const out: string[] = [];
   for (const [id, n] of Object.entries(m.of) as [MaterialId, number][]) if (at.pouch(id) < n) out.push(`${amountOf(id, n - at.pouch(id))} more`);
-  for (const { item, n } of m.from ?? []) if (at.pack(item) < n) out.push(someOf(item, n));
+  for (const { item, n } of m.from ?? []) {
+    const have = at.pack(item), lack = n - have;
+    if (lack > 0) out.push(have > 0 ? `${lack} more ${item}${lack > 1 ? 's' : ''}` : someOf(item, n));
+  }
   if (m.carved && !at.edge) out.push('a flint to carve with');
   return out;
 };

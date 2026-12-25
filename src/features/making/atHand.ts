@@ -5,10 +5,10 @@ import { useSettingsStore } from '@state/SettingsStore';
 import { tellInTurn } from '@features/grove/FieldNotes';
 import { FORAGE, MADE, MAKINGS, isMade, missing, oneOf, type AtHand, type Making } from './makings';
 
-/** Pouch and pack as they are now. */
-export const atHand = (): AtHand => {
+/** Pouch and pack as they are now, with what else lies ready (`also`: tied on at the stump, not yet bound). */
+export const atHand = (also: readonly ItemType[] = []): AtHand => {
   const pouch = useMaterialsStore.getState(), pack = useInventoryStore.getState();
-  return { pouch: (id) => pouch[id], pack: (item) => pack.getItemCount(item), edge: pack.shardCount + pack.bladeCount > 0 };
+  return { pouch: (id) => pouch[id], pack: (item) => pack.getItemCount(item) + also.filter((i) => i === item).length, edge: pack.shardCount + pack.bladeCount > 0 };
 };
 
 const touch = (): boolean => useSettingsStore.getState().inputMode === 'touch';

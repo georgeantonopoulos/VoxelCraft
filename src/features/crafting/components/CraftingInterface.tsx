@@ -12,7 +12,7 @@ import { StumpList } from '@features/making/StumpList';
 import { make } from '@features/making/atHand';
 import { amountOf, type Making } from '@features/making/makings';
 import { isHook, ROPE } from '@features/rope/rope';
-import { fibreToBind, netAttachmentDebit, resolveFinish } from '../craftingTransaction';
+import { fibreToBind, netAttachmentDebit, resolveFinish, setAside } from '../craftingTransaction';
 import { ItemType, CustomTool } from '@/types';
 import { getToolCapabilities, toolDisplayName } from '@/features/interaction/logic/ToolCapabilities';
 
@@ -192,6 +192,8 @@ export const CraftingInterface: React.FC = () => {
   const { isOpen, closeCrafting, attachedItems, attach, detach, draggedItem, baseItem, editingToolId } = useCraftingStore();
   const hasRope = useInventoryStore((s) => s.ropeCount > 0);
   const lacksFibre = useMaterialsStore((s) => s.fibre) < fibreToBind(useCraftingStore((s) => s.initialAttachments), attachedItems);
+  /** A rope on a bare stick is good for nothing, and the rope is gone for a ladder. */
+  const ropeAlone = attachedItems.tail === ItemType.ROPE && Object.keys(attachedItems).length === 1;
   const { removeItem, addItem, addCustomTool, updateCustomTool, removeCustomTool } = useInventoryStore();
 
   /**
@@ -249,7 +251,13 @@ export const CraftingInterface: React.FC = () => {
       if (make(m) && attachedItems.tail !== ItemType.ROPE) useCraftingStore.getState().setDraggedItem(ItemType.ROPE);
       return;
     }
-    cancelCrafting(); // what was tied on goes back into the pack
+    const { initialAttachments, attachedItems: now } = useCraftingStore.getState(), { kept, loose } = setAside(initialAttachments, now);
+    for (const item of loose) addItem(item, 1);
+    if (editingToolId) {
+      if (Object.keys(kept).length) updateCustomTool(editingToolId, { attachments: kept });
+      else { removeCustomTool(editingToolId); addItem(baseItem ?? ItemType.STICK, 1); }
+    }
+    closeCrafting();
     make(m);
   };
 
@@ -354,7 +362,7 @@ export const CraftingInterface: React.FC = () => {
       <div className="work-actions work-actions-beside">
         <Sign
           onClick={handleFinish}
-          disabled={lacksFibre || (!editingToolId && Object.keys(attachedItems).length === 0)}
+          disabled={lacksFibre || ropeAlone || (!editingToolId && Object.keys(attachedItems).length === 0)}
         >
           {editingToolId && Object.keys(attachedItems).length === 0 ? 'Take it apart' : 'Bind the tool'}
         </Sign>

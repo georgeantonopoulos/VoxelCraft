@@ -66,8 +66,8 @@ import { recordWorldEntered } from '@state/savedWorlds';
 import { bindFelledTrees } from '@state/FelledTreeStore';
 import { FrameLimiter } from '@core/graphics/FrameLimiter';
 import { gpuEngine } from '@core/gpu/gpu';
+import { inThePack } from '@/state/inThePack';
 import { note, noteAbout, notePace } from '@core/log/gameLog';
-import { useMaterialsStore } from '@/state/MaterialsStore';
 import { RopeLayer } from '@features/rope/RopeLayer';
 import { LadderLayer } from '@features/rope/LadderLayer';
 import { KilnLayer } from '@features/kiln/KilnLayer';
@@ -216,8 +216,7 @@ const App: React.FC = () => {
   // What they came in with, and how it runs, for the game's diary.
   useEffect(() => {
     if (!worldType || !gameStarted) return;
-    const { inventorySlots, customTools } = useInventoryStore.getState(), { copper, hinges, mined } = useMaterialsStore.getState();
-    note('play', { slots: inventorySlots.filter(Boolean), tools: Object.values(customTools).map((t) => [t.baseType, t.attachments]), copper, hinges, mined, quality: useSettingsStore.getState().qualityPreset });
+    note('play', { ...inThePack(), quality: useSettingsStore.getState().qualityPreset });
     return notePace();
   }, [worldType, worldSeed, gameStarted]);
 

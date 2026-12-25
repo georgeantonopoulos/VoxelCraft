@@ -39,6 +39,16 @@ export const isLashed = (slotId: string, item: ItemType): boolean => item !== It
 export const fibreToBind = (initial: Attachments, current: Attachments): number =>
   Object.entries(current).filter(([slot, item]) => initial[slot] !== item && isLashed(slot, item)).length;
 
+/**
+ * The stump is left for something else to be made: `kept` stays on the tool, `loose` goes back into the pack.
+ * What was taken off stays off (put back on, the rope just untied for a ladder was missing again).
+ */
+export const setAside = (initial: Attachments, current: Attachments): { kept: Record<string, ItemType>; loose: ItemType[] } => {
+  const kept: Record<string, ItemType> = {}, loose: ItemType[] = [];
+  for (const [slot, item] of Object.entries(current)) if (initial[slot] === item) kept[slot] = item; else loose.push(item);
+  return { kept, loose };
+};
+
 export type FinishOutcome =
   | { kind: 'cancel' }                 // nothing to create: revert like a cancel
   | { kind: 'create'; consumeBase: ItemType }
