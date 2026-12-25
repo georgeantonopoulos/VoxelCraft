@@ -142,6 +142,9 @@ export function missingFor(cut: Cut, piece: LogData, tools: CarpentryTools, mate
   return null;
 }
 
+/** What is left of a board is kept from this length on (m). */
+const OFFCUT = 0.4;
+
 export function applyCut(piece: LogData, cut: Cut, opts: CutOptions = {}): CutResult {
   const bark = piece.bark;
   const n = Math.max(1, opts.pieces ?? 1);
@@ -170,7 +173,7 @@ export function applyCut(piece: LogData, cut: Cut, opts: CutOptions = {}): CutRe
     case 'door':
       return { pieces: [{ kind: 'door', length: DOOR_HEIGHT, radius: DOOR_HALF_WIDTH, bark }], materials: { hinges: -1 } };
     case 'window':
-      return { pieces: [{ kind: 'window', length: WINDOW.height, radius: WINDOW.halfWidth, bark }], materials: { glass: -WINDOW.glass } };
+      return { pieces: [{ kind: 'window', length: WINDOW.height, radius: WINDOW.halfWidth, bark }, ...(piece.length - WINDOW.board >= OFFCUT ? [{ kind: 'plank' as const, length: piece.length - WINDOW.board, radius: piece.radius, bark }] : [])], materials: { glass: -WINDOW.glass } };
     case 'cut':
       return { pieces: repeat({ kind: piece.kind, length: each, radius: piece.radius, bark }, n), materials: {} };
     case 'apart':

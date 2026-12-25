@@ -525,7 +525,9 @@ describe('A window', () => {
 
   it('keeps its own size where there is no hole', () => {
     const sill = wall()[0], p = snap(mine(), 'upright', new THREE.Vector3(0.5, 0.4, 0), sill, [sill]);
-    expect(p.size).toBeUndefined();
+    expect(p.size).toEqual({ length: WINDOW.height, radius: WINDOW.halfWidth });
+    const large = { ...mine(), length: 1.5, radius: 0.85 };
+    expect(snap(large, 'upright', new THREE.Vector3(0.5, 0.4, 0), sill, [sill]).size).toEqual(p.size);
     expect(p.position.x).toBeCloseTo(0.5, 5);
     expect(p.position.y).toBeCloseTo(0.4 + WINDOW.height / 2, 1);
   });
@@ -536,6 +538,10 @@ describe('A window', () => {
     expect(missingFor(cut, board, { saw: true, axe: false }, { hinges: 0, glass: 2 })).toBeNull();
     const made = applyCut(board, cut);
     expect(made.materials.glass).toBe(-2);
+    expect(made.pieces).toHaveLength(1);
+    const long = applyCut(piece({ kind: 'plank', length: 3, radius: 0.12 }), cut).pieces;
+    expect(long[1]).toMatchObject({ kind: 'plank', radius: 0.12 });
+    expect(long[1].length).toBeCloseTo(3 - WINDOW.board, 5);
     const win = piece(made.pieces[0]), back = applyCut(win, cutsFor(win)[0]);
     expect(back.materials.glass).toBe(2);
     expect(back.pieces[0]).toMatchObject({ kind: 'plank', length: WINDOW.board });

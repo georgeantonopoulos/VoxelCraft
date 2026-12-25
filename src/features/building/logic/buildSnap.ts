@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { LogData } from '@/state/LogStore';
 import { isBoard, isFitted, pieceHalfDepth, type PlaceMode } from './pieces';
-import { holeAt } from './window';
+import { holeAt, WINDOW } from './window';
 import type { Bench } from './benches';
 import { placeWorkbench } from './workbench';
 import {
@@ -193,11 +193,12 @@ const placeDoor = (i: SnapInput): Placement => {
 const placeWindow = (i: SnapInput): Placement => {
   const hole = holeAt(i.placed, i.target, i.point);
   if (hole) return { position: hole.center, rotation: uprightQuat(hole.along), valid: true, size: { length: hole.height, radius: hole.halfWidth } };
-  const { length } = i.carried, t = i.target;
-  if (!t) return { position: i.point.clone().addScaledVector(UP, length / 2), rotation: uprightQuat(acrossDir(i, i.point)), valid: i.normal.y > 0.6 };
+  // Taken out of a larger hole, it is its own size again.
+  const length = WINDOW.height, t = i.target, size = { length, radius: WINDOW.halfWidth };
+  if (!t) return { position: i.point.clone().addScaledVector(UP, length / 2), rotation: uprightQuat(acrossDir(i, i.point)), valid: i.normal.y > 0.6, size };
   const f = frameOf(t), a = horizontal(isUpright(f) ? f.width : f.axis), reach = isUpright(f) ? t.radius : t.length / 2;
   const at = f.center.clone().addScaledVector(a, THREE.MathUtils.clamp(i.point.clone().sub(f.center).dot(a), -reach, reach));
-  return { position: at.setY(topOf(t, f) + length / 2 - 0.01), rotation: uprightQuat(a), valid: true };
+  return { position: at.setY(topOf(t, f) + length / 2 - 0.01), rotation: uprightQuat(a), valid: true, size };
 };
 
 /** A roof board leaning from a wall top (the target) up to the ridge. */
