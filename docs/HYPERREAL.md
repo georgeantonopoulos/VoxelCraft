@@ -44,6 +44,28 @@ story game; the lore is short, fun and optional (`THE_KEEPERS_PATH.md` holds it)
 | I | Living world | Every creature and plant has needs, affects others, and is something the player can notice or use: food web, seeds, pollination, grazing, cover, water; weather and felling have consequences | begun: thirst, food, shelter, alarm; a fox that hunts; flowers that butterflies feed on and spread. grass that is eaten short and trodden into trails, and grows back; young trees from seed that birds and wind carry and deer bite back. Woods have a floor of their own: thin tufts, fallen leaves, moss, ferns, bluebells and anemones, and it turns back to meadow where trees are felled. Land heals around a woken hollow. Wolves in the cold; a pike, and weed that hides the small fish from it |
 | J | Physics | One step at a time, each tuned before the next: weight of carried and thrown things, rolling, floating, plants and branches that give way | trees fall, pickups have weight; things float, drift with the river or sink, and stones and tools have their own shape and weight, tumble when thrown and come to rest; a load swings in the arms, leaves give way, a rope holds a climber |
 
+## Cave mouths (next; changes the land, so GEN_VERSION 17)
+
+Why there are none: in `generateChunk` a cave may cut the last 3 m under the surface only where its own
+distance is below `MIN_SURFACE_CAVE_SIZE` (-12), deeper than any tunnel is wide. The rule can never be true, and
+loosening it would only give pinholes wherever a tunnel happens to graze the grass.
+
+What real ones look like (photos, Commons "Cave entrances"): a dark arch in bare steep rock, wider than it is
+high, a floor of earth and rubble that runs in level or gently down, broken blocks at its foot, plants hanging over the lip.
+
+A proposal, nothing of it built or tried yet:
+
+1. **A mouth is a place, not an accident of noise.** `caveMouths.ts`, pure, like `stoneRings.ts`: at most one per
+   square of about 200 m, on steep dry rock (`columnInfo`), foot above `WATER_LEVEL` + 2, facing downhill.
+2. **It leads somewhere.** From the face a passage goes in and down to the nearest tunnel (`caveSdfAt` well below
+   zero, 2.5 m of room). No tunnel within about 40 m: no mouth there.
+3. **Shape**: a bent tube, at the face about 5 m wide and 3.5 m high, narrowing to 2.5 m, joined to the land by a
+   smooth minimum and roughened by the cliff noise. Both chunks at a border ask the same function.
+4. **Who has to know**: `getHeightAt` (the ground before the mouth), trees, grass and sticks on its floor and lip,
+   the bats' way out (`findWay` already looks for real openings), the far land (a dark spot), a page in the field notes.
+5. **Checks**: golden terrain recorded again, a test that every mouth reaches a tunnel on foot, chunk seams,
+   `check-old-save.mjs`, `GEN=17 check-continue.mjs`, `check-update.mjs`, a scene `mouth` by day and at dusk.
+
 ## WebGPU (8)
 
 - One set of shaders: the game's GLSL text, turned into TSL at load by `core/gpu/glsl.ts`. Never a second copy.
