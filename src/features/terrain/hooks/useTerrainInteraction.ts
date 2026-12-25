@@ -599,8 +599,9 @@ export function useTerrainInteraction(
                 physicsStore.removeItem(stoneId);
                 knapShards(hitPoint, direction);
               }
+              return;
             }
-            return;
+            // What does nothing to a stone (a shovel) goes on to the ground it lies on.
           }
         }
       }
@@ -1045,8 +1046,8 @@ export function useTerrainInteraction(
         if (turf) {
           emitImpact({ position: particlePos, direction: particleDir, kind: 'leaf', color: getMaterialColor(primaryMat), strength: 0.7, floorY: particlePos.y - 0.2 });
         }
-        // Copper hides in veins in the rock a few metres down.
-        if (action === 'DIG' && !isSoft(sampledMat)) {
+        // Copper hides in veins in the rock a few metres down. A pick asks even where earth is nearest: the green may lie just behind it.
+        if (action === 'DIG' && capabilities.digs === 'rock') {
           digForCopper(samplePoint, struckOre, TerrainService.landOver(samplePoint.x, samplePoint.z), particlePos, particleDir);
         }
         if (action === 'DIG' && capabilities.digs === 'rock' && isSoft(sampledMat)) tellOnce('shovel', 'A pickaxe is for rock. A shovel goes through earth twice as fast: two sticks and two handfuls of fibre, on the stump');
