@@ -32,9 +32,9 @@ if (wants('bag')) {
   await stump('Weave a bag');
   check('four handfuls of fibre make a bag', await count('bag') === 1 && (await pouch()).fibre === 0);
   await select('shovel');
-  await run('t.look(0, -55); await t.wait(400);');
   const before = await pouch();
-  for (let i = 0; i < 3; i++) await click('left', 1300);
+  // Aimed anew before each blow: the first click takes the mouse, which can turn the view to the feet, and then this digs its own pit.
+  for (let i = 0; i < 3; i++) { await run('t.look(0, -55); await t.wait(400);'); await click('left', 1300); }
   const dug = await pouch(), n = dug.sand + dug.earth - before.sand - before.earth;
   check('what the shovel digs goes into it', n >= 2, JSON.stringify(dug));
   await select('bag');
