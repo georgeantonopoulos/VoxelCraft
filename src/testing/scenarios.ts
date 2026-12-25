@@ -460,6 +460,41 @@ export const SCENARIOS: Record<string, Scenario> = {
       await t.settle();
     },
   },
+  bats: {
+    description: 'Under the nearest roost of bats by day, a torch in the pack (`__roost(\'crack\')` goes up to where they come out).',
+    give: ['torch:3'],
+    time: 14,
+    setup: async (t) => {
+      interface Roost { colony: { x: number; y: number; z: number; crack: number; way: { x: number; y: number; z: number }[] } | null }
+      const life = (window as unknown as { __caves: { known: Map<string, Roost> } }).__caves;
+      const p = t.player(), nearest = () => [...life.known.values()].flatMap((k) => (k.colony ? [k.colony] : [])).sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z))[0];
+      // The first cave with bats is found some seconds after the land is there.
+      for (let i = 0; i < 60 && !nearest(); i++) await t.wait(250);
+      const c = nearest();
+      if (!c) throw new Error('no bats near the start');
+      const go = async (where: 'roost' | 'crack' = 'roost') => {
+        if (where === 'crack') {
+          const at = c.way[c.crack >= 0 ? c.crack : c.way.length - 1];
+          await t.goto(at.x + 1.8, at.z + 3.4);
+          t.lookAt(at.x, at.y + 0.3, at.z);
+          return;
+        }
+        // On the floor under them, a step to the side.
+        for (const r of [1.6, 1.1, 0.5]) for (let k = 0; k < 12; k++) {
+          const x = c.x + Math.cos(k * 0.5236) * r, z = c.z + Math.sin(k * 0.5236) * r;
+          let y = c.y - 0.8;
+          if (terrainRuntime.isSolidAtWorld(x, y, z) !== false) continue;
+          while (y > c.y - 14 && terrainRuntime.isSolidAtWorld(x, y, z) === false) y -= 0.1;
+          t.teleport(x, y + 1.1, z);
+          await t.settle();
+          t.lookAt(c.x, c.y, c.z);
+          return;
+        }
+      };
+      (window as unknown as { __roost: typeof go }).__roost = go;
+      await go();
+    },
+  },
   night: {
     description: 'The usual spawn at night with a torch.',
     time: 23,
