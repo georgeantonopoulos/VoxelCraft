@@ -134,6 +134,7 @@ const PAGES: Page[] = [
       <>Carry a log or plank to the bench and set it on the top: the carpentry opens.</>,
       <>An <em>axe</em> hews, notches and splits: wall logs, planks, roof boards, posts. A <em>saw</em> cuts lengths, and halves a loose log or plank anywhere.</>,
       <>Notch <em>both ends</em> for wall logs, <em>one end</em> for the logs that meet a doorway.</>,
+      <>A log and eight handfuls of long grass make a <em>bed</em>. Under a roof, a right click at dusk sleeps the night away.</>,
     ],
   },
   {

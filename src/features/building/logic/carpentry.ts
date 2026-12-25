@@ -1,6 +1,7 @@
 import type { LogData, NotchFormation, PieceKind } from '@/state/LogStore';
 import type { Materials } from '@/state/MaterialsStore';
 import { WINDOW } from './window';
+import { BED_SIZE } from './pieces';
 
 /**
  * What can be shaped at the workbench (pure rules; CarpentryInterface shows
@@ -13,13 +14,13 @@ export interface CarpentryTools { saw: boolean; axe: boolean }
 
 export interface CutChoice<T extends string = string> { id: T; label: string }
 
-export type CutId = 'wall' | 'post' | 'tall' | 'short' | 'roof' | 'door' | 'window' | 'cut' | 'apart';
+export type CutId = 'wall' | 'post' | 'tall' | 'short' | 'roof' | 'door' | 'bed' | 'window' | 'cut' | 'apart';
 
 export interface Cut {
   id: CutId;
   title: string;
   blurb: string;
-  needs: { saw?: boolean; axe?: boolean; hinges?: number; glass?: number; minLength?: number };
+  needs: { saw?: boolean; axe?: boolean; hinges?: number; glass?: number; fibre?: number; minLength?: number };
   /** Notch formations to choose from (logs). */
   formations?: CutChoice<NotchFormation>[];
   /** How many equal lengths to cut it into. */
@@ -40,6 +41,8 @@ export interface CutResult {
 /** Door size (m): tall and wide enough to walk through (player capsule 1.6 x 0.8). */
 export const DOOR_HEIGHT = 1.85;
 export const DOOR_HALF_WIDTH = 0.46;
+/** Handfuls of long grass that fill a bed. */
+export const BED_FIBRE = 8;
 /** Shortest piece worth cutting. */
 const MIN_PIECE = 0.45;
 /** Saw kerf between cut pieces. */
@@ -103,6 +106,11 @@ export function cutsFor(piece: LogData): Cut[] {
           blurb: 'Boards on two ledges and a brace, hung on a pair of hinges. Stand it in a doorway; right click swings it.',
           needs: { axe: true, saw: true, hinges: 1, minLength: DOOR_HEIGHT },
         },
+        {
+          id: 'bed', title: 'Bed',
+          blurb: 'A frame of boards on four posts, filled with dry grass. Under a roof you can sleep the night away in it.',
+          needs: { axe: true, saw: true, fibre: BED_FIBRE, minLength: BED_SIZE.length },
+        },
       ];
     }
     case 'plank':
@@ -122,7 +130,8 @@ export function cutsFor(piece: LogData): Cut[] {
       return [{ id: 'apart', title: 'Take apart', blurb: 'Knock out the pins: three planks and the hinges back.', needs: {} }];
     case 'window':
       return [{ id: 'apart', title: 'Take apart', blurb: 'The panes come out whole, and the frame makes a plank again.', needs: {} }];
-    case 'bench': // never lies on another bench
+    case 'bench': // never lie on another bench
+    case 'bed':
       return [];
   }
 }
@@ -131,7 +140,7 @@ export function cutsFor(piece: LogData): Cut[] {
 export const needsSawFor = (cut: Cut, opts: CutOptions): boolean => !!cut.needs.saw || (opts.pieces ?? 1) > 1;
 
 /** Why a cut cannot be made right now (null if it can). */
-export function missingFor(cut: Cut, piece: LogData, tools: CarpentryTools, materials: Pick<Materials, 'hinges' | 'glass'>, opts: CutOptions = {}): string | null {
+export function missingFor(cut: Cut, piece: LogData, tools: CarpentryTools, materials: Pick<Materials, 'hinges' | 'glass' | 'fibre'>, opts: CutOptions = {}): string | null {
   const n = cut.needs;
   if (n.minLength && piece.length < n.minLength - 1e-6) return `Needs a piece at least ${n.minLength.toFixed(1)} m long`;
   if (cut.lengths && cut.lengths.length === 0) return 'Too short to cut';
@@ -139,6 +148,7 @@ export function missingFor(cut: Cut, piece: LogData, tools: CarpentryTools, mate
   if (needsSawFor(cut, opts) && !tools.saw) return 'Needs a flint saw';
   if (n.hinges && materials.hinges < n.hinges) return 'Needs a pair of hinges: heat two copper nuggets in a campfire, then hammer them with a stone';
   if (n.glass && materials.glass < n.glass) return `Needs ${n.glass} lumps of glass: melt sand in a clay kiln`;
+  if (n.fibre && materials.fibre < n.fibre) return `Needs ${n.fibre} handfuls of fibre: cut long grass with a flint`;
   return null;
 }
 
@@ -172,6 +182,8 @@ export function applyCut(piece: LogData, cut: Cut, opts: CutOptions = {}): CutRe
     }
     case 'door':
       return { pieces: [{ kind: 'door', length: DOOR_HEIGHT, radius: DOOR_HALF_WIDTH, bark }], materials: { hinges: -1 } };
+    case 'bed':
+      return { pieces: [{ kind: 'bed', length: BED_SIZE.length, radius: BED_SIZE.halfWidth, bark }], materials: { fibre: -BED_FIBRE } };
     case 'window':
       return { pieces: [{ kind: 'window', length: WINDOW.height, radius: WINDOW.halfWidth, bark }, ...(piece.length - WINDOW.board >= OFFCUT ? [{ kind: 'plank' as const, length: piece.length - WINDOW.board, radius: piece.radius, bark }] : [])], materials: { glass: -WINDOW.glass } };
     case 'cut':

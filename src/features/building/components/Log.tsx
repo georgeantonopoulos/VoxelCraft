@@ -3,8 +3,10 @@ import * as THREE from 'three';
 import { doorFrame, openAngle } from '../logic/pieceFrame';
 import { useFrame } from '@react-three/fiber';
 import { RigidBody, CylinderCollider, CuboidCollider, type RapierRigidBody } from '@react-three/rapier';
-import { useLogStore, lastPlaced, BENCH_SIZE, pieceHalfDepth, type LogData } from '@/state/LogStore';
-import { ruleOf } from '../logic/pieces';
+import { useLogStore, lastPlaced, pieceHalfDepth, type LogData } from '@/state/LogStore';
+import { furnitureOf, ruleOf } from '../logic/pieces';
+import { swardWear } from '@features/terrain/logic/swardWear';
+import { frameOf } from '../logic/pieceFrame';
 import { useMaterialsStore, savedMaterials, MATERIALS_PREFIX } from '@/state/MaterialsStore';
 import { useGroveStore } from '@/state/GroveStore';
 import { BuildPreview } from './BuildPreview';
@@ -14,7 +16,6 @@ import { playerState } from '@core/player/PlayerState';
 import { GEN_VERSION } from '@/constants';
 import { logsKey } from '@state/resettle';
 import { findBenches, type Bench } from '../logic/benches';
-import { LEGS } from '../logic/workbench';
 
 export { LogMesh, PlankMesh, PieceMesh } from './PieceMeshes';
 
@@ -30,21 +31,21 @@ export const logBodies = new Map<string, RapierRigidBody>();
 /** How far a door swings open (rad). */
 
 const PieceCollider: React.FC<{ log: LogData }> = ({ log }) => {
-  switch (log.kind) {
-    case 'bench': {
-      const { length, halfWidth, height, top } = BENCH_SIZE;
-      return (
-        <>
-          <CuboidCollider args={[halfWidth, length / 2, top / 2]} position={[0, 0, (height - top) / 2]} />
-          {LEGS.map(({ foot }, k) => {
-            const down = log.feet?.[k] ?? 0, tall = height - top + down;
-            return <CuboidCollider key={k} args={[0.06, 0.06, tall / 2]} position={[foot[0] * 0.93, foot[1] * 0.97, height / 2 - top - tall / 2]} />;
-          })}
-        </>
-      );
-    }
-    default: return ruleOf(log.kind).round ? <CylinderCollider args={[log.length / 2, log.radius]} /> : <CuboidCollider args={[log.radius, log.length / 2, pieceHalfDepth(log)]} />;
+  const { furniture, round } = ruleOf(log.kind);
+  if (furniture) {
+    const { length, halfWidth, height, top, legs, head } = furniture;
+    return (
+      <>
+        <CuboidCollider args={[halfWidth, length / 2, top / 2]} position={[0, 0, (height - top) / 2]} />
+        {head && <CuboidCollider args={[halfWidth, 0.03, head / 2]} position={[0, length / 2 - 0.03, (height + head) / 2]} />}
+        {legs.map(({ foot }, k) => {
+          const down = log.feet?.[k] ?? 0, tall = height - top + down;
+          return <CuboidCollider key={k} args={[0.06, 0.06, tall / 2]} position={[foot[0] * 0.93, foot[1] * 0.97, height / 2 - top - tall / 2]} />;
+        })}
+      </>
+    );
   }
+  return round ? <CylinderCollider args={[log.length / 2, log.radius]} /> : <CuboidCollider args={[log.radius, log.length / 2, pieceHalfDepth(log)]} />;
 };
 
 /** Swings a placed door about its hinge edge (local -X) toward its open or shut angle. */
@@ -213,6 +214,23 @@ export const LogsLayer: React.FC = () => {
     const orphans = Object.values(useLogStore.getState().logs).filter((l) => l.onBench && !ids.has(l.onBench));
     for (const l of orphans) useLogStore.getState().updateLog(l.id, { onBench: undefined, state: 'loose' });
   }, [benches]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // No grass or flower grows up through a bed or a bench.
+  useEffect(() => {
+    const keepShort = () => {
+      for (const l of Object.values(useLogStore.getState().logs)) {
+        const size = furnitureOf(l.kind);
+        if (!size || l.state !== 'placed' || Math.hypot(l.position[0] - playerState.x, l.position[2] - playerState.z) > 40) continue;
+        const { center, axis } = frameOf(l), half = size.length / 2 - size.halfWidth;
+        for (const k of [-1, 0, 1]) {
+          const x = center.x + axis.x * half * k, z = center.z + axis.z * half * k;
+          if (swardWear.at(x, z).eaten < 0.9) swardWear.graze(x, z, size.halfWidth, 1);
+        }
+      }
+    };
+    const timer = window.setInterval(keepShort, 1500);
+    return () => window.clearInterval(timer);
+  }, []);
 
   return (
     <>

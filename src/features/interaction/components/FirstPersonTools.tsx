@@ -656,8 +656,8 @@ export const FirstPersonTools: React.FC = () => {
                     <group rotation={[0.1, 0.12, Math.PI / 2 - 0.08]}>
                         {ruleOf(carriedLog.kind).upright
                             ? <group position={[0, -0.25, 0.25]} rotation={[0, 0, -Math.PI / 2 + 0.08]}><PieceMesh piece={carriedLog} /></group>
-                            // A bench is held by its top, the legs hanging down.
-                            : carriedLog.kind === 'bench' ? <group position={[-0.5, 0, -0.2]} rotation={[0, 1.35, 0]}><PieceMesh piece={carriedLog} /></group>
+                            // Furniture is held by its top, the legs hanging down.
+                            : ruleOf(carriedLog.kind).furniture ? <group position={[-0.5, 0, -0.2]} rotation={[0, 1.35, 0]}><PieceMesh piece={carriedLog} /></group>
                             : <group rotation={[0, isBoard(carriedLog.kind) ? 1.2 : 0, 0]}><PieceMesh piece={carriedLog} /></group>}
                     </group>
                 )}

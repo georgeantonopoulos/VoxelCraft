@@ -1,9 +1,9 @@
 import * as THREE from 'three';
 import type { LogData } from '@/state/LogStore';
-import { isBoard, isFitted, pieceHalfDepth, type PlaceMode } from './pieces';
+import { BENCH_SIZE, furnitureOf, isBoard, isFitted, pieceHalfDepth, type PlaceMode } from './pieces';
 import { holeAt, WINDOW } from './window';
 import type { Bench } from './benches';
-import { placeWorkbench } from './workbench';
+import { placeFurniture } from './furniture';
 import {
   UP, frameOf, isUpright, isFlatFace, lyingQuat, uprightQuat, basisQuat, yawOf, dirOfYaw, buildYawOf, snapYaw,
   type PieceFrame,
@@ -32,7 +32,7 @@ import {
  */
 
 export const MODE_LABEL: Record<PlaceMode, string> = {
-  lying: 'lying', upright: 'upright', flat: 'flat', standing: 'standing', pitched: 'pitched', bench: 'bench',
+  lying: 'lying', upright: 'upright', flat: 'flat', standing: 'standing', pitched: 'pitched', bench: 'bench', level: 'level',
 };
 
 export interface SnapInput {
@@ -442,7 +442,7 @@ export const benchLegPairNear = (placed: LogData[], p: THREE.Vector3, len: numbe
  * Returns where the board's middle goes and its direction (across the logs).
  */
 export const logPairNear = (placed: LogData[], p: THREE.Vector3, len: number): { mid: THREE.Vector3; dir: THREE.Vector3 } | null => {
-  const logs = placed.filter((l) => !l.onBench && !isBoard(l.kind) && l.kind !== 'bench' && !isUpright(frameOf(l)));
+  const logs = placed.filter((l) => !l.onBench && !isBoard(l.kind) && !furnitureOf(l.kind) && !isUpright(frameOf(l)));
   let best: { mid: THREE.Vector3; dir: THREE.Vector3; d: number } | null = null;
   for (let a = 0; a < logs.length; a++) {
     for (let b = a + 1; b < logs.length; b++) {
@@ -706,11 +706,13 @@ const placeTimber = (i: SnapInput): Placement => {
 };
 
 export function computePlacement(all: SnapInput): Placement {
-  if (all.mode === 'bench') return placeWorkbench(all, acrossDir({ ...all, placed: all.placed.filter((l) => l.kind !== 'bench') }, all.point));
+  // Walls, floors and roofs take no line or height from furniture.
+  const placed = all.placed.filter((l) => !furnitureOf(l.kind));
+  const size = all.mode === 'bench' ? BENCH_SIZE : furnitureOf(all.carried.kind);
+  if (size) return placeFurniture(all, size, acrossDir({ ...all, placed }, all.point));
   const bench = all.target ? all.benches.find((b) => b.id === all.target!.id) : undefined;
   if (bench) return placeOnBench(all, bench);
-  // A bench is furniture: walls, floors and roofs take no line or height from it.
-  const i: SnapInput = { ...all, placed: all.placed.filter((l) => l.kind !== 'bench') };
+  const i: SnapInput = { ...all, placed, target: furnitureOf(all.target?.kind) ? undefined : all.target };
   const kind = i.carried.kind ?? 'log';
   if (kind === 'door') return placeDoor(i);
   if (kind === 'window') return placeWindow(i);

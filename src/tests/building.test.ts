@@ -100,10 +100,10 @@ describe('carpentry', () => {
   const log = piece({ length: 2.4, radius: 0.2 });
   const noTools = { saw: false, axe: false };
   const tools = { saw: true, axe: true };
-  const none = { hinges: 0, glass: 0 };
+  const none = { hinges: 0, glass: 0, fibre: 0 };
 
-  it('offers wall logs, posts, planks, roof boards and a door from a log', () => {
-    expect(cutsFor(log).map((c) => c.id)).toEqual(['wall', 'post', 'tall', 'short', 'roof', 'door']);
+  it('offers wall logs, posts, planks, roof boards, a door and a bed from a log', () => {
+    expect(cutsFor(log).map((c) => c.id)).toEqual(['wall', 'post', 'tall', 'short', 'roof', 'door', 'bed']);
   });
 
   it('needs an axe to notch and a saw to cut lengths', () => {
@@ -125,8 +125,8 @@ describe('carpentry', () => {
   it('a door costs a pair of hinges and a long log', () => {
     const door = cutsFor(log).find((c) => c.id === 'door')!;
     expect(missingFor(door, log, tools, none)).toMatch(/hinges.*campfire/);
-    expect(missingFor(door, log, tools, { hinges: 1, glass: 0 })).toBeNull();
-    expect(missingFor(door, piece({ length: 1.5 }), tools, { hinges: 1, glass: 0 })).toMatch(/long/);
+    expect(missingFor(door, log, tools, { hinges: 1, glass: 0, fibre: 0 })).toBeNull();
+    expect(missingFor(door, piece({ length: 1.5 }), tools, { hinges: 1, glass: 0, fibre: 0 })).toMatch(/long/);
     expect(applyCut(log, door).pieces[0]).toMatchObject({ kind: 'door', length: DOOR_HEIGHT });
   });
 
@@ -534,8 +534,8 @@ describe('A window', () => {
 
   it('is sawn from a plank with glass, and comes apart into both', () => {
     const board = piece({ kind: 'plank', length: 1.4, radius: 0.13 }), cut = cutsFor(board).find((c) => c.id === 'window')!;
-    expect(missingFor(cut, board, { saw: true, axe: false }, { hinges: 0, glass: 1 })).toMatch(/glass/);
-    expect(missingFor(cut, board, { saw: true, axe: false }, { hinges: 0, glass: 2 })).toBeNull();
+    expect(missingFor(cut, board, { saw: true, axe: false }, { hinges: 0, glass: 1, fibre: 0 })).toMatch(/glass/);
+    expect(missingFor(cut, board, { saw: true, axe: false }, { hinges: 0, glass: 2, fibre: 0 })).toBeNull();
     const made = applyCut(board, cut);
     expect(made.materials.glass).toBe(-2);
     expect(made.pieces).toHaveLength(1);

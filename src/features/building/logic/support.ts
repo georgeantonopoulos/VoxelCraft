@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import type { LogData } from '@/state/LogStore';
-import { isBoard, isFitted, pieceHalfDepth, ruleOf } from './pieces';
+import { furnitureOf, isBoard, isFitted, pieceHalfDepth, ruleOf } from './pieces';
 import { frameOf, isUpright, type PieceFrame } from './pieceFrame';
-import { feetOf } from './workbench';
+import { feetOf } from './furniture';
 
 /**
  * What holds a build up (pure). A placed piece is supported when the ground
@@ -12,7 +12,7 @@ import { feetOf } from './workbench';
  *   or on both sides of it; held at one end only it tips and falls;
  * - a roof board hangs from its eave, a door from its jamb: any support will do;
  * - a door or a window carries nothing;
- * - a workbench needs three of its four feet, and holds only the piece set on it to be shaped.
+ * - furniture needs three of its four feet, and holds nothing (a workbench only the piece set on it to be shaped).
  * Support flows up from the ground: the supported set is grown to a fixed
  * point. Pieces waiting on a workbench are held by the bench.
  */
@@ -62,9 +62,9 @@ export function isHeld(piece: LogData, supporters: LogData[], groundAt: GroundAt
   if (piece.onBench) return true;
   const s = shapeOf(piece);
   // A door hangs on its hinges: it carries nothing (wall logs beside a doorway
-  // are held by the wall, not by the door leaning against them). A bench is
-  // furniture: a wall beside it must not lean on it.
-  const others = supporters.filter((o) => o.id !== piece.id && !isFitted(o.kind) && o.kind !== 'bench').map((o) => ({ o, s: shapeOf(o) }));
+  // are held by the wall, not by the door leaning against them). A wall beside
+  // furniture must not lean on it.
+  const others = supporters.filter((o) => o.id !== piece.id && !isFitted(o.kind) && !furnitureOf(o.kind)).map((o) => ({ o, s: shapeOf(o) }));
   const restsOnPiece = (p: THREE.Vector3, gap: number): boolean => others.some(({ o, s: os }) =>
     os.f.center.y < s.f.center.y + 0.05 && distToAxis(p, os) <= gap + reach(o, os) + CONTACT_TOLERANCE);
   const onGround = (p: THREE.Vector3): boolean => {
@@ -72,7 +72,7 @@ export function isHeld(piece: LogData, supporters: LogData[], groundAt: GroundAt
     return g !== null && p.y - g <= GROUND_TOLERANCE;
   };
 
-  if (piece.kind === 'bench') return feetOf(piece).filter((foot) => onGround(foot) || restsOnPiece(foot, 0.02)).length >= 3;
+  if (furnitureOf(piece.kind)) return feetOf(piece).filter((foot) => onGround(foot) || restsOnPiece(foot, 0.02)).length >= 3;
 
   if (s.upright) {
     // Its foot: the lower end.

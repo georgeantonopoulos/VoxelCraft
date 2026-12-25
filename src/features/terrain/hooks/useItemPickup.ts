@@ -2,7 +2,8 @@ import { FORAGE, MADE, isMade, isTorch, type ForageKind, type MadeItem } from '@
 import { forageAhead, forageLying } from '@features/making/ForageLying';
 import { gain, tellOnce } from '@features/making/atHand';
 import { setThingAhead } from '@features/making/setting';
-import { benchInSight } from '@features/building/logic/workbench';
+import { furnitureInSight } from '@features/building/logic/furniture';
+import { furnitureOf } from '@features/building/logic/pieces';
 import { findBenches } from '@features/building/logic/benches';
 import { useEffect } from 'react';
 import type { Dispatch, MutableRefObject, SetStateAction } from 'react';
@@ -150,8 +151,8 @@ export function useItemPickup({
         (c: { parent: () => { userData?: unknown } | null }) => (c.parent()?.userData as { type?: string } | undefined)?.type === 'log');
       const hitId = (logHit?.collider.parent()?.userData as { id?: string } | undefined)?.id;
       // Between the legs of a bench is still the bench, unless a piece lies there.
-      const sight = benchInSight(Object.values(logs.logs), origin, dir, maxDist);
-      const hitLog = sight && !(logHit && logHit.timeOfImpact <= sight.leave) ? sight.bench : hitId ? logs.logs[hitId] : undefined;
+      const sight = furnitureInSight(Object.values(logs.logs), origin, dir, maxDist);
+      const hitLog = sight && !(logHit && logHit.timeOfImpact <= sight.leave) ? sight.piece : hitId ? logs.logs[hitId] : undefined;
       if (hitLog && (hitLog.state === 'loose' || (!carrying && hitLog.state === 'placed'))) {
         const wasPlaced = hitLog.state === 'placed';
         if (logs.pickUp(hitLog.id)) {
@@ -176,9 +177,9 @@ export function useItemPickup({
         }
         return;
       }
-      // A bench alone in the arms is stood on its feet, ready for work, where
+      // Furniture alone in the arms is stood on its feet, ready for use, where
       // there is room for it; anywhere else it is let go of like any load.
-      if (logs.carried.length === 1 && logs.logs[logs.carried[0]]?.kind === 'bench') {
+      if (logs.carried.length === 1 && furnitureOf(logs.logs[logs.carried[0]]?.kind)) {
         if (window.dispatchEvent(new Event('vc-log-place-request', { cancelable: true }))) return;
       }
       if (carrying) {

@@ -4,7 +4,6 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { useFrame } from '@react-three/fiber';
 import { barkOf } from '@features/flora/trees/treeMaterials';
 import { BENCH_SIZE } from '@/state/LogStore';
-import { LEGS } from '../logic/workbench';
 import { SAWN_WOOD, Wood } from './PieceMeshes';
 
 /**
@@ -14,7 +13,7 @@ import { SAWN_WOOD, Wood } from './PieceMeshes';
  * depth +X, up +Z. Just built, it comes together piece by piece (`fresh`).
  */
 
-const { length: L, halfWidth: W, height: H, top: T } = BENCH_SIZE;
+const { length: L, halfWidth: W, height: H, top: T, legs: LEGS } = BENCH_SIZE;
 const HALF = H / 2;
 /** Height of the rails above the level foot. */
 const RAIL = 0.24;
@@ -28,7 +27,7 @@ const wander = (y: number, seed: number): number =>
   Math.sin(y * 3.1 + seed) * 0.55 + Math.sin(y * 7.3 + seed * 2.7) * 0.3 + Math.sin(y * 16.1 + seed * 5.1) * 0.15;
 
 /** Timber dressed with an axe: every few centimetres another small flat face. `taper`: size at the +Y end against the -Y end. */
-const hewn = (length: number, wide: number, deep: number, seed: number, taper = 1, bow = 0): THREE.BufferGeometry => {
+export const hewn = (length: number, wide: number, deep: number, seed: number, taper = 1, bow = 0): THREE.BufferGeometry => {
   const g = new THREE.BoxGeometry(wide, length, deep, 2, Math.max(3, Math.round(length / 0.11)), 2);
   const p = g.getAttribute('position') as THREE.BufferAttribute;
   for (let i = 0; i < p.count; i++) {
@@ -87,7 +86,7 @@ const barkStrip = (s: number, seed: number): THREE.BufferGeometry => {
   return g;
 };
 
-const merged = (parts: THREE.BufferGeometry[]): THREE.BufferGeometry => {
+export const merged = (parts: THREE.BufferGeometry[]): THREE.BufferGeometry => {
   const g = mergeGeometries(parts.map((p) => (p.index ? p.toNonIndexed() : p)));
   parts.forEach((p) => p.dispose());
   return g;

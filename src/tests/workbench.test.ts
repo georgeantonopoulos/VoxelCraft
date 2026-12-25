@@ -2,7 +2,8 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import * as THREE from 'three';
 import { BENCH_SIZE, CARRY_CAPACITY, loadOf, useLogStore, type LogData } from '@/state/LogStore';
 import { useCommandStore, runCommand } from '@/state/CommandStore';
-import { benchInSight, boardsForBench, feetOf } from '@features/building/logic/workbench';
+import { boardsForBench } from '@features/building/logic/workbench';
+import { furnitureInSight, feetOf } from '@features/building/logic/furniture';
 import { computePlacement, type Placement, type SnapInput } from '@features/building/logic/buildSnap';
 import { findBenches } from '@features/building/logic/benches';
 import { isHeld, supportedSet } from '@features/building/logic/support';
@@ -45,13 +46,15 @@ describe('a workbench out of the boards in the arms', () => {
     expect(findBenches([made])[0].top[1]).toBeCloseTo(p.position.y + BENCH_SIZE.height / 2, 5);
   });
 
-  it('is refused on a cliff edge and inside a wall', () => {
+  it('is refused on a cliff edge, and steps out of a wall it is aimed into', () => {
     expect(place({ groundAt: (x) => (x > 0 ? 0 : -2) }).valid).toBe(false);
     const wall: LogData = { ...plank(3, { kind: 'log', state: 'placed', radius: 0.2, position: [0, 0.4, -2.5] }), rotation: q4(lyingQuat(new THREE.Vector3(1, 0, 0))) };
-    expect(place({ placed: [wall] }).valid).toBe(false);
+    const p = place({ placed: [wall] });
+    expect(p.valid).toBe(true);
+    expect(Math.abs(p.position.z + 2.5)).toBeGreaterThanOrEqual(0.2 + BENCH_SIZE.halfWidth - 1e-6);
   });
 
-  it('is refused through a thin wall, a board on edge or a door leaf', () => {
+  it('is refused through a thin wall, and stands clear of a board on edge or a door leaf', () => {
     const upright = (x: number, z: number, width: THREE.Vector3, kind: LogData['kind'], radius: number): LogData => ({
       ...plank(2, { kind, state: 'placed', radius, position: [x, 1, z] }), rotation: q4(basisQuat(width, new THREE.Vector3(0, 1, 0))),
     });
@@ -59,13 +62,19 @@ describe('a workbench out of the boards in the arms', () => {
     const wall = [-0.72, -0.36, 0, 0.36, 0.72].map((x) => upright(x, -0.45, X, 'plank', 0.18));
     for (const h of [0, 0.3, 0.6, 0.9]) expect(place({ placed: wall, point: new THREE.Vector3(0, h, -0.42) }).valid).toBe(false);
     expect(place({ placed: wall.map((l) => ({ ...l, position: [l.position[0], 1, 1] })), point: new THREE.Vector3(0, 0, -0.42) }).valid).toBe(true);
-    expect(place({ placed: [upright(0.95, -2.5, X, 'plank', 0.2)] }).valid).toBe(false);
-    expect(place({ placed: [upright(0.95, -2.5, X, 'door', 0.46)] }).valid).toBe(false);
+    // Beside a board (its middle at x 0.95) or a leaf: past its edge along the wall, or before or behind it.
+    for (const [kind, half] of [['plank', 0.2], ['door', 0.46]] as const) {
+      const p = place({ placed: [upright(0.95, -2.5, X, kind, half)] });
+      expect(p.valid).toBe(true);
+      expect(Math.abs(p.position.x - 0.95) >= half + BENCH_SIZE.length / 2 - 1e-6 || Math.abs(p.position.z + 2.5) >= BENCH_SIZE.halfWidth).toBe(true);
+    }
     // An open door is where it has swung to, and leaves its doorway free.
     const door: LogData = { ...upright(0.4, -1.4, X, 'door', 0.46), open: true };
     const into = doorFrame(door).center.z < -1.4 ? 1 : -1;
-    expect(place({ placed: [{ ...door, swing: into as 1 | -1 }] }).valid).toBe(false);
-    expect(place({ placed: [{ ...door, swing: -into as 1 | -1 }] }).valid).toBe(true);
+    expect(place({ placed: [{ ...door, swing: into as 1 | -1 }] }).position.z).not.toBeCloseTo(-2.5, 2);
+    const free = place({ placed: [{ ...door, swing: -into as 1 | -1 }] });
+    expect(free.valid).toBe(true);
+    expect(free.position.z).toBeCloseTo(-2.5, 5);
   });
 
   it('holds up no wall that stands beside it', () => {
@@ -99,10 +108,10 @@ describe('a workbench out of the boards in the arms', () => {
   it('is found by a look between its legs, and takes a log to shape', () => {
     const made = benchFrom(place());
     const eye = new THREE.Vector3(0, 1.0, 0), under = new THREE.Vector3(0, -0.24, -1).normalize();
-    const seen = benchInSight([made], eye, under, 4)!;
-    expect(seen.bench.id).toBe('bench');
+    const seen = furnitureInSight([made], eye, under, 4)!;
+    expect(seen.piece.id).toBe('bench');
     expect(seen.enter).toBeLessThan(seen.leave);
-    expect(benchInSight([made], eye, new THREE.Vector3(0, 0.3, -1).normalize(), 4)).toBeNull();
+    expect(furnitureInSight([made], eye, new THREE.Vector3(0, 0.3, -1).normalize(), 4)).toBeNull();
     const p = place({ carried: plank(2.4, { kind: 'log', radius: 0.2 }), mode: 'lying', target: made, placed: [made], benches: findBenches([made]) });
     expect(p.onBench).toBe('bench');
     expect(p.position.y).toBeCloseTo(BENCH_SIZE.height + 0.205, 5);

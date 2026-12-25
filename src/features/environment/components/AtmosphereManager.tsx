@@ -6,7 +6,7 @@ import React, { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { useFrame, useThree } from '@react-three/fiber';
 import { useEnvironmentStore } from '@state/EnvironmentStore';
-import { calculateOrbitAngle, getOrbitOffset } from '@core/graphics/celestial';
+import { calculateOrbitAngle, getOrbitOffset, skyClock } from '@core/graphics/celestial';
 import { frameProfiler } from '@core/utils/FrameProfiler';
 import { sharedUniforms } from '@core/graphics/SharedUniforms';
 import { landColour } from '@features/environment/logic/landColour';
@@ -205,7 +205,7 @@ export const AtmosphereManager: React.FC<AtmosphereProps> = ({ sunDirection, sun
     const rain = sharedUniforms.uRain.value;
 
     // --- Where the sun and moon are ---
-    const angle = calculateOrbitAngle(t, orbitConfig.speed, orbitConfig.offset);
+    const angle = calculateOrbitAngle(t + skyClock.ahead, orbitConfig.speed, orbitConfig.offset);
     getOrbitOffset(state.sun, angle, orbitConfig.radius, 0, 0).normalize();
     getOrbitOffset(state.moon, angle + Math.PI, orbitConfig.radius, 0, 0).normalize();
     // The two never share the exact opposite path: the moon rides a little higher.

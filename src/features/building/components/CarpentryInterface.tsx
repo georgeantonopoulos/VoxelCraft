@@ -35,6 +35,7 @@ const CutGlyph: React.FC<{ id: CutId }> = ({ id }) => {
     case 'short': body = (<g {...common}><path d="M7 7 V15 M13 7 V15 M19 7 V15 M7 18 V26 M13 18 V26 M19 18 V26" /></g>); break;
     case 'roof': body = (<g {...common}><path d="M4 24 L16 8 L28 24" /><path d="M8 24 L17 12" opacity={0.6} /></g>); break;
     case 'door': body = (<g {...common}><path d="M9 28 V5 H23 V28" /><path d="M9 11 H14 M9 22 H14" stroke="#c47a45" /><circle cx="20" cy="17" r="1" /></g>); break;
+    case 'bed': body = (<g {...common}><path d="M5 27 V8 M27 27 V15 M5 22 H27 M5 17 H27" /><path d="M7 17 C9 13,12 15,14 14 C18 12,22 15,26 15" stroke="#c9b26a" /></g>); break;
     case 'window': body = (<g {...common}><path d="M7 6 H25 V26 H7 Z M5 26 H27" /><path d="M16 6 V26 M7 16 H25" stroke="#9fc3a4" /></g>); break;
     case 'cut': body = (<g {...common}><path d="M4 16 H28" /><path d="M16 8 V24" strokeDasharray="2 2" /></g>); break;
     case 'apart': body = (<g {...common}><path d="M8 6 V26 M16 6 V26 M24 6 V26" /><path d="M5 16 H27" opacity={0.4} /></g>); break;
@@ -90,6 +91,7 @@ export const CarpentryInterface: React.FC = () => {
   const copper = useMaterialsStore((s) => s.copper);
   const hinges = useMaterialsStore((s) => s.hinges);
   const glass = useMaterialsStore((s) => s.glass);
+  const fibre = useMaterialsStore((s) => s.fibre);
   const piece = benchId ? workpieceOn(benchId, Object.values(logs)) : undefined;
   const cuts = useMemo(() => (piece ? cutsFor(piece) : []), [piece]);
   const [cutId, setCutId] = useState<CutId | null>(null);
@@ -132,7 +134,7 @@ export const CarpentryInterface: React.FC = () => {
   // A lengths choice made for another cut may not exist on this one.
   const validPieces = cut?.lengths?.some((l) => Number(l.id) === pieces) ?? true;
   const effOpts = validPieces ? opts : { ...opts, pieces: Number(cut?.lengths?.[0]?.id ?? 1) };
-  const missing = cut && piece ? missingFor(cut, piece, tools, { hinges, glass }, effOpts) : null;
+  const missing = cut && piece ? missingFor(cut, piece, tools, { hinges, glass, fibre }, effOpts) : null;
   const result = cut && piece ? applyCut(piece, cut, effOpts) : null;
 
   const doCut = useCallback(() => {
@@ -209,7 +211,7 @@ export const CarpentryInterface: React.FC = () => {
         <p className="mb-3 mt-1 text-[15px] text-lichen">{describe(piece)}</p>
         <div className="flex flex-col gap-1">
           {cuts.map((c) => {
-            const why = missingFor(c, piece, tools, { hinges, glass }, { formation, pieces: c.lengths ? Number(c.lengths[0]?.id ?? 1) : undefined });
+            const why = missingFor(c, piece, tools, { hinges, glass, fibre }, { formation, pieces: c.lengths ? Number(c.lengths[0]?.id ?? 1) : undefined });
             return (
               <button
                 key={c.id}
@@ -267,11 +269,12 @@ export const CarpentryInterface: React.FC = () => {
           {needsSawFor(cut, effOpts) && needRow('Flint saw', tools.saw)}
           {need.hinges ? needRow('Pair of hinges', hinges >= need.hinges, `${hinges} / ${need.hinges}`) : null}
           {need.glass ? needRow('Glass', glass >= need.glass, `${glass} / ${need.glass}`) : null}
+          {need.fibre ? needRow('Handfuls of fibre', fibre >= need.fibre, `${fibre} / ${need.fibre}`) : null}
           {need.minLength ? needRow(`At least ${need.minLength.toFixed(1)} m long`, piece.length >= need.minLength - 1e-6) : null}
-          {!need.axe && !needsSawFor(cut, effOpts) && !need.hinges && !need.glass && needRow('Your hands', true)}
+          {!need.axe && !needsSawFor(cut, effOpts) && !need.hinges && !need.glass && !need.fibre && needRow('Your hands', true)}
         </div>
         {missing && <p className="mt-3 font-display text-[15px] italic text-[#8c2f1c]">{missing}</p>}
-        <p className="mt-3 text-[14px] text-lichen">Pouch: {copper} copper, {hinges} {hinges === 1 ? 'pair' : 'pairs'} of hinges{glass > 0 ? `, ${glass} glass` : ''}</p>
+        <p className="mt-3 text-[14px] text-lichen">Pouch: {copper} copper, {hinges} {hinges === 1 ? 'pair' : 'pairs'} of hinges{glass > 0 ? `, ${glass} glass` : ''}{fibre > 0 ? `, ${fibre} fibre` : ''}</p>
       </Paper>
 
       <div className="work-actions work-actions-between">

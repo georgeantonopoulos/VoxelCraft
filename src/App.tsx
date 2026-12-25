@@ -34,6 +34,8 @@ import { BookOfTheGrove } from '@ui/grove/BookOfTheGrove';
 import { FieldJournal } from '@ui/grove/FieldJournal';
 import { DrawnMap } from '@ui/grove/DrawnMap';
 import { Sketchbook } from '@/ui/grove/Sketchbook';
+import { SleepDirector } from '@features/rest/SleepDirector';
+import { EyeLids } from '@features/rest/EyeLids';
 import { CommandLine } from '@/ui/CommandLine';
 import { useCraftingStore } from '@state/CraftingStore';
 
@@ -710,7 +712,7 @@ const App: React.FC = () => {
           <Suspense fallback={null}>
             <Physics gravity={[0, -20, 0]}>
               <StaticBuilder />
-              {gameStarted && spawnPos && collidersReady && <Player position={spawnPos} yaw={spawnYaw} />}
+              {gameStarted && spawnPos && collidersReady && <><Player position={spawnPos} yaw={spawnYaw} /><SleepDirector speed={orbitConfig.speed} /></>}
               {gameStarted && spawnPos && collidersReady && worldType && <><RopeLayer seed={worldSeed} worldType={worldType} /><LadderLayer seed={worldSeed} worldType={worldType} /><KilnLayer seed={worldSeed} worldType={worldType} /></>}
               {!gameStarted && <CinematicCamera spawnPos={spawnPos} />}
               <AmbientLife enabled={gameStarted} />
@@ -806,6 +808,7 @@ const App: React.FC = () => {
       {gameStarted && <CraftingInterface />}
       {gameStarted && <CarpentryInterface />}
       {gameStarted && <Sketchbook />}
+      {gameStarted && <EyeLids />}
       {gameStarted && <CommandLine />}
       {gameStarted && <BookOfTheGrove />}
       {gameStarted && <FieldJournal />}

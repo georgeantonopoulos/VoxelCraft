@@ -6,8 +6,8 @@
  * All pieces have their long axis on local +Y, their width on X and their face on Z.
  */
 
-/** 'bench': the boards in the arms become a workbench (workbench.ts). */
-export type PlaceMode = 'lying' | 'upright' | 'flat' | 'standing' | 'pitched' | 'bench';
+/** 'bench': the boards in the arms become a workbench (workbench.ts). 'level': furniture, set on its feet (furniture.ts). */
+export type PlaceMode = 'lying' | 'upright' | 'flat' | 'standing' | 'pitched' | 'bench' | 'level';
 
 /** Thickness of a split plank (m). */
 export const PLANK_THICKNESS = 0.06;
@@ -18,8 +18,26 @@ export const DOOR_THICKNESS = 0.07;
 /** Depth of a window's frame (m). */
 export const WINDOW_THICKNESS = 0.09;
 
-/** A built workbench (m): its long side, half its depth, floor to top, thickness of the top. */
-export const BENCH_SIZE = { length: 1.7, halfWidth: 0.34, height: 0.82, top: 0.1 } as const;
+/** What stands on legs of its own (furniture.ts). In its own frame the long side is +Y, the depth X, up +Z, the middle half its height under the top. */
+export interface Furniture {
+  /** Its long side, half its depth, floor to top, thickness of what the legs carry (m). */
+  length: number; halfWidth: number; height: number; top: number;
+  /** Where each leg joins the top, and where it stands. */
+  legs: readonly { top: readonly [number, number]; foot: readonly [number, number] }[];
+  /** A board standing up at its +Y end, this far over the top (m). */
+  head?: number;
+}
+/** Four legs, so far in from the sides and the ends at the top and at the foot. */
+const fourLegs = (L: number, W: number, top: readonly [number, number], foot: readonly [number, number]): Furniture['legs'] =>
+  [[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([x, y]) => ({
+    top: [x * (W - top[0]), y * (L / 2 - top[1])] as const,
+    foot: [x * (W - foot[0]), y * (L / 2 - foot[1])] as const,
+  }));
+
+/** A built workbench. */
+export const BENCH_SIZE: Furniture = { length: 1.7, halfWidth: 0.34, height: 0.82, top: 0.1, legs: fourLegs(1.7, 0.34, [0.12, 0.27], [0.04, 0.2]) };
+/** A bed: floor to the top of the straw. */
+export const BED_SIZE: Furniture = { length: 1.9, halfWidth: 0.45, height: 0.48, top: 0.24, legs: fourLegs(1.9, 0.45, [0.05, 0.05], [0.05, 0.05]), head: 0.36 };
 
 export interface PieceRule {
   /** What the player calls it. */
@@ -40,6 +58,8 @@ export interface PieceRule {
   sawn?: boolean;
   /** Carried upright before the player instead of across the arms. */
   upright?: boolean;
+  /** Stands level on its own feet and carries no part of a build; always of this size. */
+  furniture?: Furniture;
 }
 
 const long = (length: number) => length > 1.6;
@@ -52,7 +72,8 @@ const RULES = {
   roof: { name: 'roof board', thick: ROOF_THICKNESS, modes: ['pitched', 'flat'], load: board, clings: true, sawn: true },
   door: { name: 'door', thick: DOOR_THICKNESS, modes: ['upright'], load: () => 3, fitted: true, clings: true, upright: true },
   window: { name: 'window', thick: WINDOW_THICKNESS, modes: ['upright'], load: () => 2, fitted: true, clings: true, upright: true },
-  bench: { name: 'workbench', thick: null, modes: ['bench'], load: () => 5 },
+  bench: { name: 'workbench', thick: null, modes: ['bench'], load: () => 5, furniture: BENCH_SIZE },
+  bed: { name: 'bed', thick: null, modes: ['level'], load: () => 6, furniture: BED_SIZE },
 } satisfies Record<string, PieceRule>;
 
 /**
@@ -62,7 +83,8 @@ const RULES = {
  * - roof: a bevelled roof board with a lap along one edge (radius is half its width);
  * - door: a ledged board door on copper-pinned hinges (length is its height, radius half its width);
  * - window: panes in a frame (length is its height, radius half its width), made to measure where it is set (logic/window.ts);
- * - bench: a workbench made of boards in one go (logic/workbench.ts; always BENCH_SIZE).
+ * - bench: a workbench made of boards in one go (logic/workbench.ts);
+ * - bed: a frame filled with dry grass, to sleep the night in (rest/sleep.ts).
  */
 export type PieceKind = keyof typeof RULES;
 export const PIECES: Readonly<Record<PieceKind, PieceRule>> = RULES;
@@ -73,13 +95,13 @@ export const ruleOf = (kind: PieceKind | undefined): PieceRule => PIECES[kind ??
 
 /** Flat pieces (boards) versus round or square timbers. */
 export const isBoard = (kind: PieceKind | undefined): boolean => ruleOf(kind).thick !== null;
+export const furnitureOf = (kind: PieceKind | undefined): Furniture | undefined => ruleOf(kind).furniture;
 export const isFitted = (kind: PieceKind | undefined): boolean => !!ruleOf(kind).fitted;
 
 /** Half the thickness of a flat piece, or the radius of a round or square one. */
 export const pieceHalfDepth = (l: { kind?: PieceKind; radius: number }): number => {
-  if (l.kind === 'bench') return BENCH_SIZE.height / 2;
-  const { thick } = ruleOf(l.kind);
-  return thick === null ? l.radius : thick / 2;
+  const { thick, furniture } = ruleOf(l.kind);
+  return furniture ? furniture.height / 2 : thick === null ? l.radius : thick / 2;
 };
 
 export const loadOf = (l: { kind?: PieceKind; length: number }): number => ruleOf(l.kind).load(l.length);

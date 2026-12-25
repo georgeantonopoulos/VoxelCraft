@@ -32,7 +32,7 @@ export interface LogData {
   open?: boolean;
   /** Doors only: which way it swings (+1 or -1 about its hinge). */
   swing?: 1 | -1;
-  /** Benches only: how far each leg reaches below the level foot (m), in the order of workbench.ts LEGS. */
+  /** Furniture only: how far each leg reaches below the level foot (m), in the order of its `legs` (pieces.ts). */
   feet?: [number, number, number, number];
   /** Set on a workbench (the bench's id: its top plank, or the bench itself) waiting to be shaped. */
   onBench?: string;

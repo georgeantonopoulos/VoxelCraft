@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { LogData } from '@/state/LogStore';
-import { isFitted, pieceHalfDepth } from './pieces';
+import { furnitureOf, isFitted, pieceHalfDepth } from './pieces';
 import { UP, frameOf, isUpright } from './pieceFrame';
 
 /**
@@ -38,7 +38,7 @@ const lineOf = (l: LogData): THREE.Vector3 | null => {
 const patchesIn = (placed: readonly LogData[], at: THREE.Vector3, along: THREE.Vector3): Patch[] => {
   const out = new THREE.Vector3().crossVectors(along, UP), patches: Patch[] = [];
   for (const l of placed) {
-    if (l.onBench || l.kind === 'bench') continue;
+    if (l.onBench || furnitureOf(l.kind)) continue;
     const f = frameOf(l), half = pieceHalfDepth(l), d = f.center.clone().sub(at);
     const size = (dir: THREE.Vector3) => Math.abs(f.axis.dot(dir)) * l.length / 2 + Math.abs(f.width.dot(dir)) * l.radius + Math.abs(f.normal.dot(dir)) * half;
     if (Math.abs(d.dot(out)) > size(out)) continue;
@@ -66,7 +66,7 @@ const holeRound = (patches: readonly Patch[], x: number, y: number): Patch | nul
 
 /** The hole the player looks at: over the wood they aim at, past its end, or under it. */
 export const holeAt = (placed: readonly LogData[], target: LogData | undefined, point: THREE.Vector3): Hole | null => {
-  if (!target || isFitted(target.kind) || target.kind === 'bench') return null;
+  if (!target || isFitted(target.kind) || furnitureOf(target.kind)) return null;
   const along = lineOf(target);
   if (!along) return null;
   const f = frameOf(target), aim = point.clone().sub(f.center), at = f.center.clone();
