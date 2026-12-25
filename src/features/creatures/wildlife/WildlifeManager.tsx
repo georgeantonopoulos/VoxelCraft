@@ -327,7 +327,7 @@ export const WildlifeManager: React.FC<{ enabled: boolean }> = ({ enabled }) => 
     const blown = () => {
       const daylight = world.conditions?.daylight ?? 1, near = { x: playerState.x, z: playerState.z };
       for (const { who, x, z, away } of answerCall(groups.current, near, daylight, suitsAnimal('bird', near.x, near.z), rand)) {
-        if (who === 'wolves') { if (away > 0) heard('answer', groups.current[0]?.members[0] ?? makeAgent(near.x, 0, near.z, 0, rand), 0); continue; }
+        if (who === 'wolves') continue; // the pack sings for itself (`pack.song`)
         // Left or right of where the player looks.
         const side = Math.sin(Math.atan2(x - near.x, -(z - near.z)) + playerState.rotation);
         window.dispatchEvent(new CustomEvent('vc-audio-bird', { detail: { pan: side * 0.85, night: who === 'owl', after: 1.5 + rand() * 1.1, loudness: 0.75 + 0.6 / (1 + away / 25) } }));

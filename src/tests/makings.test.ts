@@ -11,7 +11,7 @@ import { weightOf } from '@features/interaction/logic/pickup';
 import { COUNT_KEYS, getItemMetadata } from '@features/interaction/logic/ItemRegistry';
 import { TreeType } from '@features/terrain/logic/VegetationConfig';
 import { FORAGE_TUNING, placesIn, type ForageLand } from '@features/making/forage';
-import { FORAGE, FORAGE_KINDS, MADE, MADE_ITEMS, MAKINGS, comesToMind, isSet, madeKey, missing, type AtHand } from '@features/making/makings';
+import { FORAGE, FORAGE_KINDS, MADE, MADE_ITEMS, MAKINGS, comesToMind, isSet, madeKey, missing, oneOf, type AtHand } from '@features/making/makings';
 import { placeOn } from '@features/making/setting';
 import { Wounds, WOUND } from '@features/making/resin';
 import { pull } from '@features/making/wind';
@@ -60,6 +60,14 @@ describe('making', () => {
     expect(comesToMind(chime, pouch({ fibre: 9 }))).toBe(false);
     expect(comesToMind(chime, pouch({ shell: 1 }))).toBe(true);
   });
+  it('is named with the right little word', () => {
+    const said = MADE_ITEMS.map((i) => oneOf(MADE[i].name.toLowerCase()));
+    expect(said).toContain('an antler whistle');
+    expect(said).toContain('a shell chime');
+    for (const s of said) expect(s).not.toMatch(/^a [aeiou]|^an [^aeiou]/);
+    expect(src('features/making/atHand.ts')).toContain('Enough for ${oneOf(');
+  });
+
   it('says what is missing in plain words', () => {
     expect(missing(chime, pouch({ shell: 3 }))).toEqual(['1 shell more', '1 fibre more', 'a stick']);
     expect(missing(chime, pouch({ shell: 1, fibre: 1 }, { stick: 1 }))).toEqual(['3 shells more']);

@@ -104,6 +104,9 @@ export interface AtHand { pouch: (id: MaterialId) => number; pack: (item: ItemTy
 const PLURAL: Partial<Record<MaterialId, string>> = { fibre: 'fibre', resin: 'resin', feather: 'feathers', shell: 'shells', antler: 'antlers', copper: 'copper', hinges: 'hinges' };
 export const amountOf = (id: MaterialId, n: number): string => `${n} ${n === 1 ? id : PLURAL[id] ?? id}`;
 
+/** "a rope", "an antler whistle". */
+export const oneOf = (name: string): string => `${/^[aeiou]/i.test(name) ? 'an' : 'a'} ${name}`;
+
 /** Is it worth speaking of: the find that gives the idea is in the pouch. */
 export const comesToMind = (m: Making, at: AtHand): boolean => at.pouch(Object.keys(m.of)[0] as MaterialId) > 0;
 

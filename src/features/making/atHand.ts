@@ -3,7 +3,7 @@ import { useInventoryStore } from '@/state/InventoryStore';
 import { useMaterialsStore } from '@/state/MaterialsStore';
 import { useSettingsStore } from '@state/SettingsStore';
 import { tellInTurn } from '@features/grove/FieldNotes';
-import { FORAGE, MADE, MAKINGS, isMade, missing, type AtHand, type ForageKind, type Making } from './makings';
+import { FORAGE, MADE, MAKINGS, isMade, missing, oneOf, type AtHand, type ForageKind, type Making } from './makings';
 
 /** Pouch and pack as they are now. */
 export const atHand = (): AtHand => {
@@ -43,7 +43,7 @@ export const gain = (kind: ForageKind, n = 1): void => {
   MAKINGS.forEach((m, i) => {
     if (could[i] || !(kind in m.of) || Object.entries(m.of).some(([id, k]) => then.pouch(id as ForageKind) < (k ?? 0))) return;
     const lacks = missing(m, then).filter((w) => w !== `a ${ItemType.STICK}`);
-    tellOnce(`can-${m.gives}`, `Enough for a ${nameOf(m)}${lacks.length ? `, with ${lacks.join(' and ')}` : ''}. Take a stick in hand and ${touch() ? 'tap Craft' : 'press C'}`);
+    tellOnce(`can-${m.gives}`, `Enough for ${oneOf(nameOf(m))}${lacks.length ? `, with ${lacks.join(' and ')}` : ''}. Take a stick in hand and ${touch() ? 'tap Craft' : 'press C'}`);
   });
 };
 
