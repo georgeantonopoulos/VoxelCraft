@@ -67,12 +67,38 @@ const shadowForm = (text: Text): ShadowForm & { position: Nd } => {
 class WorldLighting extends THREE.PhysicalLightingModel {
   private leaf(builder: Nd): Nd { return stageOf(builder).hooks.LEAF_TRANSMIT?.() ?? null; }
 
+  /**
+   * How far a leaf stands between the eye and the sun (0..1). Its lighting normal is the crown's, bent
+   * out of its own plane, so this asks the leaf as it is drawn (`LEAF_FLAT`), or the lines of sight for
+   * a card that shows a whole tree (`LEAF_CARD`).
+   */
+  private against(builder: Nd, sun: Nd): Nd | null {
+    const { defines } = stageOf(builder);
+    if (defines.has('LEAF_FLAT')) {
+      const plane: Nd = (TSL as Nd).normalize((TSL as Nd).cross(TSL.positionView.dFdx(), TSL.positionView.dFdy()));
+      return TSL.smoothstep(-0.02, 0.06, plane.dot(sun).mul(plane.dot(TSL.positionViewDirection)).negate());
+    }
+    return defines.has('LEAF_CARD') ? TSL.smoothstep(-0.1, 0.5, TSL.positionViewDirection.dot(sun).negate()) : null;
+  }
+
   direct(data: Nd, builder?: Nd): void {
-    (super.direct as Nd)(data, builder);
     const leaf = data.lightNode?.light?.userData.sun ? this.leaf(builder) : null;
+    const against: Nd = leaf && this.against(builder, data.lightDirection)?.toVar();
+    if (!against) (super.direct as Nd)(data, builder);
+    else {
+      // Nothing mirrors a sun that stands behind it. Unchecked, the mirror was at its strongest there
+      // (a grazing look at a surface turned away) and laid white over the green.
+      const { directSpecular, directDiffuse } = data.reflectedLight;
+      const gloss = directSpecular.toVar(), matt = directDiffuse.toVar();
+      (super.direct as Nd)(data, builder);
+      directSpecular.assign(TSL.mix(directSpecular, gloss, against));
+      if (stageOf(builder).defines.has('LEAF_FLAT')) directDiffuse.assign(TSL.mix(directDiffuse, matt, against));
+    }
     if (!leaf) return;
     // Light through a thin leaf: seen from its shaded side, strongest against the sun.
-    const back = TSL.float(0.25).sub(TSL.normalView.dot(data.lightDirection).mul(0.75)).saturate();
+    const facing: Nd = TSL.normalView.dot(data.lightDirection);
+    let back: Nd = TSL.float(0.25).sub(facing.mul(0.75)).saturate();
+    if (against && stageOf(builder).defines.has('LEAF_FLAT')) back = TSL.mix(back, back.max(facing.abs().mul(0.6).add(0.3)), against);
     const see = TSL.positionViewDirection.negate().dot(data.lightDirection).saturate().pow(5).mul(1.6).add(0.55);
     data.reflectedLight.directDiffuse.addAssign(data.lightColor.mul(leaf).mul(back.mul(see).mul(1 / Math.PI)));
   }

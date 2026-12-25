@@ -223,6 +223,7 @@ const CARD_SAMPLE = /* glsl */ `
 
 const CARD_FRAGMENT = /* glsl */ `
   #define SUN_CHEAP
+  #define LEAF_CARD
   // A card is flat, the tree is not: look for shadow from the crown's sunny side.
   #define SUN_PUSH vPush
   uniform float uRain;

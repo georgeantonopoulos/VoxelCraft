@@ -410,6 +410,7 @@ const LEAF_VERTEX = /* glsl */ `
 
 const LEAF_FRAGMENT = /* glsl */ `
   #define SUN_CHEAP
+  #define LEAF_FLAT
   uniform sampler2D uLeafMap;
   uniform float uRain;
   ${AIR_BLOCK_GLSL}
