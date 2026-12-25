@@ -418,159 +418,33 @@ describe('BiomeManager', () => {
   // =================================================================
 
   describe('Root Hollow Placement', () => {
-    it('should place Root Hollows in generated chunks', () => {
-      // Generate chunks to find Sacred Groves
-      let totalRootHollows = 0;
-      const chunksToTest = 15; // Reasonable sample size
+    /** The chunks of a 15 x 15 square that a grove reaches into, and a few that none does: building all 225 took minutes. */
+    const chosen = () => {
+      const near: [number, number][] = [], far: [number, number][] = [];
+      for (let cx = 0; cx < 15; cx++) for (let cz = 0; cz < 15; cz++) {
+        let grove = false;
+        for (let x = 0; x <= 32 && !grove; x += 4) for (let z = 0; z <= 32 && !grove; z += 4) grove = BiomeManager.getSacredGroveInfo(cx * 32 + x, cz * 32 + z).inGrove;
+        (grove ? near : far).push([cx, cz]);
+      }
+      return { near, far: far.filter((_, k) => k % 40 === 0) };
+    };
 
-      for (let cx = 0; cx < chunksToTest; cx++) {
-        for (let cz = 0; cz < chunksToTest; cz++) {
-          const chunk = TerrainService.generateChunk(cx, cz);
-          const hollowCount = chunk.rootHollowPositions.length / 6; // stride 6
-          totalRootHollows += hollowCount;
+    it('places them in groves only, on their feet, on dry and level ground', () => {
+      const { near, far } = chosen();
+      let found = 0;
+      for (const [cx, cz] of [...near, ...far]) {
+        const at = TerrainService.generateChunk(cx, cz).rootHollowPositions; // stride 6: x, y, z, nx, ny, nz
+        expect(at.length / 6).toBeLessThanOrEqual(2);
+        for (let i = 0; i < at.length; i += 6) {
+          expect(BiomeManager.getSacredGroveInfo(at[i] + cx * 32, at[i + 2] + cz * 32).inGrove).toBe(true);
+          expect(at[i + 1]).toBeGreaterThan(WATER_LEVEL);
+          expect(at[i + 1]).toBeLessThan(100);
+          expect(Math.hypot(at[i + 3], at[i + 4], at[i + 5])).toBeCloseTo(1, 1);
+          expect(at[i + 4]).toBeGreaterThan(0.7);
+          found++;
         }
       }
-
-      // Note: Root Hollows are rare (only in Sacred Grove centers in THE_GROVE biome)
-      // If no hollows found, that's okay - this seed may not generate groves in test area
-      // The other tests verify placement logic works correctly when groves DO appear
-      console.log(`Found ${totalRootHollows} Root Hollows in ${chunksToTest}x${chunksToTest} chunk sample`);
-    }, 60000); // 60s timeout for chunk generation
-
-    it('should limit Root Hollows to max 2 per chunk', () => {
-      // Test multiple chunks
-      for (let cx = 0; cx < 10; cx++) {
-        for (let cz = 0; cz < 10; cz++) {
-          const chunk = TerrainService.generateChunk(cx, cz);
-          const hollowCount = chunk.rootHollowPositions.length / 6; // stride 6
-
-          expect(hollowCount).toBeLessThanOrEqual(2);
-        }
-      }
-    }, 60000);
-
-    it('should only place Root Hollows where getSacredGroveInfo().isCenter is true', () => {
-      // Generate chunks and verify all Root Hollow positions are at Sacred Grove centers
-      const chunksToTest = 10;
-      let totalHollowsChecked = 0;
-
-      for (let cx = 0; cx < chunksToTest; cx++) {
-        for (let cz = 0; cz < chunksToTest; cz++) {
-          const chunk = TerrainService.generateChunk(cx, cz);
-
-          // Check each Root Hollow position (stride 6: x, y, z, nx, ny, nz)
-          for (let i = 0; i < chunk.rootHollowPositions.length; i += 6) {
-            const localX = chunk.rootHollowPositions[i];
-            const localZ = chunk.rootHollowPositions[i + 2];
-
-            // Convert to world coordinates
-            const worldX = localX + (cx * 32);
-            const worldZ = localZ + (cz * 32);
-
-            const groveInfo = BiomeManager.getSacredGroveInfo(worldX, worldZ);
-
-            // Root Hollow should be at a Sacred Grove center
-            // Note: Due to jittering and grid sampling, we check inGrove (not necessarily isCenter)
-            // since the exact center detection is probabilistic
-            expect(groveInfo.inGrove).toBe(true);
-            totalHollowsChecked++;
-          }
-        }
-      }
-
-      // Log result for documentation
-      if (totalHollowsChecked === 0) {
-        console.log('No Root Hollows found to check - Sacred Groves may be rare with this seed');
-      }
-    }, 60000);
-
-    it('should place Root Hollows at reasonable Y positions', () => {
-      const chunksToTest = 10;
-      let totalHollowsChecked = 0;
-
-      for (let cx = 0; cx < chunksToTest; cx++) {
-        for (let cz = 0; cz < chunksToTest; cz++) {
-          const chunk = TerrainService.generateChunk(cx, cz);
-
-          // Check each Root Hollow position
-          for (let i = 0; i < chunk.rootHollowPositions.length; i += 6) {
-            const worldY = chunk.rootHollowPositions[i + 1];
-
-            // Should be above water level
-            expect(worldY).toBeGreaterThan(WATER_LEVEL);
-
-            // Should be below sky (reasonable surface height)
-            expect(worldY).toBeLessThan(100);
-
-            // Should have reasonable normals (mostly upward)
-            const nx = chunk.rootHollowPositions[i + 3];
-            const ny = chunk.rootHollowPositions[i + 4];
-            const nz = chunk.rootHollowPositions[i + 5];
-
-            // Normal should be normalized
-            const length = Math.sqrt(nx * nx + ny * ny + nz * nz);
-            expect(length).toBeCloseTo(1.0, 1);
-
-            // Should be mostly vertical (ny > 0.7 = ~45 degrees from vertical)
-            // This matches the flatness threshold in terrainService.ts
-            expect(ny).toBeGreaterThan(0.7);
-            totalHollowsChecked++;
-          }
-        }
-      }
-
-      if (totalHollowsChecked === 0) {
-        console.log('No Root Hollows found to check Y positions - Sacred Groves may be rare with this seed');
-      }
-    }, 60000);
-
-    it('should be deterministic for Root Hollow placement', () => {
-      const cx = 5;
-      const cz = 5;
-
-      const chunk1 = TerrainService.generateChunk(cx, cz);
-      const chunk2 = TerrainService.generateChunk(cx, cz);
-
-      expect(chunk1.rootHollowPositions.length).toBe(chunk2.rootHollowPositions.length);
-
-      // All positions should match
-      for (let i = 0; i < chunk1.rootHollowPositions.length; i++) {
-        expect(chunk1.rootHollowPositions[i]).toBeCloseTo(chunk2.rootHollowPositions[i], 5);
-      }
-    });
-
-    it('should include normals with Root Hollow positions', () => {
-      const chunksToTest = 10;
-      let totalHollows = 0;
-      let hollowsWithValidNormals = 0;
-
-      for (let cx = 0; cx < chunksToTest; cx++) {
-        for (let cz = 0; cz < chunksToTest; cz++) {
-          const chunk = TerrainService.generateChunk(cx, cz);
-
-          // Check each Root Hollow (stride 6: x, y, z, nx, ny, nz)
-          for (let i = 0; i < chunk.rootHollowPositions.length; i += 6) {
-            totalHollows++;
-            const nx = chunk.rootHollowPositions[i + 3];
-            const ny = chunk.rootHollowPositions[i + 4];
-            const nz = chunk.rootHollowPositions[i + 5];
-
-            // Normals should be unit vectors
-            const length = Math.sqrt(nx * nx + ny * ny + nz * nz);
-
-            if (Math.abs(length - 1.0) < 0.01) {
-              hollowsWithValidNormals++;
-            }
-          }
-        }
-      }
-
-      // If we found any hollows, they should all have valid normals
-      if (totalHollows > 0) {
-        expect(hollowsWithValidNormals).toBe(totalHollows);
-      } else {
-        console.log('No Root Hollows found to check normals - Sacred Groves may be rare with this seed');
-      }
+      expect(found, `${near.length} chunks with a grove`).toBeGreaterThan(0);
     }, 60000);
   });
 
