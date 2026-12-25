@@ -479,6 +479,9 @@ export const triplanarFragmentShader = `
       // single triangle, which otherwise shows as a saw-tooth edge.
       float jitter = (texture(uNoiseTexture, P * 0.07 + vec3(0.3, 0.1, 0.7)).g - 0.5) * 1.1
                    + (texture(uNoiseTexture, P * 0.45 + vec3(0.8, 0.4, 0.2)).b - 0.5) * 0.8;
+      // Rock into rock has no top to poke through: one goes over into the other by veins, stains and grains, not at an edge.
+      float grown = (isRock(c0) + (c0 == 15 ? 1.0 : 0.0)) * (isRock(c1) + (c1 == 15 ? 1.0 : 0.0));
+      if (grown > 0.5) jitter = jitter * 0.75 + (texture(uNoiseTexture, P * 1.9 + vec3(0.2, 0.6, 0.1)).r - 0.5) * 0.55 + (texture(uNoiseTexture, P * 7.3 + vec3(0.7, 0.2, 0.5)).g - 0.5) * 0.45;
       // The jitter must vanish where the second layer's weight does: at full
       // strength it could make that layer win outright right up to the
       // cutoff above, which follows the triangles and drew hard,
@@ -492,7 +495,7 @@ export const triplanarFragmentShader = `
       if (c0 > c1) jitter = -jitter;
       float b0 = clamp(1.0 - share1 + jitter, 0.0, 1.0), b1 = 1.0 - b0;
       float h0 = A0.a + b0, h1 = A1.a + b1;
-      float top = max(h0, h1) - 0.3;
+      float top = max(h0, h1) - (grown > 0.5 ? 0.95 : 0.3);
       float k0 = max(h0 - top, 0.0), k1 = max(h1 - top, 0.0);
       // A tall texel in a barely-present layer must not pop in at the cutoff either.
       k1 *= smoothstep(0.02, 0.08, share1);
