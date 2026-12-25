@@ -54,7 +54,7 @@ What real ones look like (photos, Commons "Cave entrances"): a dark arch in bare
 high, a floor of earth and rubble that runs in level or gently down, broken blocks at its foot, plants hanging over the lip.
 
 Steps 1 and 2 are written (`caveMouths.ts`, `caveMouths.test.ts`): 20 to 31 mouths in 1.9 x 1.9 km of three worlds.
-Nothing calls them yet, so the land is unchanged. A quarter of the first finds ended in a pocket; `leadsOn` now
+Nothing calls them yet, so the land is unchanged. Of the first 91 finds 38 ended in a pocket; `leadsOn` now
 asks for a cave that goes on for 45 m, and nearly all measured since go 50 m and more (one of 75 only 31 m on a finer
 grid: a step of 2 m can jump a thin wall). Not known yet: how a mouth looks, and whether the floors behind it can be walked. The plan:
 
