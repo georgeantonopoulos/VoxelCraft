@@ -11,8 +11,10 @@ import type { CaveChunk, CaveSpot } from './caveSpots';
  * the land: each thing is set on the rock as it is.
  */
 
-/** Numbers per thing in the lists below: place, the way out of the rock, size, slimness, own number, daylight there. */
+/** Numbers per thing in the lists below: place, the way out of the rock, size, slimness, own number, light there (`lightOf`). */
 export const STRIDE = 10;
+/** Daylight and the light of glowing plants in one number; LIGHT_OF in growthPicture takes it apart. */
+export const lightOf = (day: number, glow = 0): number => Math.min(day, 1) + 2 * Math.round(Math.min(Math.max(glow, 0), 1) * 255);
 /** Glow-worms carry one more: when they last went dark. */
 export const WORM_STRIDE = STRIDE + 1;
 
@@ -109,11 +111,11 @@ export function* growing(c: CaveChunk, spots: readonly CaveSpot[], natural: (x: 
         // Mostly small, a few that took a hundred thousand years.
         const grown = 0.1 + 0.28 * h(30 + k) + (1.5 * heart + 0.25) * h(40 + k) ** 5, room = at.y - s.floor - GROWTH.headroom;
         const length = Math.min(grown, Math.max(0.14, room)), straw = h(50 + k) < 0.3;
-        put(g.hanging, at, length, straw ? 0.012 + 0.006 * h(60) : length * (0.07 + 0.07 * h(60 + k)) + 0.03, h(70 + k), s.dayUp);
+        put(g.hanging, at, length, straw ? 0.012 + 0.006 * h(60) : length * (0.07 + 0.07 * h(60 + k)) + 0.03, h(70 + k), lightOf(s.dayUp, s.glowUp));
         // What drips from a big one builds another under it.
         if (straw || length < 0.34 || h(80 + k) > 0.75) continue;
         const foot = settle(c, at.x, s.floor + 0.7, at.z, -1);
-        if (foot && foot.ny > 0.72) { const tall = Math.min(length * (0.45 + 0.9 * h(90 + k)), 1.7, room > 0 ? high * 0.4 : 0.25); put(g.standing, foot, tall, tall * (0.13 + 0.11 * h(100 + k)) + 0.06, h(110 + k), s.dayDown); }
+        if (foot && foot.ny > 0.72) { const tall = Math.min(length * (0.45 + 0.9 * h(90 + k)), 1.7, room > 0 ? high * 0.4 : 0.25); put(g.standing, foot, tall, tall * (0.13 + 0.11 * h(100 + k)) + 0.06, h(110 + k), lightOf(s.dayDown, s.glowDown)); }
       }
     }
 
@@ -132,7 +134,7 @@ export function* growing(c: CaveChunk, spots: readonly CaveSpot[], natural: (x: 
       const n = 5 + Math.floor(h(6) * (roost ? 12 : 9)), mx = s.x + (h(7) - 0.5) * 0.7, mz = s.z + (h(8) - 0.5) * 0.7;
       for (let k = 0; k < n; k++) {
         const a = h(300 + k) * 6.283, r = 0.008 + 0.045 * h(310 + k), at = settle(c, mx + Math.cos(a) * r, s.floor + 0.7, mz + Math.sin(a) * r, -1);
-        if (at && at.ny > 0.7) put(g.mushrooms, { ...at, nx: Math.cos(a) * r * 14, nz: Math.sin(a) * r * 14 }, (0.08 + 0.11 * h(320 + k)) * (1 - 0.4 * r / 0.053), 0.8 + 0.5 * h(330 + k), h(340 + k), s.dayDown);
+        if (at && at.ny > 0.7) put(g.mushrooms, { ...at, nx: Math.cos(a) * r * 14, nz: Math.sin(a) * r * 14 }, (0.08 + 0.11 * h(320 + k)) * (1 - 0.4 * r / 0.053), 0.8 + 0.5 * h(330 + k), h(340 + k), lightOf(s.dayDown, s.glowDown));
       }
     }
   }

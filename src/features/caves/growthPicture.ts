@@ -41,14 +41,19 @@ const sleeve = (round: number, along: number): THREE.BufferGeometry => {
 const AT = /* glsl */ `
   attribute vec3 aAt;
   attribute vec3 aOut;
-  attribute vec4 aOwn; // size, slimness, own number, daylight
+  attribute vec4 aOwn; // size, slimness, own number, light (lightOf)
 `;
+/** Daylight, and the light of glowing plants (see lightOf in caveGrowth). */
+const LIGHT_OF = 'vec2 lightOf(float packed) { float g = floor(packed * 0.5); return vec2(packed - 2.0 * g, g / 255.0); }';
+/** Matched by eye to the rock beside it (giLamp in TriplanarShader, whose colour is dimmer by then). */
+const PLANT_LIGHT = 'vec3 plantLight(vec3 col, vec2 light) { return vec3(0.55, 0.95, 1.0) * col * light.y * 0.05 * (1.0 - clamp(light.x, 0.0, 1.0)); }';
 
 const STONE_VERTEX = /* glsl */ `
   ${AT}
   varying vec3 vWhere;
   varying vec3 vOwnAt;
-  varying vec4 vHow; // 0 at the rock .. 1 at the tip, own number, daylight, 1 where it hangs
+  varying vec4 vHow; // 0 at the rock .. 1 at the tip, own number, daylight, light of glowing plants
+  ${LIGHT_OF}
   float ease(float a, float b, float x) { float k = clamp((x - a) / (b - a), 0.0, 1.0); return k * k * (3.0 - 2.0 * k); }
   // Where its skin is: a turn round it, t from the rock to the tip. Metres, the axis along y.
   vec3 skin(float turn, float t, float hangs) {
@@ -89,7 +94,7 @@ const STONE_VERTEX = /* glsl */ `
     n = length(n) > 1e-9 ? normalize(n) : tip;
     csm_Normal = normalize(mix(n, tip, ease(0.965, 1.0, t)));
     csm_Position = at;
-    vWhere = at; vOwnAt = at - aAt; vHow = vec4(t, aOwn.z, aOwn.w, hangs);
+    vWhere = at; vOwnAt = at - aAt; vHow = vec4(t, aOwn.z, lightOf(aOwn.w));
   }
 `;
 
@@ -99,6 +104,7 @@ const STONE_FRAGMENT = /* glsl */ `
   varying vec3 vWhere;
   varying vec3 vOwnAt;
   varying vec4 vHow;
+  ${PLANT_LIGHT}
   void main() {
     vec3 off = vec3(vHow.y * 3.7, vHow.y * 1.9, vHow.y * 5.3);
     float broad = texture(uNoiseTexture, vWhere * 0.31).r, mid = texture(uNoiseTexture, vWhere * 1.7 + 0.3).g, fine = texture(uNoiseTexture, vWhere * 7.9).r;
@@ -117,6 +123,7 @@ const STONE_FRAGMENT = /* glsl */ `
     col = mix(vec3(0.135, 0.135, 0.118) * mix(0.7, 1.25, mid), col, smoothstep(0.0, 0.22, vHow.x + (mid - 0.5) * 0.18));
     float wet = smoothstep(0.42, 0.60, streak + (vHow.x - 0.5) * 0.12);
     csm_DiffuseColor = vec4(col * mix(1.0, 0.78, wet), 1.0);
+    csm_Emissive = plantLight(csm_DiffuseColor.rgb, vHow.zw);
     csm_Roughness = mix(0.72, 0.24, wet);
     csm_AO = 1.0 - clamp(0.25 + vHow.z * 1.6, 0.0, 1.0) * mix(0.55, 1.0, smoothstep(0.0, 0.25, vHow.x));
   }
@@ -126,7 +133,8 @@ const FUNGUS_VERTEX = /* glsl */ `
   ${AT}
   attribute vec3 aPart; // how far up it is held, 0 stem .. 1 cap, 1 underneath
   varying vec4 vHow;    // height, cap, underneath, own number
-  varying vec3 vMore;   // turn (as a circle), daylight
+  varying vec4 vMore;   // turn (as a circle), daylight, light of glowing plants
+  ${LIGHT_OF}
   void main() {
     float size = aOwn.x, own = aOwn.z, a = own * 40.0, open = 0.75 + 0.6 * fract(own * 7.3);
     vec3 p = position;
@@ -142,13 +150,14 @@ const FUNGUS_VERTEX = /* glsl */ `
     csm_Position = aAt + vec3(0.0, -0.006, 0.0) + p * size;
     csm_Normal = normalize(n);
     vHow = vec4(p.y, aPart.y, aPart.z, own);
-    vMore = vec3(position.xz, aOwn.w);
+    vMore = vec4(position.xz, lightOf(aOwn.w));
   }
 `;
 
 const FUNGUS_FRAGMENT = /* glsl */ `
   varying vec4 vHow;
-  varying vec3 vMore;
+  varying vec4 vMore;
+  ${PLANT_LIGHT}
   void main() {
     float cap = vHow.y, under = vHow.z, out1 = length(vMore.xy) * 2.9, turn = atan(vMore.y, vMore.x + 1e-5);
     // Fine lines run in from the rim, where the gills show through.
@@ -157,6 +166,7 @@ const FUNGUS_FRAGMENT = /* glsl */ `
     vec3 gills = vec3(0.175, 0.142, 0.100) * mix(0.5, 1.0, lines);
     vec3 stem = mix(vec3(0.080, 0.048, 0.026), vec3(0.175, 0.145, 0.103), smoothstep(0.0, 0.35, vHow.x)) * (0.85 + 0.3 * fract(vHow.w * 5.7));
     csm_DiffuseColor = vec4(mix(stem, mix(top, gills, under), cap), 1.0);
+    csm_Emissive = plantLight(csm_DiffuseColor.rgb, vMore.zw);
     csm_Roughness = mix(0.62, 0.38, cap * (1.0 - under));
     // Thin flesh lets some of the light through to the shaded side.
     csm_AO = 1.0 - clamp(0.3 + vMore.z * 1.5, 0.0, 1.0) * mix(1.0, 0.75, under);
