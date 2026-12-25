@@ -5,6 +5,7 @@ import { BiomeManager, type BiomeType } from './BiomeManager';
 import { BIOME_IDS } from './biomeIds';
 import { TINT } from './tint';
 import { beachTint } from './beaches';
+import { inTheWayOf, mouthsAt } from './caveMouths';
 import { TerrainService } from './terrainService';
 import { columnInfo } from './terrainShape';
 import { MAX_TREES_PER_CHUNK, TREE_CELL, rollTreeCell, treeRank, treeScale, treeSink, treeSlopeLimit, treeVariety } from './treePlacement';
@@ -58,6 +59,7 @@ export function farTreesOfChunk(cx: number, cz: number, out: number[]): void {
       const gx = Math.floor(wx), gz = Math.floor(wz);
       const y = TerrainService.getHeightAt(gx, gz);
       if (y <= WATER_LEVEL + 0.5) continue;
+      if (mouthsAt(wx, wz).some((m) => inTheWayOf(m, wx, wz, y))) continue;
       if (BiomeManager.getSacredGroveInfo(wx, wz).inGrove) continue;
       const sx = columnInfo(gx + 1, gz).height - columnInfo(gx - 1, gz).height;
       const sz = columnInfo(gx, gz + 1).height - columnInfo(gx, gz - 1).height;

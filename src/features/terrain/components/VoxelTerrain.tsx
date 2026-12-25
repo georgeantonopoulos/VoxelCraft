@@ -1,6 +1,8 @@
 import { ForageMesh } from '@features/making/MadeMeshes';
 import React, { useEffect, useRef, useState, useMemo, startTransition, useLayoutEffect, useCallback } from 'react';
 import * as THREE from 'three';
+import { shutHere } from '@/state/openMouths';
+import { learnMouths } from '../logic/caveMouths';
 import { useThree, useFrame } from '@react-three/fiber';
 import { metadataDB } from '@state/MetadataDB';
 import { simulationManager, SimUpdate } from '@features/flora/logic/SimulationManager';
@@ -624,7 +626,7 @@ export const VoxelTerrain: React.FC<VoxelTerrainProps> = React.memo(({
     const profileEnabled = typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('profile');
     // Scope persisted edits/pickups to this world (main thread copy; workers set theirs on CONFIGURE).
     setWorldKey(makeWorldKey(seed, worldType));
-    pool.postToAll({ type: 'CONFIGURE', payload: { worldType, seed, profile: profileEnabled } });
+    pool.postToAll({ type: 'CONFIGURE', payload: { worldType, seed, shut: shutHere(), profile: profileEnabled } });
 
     // Handle messages from any worker in the pool
     pool.addMessageListener((e) => {
@@ -1234,6 +1236,7 @@ export const VoxelTerrain: React.FC<VoxelTerrainProps> = React.memo(({
         const { key, cx, cz, fireflyPositions, metadata } = payload;
         pendingChunks.current.delete(key);
         inFlightGenerations.current.delete(key);
+        if (payload.mouths?.length) learnMouths(payload.mouths);
 
         if (neededKeysRef.current.has(key)) {
           lampsShown.current.set(key, lampsKey(payload.floraPositions));

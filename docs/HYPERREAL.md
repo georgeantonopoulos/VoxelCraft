@@ -44,42 +44,17 @@ story game; the lore is short, fun and optional (`THE_KEEPERS_PATH.md` holds it)
 | I | Living world | Every creature and plant has needs, affects others, and is something the player can notice or use: food web, seeds, pollination, grazing, cover, water; weather and felling have consequences | begun: thirst, food, shelter, alarm; a fox that hunts; flowers that butterflies feed on and spread. grass that is eaten short and trodden into trails, and grows back; young trees from seed that birds and wind carry and deer bite back. Woods have a floor of their own: thin tufts, fallen leaves, moss, ferns, bluebells and anemones, and it turns back to meadow where trees are felled. Land heals around a woken hollow. Wolves in the cold; a pike, and weed that hides the small fish from it |
 | J | Physics | One step at a time, each tuned before the next: weight of carried and thrown things, rolling, floating, plants and branches that give way | trees fall, pickups have weight; things float, drift with the river or sink, and stones and tools have their own shape and weight, tumble when thrown and come to rest; a load swings in the arms, leaves give way, a rope holds a climber |
 
-## Cave mouths (next; changes the land, so GEN_VERSION 17)
+## Cave mouths
 
-**State: a trial, on the branch `cave-mouths` only. Not to be released.** Mouths are cut (`passageAt`, asked in
-`generateChunk`), GEN_VERSION is 17, and one can stand inside and look out (scene `mouth`). Seen on three of them:
+Done (`terrain/logic/caveMouths.ts`, tests `caveMouths.test.ts`, scene `mouth`, `&which=1` for the next one). Some 5 to 12 in
+1.5 x 1.5 km of three worlds: a dark arch where rock comes out of a slope, level ground before it, a passage of 8 to 40 m that
+comes out on the floor of a real tunnel. The test walks every one of them through the generated land: floor, headroom, no pits, no trees.
 
-- (mended: chips of rock hung in the air where the roof was thin; under 2 m of roof the cutting is now open to the sky;)
-- trees stand on the doorstep, and their roots come through the roof as pale slabs (third mouth, jungle): none within some 8 m;
-- they sit in grassy slopes of earth. Ask for bare rock, or lay rock round the mouth;
-- the ground right before the first is too steep: seen from 10 m below, the opening is hidden by the slope;
-- behind the second the floor drops about 4 m into the tunnel: the end must meet the tunnel's floor, not its air.
-
-Not looked at: grass and trees on the lip, `getHeightAt` in the cutting, bats, baked light, chunk borders, old saves,
-and what looking for mouths costs each worker the first time. The golden land test has no mouth in its chunks: add one.
-
-Why there are none: in `generateChunk` a cave may cut the last 3 m under the surface only where its own
-distance is below `MIN_SURFACE_CAVE_SIZE` (-12), deeper than any tunnel is wide. The rule can never be true, and
-loosening it would only give pinholes wherever a tunnel happens to graze the grass.
-
-What real ones look like (photos, Commons "Cave entrances"): a dark arch in bare steep rock, wider than it is
-high, a floor of earth and rubble that runs in level or gently down, broken blocks at its foot, plants hanging over the lip.
-
-Steps 1 and 2 are written (`caveMouths.ts`, `caveMouths.test.ts`): 20 to 31 mouths in 1.9 x 1.9 km of three worlds.
-Of the first 91 finds 38 ended in a pocket; `leadsOn` now
-asks for a cave that goes on for 45 m, and nearly all measured since go 50 m and more (one of 75 only 31 m on a finer
-grid: a step of 2 m can jump a thin wall). The plan:
-
-1. **A mouth is a place, not an accident of noise.** `caveMouths.ts`, pure, like `stoneRings.ts`: at most one per
-   square of about 200 m, on steep dry rock (`columnInfo`), foot above `WATER_LEVEL` + 2, facing downhill.
-2. **It leads somewhere.** From the face a passage goes in and down to the nearest tunnel (`caveSdfAt` well below
-   zero, 2.5 m of room). No tunnel within about 40 m: no mouth there.
-3. **Shape**: a bent tube, at the face about 5 m wide and 3.5 m high, narrowing to 2.5 m, joined to the land by a
-   smooth minimum and roughened by the cliff noise. Both chunks at a border ask the same function.
-4. **Who has to know**: `getHeightAt` (the ground before the mouth), trees, grass and sticks on its floor and lip,
-   the bats' way out (`findWay` already looks for real openings), the far land (a dark spot), a page in the field notes.
-5. **Checks**: golden terrain recorded again, a test that every mouth reaches a tunnel on foot, chunk seams,
-   `check-old-save.mjs`, `GEN=17 check-continue.mjs`, `check-update.mjs`, a scene `mouth` by day and at dusk.
+- **No new GEN_VERSION**: land without a mouth is the same to the last voxel (golden test), so digs, builds and felled trees stay valid.
+  In a world begun earlier the mouths near anything of the player's stay shut for good (`state/openMouths.ts`).
+- What they need: a face that rises 6 m within 6 m by the real ground (with its bumps, not the smooth column), nothing in view on the
+  way up, 45 m of cave behind, a roof from 5 m in. Where another tunnel runs right under the passage its floor is laid in rock.
+- Left for later: a dark spot in the far land, broken blocks at the foot, a page in the field notes.
 
 ## WebGPU (8)
 

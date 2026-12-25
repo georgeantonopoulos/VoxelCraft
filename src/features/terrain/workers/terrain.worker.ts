@@ -1,6 +1,8 @@
 import { getChunkModifications, makeWorldKey, setWorldKey } from '@/state/WorldDB';
 import { initializeNoise } from '@core/math/noise';
 import { BiomeManager } from '../logic/BiomeManager';
+import { seekMouths, shutMouths } from '../logic/caveMouths';
+import { tunnelAt } from '../logic/terrainService';
 import { buildGeneratedChunk, buildRemeshedChunk, RemeshRequest } from '../logic/chunkPipeline';
 
 /**
@@ -11,12 +13,14 @@ import { buildGeneratedChunk, buildRemeshedChunk, RemeshRequest } from '../logic
 const ctx: Worker = self as any;
 
 let profileMode = false;
+seekMouths(tunnelAt);
 
 ctx.onmessage = async (e: MessageEvent) => {
     const { type, payload } = e.data;
     try {
         if (type === 'CONFIGURE') {
             const { worldType, seed, profile: enableProfile } = payload;
+            shutMouths(payload.shut ?? []);
             if (enableProfile !== undefined) profileMode = enableProfile;
             if (seed !== undefined) {
                 BiomeManager.reinitialize(seed);

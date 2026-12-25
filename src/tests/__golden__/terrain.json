@@ -40,5 +40,19 @@
     "meshPositions": "12990:34202370",
     "meshNormals": "12990:ed68f0d1",
     "meshIndices": "22140:ed49048f"
+  },
+  "14,5": {
+    "sign": "2f56c5f6",
+    "material": "cbb482d8",
+    "trees": "30:22d85831",
+    "flora": "20:b673d12c",
+    "sticks": "120:b5c4de52",
+    "rocks": "72:227cd555",
+    "largeRocks": "6:4441095a",
+    "hollows": "0:811c9dc5",
+    "fireflies": "196:5d1bea2f",
+    "meshPositions": "34776:bf472d2a",
+    "meshNormals": "34776:5aeaa186",
+    "meshIndices": "57654:1cab2fb7"
   }
 }

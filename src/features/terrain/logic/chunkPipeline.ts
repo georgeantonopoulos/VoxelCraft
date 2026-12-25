@@ -327,7 +327,7 @@ export function buildGeneratedChunk(
     cz: number,
     modifications: ChunkModification[]
 ): PipelineResult {
-    const { density, material, metadata, floraPositions, treePositions, stickPositions, rockPositions, largeRockPositions, rootHollowPositions, fireflyPositions } = TerrainService.generateChunk(cx, cz, modifications);
+    const { density, material, metadata, mouths, floraPositions, treePositions, stickPositions, rockPositions, largeRockPositions, rootHollowPositions, fireflyPositions } = TerrainService.generateChunk(cx, cz, modifications);
     let isEmpty = true;
     for (let i = 0; i < density.length; i++) { if (density[i] > ISO_LEVEL) { isEmpty = false; break; } }
     if (isEmpty) {
@@ -338,7 +338,7 @@ export function buildGeneratedChunk(
         const emptySkyLight = getSkyLightConfig(0.5);
         const emptyLightGrid = generateLightGrid(density, emptyLuminaLights, emptySkyLight);
         const emptyResponse = {
-            key: `${cx},${cz}`, cx, cz, density, material, terrainVersion: 0, visualVersion: 0, metadata,
+            key: `${cx},${cz}`, cx, cz, density, material, terrainVersion: 0, visualVersion: 0, metadata, mouths,
             floraPositions, treePositions, treeInstanceBatches: treeInstanceData.treeInstanceBatches, stickPositions, rockPositions, drySticks: stickData.drySticks, jungleSticks: stickData.jungleSticks,
             rockDataBuckets: rockData.rockDataBuckets, largeRockPositions, rootHollowPositions, fireflyPositions, floraHotspots: buildFloraHotspotsPacked(floraPositions),
             stickHotspots: stickData.stickHotspots, rockHotspots: rockData.rockHotspots, vegetationData: {}, meshPositions: new Float32Array(0), meshIndices: new Uint32Array(0),

@@ -73,13 +73,14 @@ import { bindPlace, loadPlace } from '@state/placePersistence';
 import { dryGround, findStart, trunksOf } from '@features/player/startSpot';
 import { useLogStore } from '@state/LogStore';
 import { resettleWorld } from '@state/resettle';
+import { openMouths, recallMouths } from '@state/openMouths';
 import { bindWorldObjects, flushWorldObjects } from '@state/worldObjectsPersistence';
 import { usePhysicsItemStore } from '@state/PhysicsItemStore';
 import { SettingsMenu } from '@/ui/SettingsMenu';
 import { TouchControls } from '@/ui/TouchControls';
 
 import { TouchCameraControls } from '@features/player/TouchCameraControls';
-import { TerrainService } from '@features/terrain/logic/terrainService';
+import { TerrainService, tunnelAt } from '@features/terrain/logic/terrainService';
 
 // Logic
 import { BiomeManager, BiomeType, WorldType } from '@features/terrain/logic/BiomeManager';
@@ -197,7 +198,7 @@ const App: React.FC = () => {
     if (!TEST) return;
     const test = TEST;
     let cancelled = false;
-    prepareTestWorld(test).then(() => { if (!cancelled) setWorldType(test.world); });
+    prepareTestWorld(test).then(() => { setNoise(test.world, test.seed); return openMouths(test.world, test.seed, tunnelAt); }).then(() => { if (!cancelled) setWorldType(test.world); });
     return () => { cancelled = true; };
   }, []);
 
@@ -209,8 +210,10 @@ const App: React.FC = () => {
 
   // How far the player's builds had to move when the land changed under them.
   const movedBy = useRef(0);
+  /** A world was picked and is being looked through (`openMouths`); a second click changes nothing. */
+  const entering = useRef(false);
   // The autostart link skips the menu where this normally happens; the layers below read their saves as they mount.
-  useMemo(() => { if (!TEST && worldType) settleOnPresentLand(worldType, worldSeed); }, []);
+  useMemo(() => { if (!TEST && worldType) { settleOnPresentLand(worldType, worldSeed); recallMouths(worldType, worldSeed); } }, []);
   useEffect(() => {
     if (!gameStarted || movedBy.current < 5) return;
     movedBy.current = 0;
@@ -639,10 +642,15 @@ const App: React.FC = () => {
 
       {TEST ? null : !worldType ? (
         <WorldSelectionScreen onSelect={(type, seed) => {
+          if (entering.current) return;
+          entering.current = true;
           recordWorldEntered(type, seed);
           movedBy.current = settleOnPresentLand(type, seed);
-          setWorldSeed(seed);
-          setWorldType(type);
+          void openMouths(type, seed, tunnelAt).then(() => {
+            entering.current = false;
+            setWorldSeed(seed);
+            setWorldType(type);
+          });
         }} />
       ) : (
         !gameStarted && (

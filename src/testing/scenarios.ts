@@ -417,12 +417,14 @@ export const SCENARIOS: Record<string, Scenario> = {
     }),
   },
   mouth: {
-    description: 'Before the nearest cave mouth, looking in.',
+    description: 'Before the nearest cave mouth, looking in (&which=1 for the next one; window.__mouth says which it is).',
     spawn: () => {
-      const all = mouthsNear(-900, -900, 900, 900, tunnelAt).sort((p, q) => Math.hypot(p.x, p.z) - Math.hypot(q.x, q.z)), m = all[0];
-      if (!m) return { x: 0, z: 0 };
-      const x = m.x - m.inX * 10, z = m.z - m.inZ * 10;
-      return { x, z, yaw: yawToward(x, z, m.x, m.z), pitch: 0.02 };
+      const n = Number(new URLSearchParams(window.location.search).get('which') ?? 0);
+      const m = mouthsNear(-900, -900, 900, 900, tunnelAt).sort((p, q) => Math.hypot(p.x, p.z) - Math.hypot(q.x, q.z))[n];
+      if (!m) return null;
+      (window as unknown as { __mouth?: typeof m }).__mouth = m;
+      const x = m.x - m.inX * 11, z = m.z - m.inZ * 11;
+      return { x, z, yaw: yawToward(x, z, m.x, m.z), pitch: 0.04 };
     },
     time: 11,
   },
