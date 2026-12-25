@@ -46,6 +46,17 @@ story game; the lore is short, fun and optional (`THE_KEEPERS_PATH.md` holds it)
 
 ## Cave mouths (next; changes the land, so GEN_VERSION 17)
 
+**State: a trial, on the branch `cave-mouths` only. Not to be released.** Mouths are cut (`passageAt`, asked in
+`generateChunk`), GEN_VERSION is 17, and one can stand inside and look out (scene `mouth`). Seen on two of them:
+
+- chips of rock hang in the air before the opening: the roughness leaves crumbs where the wall is thin;
+- they sit in grassy slopes of earth. Ask for bare rock, or lay rock round the mouth;
+- the ground right before the first is too steep: seen from 10 m below, the opening is hidden by the slope;
+- behind the second the floor drops about 4 m into the tunnel: the end must meet the tunnel's floor, not its air.
+
+Not looked at: grass and trees on the lip, `getHeightAt` in the cutting, bats, baked light, chunk borders, old saves,
+and what looking for mouths costs each worker the first time. The golden land test has no mouth in its chunks: add one.
+
 Why there are none: in `generateChunk` a cave may cut the last 3 m under the surface only where its own
 distance is below `MIN_SURFACE_CAVE_SIZE` (-12), deeper than any tunnel is wide. The rule can never be true, and
 loosening it would only give pinholes wherever a tunnel happens to graze the grass.
@@ -54,9 +65,9 @@ What real ones look like (photos, Commons "Cave entrances"): a dark arch in bare
 high, a floor of earth and rubble that runs in level or gently down, broken blocks at its foot, plants hanging over the lip.
 
 Steps 1 and 2 are written (`caveMouths.ts`, `caveMouths.test.ts`): 20 to 31 mouths in 1.9 x 1.9 km of three worlds.
-Nothing calls them yet, so the land is unchanged. Of the first 91 finds 38 ended in a pocket; `leadsOn` now
+Of the first 91 finds 38 ended in a pocket; `leadsOn` now
 asks for a cave that goes on for 45 m, and nearly all measured since go 50 m and more (one of 75 only 31 m on a finer
-grid: a step of 2 m can jump a thin wall). Not known yet: how a mouth looks, and whether the floors behind it can be walked. The plan:
+grid: a step of 2 m can jump a thin wall). The plan:
 
 1. **A mouth is a place, not an accident of noise.** `caveMouths.ts`, pure, like `stoneRings.ts`: at most one per
    square of about 200 m, on steep dry rock (`columnInfo`), foot above `WATER_LEVEL` + 2, facing downhill.

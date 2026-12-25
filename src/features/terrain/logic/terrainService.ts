@@ -29,6 +29,7 @@ import { TreeType } from './VegetationConfig';
 import { MAX_TREES_PER_CHUNK, TREE_CELL, rollTreeCell, treeRank, treeScale, treeSink, treeSlopeLimit, treeVariety } from './treePlacement';
 import { ChunkModification } from '@/state/WorldDB';
 import { SCOOP_RADIUS } from './digging';
+import { mouthsNear, passageAt, type CaveAt } from './caveMouths';
 
 /** Within a few metres of a river's edge. */
 const isRiverBank = (x: number, z: number): boolean => {
@@ -105,6 +106,9 @@ const OVERHANG_BAND_BELOW = 24;
 /** treePositions stride: x, y, z, type, scale. */
 const TREE_STRIDE = 5;
 
+
+/** The tunnels as `caveMouths` asks for them. */
+export const tunnelAt: CaveAt = (x, y, z, c) => caveSdfAt(x, y, z, c.temp, c.humid, c.erosion);
 
 export class TerrainService {
 
@@ -216,6 +220,7 @@ export class TerrainService {
 
         // Column surface heights on a grid one cell wider than the chunk, so every
         // column also knows its slope (steep ground exposes bare rock).
+        const mouths = mouthsNear(worldOffsetX - PAD, worldOffsetZ - PAD, worldOffsetX + CHUNK_SIZE_XZ + PAD, worldOffsetZ + CHUNK_SIZE_XZ + PAD, tunnelAt);
         const GRID = sizeX + 2;
         const gridInfo: ColumnInfo[] = new Array(GRID * GRID);
         for (let gz = 0; gz < GRID; gz++) {
@@ -354,6 +359,9 @@ export class TerrainService {
                                 d = Math.min(d, caveMod);
                             }
                         }
+
+                        // Where caves open to the sky.
+                        for (const m of mouths) d = Math.min(d, ISO_LEVEL + passageAt(m, wx, wy, wz));
 
                         // Bedrock
                         if (wy <= MESH_Y_OFFSET) d += 100.0;

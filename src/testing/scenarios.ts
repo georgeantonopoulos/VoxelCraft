@@ -1,3 +1,5 @@
+import { mouthsNear } from '@features/terrain/logic/caveMouths';
+import { tunnelAt } from '@features/terrain/logic/terrainService';
 import { useCommandStore } from '@/state/CommandStore';
 import * as THREE from 'three';
 import { BiomeManager, WorldType } from '@features/terrain/logic/BiomeManager';
@@ -413,6 +415,16 @@ export const SCENARIOS: Record<string, Scenario> = {
       }
       return null;
     }),
+  },
+  mouth: {
+    description: 'Before the nearest cave mouth, looking in.',
+    spawn: () => {
+      const all = mouthsNear(-900, -900, 900, 900, tunnelAt).sort((p, q) => Math.hypot(p.x, p.z) - Math.hypot(q.x, q.z)), m = all[0];
+      if (!m) return { x: 0, z: 0 };
+      const x = m.x - m.inX * 10, z = m.z - m.inZ * 10;
+      return { x, z, yaw: yawToward(x, z, m.x, m.z), pitch: 0.02 };
+    },
+    time: 11,
   },
   headland: {
     description: 'On the coast, looking across the water at a cliff.',
