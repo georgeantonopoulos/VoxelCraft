@@ -64,9 +64,9 @@ if (wants('make')) {
     await click('left', 380);
     if (cuts === 2) await shot('cutting');
     if (cuts % 6 === 5) await key('KeyW', 350);
-    if ((await run('return __materials.getState().fibre;')) >= 8) break;
+    if ((await run('return __materials.getState().fibre;')) >= 10) break;
   }
-  check('eight handfuls of fibre', (await run('return __materials.getState().fibre;')) >= 8, `${cuts + 1} cuts`);
+  check('fibre for a rope, and to bind two flints', (await run('return __materials.getState().fibre;')) >= 10, `${cuts + 1} cuts`);
   console.log('    ', (await said()).join(' | '));
   await shot('cut');
   await run(`__inventoryStore.getState().setSelectedSlotIndex(__inventoryStore.getState().inventorySlots.indexOf('stick')); await t.frames(5);`);
