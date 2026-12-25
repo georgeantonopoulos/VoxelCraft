@@ -116,13 +116,19 @@ export const Player = ({ position = [16, 32, 16], yaw = null }: { position?: [nu
   // Swim strokes / treading sounds while floating or underwater.
   const swimSoundTimer = useRef(0);
   const wasAtSurface = useRef(false);
+  /** Seconds since the rope last took the weight. */
+  const sinceHung = useRef(9);
   /** Seconds until it is told again that the eye is inside something. */
   const toldInside = useRef(0);
 
   /** How far the nearest solid thing that stands still is from a point (below 0: in it); `scratchAway` becomes the way off it. */
-  const nearest = useMemo(() => (p: THREE.Vector3): number => {
-    const { EXCLUDE_SENSORS, EXCLUDE_DYNAMIC } = rapier.QueryFilterFlags;
-    const hit = world.projectPoint(p, false, EXCLUDE_SENSORS | EXCLUDE_DYNAMIC, undefined, undefined, body.current ?? undefined);
+  const nearest = useMemo(() => {
+    const ball = new rapier.Ball(CAMERA_CLIP_MARGIN), upright = { x: 0, y: 0, z: 0, w: 1 };
+    return (p: THREE.Vector3): number => {
+    const { EXCLUDE_SENSORS, EXCLUDE_DYNAMIC } = rapier.QueryFilterFlags, flags = EXCLUDE_SENSORS | EXCLUDE_DYNAMIC;
+    // Is there anything at all? Looking for the nearest point asks every triangle of a piece of land, and stops the physics dead where there is none.
+    if (!world.intersectionWithShape(p, upright, ball, flags, undefined, undefined, body.current ?? undefined)) return Infinity;
+    const hit = world.projectPoint(p, false, flags, undefined, undefined, body.current ?? undefined);
     if (!hit) return Infinity;
     scratchAway.set(p.x - hit.point.x, p.y - hit.point.y, p.z - hit.point.z);
     const far = scratchAway.length();
@@ -131,6 +137,7 @@ export const Player = ({ position = [16, 32, 16], yaw = null }: { position?: [nu
     const inside = hit.isInside && !isTerrainCollider(hit.collider);
     scratchAway.divideScalar(inside ? -far : far);
     return inside ? -far : far;
+    };
   }, [world, rapier]);
 
   const setPlayerParams = useWorldStore((state) => state.setPlayerParams);
@@ -470,14 +477,16 @@ export const Player = ({ position = [16, 32, 16], yaw = null }: { position?: [nu
       const wish = climber.line && ropes.around && !isFlying ? climber.wish(dt, walker.at, walker.grounded || inWater, {
         on: -move.z, side: move.x, leap, sideX: -scratchSide.x, sideZ: -scratchSide.z, aheadX: scratchForward.x, aheadZ: scratchForward.z,
       }, walk, ropes.around) : walk;
-      const climbing = !!climber.line && (climber.hanging || climber.climbed > 0 || !!(wish as Wish).steep);
+      // A moment longer than it hangs: on ledges it is on and off the rock in turns. Not for the walk after it: the view would trail behind.
+      sinceHung.current = climber.line && (climber.hanging || (wish as Wish).steep) ? 0 : sinceHung.current + dt;
+      const climbing = 1 - THREE.MathUtils.smoothstep(sinceHung.current, 0.3, 1.1);
       scratchVelocity.copy(walker.at);
       walker.step(dt, wish, mover.current);
       // Hand over hand past bumps and ledges the body goes by fits and starts; the head rides it out.
-      if (climbing) eye.follow(scratchVelocity.sub(walker.at));
+      if (climbing > 0) eye.follow(scratchVelocity.sub(walker.at).multiplyScalar(climbing));
       ropes.body.copy(walker.at);
       body.current.setTranslation(walker.at, true);
-      if (!climbing) eye.shift(walker.stepped);
+      eye.shift(walker.stepped * (1 - climbing));
       if (walker.landed) eye.land(walker.landed, heft);
     }
     scratchVelocity.copy(walker.velocity);
@@ -582,12 +591,13 @@ export const Player = ({ position = [16, 32, 16], yaw = null }: { position?: [nu
 
     camera.position.copy(scratchCameraPos);
     // For all that, inside something: whoever mends the game wants to know where.
-    toldInside.current -= delta;
+    toldInside.current -= delta; // asked four times a second
     if (toldInside.current <= 0 && spawnSettled && !isFlying) {
+      toldInside.current = 0.25;
       const near = nearest(scratchCameraPos), inRock = (ropes.around?.density(scratchCameraPos.x, scratchCameraPos.y, scratchCameraPos.z) ?? 0) > ISO_LEVEL;
       if (near < nearCorner(camera) || inRock) {
         toldInside.current = 20;
-        note('eye inside', { at: scratchCameraPos.toArray().map((v) => Math.round(v * 100) / 100), facing: Math.round(camera.rotation.y * 100) / 100, gap: Math.round(near * 1000) / 1000, inRock, onRope: !!ropes.climber.line });
+        note('eye inside', { at: scratchCameraPos.toArray().map((v) => Math.round(v * 100) / 100), facing: Math.round(camera.rotation.y * 100) / 100, gap: Number.isFinite(near) ? Math.round(near * 1000) / 1000 : null, inRock, onRope: !!ropes.climber.line });
       }
     }
     frameProfiler.end('player');

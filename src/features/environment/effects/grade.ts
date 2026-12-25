@@ -50,8 +50,9 @@ float hash12(vec2 p) {
 void mainImage(in vec4 inputColor, in vec2 uv, out vec4 outputColor) {
   // Eye adaptation: dark places stay darker than bright ones, but readable.
   float seen = exp2(texture2D(uMeter, vec2(0.5)).r);
-  // Underground they open less: a cave without a flame is dark, with one it is as it was.
-  float adapted = 0.29 / (0.35 * pow(max(seen, 1e-5) / 0.35, mix(0.78, 0.42, uCave)));
+  // Underground they open less: a cave without a flame is dark. The day at its mouth is as it was.
+  float lit = max(seen, 1e-5) / 0.35;
+  float adapted = 0.29 / (0.35 * pow(lit, lit < 1.0 ? mix(0.78, 0.42, uCave) : 0.78));
   vec3 c = inputColor.rgb * uExposure * clamp(adapted, 0.12, 36.0);
 
   // Restoration pulse: a Lumina-coloured ring sweeping outward from the centre.
