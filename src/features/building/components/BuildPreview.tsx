@@ -3,7 +3,8 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { useFrame, useThree } from '@react-three/fiber';
 import { useRapier } from '@react-three/rapier';
-import { useLogStore, lastPlaced, BENCH_SIZE, PLANK_THICKNESS, ROOF_THICKNESS, DOOR_THICKNESS, type LogData } from '@/state/LogStore';
+import { useLogStore, lastPlaced, BENCH_SIZE, pieceHalfDepth, type LogData } from '@/state/LogStore';
+import { ruleOf } from '../logic/pieces';
 import { emitImpact } from '@features/interaction/components/ImpactFX';
 import { TerrainService } from '@features/terrain/logic/terrainService';
 import { computePlacement, benchLegPairNear, logPairNear, type Placement } from '../logic/buildSnap';
@@ -34,12 +35,8 @@ const ghostMaterial = new THREE.MeshStandardMaterial({
 
 const ghostGeometry = (p: LogData): THREE.BufferGeometry => {
   switch (p.kind) {
-    case 'plank': return new THREE.BoxGeometry(p.radius * 2, p.length, PLANK_THICKNESS);
-    case 'roof': return new THREE.BoxGeometry(p.radius * 2, p.length, ROOF_THICKNESS);
-    case 'door': return new THREE.BoxGeometry(p.radius * 2, p.length, DOOR_THICKNESS);
-    case 'post': return new THREE.BoxGeometry(p.radius * 2, p.length, p.radius * 2);
     case 'bench': return new THREE.BoxGeometry(BENCH_SIZE.halfWidth * 2, BENCH_SIZE.length, BENCH_SIZE.top).translate(0, 0, (BENCH_SIZE.height - BENCH_SIZE.top) / 2);
-    default: return new THREE.CylinderGeometry(p.radius * 0.95, p.radius, p.length, 14);
+    default: return ruleOf(p.kind).round ? new THREE.CylinderGeometry(p.radius * 0.95, p.radius, p.length, 14) : new THREE.BoxGeometry(p.radius * 2, p.length, pieceHalfDepth(p) * 2);
   }
 };
 
@@ -136,6 +133,7 @@ export const BuildPreview: React.FC<{ benches: Bench[] }> = ({ benches }) => {
         rotation: [p.rotation.x, p.rotation.y, p.rotation.z, p.rotation.w],
         onBench: p.onBench,
         ...(p.swing ? { swing: p.swing, open: false } : {}),
+        ...p.size,
         ...(p.feet ? { feet: p.feet } : {}),
       });
       logs.release(id);
@@ -203,13 +201,15 @@ export const BuildPreview: React.FC<{ benches: Bench[] }> = ({ benches }) => {
       supportCache.current = { logs: all, pieces: placedNow.filter((l) => held.has(l.id)) };
     }
     heldRef.current = !!p.onBench || isHeld({
-      ...carried, ...(p.feet ? { kind: 'bench' as const, feet: p.feet, length: BENCH_SIZE.length, radius: BENCH_SIZE.halfWidth } : {}), state: 'placed', onBench: p.onBench,
+      ...carried, ...p.size, ...(p.feet ? { kind: 'bench' as const, feet: p.feet, length: BENCH_SIZE.length, radius: BENCH_SIZE.halfWidth } : {}), state: 'placed', onBench: p.onBench,
       position: [p.position.x, p.position.y, p.position.z],
       rotation: [p.rotation.x, p.rotation.y, p.rotation.z, p.rotation.w],
     }, supportCache.current.pieces, probe);
     g.visible = true;
     g.position.copy(p.position);
     g.quaternion.copy(p.rotation);
+    // A window stretches to the hole it is held at.
+    g.scale.set(p.size ? p.size.radius / carried.radius : 1, p.size ? p.size.length / carried.length : 1, 1);
     // Each leg down to the ground under it.
     if (p.feet) legs.current.forEach((leg, k) => {
       if (!leg) return;

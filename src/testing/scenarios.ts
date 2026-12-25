@@ -138,6 +138,25 @@ const nearestLoadedHollow = (x: number, z: number): THREE.Vector3 | null => {
   return best;
 };
 
+/** The nearest level place without a trunk or a bough to build into. */
+const clearOfTrees = (from: { x: number; z: number }): { x: number; z: number } => {
+  const trees: [number, number][] = [];
+  for (const key of chunkDataManager.getLoadedKeys()) {
+    const chunk = chunkDataManager.getChunk(key), tp = chunk?.treePositions;
+    if (chunk && tp) for (let i = 0; i + 4 < tp.length; i += 5) trees.push([tp[i] + chunk.cx * CHUNK_SIZE_XZ, tp[i + 2] + chunk.cz * CHUNK_SIZE_XZ]);
+  }
+  let best = { x: from.x, z: from.z }, bestScore = Infinity;
+  for (let dx = -28; dx <= 28; dx += 2) for (let dz = -28; dz <= 28; dz += 2) {
+    const x = from.x + dx, z = from.z + dz, near = Math.min(20, ...trees.map(([tx, tz]) => Math.hypot(tx - x, tz - z)));
+    const hs = [[0, 0], [-1.6, -1.6], [1.6, -1.6], [-1.6, 1.6], [1.6, 1.6], [0, 1.6], [0, -1.6]].map(([a, b]) => TerrainService.getHeightAt(x + a, z + b));
+    const slope = Math.max(...hs) - Math.min(...hs);
+    if (Math.min(...hs) < WATER_LEVEL + 1.5) continue;
+    const score = slope * 20 + Math.max(0, 7 - near) * 4 + Math.hypot(dx, dz) * 0.05;
+    if (score < bestScore) { bestScore = score; best = { x, z }; }
+  }
+  return best;
+};
+
 /** The open spot with the most loaded trees within 10 m (trees are stride 5, chunk-local x, y, z). */
 const densestTrees = (x: number, z: number): { x: number; z: number } | null => {
   const trees: [number, number][] = [];
@@ -738,8 +757,7 @@ export const SCENARIOS: Record<string, Scenario> = {
       return lo > WATER_LEVEL + 2 && hi - lo < 0.3 ? { x, z } : null;
     }),
     setup: async (t) => {
-      const p = t.player();
-      const center = { x: p.x, z: p.z };
+      const center = clearOfTrees(t.player());
       await buildLogHut(t, center);
       // Stop flying, then stand outside the doorway (south).
       useCommandStore.setState({ flying: false });

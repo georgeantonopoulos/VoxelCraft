@@ -1,3 +1,4 @@
+import { ruleOf } from '@features/building/logic/pieces';
 import React, { useEffect, useState } from 'react';
 
 /** Name of the selected item, shown above the hotbar for a moment after switching. */
@@ -91,7 +92,7 @@ export const InventoryBar: React.FC = React.memo(() => {
     const modes = useBuildModeStore();
     const placeMode = useLogStore(state => (state.carriedId ? placeModeOf(state, modes) : null));
     const loadCount = useLogStore(state => state.carried.length);
-    const inHand = carried ? `${pieceName(carried.kind, carried.notches)}${carried.kind === 'door' || carried.kind === 'bench' ? '' : ` (${placeMode}, R turns)`}` : '';
+    const inHand = carried ? `${pieceName(carried.kind, carried.notches)}${ruleOf(carried.kind).modes.length < 2 ? '' : ` (${placeMode}, R turns)`}` : '';
     const makesBench = placeMode === 'bench' && carried?.kind === 'plank';
     const selectedName = makesBench
         ? 'Boards enough for a workbench. Right click builds it, R keeps them boards'

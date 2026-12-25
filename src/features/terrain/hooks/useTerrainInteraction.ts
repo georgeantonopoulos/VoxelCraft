@@ -1,3 +1,4 @@
+import { ruleOf } from '@features/building/logic/pieces';
 /**
  * useTerrainInteraction.ts
  *
@@ -461,7 +462,7 @@ export function useTerrainInteraction(
             const away = direction.clone().multiplyScalar(-1).setY(0.7);
             // A saw cuts a loose log, plank, post or roof board in half (short
             // bench legs before there is a bench to cut them on).
-            if (log && log.state === 'loose' && log.kind !== 'door' && log.kind !== 'bench' && caps.canSaw && !caps.canChop) {
+            if (log && log.state === 'loose' && ruleOf(log.kind).sawn && caps.canSaw && !caps.canChop) {
               if (log.length < 0.9) {
                 emitImpact({ position: at, direction: away, kind: 'wood', color: '#a88760', strength: 0.3 });
                 window.dispatchEvent(new CustomEvent('vc-hud-note', { detail: { text: 'Too short to saw in half' } }));

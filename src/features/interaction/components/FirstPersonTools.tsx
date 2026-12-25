@@ -1,3 +1,4 @@
+import { isBoard, pieceHalfDepth, ruleOf } from '@features/building/logic/pieces';
 import { LAMP_LIGHT, MADE, isMade, isTorch } from '@features/making/makings';
 import { PooledPointLight } from '@core/graphics/PointLightPool';
 import React, { useEffect, useLayoutEffect, useRef, useMemo, useState } from 'react';
@@ -47,10 +48,10 @@ export const FirstPersonTools: React.FC = () => {
     // Everything else in the arms (the piece in hand is the last), top down, at most six shown.
     const loadBelow = useLogStore(useShallow((st) => st.carried.slice(0, -1).reverse().slice(0, 6).map((id) => st.logs[id]).filter(Boolean)));
     const underLoad = useMemo(() => {
-        let drop = carriedLog ? (carriedLog.kind === 'plank' || carriedLog.kind === 'roof' ? 0.08 : carriedLog.radius * 2) : 0;
+        let drop = carriedLog ? pieceHalfDepth(carriedLog) * 2 + 0.02 : 0;
         return loadBelow.map((piece) => {
             const at = drop;
-            drop += piece.kind === 'plank' || piece.kind === 'roof' ? 0.07 : piece.kind === 'door' ? 0.1 : piece.radius * 2;
+            drop += pieceHalfDepth(piece) * 2 + (isBoard(piece.kind) ? 0.01 : 0);
             return { piece, drop: at };
         });
     }, [loadBelow, carriedLog]);
@@ -653,17 +654,17 @@ export const FirstPersonTools: React.FC = () => {
             <group ref={loadRef} position={LOAD_HOLD}>
                 {carriedLog && (
                     <group rotation={[0.1, 0.12, Math.PI / 2 - 0.08]}>
-                        {carriedLog.kind === 'door'
+                        {ruleOf(carriedLog.kind).upright
                             ? <group position={[0, -0.25, 0.25]} rotation={[0, 0, -Math.PI / 2 + 0.08]}><PieceMesh piece={carriedLog} /></group>
                             // A bench is held by its top, the legs hanging down.
                             : carriedLog.kind === 'bench' ? <group position={[-0.5, 0, -0.2]} rotation={[0, 1.35, 0]}><PieceMesh piece={carriedLog} /></group>
-                            : <group rotation={[0, carriedLog.kind === 'plank' || carriedLog.kind === 'roof' ? 1.2 : 0, 0]}><PieceMesh piece={carriedLog} /></group>}
+                            : <group rotation={[0, isBoard(carriedLog.kind) ? 1.2 : 0, 0]}><PieceMesh piece={carriedLog} /></group>}
                     </group>
                 )}
                 {/* The rest of the load, stacked under the piece in hand. */}
-                {carriedLog && carriedLog.kind !== 'door' && underLoad.map(({ piece, drop }) => (
+                {carriedLog && !ruleOf(carriedLog.kind).upright && underLoad.map(({ piece, drop }) => (
                     <group key={piece.id} position={[0, -drop, 0]} rotation={[0.1, 0.12, Math.PI / 2 - 0.08]}>
-                        <group rotation={[0, piece.kind === 'plank' || piece.kind === 'roof' || piece.kind === 'door' ? 1.2 : 0, 0]}><PieceMesh piece={piece} /></group>
+                        <group rotation={[0, isBoard(piece.kind) ? 1.2 : 0, 0]}><PieceMesh piece={piece} /></group>
                     </group>
                 ))}
             </group>

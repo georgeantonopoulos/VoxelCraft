@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { useLogStore, type LogData, type PieceKind } from '@/state/LogStore';
-import { modesFor, type PlaceMode } from './logic/buildSnap';
+import { modesFor, ruleOf, type PlaceMode } from './logic/pieces';
 import { boardsForBench } from './logic/workbench';
 import { findBenches } from './logic/benches';
 
@@ -48,16 +48,7 @@ export const turnPiece = (): void => {
 };
 
 /** What the player calls a piece. */
-export const pieceName = (kind: PieceKind | undefined, notches?: string): string => {
-  switch (kind) {
-    case 'plank': return 'plank';
-    case 'post': return 'post';
-    case 'roof': return 'roof board';
-    case 'door': return 'door';
-    case 'bench': return 'workbench';
-    default: return notches && notches !== 'none' ? 'notched log' : 'log';
-  }
-};
+export const pieceName = (kind: PieceKind | undefined, notches?: string): string => (notches && notches !== 'none' ? `notched ${ruleOf(kind).name}` : ruleOf(kind).name);
 
 /** What is in the arms, in words: "3 planks and a door". */
 export const loadSummary = (pieces: (Pick<LogData, 'kind' | 'notches'> | undefined)[]): string => {

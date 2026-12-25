@@ -4,9 +4,10 @@ import { LitMaterial } from '@core/render/LitMaterial';
 import { ROCK_SHADER, STICK_SHADER } from '@core/graphics/GroundItemShaders';
 import { getCutWoodMaterial, stoneUniforms, woodUniforms, type WoodLook } from '@core/graphics/scans';
 import { barkOf } from '@features/flora/trees/treeMaterials';
-import { PLANK_THICKNESS, ROOF_THICKNESS, DOOR_THICKNESS, type LogData, type NotchFormation } from '@/state/LogStore';
+import { PLANK_THICKNESS, ROOF_THICKNESS, DOOR_THICKNESS, type LogData, type NotchFormation, type PieceKind } from '@/state/LogStore';
 import { buildNotchedLogGeometry } from '../logic/pieceGeometry';
 import { WorkbenchMesh } from './WorkbenchMesh';
+import { WindowMesh } from './WindowMesh';
 
 /**
  * How every building piece looks: sawn logs (with saddle notches when hewn
@@ -161,14 +162,19 @@ export const DoorMesh: React.FC<{ height: number; halfWidth: number; seed?: numb
   );
 };
 
-/** Any building piece, drawn in its own frame (long axis +Y). */
-export const PieceMesh: React.FC<{ piece: Pick<LogData, 'kind' | 'length' | 'radius' | 'bark' | 'notches' | 'feet'>; seed?: number; fresh?: boolean }> = ({ piece, seed = 1, fresh }) => {
-  switch (piece.kind) {
-    case 'plank': return <PlankMesh length={piece.length} halfWidth={piece.radius} bark={piece.bark} seed={seed} />;
-    case 'post': return <PostMesh length={piece.length} halfSide={piece.radius} seed={seed} />;
-    case 'roof': return <RoofBoardMesh length={piece.length} halfWidth={piece.radius} seed={seed} />;
-    case 'door': return <DoorMesh height={piece.length} halfWidth={piece.radius} seed={seed} />;
-    case 'bench': return <WorkbenchMesh bark={piece.bark} feet={piece.feet} seed={seed} fresh={fresh} />;
-    default: return <LogMesh length={piece.length} radius={piece.radius} bark={piece.bark} seed={seed} notches={piece.notches ?? 'none'} />;
-  }
+type Look = Pick<LogData, 'kind' | 'length' | 'radius' | 'bark' | 'notches' | 'feet'>;
+
+/** What each kind looks like, in its own frame (long axis +Y). */
+const PIECE_MESHES: Record<PieceKind, (piece: Look, seed: number, fresh?: boolean) => React.ReactElement> = {
+  log: (p, seed) => <LogMesh length={p.length} radius={p.radius} bark={p.bark} seed={seed} notches={p.notches ?? 'none'} />,
+  plank: (p, seed) => <PlankMesh length={p.length} halfWidth={p.radius} bark={p.bark} seed={seed} />,
+  post: (p, seed) => <PostMesh length={p.length} halfSide={p.radius} seed={seed} />,
+  roof: (p, seed) => <RoofBoardMesh length={p.length} halfWidth={p.radius} seed={seed} />,
+  door: (p, seed) => <DoorMesh height={p.length} halfWidth={p.radius} seed={seed} />,
+  window: (p, seed) => <WindowMesh height={p.length} halfWidth={p.radius} seed={seed} />,
+  bench: (p, seed, fresh) => <WorkbenchMesh bark={p.bark} feet={p.feet} seed={seed} fresh={fresh} />,
 };
+
+/** Any building piece. */
+export const PieceMesh: React.FC<{ piece: Look; seed?: number; fresh?: boolean }> = ({ piece, seed = 1, fresh }) =>
+  (PIECE_MESHES[piece.kind ?? 'log'] ?? PIECE_MESHES.log)(piece, seed, fresh);

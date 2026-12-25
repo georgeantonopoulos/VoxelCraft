@@ -3,7 +3,8 @@ import * as THREE from 'three';
 import { doorFrame, openAngle } from '../logic/pieceFrame';
 import { useFrame } from '@react-three/fiber';
 import { RigidBody, CylinderCollider, CuboidCollider, type RapierRigidBody } from '@react-three/rapier';
-import { useLogStore, lastPlaced, PLANK_THICKNESS, ROOF_THICKNESS, DOOR_THICKNESS, BENCH_SIZE, type LogData } from '@/state/LogStore';
+import { useLogStore, lastPlaced, BENCH_SIZE, pieceHalfDepth, type LogData } from '@/state/LogStore';
+import { ruleOf } from '../logic/pieces';
 import { useMaterialsStore, savedMaterials, MATERIALS_PREFIX } from '@/state/MaterialsStore';
 import { useGroveStore } from '@/state/GroveStore';
 import { BuildPreview } from './BuildPreview';
@@ -30,10 +31,6 @@ export const logBodies = new Map<string, RapierRigidBody>();
 
 const PieceCollider: React.FC<{ log: LogData }> = ({ log }) => {
   switch (log.kind) {
-    case 'plank': return <CuboidCollider args={[log.radius, log.length / 2, PLANK_THICKNESS / 2]} />;
-    case 'roof': return <CuboidCollider args={[log.radius, log.length / 2, ROOF_THICKNESS / 2]} />;
-    case 'door': return <CuboidCollider args={[log.radius, log.length / 2, DOOR_THICKNESS / 2]} />;
-    case 'post': return <CuboidCollider args={[log.radius, log.length / 2, log.radius]} />;
     case 'bench': {
       const { length, halfWidth, height, top } = BENCH_SIZE;
       return (
@@ -46,7 +43,7 @@ const PieceCollider: React.FC<{ log: LogData }> = ({ log }) => {
         </>
       );
     }
-    default: return <CylinderCollider args={[log.length / 2, log.radius]} />;
+    default: return ruleOf(log.kind).round ? <CylinderCollider args={[log.length / 2, log.radius]} /> : <CuboidCollider args={[log.radius, log.length / 2, pieceHalfDepth(log)]} />;
   }
 };
 

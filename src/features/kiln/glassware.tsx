@@ -35,6 +35,7 @@ const GLASS_SHADER = {
     uniform float uDeep;
     uniform float uTaken;
     uniform float uSize;
+    uniform float uMirror;
     varying vec3 vAt;
     varying vec3 vFacing;
     varying vec3 vWorld;
@@ -43,6 +44,8 @@ const GLASS_SHADER = {
       vec3 n = normalize(vFacing), eye = normalize(cameraPosition - vWorld);
       float along = 1.0 - abs(dot(n, eye)), rim = along * along * along;
       float streak = texture(uNoiseTexture, vec3(p.x * 4.0, p.y * 1.1, p.z * 4.0)).r;
+      // A flat pane mirrors what is before it, bent where it was blown uneven.
+      float wave = texture(uNoiseTexture, p * vec3(0.24, 0.11, 0.24) + 0.37).g - 0.5;
       float bubbles = smoothstep(0.70, 0.76, texture(uNoiseTexture, p * 11.0).g);
       vec3 body = mix(vec3(0.16, 0.30, 0.17), vec3(0.34, 0.46, 0.27), streak);
       body = mix(body, mix(vec3(0.05, 0.19, 0.06), vec3(0.30, 0.50, 0.26), rim + 0.35 * streak), 1.0 - uDeep);
@@ -50,17 +53,22 @@ const GLASS_SHADER = {
       csm_Roughness = 0.07;
       csm_Metalness = 0.0;
       // What it mirrors: the open air above, the dim ground below.
-      float up = reflect(-eye, n).y;
-      csm_Emissive = uAir * uDeep * (0.04 + 0.75 * rim) * mix(0.25, 1.0, smoothstep(-0.2, 0.5, up)) * mix(vec3(0.75, 1.0, 0.8), vec3(1.0), rim);
+      float up = reflect(-eye, n).y + uMirror * wave * 0.7, sheen = uMirror * (0.3 + 0.7 * rim) * smoothstep(-0.3, 0.55, up);
+      csm_DiffuseColor.a = min(0.96, csm_DiffuseColor.a + 0.5 * sheen);
+      vec3 air = mix(uAir, vec3(dot(uAir, vec3(0.3, 0.6, 0.1))), 0.55 * uMirror);
+      csm_Emissive = air * uDeep * (0.04 + 0.75 * rim + 1.5 * sheen) * mix(0.25, 1.0, smoothstep(-0.2, 0.5, up)) * mix(vec3(0.75, 1.0, 0.8), vec3(1.0), rim);
     }
   `,
 };
-const glass = (thick: number, size: number, deep: number, side: THREE.Side): THREE.Material => litMaterial({
+const glass = (thick: number, size: number, deep: number, side: THREE.Side, mirror = 0): THREE.Material => litMaterial({
   baseMaterial: THREE.MeshStandardMaterial, vertexShader: GLASS_SHADER.vertex, fragmentShader: GLASS_SHADER.fragment,
-  uniforms: { uNoiseTexture: { value: getNoiseTexture() }, uAir: sharedUniforms.uFogColor, uThick: { value: thick }, uSize: { value: size }, uDeep: { value: deep }, uTaken: { value: deep < 1 ? 1 : 0.22 } },
+  uniforms: { uNoiseTexture: { value: getNoiseTexture() }, uAir: sharedUniforms.uFogColor, uThick: { value: thick }, uSize: { value: size }, uMirror: { value: mirror }, uDeep: { value: deep }, uTaken: { value: deep < 1 ? 1 : 0.22 } },
   metalness: 0, transparent: true, depthWrite: false, side,
 }) as THREE.Material;
 const pane = once(() => glass(0.13, 6, 1, THREE.DoubleSide)), solid = once(() => glass(0.80, 1, 0.42, THREE.FrontSide));
+
+/** A pane blown flat and cut: thin, faintly green, never quite even. */
+export const windowGlass = once(() => glass(0.09, 2.2, 1, THREE.DoubleSide, 0.7));
 
 const lumps = once(() => [nuggetGeometry(2.2), nuggetGeometry(6.4), nuggetGeometry(9.7)]);
 /** Lumps as they come out of the pan. */

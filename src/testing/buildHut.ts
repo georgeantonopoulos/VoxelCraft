@@ -2,20 +2,21 @@ import { useCommandStore } from '@/state/CommandStore';
 import * as THREE from 'three';
 import { useLogStore, type LogData } from '@/state/LogStore';
 import { useBuildModeStore } from '@features/building/buildModeStore';
-import type { PlaceMode } from '@features/building/logic/buildSnap';
+import type { PlaceMode } from '@features/building/logic/pieces';
 import { frameOf } from '@features/building/logic/pieceFrame';
+import { WINDOW } from '@features/building/logic/window';
 import type { VcTestApi } from './TestHarness';
 
 /**
  * Builds a notched log cabin the way a player does: carry a piece, aim, place
  * (BuildPreview's snapping, support check and all). Walls of 3 m logs, seven
- * courses, a doorway of half logs on the south side with a lintel over it, a
+ * courses, a doorway of half logs on the south side with a lintel over it, a window in the north wall, a
  * board roof on the south and north walls, and a door. The player flies
  * (CommandStore.flying) to reach the upper courses. Ids end up on
  * `window.__hut` ({ W, S, N, E, roof, door, center }) for later steps.
  */
 
-export interface HutIds { W: string[]; S: string[]; N: string[]; E: string[]; roof: string[]; door: string; center: { x: number; z: number } }
+export interface HutIds { W: string[]; S: string[]; N: string[]; E: string[]; roof: string[]; door: string; window: string; center: { x: number; z: number } }
 
 const LEN = 3.0;
 const R = 0.2;
@@ -78,9 +79,11 @@ export async function buildLogHut(t: VcTestApi, center: { x: number; z: number }
     await hover(logOf(W[k]).position[1] + 0.6);
     const south = endToward(W[k], center.x, center.z + 5);
     S.push(await placeVia(t, doorway ? log(LEN / 2 - 0.02, 'one') : log(LEN, 'both'), 'lying', onTop(W[k], south * corner, center)));
-    N.push(await placeVia(t, log(LEN, 'both'), 'lying', onTop(W[k], -south * corner, center)));
-    const east = endToward(N[k], center.x + 5, center.z);
-    E.push(await placeVia(t, log(LEN, 'both'), 'lying', onTop(N[k], east * corner, center)));
+    // Two courses of the north wall leave a hole for the window: a short log from either corner.
+    const hole = k === 2 || k === 3, short = log(1.05, 'one');
+    N.push(await placeVia(t, hole ? short : log(LEN, 'both'), 'lying', onTop(W[k], -south * corner, center)));
+    E.push(await placeVia(t, log(LEN, 'both'), 'lying', hole ? onTop(E[k - 1], 0.1, center) : onTop(N[k], endToward(N[k], center.x + 5, center.z) * corner, center)));
+    if (hole) await placeVia(t, short, 'lying', onTop(E[k], endToward(E[k], center.x, center.z - 5) * corner, center));
   };
   await course(0, true);
   for (let k = 1; k < 7; k++) {
@@ -108,7 +111,11 @@ export async function buildLogHut(t: VcTestApi, center: { x: number; z: number }
   gap.z -= 0.1;
   const door = await placeVia(t, { kind: 'door', length: 1.85, radius: 0.46 }, 'upright', new THREE.Vector3(gap.x, t.groundAt(gap.x, gap.z), gap.z));
 
-  const ids: HutIds = { W, S, N, E, roof, door, center };
+  // The window, from inside: aimed at the sill, it takes the size of the hole.
+  await hover(g0 + 1.4);
+  const window1 = await placeVia(t, { kind: 'window', length: WINDOW.height, radius: WINDOW.halfWidth }, 'upright', onTop(N[1], 0, center));
+
+  const ids: HutIds = { W, S, N, E, roof, door, window: window1, center };
   (window as unknown as { __hut?: HutIds }).__hut = ids;
   return ids;
 }

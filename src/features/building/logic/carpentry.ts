@@ -1,5 +1,6 @@
 import type { LogData, NotchFormation, PieceKind } from '@/state/LogStore';
 import type { Materials } from '@/state/MaterialsStore';
+import { WINDOW } from './window';
 
 /**
  * What can be shaped at the workbench (pure rules; CarpentryInterface shows
@@ -12,13 +13,13 @@ export interface CarpentryTools { saw: boolean; axe: boolean }
 
 export interface CutChoice<T extends string = string> { id: T; label: string }
 
-export type CutId = 'wall' | 'post' | 'tall' | 'short' | 'roof' | 'door' | 'cut' | 'apart';
+export type CutId = 'wall' | 'post' | 'tall' | 'short' | 'roof' | 'door' | 'window' | 'cut' | 'apart';
 
 export interface Cut {
   id: CutId;
   title: string;
   blurb: string;
-  needs: { saw?: boolean; axe?: boolean; hinges?: number; minLength?: number };
+  needs: { saw?: boolean; axe?: boolean; hinges?: number; glass?: number; minLength?: number };
   /** Notch formations to choose from (logs). */
   formations?: CutChoice<NotchFormation>[];
   /** How many equal lengths to cut it into. */
@@ -108,12 +109,19 @@ export function cutsFor(piece: LogData): Cut[] {
       return [
         { id: 'cut', title: 'Short planks', blurb: 'Sawn across into equal lengths.', needs: { saw: true }, lengths: lengthChoices(L).filter((c) => c.id !== '1') },
         { id: 'roof', title: 'Roof board', blurb: 'Bevelled with a lap along one edge, so the next board overlaps it.', needs: { axe: true } },
+        {
+          id: 'window', title: 'Window',
+          blurb: 'Sawn into a frame and bars, with panes of glass let in. Leave a hole in a wall and aim at its edge: the frame takes the size of the hole.',
+          needs: { saw: true, glass: WINDOW.glass, minLength: WINDOW.board },
+        },
       ];
     case 'roof':
     case 'post':
       return [{ id: 'cut', title: 'Cut shorter', blurb: 'Sawn across into equal lengths.', needs: { saw: true }, lengths: lengthChoices(L).filter((c) => c.id !== '1') }];
     case 'door':
       return [{ id: 'apart', title: 'Take apart', blurb: 'Knock out the pins: three planks and the hinges back.', needs: {} }];
+    case 'window':
+      return [{ id: 'apart', title: 'Take apart', blurb: 'The panes come out whole, and the frame makes a plank again.', needs: {} }];
     case 'bench': // never lies on another bench
       return [];
   }
@@ -123,13 +131,14 @@ export function cutsFor(piece: LogData): Cut[] {
 export const needsSawFor = (cut: Cut, opts: CutOptions): boolean => !!cut.needs.saw || (opts.pieces ?? 1) > 1;
 
 /** Why a cut cannot be made right now (null if it can). */
-export function missingFor(cut: Cut, piece: LogData, tools: CarpentryTools, materials: Pick<Materials, 'copper' | 'hinges'>, opts: CutOptions = {}): string | null {
+export function missingFor(cut: Cut, piece: LogData, tools: CarpentryTools, materials: Pick<Materials, 'hinges' | 'glass'>, opts: CutOptions = {}): string | null {
   const n = cut.needs;
   if (n.minLength && piece.length < n.minLength - 1e-6) return `Needs a piece at least ${n.minLength.toFixed(1)} m long`;
   if (cut.lengths && cut.lengths.length === 0) return 'Too short to cut';
   if (n.axe && !tools.axe) return 'Needs a flint axe';
   if (needsSawFor(cut, opts) && !tools.saw) return 'Needs a flint saw';
   if (n.hinges && materials.hinges < n.hinges) return 'Needs a pair of hinges: heat two copper nuggets in a campfire, then hammer them with a stone';
+  if (n.glass && materials.glass < n.glass) return `Needs ${n.glass} lumps of glass: melt sand in a clay kiln`;
   return null;
 }
 
@@ -160,9 +169,12 @@ export function applyCut(piece: LogData, cut: Cut, opts: CutOptions = {}): CutRe
     }
     case 'door':
       return { pieces: [{ kind: 'door', length: DOOR_HEIGHT, radius: DOOR_HALF_WIDTH, bark }], materials: { hinges: -1 } };
+    case 'window':
+      return { pieces: [{ kind: 'window', length: WINDOW.height, radius: WINDOW.halfWidth, bark }], materials: { glass: -WINDOW.glass } };
     case 'cut':
       return { pieces: repeat({ kind: piece.kind, length: each, radius: piece.radius, bark }, n), materials: {} };
     case 'apart':
+      if (piece.kind === 'window') return { pieces: [{ kind: 'plank', length: WINDOW.board, radius: 0.13, bark }], materials: { glass: WINDOW.glass } };
       return { pieces: repeat({ kind: 'plank', length: piece.length, radius: piece.radius / 3, bark }, 3), materials: { hinges: 1 } };
   }
 }

@@ -14,6 +14,7 @@ import { workpieceOn } from '../logic/benches';
 import { frameOf, lyingQuat } from '../logic/pieceFrame';
 import { PieceMesh } from './PieceMeshes';
 import { pieceName } from '../buildModeStore';
+import { isBoard, ruleOf } from '../logic/pieces';
 
 /**
  * The carpentry menu: opens when a log or plank is set on a workbench
@@ -34,6 +35,7 @@ const CutGlyph: React.FC<{ id: CutId }> = ({ id }) => {
     case 'short': body = (<g {...common}><path d="M7 7 V15 M13 7 V15 M19 7 V15 M7 18 V26 M13 18 V26 M19 18 V26" /></g>); break;
     case 'roof': body = (<g {...common}><path d="M4 24 L16 8 L28 24" /><path d="M8 24 L17 12" opacity={0.6} /></g>); break;
     case 'door': body = (<g {...common}><path d="M9 28 V5 H23 V28" /><path d="M9 11 H14 M9 22 H14" stroke="#c47a45" /><circle cx="20" cy="17" r="1" /></g>); break;
+    case 'window': body = (<g {...common}><path d="M7 6 H25 V26 H7 Z M5 26 H27" /><path d="M16 6 V26 M7 16 H25" stroke="#9fc3a4" /></g>); break;
     case 'cut': body = (<g {...common}><path d="M4 16 H28" /><path d="M16 8 V24" strokeDasharray="2 2" /></g>); break;
     case 'apart': body = (<g {...common}><path d="M8 6 V26 M16 6 V26 M24 6 V26" /><path d="M5 16 H27" opacity={0.4} /></g>); break;
   }
@@ -41,28 +43,28 @@ const CutGlyph: React.FC<{ id: CutId }> = ({ id }) => {
 };
 
 const describe = (p: Pick<LogData, 'kind' | 'length' | 'radius' | 'notches'>): string => {
-  const size = p.kind === 'door' ? `${p.length.toFixed(2)} m tall` : `${p.length.toFixed(1)} m`;
+  const size = ruleOf(p.kind).fitted ? `${p.length.toFixed(2)} m tall` : `${p.length.toFixed(1)} m`;
   return `${pieceName(p.kind, p.notches)}, ${size}`;
 };
 
 /** Pieces laid out for the preview: lying across the view, one above another (a door stands). */
 const PreviewPieces: React.FC<{ pieces: PieceTemplate[] }> = ({ pieces }) => {
   const shown = pieces.slice(0, 8);
-  const gap = (p: PieceTemplate) => (p.kind === 'plank' || p.kind === 'roof' ? 0.1 : p.radius * 2 + 0.08);
+  const gap = (p: PieceTemplate) => (isBoard(p.kind) ? 0.1 : p.radius * 2 + 0.08);
   const total = shown.reduce((h, p) => h + gap(p), 0);
   let y = total / 2;
   // Long pieces are scaled down to fit the frame (a 3 m log is wider than the view).
-  const longest = shown.reduce((m, p) => Math.max(m, p.kind === 'door' ? p.length * 1.3 : p.length), 0);
+  const longest = shown.reduce((m, p) => Math.max(m, ruleOf(p.kind).upright ? p.length * 1.3 : p.length), 0);
   const fit = Math.min(1, 2.5 / Math.max(longest, total * 1.4, 0.1));
   return (
     <group rotation={[0.3, 0, 0]} scale={fit}>
       {shown.map((p, i) => {
         const h = gap(p);
         y -= h;
-        if (p.kind === 'door') return <group key={i}><PieceMesh piece={p} seed={i + 1} /></group>;
+        if (ruleOf(p.kind).upright) return <group key={i}><PieceMesh piece={p} seed={i + 1} /></group>;
         return (
           // Boards lie face up, tilted toward the viewer so their faces show.
-          <group key={i} position={[0, y + h / 2, 0]} rotation={[p.kind === 'plank' || p.kind === 'roof' ? -1.1 : 0, 0, Math.PI / 2]}>
+          <group key={i} position={[0, y + h / 2, 0]} rotation={[isBoard(p.kind) ? -1.1 : 0, 0, Math.PI / 2]}>
             <PieceMesh piece={p} seed={i + 1} />
           </group>
         );
@@ -87,6 +89,7 @@ export const CarpentryInterface: React.FC = () => {
   const logs = useLogStore((s) => s.logs);
   const copper = useMaterialsStore((s) => s.copper);
   const hinges = useMaterialsStore((s) => s.hinges);
+  const glass = useMaterialsStore((s) => s.glass);
   const piece = benchId ? workpieceOn(benchId, Object.values(logs)) : undefined;
   const cuts = useMemo(() => (piece ? cutsFor(piece) : []), [piece]);
   const [cutId, setCutId] = useState<CutId | null>(null);
@@ -129,7 +132,7 @@ export const CarpentryInterface: React.FC = () => {
   // A lengths choice made for another cut may not exist on this one.
   const validPieces = cut?.lengths?.some((l) => Number(l.id) === pieces) ?? true;
   const effOpts = validPieces ? opts : { ...opts, pieces: Number(cut?.lengths?.[0]?.id ?? 1) };
-  const missing = cut && piece ? missingFor(cut, piece, tools, { copper, hinges }, effOpts) : null;
+  const missing = cut && piece ? missingFor(cut, piece, tools, { hinges, glass }, effOpts) : null;
   const result = cut && piece ? applyCut(piece, cut, effOpts) : null;
 
   const doCut = useCallback(() => {
@@ -206,7 +209,7 @@ export const CarpentryInterface: React.FC = () => {
         <p className="mb-3 mt-1 text-[15px] text-lichen">{describe(piece)}</p>
         <div className="flex flex-col gap-1">
           {cuts.map((c) => {
-            const why = missingFor(c, piece, tools, { copper, hinges }, { formation, pieces: c.lengths ? Number(c.lengths[0]?.id ?? 1) : undefined });
+            const why = missingFor(c, piece, tools, { hinges, glass }, { formation, pieces: c.lengths ? Number(c.lengths[0]?.id ?? 1) : undefined });
             return (
               <button
                 key={c.id}
@@ -263,11 +266,12 @@ export const CarpentryInterface: React.FC = () => {
           {need.axe && needRow('Flint axe', tools.axe)}
           {needsSawFor(cut, effOpts) && needRow('Flint saw', tools.saw)}
           {need.hinges ? needRow('Pair of hinges', hinges >= need.hinges, `${hinges} / ${need.hinges}`) : null}
+          {need.glass ? needRow('Glass', glass >= need.glass, `${glass} / ${need.glass}`) : null}
           {need.minLength ? needRow(`At least ${need.minLength.toFixed(1)} m long`, piece.length >= need.minLength - 1e-6) : null}
-          {!need.axe && !needsSawFor(cut, effOpts) && !need.hinges && needRow('Your hands', true)}
+          {!need.axe && !needsSawFor(cut, effOpts) && !need.hinges && !need.glass && needRow('Your hands', true)}
         </div>
         {missing && <p className="mt-3 font-display text-[15px] italic text-[#8c2f1c]">{missing}</p>}
-        <p className="mt-3 text-[14px] text-lichen">Pouch: {copper} copper, {hinges} {hinges === 1 ? 'pair' : 'pairs'} of hinges</p>
+        <p className="mt-3 text-[14px] text-lichen">Pouch: {copper} copper, {hinges} {hinges === 1 ? 'pair' : 'pairs'} of hinges{glass > 0 ? `, ${glass} glass` : ''}</p>
       </Paper>
 
       <div className="work-actions work-actions-between">

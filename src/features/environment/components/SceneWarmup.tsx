@@ -1,3 +1,4 @@
+import { WindowMesh } from '@features/building/components/WindowMesh';
 import { FORAGE_KINDS, MADE_ITEMS } from '@features/making/makings';
 import { ForageMesh } from '@features/making/MadeMeshes';
 import React, { Suspense, useEffect, useRef } from 'react';
@@ -70,6 +71,7 @@ const Prototypes: React.FC = React.memo(() => (
     <PostMesh length={1} halfSide={0.12} />
     <RoofBoardMesh length={1} halfWidth={0.12} />
     <DoorMesh height={1.85} halfWidth={0.46} />
+    <WindowMesh height={0.8} halfWidth={0.45} />
     <RopeSample />
     <KilnSample />
     <UniversalTool item={ItemType.ROPE} />

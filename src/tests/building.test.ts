@@ -3,7 +3,9 @@ import * as THREE from 'three';
 import { useLogStore, loadOf, CARRY_CAPACITY, type LogData } from '@/state/LogStore';
 import { findBenches, workpieceOn } from '@features/building/logic/benches';
 import { cutsFor, missingFor, applyCut, DOOR_HEIGHT } from '@features/building/logic/carpentry';
-import { computePlacement, notchInset, LEG_SPACING, POST_SPACINGS, BENCH_HEIGHT, type SnapInput, type PlaceMode } from '@features/building/logic/buildSnap';
+import { computePlacement, notchInset, LEG_SPACING, POST_SPACINGS, BENCH_HEIGHT, type SnapInput } from '@features/building/logic/buildSnap';
+import { ruleOf, PIECE_KINDS, isFitted, type PlaceMode } from '@features/building/logic/pieces';
+import { holeAt, panesOf, WINDOW } from '@features/building/logic/window';
 import { isHeld, supportedSet, type GroundAt } from '@features/building/logic/support';
 import { lyingQuat, uprightQuat, frameOf } from '@features/building/logic/pieceFrame';
 import { copperFind, DRY_SPELL, GREEN_BLOWS, Prospect, VEIN_SEEN, veinStrength } from '@features/building/logic/copperVeins';
@@ -98,7 +100,7 @@ describe('carpentry', () => {
   const log = piece({ length: 2.4, radius: 0.2 });
   const noTools = { saw: false, axe: false };
   const tools = { saw: true, axe: true };
-  const none = { copper: 0, hinges: 0 };
+  const none = { hinges: 0, glass: 0 };
 
   it('offers wall logs, posts, planks, roof boards and a door from a log', () => {
     expect(cutsFor(log).map((c) => c.id)).toEqual(['wall', 'post', 'tall', 'short', 'roof', 'door']);
@@ -123,8 +125,8 @@ describe('carpentry', () => {
   it('a door costs a pair of hinges and a long log', () => {
     const door = cutsFor(log).find((c) => c.id === 'door')!;
     expect(missingFor(door, log, tools, none)).toMatch(/hinges.*campfire/);
-    expect(missingFor(door, log, tools, { copper: 0, hinges: 1 })).toBeNull();
-    expect(missingFor(door, piece({ length: 1.5 }), tools, { copper: 0, hinges: 1 })).toMatch(/long/);
+    expect(missingFor(door, log, tools, { hinges: 1, glass: 0 })).toBeNull();
+    expect(missingFor(door, piece({ length: 1.5 }), tools, { hinges: 1, glass: 0 })).toMatch(/long/);
     expect(applyCut(log, door).pieces[0]).toMatchObject({ kind: 'door', length: DOOR_HEIGHT });
   });
 
@@ -485,5 +487,74 @@ describe('a square base on posts', () => {
     const slope = (x: number) => 0.2 * x;
     const p = snap(piece({ state: 'carried' }), 'lying', new THREE.Vector3(0, 0, 0), undefined, [], new THREE.Vector3(0, -0.3, -1).normalize(), (x) => slope(x));
     expect(p.position.y).toBeCloseTo(slope(1.2) + 0.2 * 0.85, 5);
+  });
+});
+
+describe('A window', () => {
+  /** A wall along X: a sill log, two short logs with a hole of 0.9 between them, a long one across. */
+  const wall = () => [
+    piece({ id: 'sill', length: 3, position: [0, 0.2, 0], rotation: q4(lyingQuat(X)) }),
+    piece({ id: 'left', length: 1.05, position: [-0.975, 0.59, 0], rotation: q4(lyingQuat(X)) }),
+    piece({ id: 'right', length: 1.05, position: [0.975, 0.59, 0], rotation: q4(lyingQuat(X)) }),
+    piece({ id: 'left2', length: 1.05, position: [-0.975, 0.98, 0], rotation: q4(lyingQuat(X)) }),
+    piece({ id: 'right2', length: 1.05, position: [0.975, 0.98, 0], rotation: q4(lyingQuat(X)) }),
+    piece({ id: 'over', length: 3, position: [0, 1.37, 0], rotation: q4(lyingQuat(X)) }),
+  ];
+  const mine = () => piece({ state: 'carried', kind: 'window', length: WINDOW.height, radius: WINDOW.halfWidth });
+  const aims: [string, string, THREE.Vector3][] = [
+    ['the sill', 'sill', new THREE.Vector3(0.1, 0.4, 0.05)],
+    ['the end of a log beside it', 'right', new THREE.Vector3(0.45, 0.6, 0.05)],
+    ['the log over it', 'over', new THREE.Vector3(-0.1, 1.17, 0.05)],
+    ['the face of a log beside it', 'left2', new THREE.Vector3(-0.6, 1.0, 0.2)],
+  ];
+  for (const [what, id, at] of aims) it(`fills the hole when aimed at ${what}`, () => {
+    const placed = wall(), p = snap(mine(), 'upright', at, placed.find((l) => l.id === id), placed);
+    expect(p.valid).toBe(true);
+    expect(p.position.x).toBeCloseTo(0, 5);
+    expect(p.position.z).toBeCloseTo(0, 5);
+    expect(p.size!.radius * 2).toBeGreaterThan(0.9);
+    expect(p.size!.radius * 2).toBeLessThan(0.94);
+    expect(p.position.y - p.size!.length / 2).toBeCloseTo(0.4, 1);
+    expect(p.position.y + p.size!.length / 2).toBeCloseTo(1.17, 1);
+    const set = piece({ ...mine(), state: 'placed', length: p.size!.length, radius: p.size!.radius, position: [p.position.x, p.position.y, p.position.z], rotation: q4(p.rotation) });
+    expect(isHeld(set, placed, () => null)).toBe(true);
+    // Another does not go into the same hole, and nothing rests on the first.
+    expect(holeAt([...placed, set], placed[0], new THREE.Vector3(0.1, 0.4, 0.05))).toBeNull();
+    expect(isHeld(piece({ length: 1, position: [0, 1.37, 0], rotation: q4(lyingQuat(X)) }), [set], () => null)).toBe(false);
+  });
+
+  it('keeps its own size where there is no hole', () => {
+    const sill = wall()[0], p = snap(mine(), 'upright', new THREE.Vector3(0.5, 0.4, 0), sill, [sill]);
+    expect(p.size).toBeUndefined();
+    expect(p.position.x).toBeCloseTo(0.5, 5);
+    expect(p.position.y).toBeCloseTo(0.4 + WINDOW.height / 2, 1);
+  });
+
+  it('is sawn from a plank with glass, and comes apart into both', () => {
+    const board = piece({ kind: 'plank', length: 1.4, radius: 0.13 }), cut = cutsFor(board).find((c) => c.id === 'window')!;
+    expect(missingFor(cut, board, { saw: true, axe: false }, { hinges: 0, glass: 1 })).toMatch(/glass/);
+    expect(missingFor(cut, board, { saw: true, axe: false }, { hinges: 0, glass: 2 })).toBeNull();
+    const made = applyCut(board, cut);
+    expect(made.materials.glass).toBe(-2);
+    const win = piece(made.pieces[0]), back = applyCut(win, cutsFor(win)[0]);
+    expect(back.materials.glass).toBe(2);
+    expect(back.pieces[0]).toMatchObject({ kind: 'plank', length: WINDOW.board });
+  });
+
+  it('has more panes the larger it is', () => {
+    expect(panesOf(0.5, 0.22)).toEqual({ across: 1, up: 1 });
+    expect(panesOf(0.8, 0.45)).toEqual({ across: 2, up: 2 });
+  });
+});
+
+describe('The table of pieces', () => {
+  it('has all of it for every kind', () => {
+    for (const kind of PIECE_KINDS) {
+      const rule = ruleOf(kind);
+      expect(rule.modes.length, kind).toBeGreaterThan(0);
+      expect(rule.load(3), kind).toBeLessThanOrEqual(CARRY_CAPACITY);
+      expect(cutsFor(piece({ kind, length: 3 })), kind).toBeInstanceOf(Array);
+      if (isFitted(kind)) expect(isHeld(piece({ position: [0, 2.2, 0], rotation: q4(lyingQuat(X)) }), [piece({ kind, length: 2, position: [0, 1, 0] })], () => null), kind).toBe(false);
+    }
   });
 });

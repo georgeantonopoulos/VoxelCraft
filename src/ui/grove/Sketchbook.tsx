@@ -151,7 +151,7 @@ const PAGES: Page[] = [
     notes: [
       <>Cut halves or thirds <em>notched one end</em>. Start them from a corner (aim near the corner end); their free end is the doorpost.</>,
       <>Above the doorway, a <em>whole log</em> laid along the wall bridges the gap, held at both corners.</>,
-      <>A gap of a little under a metre fits a door.</>,
+      <>A gap of a little under a metre fits a door. Higher up, two short logs with a gap between them leave a hole for a <em>window</em>: a plank and two lumps of glass on the bench, then aim at the edge of the hole.</>,
     ],
   },
   {
