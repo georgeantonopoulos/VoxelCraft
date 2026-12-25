@@ -41,7 +41,7 @@ export const take = async (page, item) => {
 export const takeTool = async (page) => { await page.getByTestId('take-tool').click(); await page.waitForTimeout(500); };
 
 /** What each thing is laid together from. */
-const OF = { rope: ['fibre'], bag: ['fibre'], ladder: ['rope', 'stick', 'fibre'], shovel: ['stick', 'shard', 'fibre'], glasslamp: ['glass', 'resin', 'fibre'], lantern: ['stick', 'fibre'], pitch: ['torch', 'resin'], marker: ['stick', 'feather', 'fibre'], chime: ['stick', 'shell', 'fibre'], whistle: ['antler', 'shard'] };
+const OF = { rope: ['fibre'], bag: ['fibre'], ladder: ['rope', 'stick', 'fibre'], shovel: ['stick', 'shard', 'fibre'], glasslamp: ['glass', 'resin', 'fibre'], lantern: ['stick', 'fibre'], pitch: ['torch', 'resin'], marker: ['stick', 'feather', 'fibre'], chime: ['stick', 'shell', 'fibre'], whistle: ['antler', 'shard'], hanging: ['stick', 'fibre', 'feather', 'shell'], antlers: ['antler', 'stick', 'fibre'] };
 
 /** The whole of it, whatever is in the hand; `shot` gets the stump with everything on it. False when it did not come to be. */
 export const makeByHand = async (page, item, shot = async () => {}) => {

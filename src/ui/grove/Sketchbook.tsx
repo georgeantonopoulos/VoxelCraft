@@ -261,6 +261,19 @@ PAGES.push({
   ],
 });
 
+/** Made of finds, one line each: a picture, what it takes, why one would want it. */
+const MadeList: React.FC<{ of: (item: MadeItem) => boolean }> = ({ of }) => (
+  <div className="mt-2 grid gap-y-1 font-display text-[15.5px] italic leading-tight">
+    {MAKINGS.filter((m) => isMade(m.gives) && of(m.gives)).map((m) => (
+      <div key={m.gives} className="flex items-center gap-2.5">
+        <Pic of={m.gives as MadeItem} />
+        <span><b className="font-semibold">{MADE[m.gives as MadeItem].name}</b>, of {[...(m.from ?? []).map(({ item, n }) => someOf(item, n)), ...Object.entries(m.of).map(([id, n]) => amountOf(id as MaterialId, n ?? 0)), ...(m.carved ? ['a flint to carve it'] : [])].join(' and ')}. {m.does}.</span>
+      </div>
+    ))}
+  </div>
+);
+
+const FOR_WALLS: unknown[] = [ItemType.HANGING, ItemType.ANTLERS];
 /** Made things that are on a page of their own trade. */
 const ELSEWHERE: unknown[] = [ItemType.LADDER, ItemType.BAG, ItemType.GLASSLAMP];
 const LIES: Record<ForageKind, string> = { resin: 'bleeds from a pine where an edge cuts it', feather: 'falls under the trees birds sit in', shell: 'the water leaves it on the shore', antler: 'a stag sheds it where the herd rests' };
@@ -279,18 +292,21 @@ PAGES.push({
 }, {
   title: 'Things made of finds',
   picture: (
-    <div className="mt-2 grid gap-y-1 font-display text-[15.5px] italic leading-tight">
-      {MAKINGS.filter((m) => isMade(m.gives) && !ELSEWHERE.includes(m.gives)).map((m) => (
-        <div key={m.gives} className="flex items-center gap-2.5">
-          <Pic of={m.gives as MadeItem} />
-          <span><b className="font-semibold">{MADE[m.gives as MadeItem].name}</b>, of {[...(m.from ?? []).map(({ item, n }) => someOf(item, n)), ...Object.entries(m.of).map(([id, n]) => amountOf(id as MaterialId, n ?? 0)), ...(m.carved ? ['a flint to carve it'] : [])].join(' and ')}. {m.does}.</span>
-        </div>
-      ))}
-    </div>
+    <MadeList of={(item) => !ELSEWHERE.includes(item) && !FOR_WALLS.includes(item)} />
   ),
   notes: [
     <><K>Right click</K> sets a thing up, hangs it or blows it; <K>Q</K> takes it down again.</>,
     <>What hangs needs a beam, a wall or a trunk. If that is taken away, it falls.</>,
+  ],
+});
+
+PAGES.push({
+  title: 'For the walls',
+  picture: <MadeList of={(item) => FOR_WALLS.includes(item)} />,
+  notes: [
+    <>Lay them together on the stump with <K>C</K>, then <K>right click</K> a wall to hang them. A lamp or a chime hangs there too.</>,
+    <><em>Shelf</em>: carry a plank to the workbench and cut it there. Aim at the side of a wall or a post to hang it.</>,
+    <>What you set down on a shelf or a table stays there. Take the wood away and it falls.</>,
   ],
 });
 

@@ -43,6 +43,8 @@ interface Made {
   body: [number, number, number];
   /** Hangs, but may also be set down. */
   stands?: boolean;
+  /** Lies against the wall it hangs on, instead of from a peg. */
+  flat?: boolean;
 }
 
 /** What can be made that is carried by number. */
@@ -56,11 +58,13 @@ export const MADE = {
   [ItemType.LADDER]: { name: 'Rope ladder', color: '#b59a6c', use: 'let', heldLike: ItemType.STONE, weight: 0.85, water: 0.7, body: [0.2, 0.09, 0.09] },
   [ItemType.BAG]: { name: 'Woven bag', color: '#b59a6c', use: 'pour', heldLike: ItemType.STONE, weight: 0.5, water: 0.8, body: [0.11, 0.13, 0.1] },
   [ItemType.GLASSLAMP]: { name: 'Glass lamp', color: '#ffd79a', use: 'hang', heldLike: ItemType.STONE, weight: 0.4, water: 0.8, body: [0.07, 0.11, 0.07], stands: true },
+  [ItemType.HANGING]: { name: 'Knotted hanging', color: '#c9b288', use: 'hang', heldLike: ItemType.STONE, weight: 0.3, water: 0.8, body: [0.2, 0.1, 0.05], flat: true },
+  [ItemType.ANTLERS]: { name: 'Antlers', color: '#c7ab82', use: 'hang', heldLike: ItemType.STONE, weight: 0.6, water: 1.3, body: [0.2, 0.18, 0.07], flat: true },
 } as const satisfies Partial<Record<ItemType, Made>>;
 export type MadeItem = keyof typeof MADE;
 export const MADE_ITEMS = Object.keys(MADE) as MadeItem[];
 /** What hangs, hangs from a point this far above its middle; from a wall, this far out. The cage stands this far below it (metres). */
-export const HOOK = 0.2, WALL_ROOM = 0.17, CAGE_FOOT = 0.108;
+export const HOOK = 0.2, WALL_ROOM = 0.17, FLAT_ROOM = 0.04, CAGE_FOOT = 0.108;
 export const isMade = (item: unknown): item is MadeItem => typeof item === 'string' && Object.hasOwn(MADE, item);
 
 /** Those that stand or hang in the world once used; each is an entity of the `WorldStore`, saved with the torches. */
@@ -111,6 +115,10 @@ export const MAKINGS: readonly Making[] = [
     does: 'The compass leads back to it', next: '{use} plants it. The compass will show the way back to it' },
   { gives: ItemType.CHIME, of: { shell: 4, fibre: 1 }, from: [{ item: ItemType.STICK, n: 1 }],
     does: 'It sounds with the wind, and louder before rain', next: '{use} hangs it from a beam, a wall or a trunk' },
+  { gives: ItemType.HANGING, of: { fibre: 5, feather: 3, shell: 2 }, from: [{ item: ItemType.STICK, n: 1 }],
+    does: 'Makes a bare wall a home', next: '{use} hangs it on a wall, or from a beam' },
+  { gives: ItemType.ANTLERS, of: { antler: 2, fibre: 1 }, from: [{ item: ItemType.STICK, n: 1 }],
+    does: 'For the wall over the door or the bed', next: '{use} hangs them on a wall' },
   { gives: ItemType.WHISTLE, of: { antler: 1 }, carved: true,
     does: 'Animals answer, or come near', next: '{use} blows it. Then stand still and wait' },
 ];

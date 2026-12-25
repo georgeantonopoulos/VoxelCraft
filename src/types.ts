@@ -200,7 +200,11 @@ export enum ItemType {
   /** Carries the sand and earth one digs. */
   BAG = 'bag',
   /** A flame of resin under glass: neither rain nor wind reaches it. */
-  GLASSLAMP = 'glasslamp'
+  GLASSLAMP = 'glasslamp',
+  /** Knotted cord with feathers and shells, for a wall. */
+  HANGING = 'hanging',
+  /** A pair of shed antlers, for a wall. */
+  ANTLERS = 'antlers'
 }
 
 export interface ActivePhysicsItem {
@@ -209,6 +213,8 @@ export interface ActivePhysicsItem {
   customToolData?: CustomTool; // Full tool data for custom tools in the world
   position: [number, number, number];
   velocity: [number, number, number];
+  /** How it lies (x, y, z, w); upright without it. */
+  rotation?: [number, number, number, number];
   isPlanted?: boolean; // For sticks
   isAnchored?: boolean; // For stones near fire materials - prevents physics push
   heat?: number; // 0-10, for fire creation progress

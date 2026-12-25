@@ -115,6 +115,76 @@ export const ChimeMesh: React.FC = () => {
   );
 };
 
+// --- For the wall ------------------------------------------------------------
+
+/** Half as wide as the bough holds cords, how many hang there, and the height of one row of knots (m). */
+const NET = { half: 0.19, cords: 16, row: 0.036, rows: 9, top: 0.15 };
+/** How far down the net goes at a place across: a point in the middle. */
+const netEnd = (x: number): number => NET.top - NET.row * (2 + (NET.rows - 2) * (1 - Math.abs(x) / NET.half) ** 0.85);
+const hanging = once(() => {
+  const parts: THREE.BufferGeometry[] = [], step = (NET.half * 2) / (NET.cords - 1);
+  const x = (i: number) => -NET.half + i * step;
+  for (let i = 0; i < NET.cords; i++) {
+    parts.push(winding(0.0125, 0, 2, 0.0024).rotateZ(Math.PI / 2).translate(x(i), NET.top, 0));
+    // A cord goes from knot to knot, one place aside and back: with its neighbours it makes a net.
+    const way = [v(x(i), NET.top - 0.012, 0.006)];
+    let last = NET.top - 0.012;
+    for (let r = 1; r <= NET.rows; r++) {
+      const y = NET.top - r * NET.row, to = (i + r) % 2 ? 1 : -1, there = THREE.MathUtils.clamp(x(i) + to * step * 0.42, -NET.half, NET.half);
+      if (y < netEnd(x(i))) break;
+      way.push(v(there, y, 0.006 + (i % 2 ? 0.0018 : -0.0018)));
+      last = y;
+      if (to > 0 && i < NET.cords - 1) parts.push(new THREE.IcosahedronGeometry(0.0062, 1).scale(1, 1.25, 0.9).translate(x(i) + step / 2, y, 0.007));
+    }
+    // What is left of it hangs down, no two quite alike.
+    const own = Math.sin(i * 12.9) * 0.5 + 0.5, end = netEnd(x(i)) - 0.12 - own * 0.035, fromX = way[way.length - 1].x;
+    parts.push(cordOf(way, 0.0025, 5));
+    for (const s of [-1, 1]) parts.push(cordOf([v(fromX, last, 0.006), v(fromX + s * 0.004, (last + end) / 2, 0.008 + own * 0.004), v(fromX + s * (0.003 + own * 0.005), end + s * 0.007, 0.007)], 0.0019, 4));
+  }
+  parts.push(cordOf([v(-0.17, NET.top, 0), v(-0.07, NET.top + 0.034, 0), v(0, HOOK, 0), v(0.07, NET.top + 0.034, 0), v(0.17, NET.top, 0)], 0.003));
+  // The knots are balls without the numbers a cord has along it: bring all to the same kind.
+  return mergeGeometries(parts.map((g) => (g.index ? g.toNonIndexed() : g)))!;
+});
+export const HangingMesh: React.FC<{ scale?: number }> = ({ scale = 1 }) => {
+  const feathers = useRef<(THREE.Group | null)[]>([]);
+  useFrame(({ clock }) => {
+    const t = clock.elapsedTime, first = feathers.current[0];
+    if (!first?.parent) return;
+    first.parent.getWorldPosition(at);
+    const stir = stirAt(at.x, at.z);
+    feathers.current.forEach((f, i) => f?.rotation.set(0, 0, Math.sin(t * (1.9 + i * 0.4) + i * 2.1) * (0.03 + 0.2 * stir) + (i - 1) * 0.1));
+  });
+  return (
+    <group scale={scale} position={[0, HOOK * (1 - scale), 0]}>
+      <group position={[0, NET.top, 0]} rotation={[0, 0, Math.PI / 2]}><Bough length={0.5} thick={0.5} /></group>
+      <Cord geometry={hanging()} />
+      {[-0.076, 0, 0.076].map((px, i) => (
+        <group key={i} ref={(g) => { feathers.current[i] = g; }} position={[px, netEnd(px) - 0.015, 0.016]}>
+          <group position={[0, -0.13, 0]} rotation={[0, 0, -Math.PI / 2]}><group rotation={[Math.PI / 2, 0, 0]}><ForageMesh kind="feather" scale={i === 1 ? 1.1 : 0.92} /></group></group>
+        </group>
+      ))}
+      {[-0.127, 0.127].map((px, i) => (
+        <group key={i} position={[px, netEnd(px) - 0.045, 0.018]} rotation={[0, 0, -Math.PI / 2 + (i ? 0.12 : -0.1)]}><group rotation={[Math.PI / 2, 0, 0]}><ForageMesh kind="shell" scale={0.62} /></group></group>
+      ))}
+    </group>
+  );
+};
+
+/** Both sides of a crown, their feet bound to a piece of bough. */
+const antlerTies = once(() => mergeGeometries([-1, 1].map((s) => winding(0.027, -0.012, 5, 0.0036).rotateZ(Math.PI / 2).translate(s * 0.045 + 0.012, -0.13, 0.012)))!);
+export const AntlersMesh: React.FC<{ scale?: number }> = ({ scale = 1 }) => (
+  <group scale={scale}>
+    <group position={[0, -0.13, 0]} rotation={[0, 0, Math.PI / 2]}><Bough length={0.24} thick={0.95} /></group>
+    <Cord geometry={antlerTies()} />
+    {[1, -1].map((s) => (
+      <group key={s} scale={[s, 1, 1]} position={[s * 0.042, -0.15, 0.016]}>
+        {/* Up and outward along the wall, its points toward the room. */}
+        <group rotation={[0, 0, Math.PI / 2 - 0.62]}><group rotation={[Math.PI / 2 - 0.35, 0, 0]}><group position={[0.29, 0, 0]}><ForageMesh kind="antler" /></group></group></group>
+      </group>
+    ))}
+  </group>
+);
+
 // --- The firefly cage -------------------------------------------------------
 
 const cage = once(() => {
@@ -215,6 +285,9 @@ export const MADE_MESHES: Record<MadeItem, React.FC> = {
   [ItemType.LADDER]: LadderMesh,
   [ItemType.BAG]: BagMesh,
   [ItemType.GLASSLAMP]: LitLamp,
+  // In the hand they would hide the way.
+  [ItemType.HANGING]: () => <HangingMesh scale={0.62} />,
+  [ItemType.ANTLERS]: () => <AntlersMesh scale={0.6} />,
 };
 
 export const MadeMesh: React.FC<{ item: MadeItem }> = ({ item }) => {

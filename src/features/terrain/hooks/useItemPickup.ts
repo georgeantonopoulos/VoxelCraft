@@ -66,9 +66,39 @@ interface UseItemPickupArgs {
   setPickupEffects: Dispatch<SetStateAction<PickupEffect[]>>;
 }
 
+/** A look this near a loose thing still means it (m). */
+const NEAR_IT = 0.05;
 /** What a small old thing cannot be taken up through. */
 const BEFORE_IT = new Set(['terrain', 'standing_stone', 'log', 'flora_tree', 'fallen_tree']);
 const standing = (position: THREE.Vector3, quaternion = new THREE.Quaternion()): Lying => ({ position, quaternion, scale: new THREE.Vector3(1, 1, 1) });
+
+type Physics = ReturnType<typeof useRapier>;
+/** The loose thing looked at; a thin one need not be met by a hair. */
+const physicsItemAhead = (world: Physics['world'], rapier: Physics['rapier'], camera: THREE.Camera, origin: THREE.Vector3, dir: THREE.Vector3, reach: number) => {
+  const side = new THREE.Vector3(1, 0, 0).applyQuaternion(camera.quaternion), up = new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion);
+  for (const [x, y] of [[0, 0], [NEAR_IT, 0], [-NEAR_IT, 0], [0, NEAR_IT], [0, -NEAR_IT]]) {
+    const hit = world.castRay(new rapier.Ray(origin.clone().addScaledVector(side, x).addScaledVector(up, y), dir), reach, true, undefined, undefined, undefined, undefined, isPhysicsItemCollider);
+    const body = hit?.collider.parent();
+    if (hit && body) return { t: hit.timeOfImpact, body };
+  }
+  return null;
+};
+/** How far along the look a torch or plant stands that is looked straight at (Infinity: none). */
+const setAhead = (origin: THREE.Vector3, dir: THREE.Vector3, reach: number): number => {
+  let best = Infinity;
+  const to = new THREE.Vector3(), axis = new THREE.Vector3();
+  for (const e of useWorldStore.getState().entities.values()) {
+    if (e.type !== ItemType.TORCH && e.type !== ItemType.FLORA) continue;
+    const p = e.bodyRef?.current?.translation() ?? e.position;
+    axis.set(0, 1, 0);
+    if (e.rotation) axis.applyQuaternion(e.rotation);
+    for (const along of e.type === ItemType.TORCH ? [0.08, 0.28, 0.48] : [0, 0.15]) {
+      const t = to.set(p.x, p.y, p.z).addScaledVector(axis, along).sub(origin).dot(dir);
+      if (t > 0 && t < Math.min(reach, best) && to.addScaledVector(dir, -t).length() < 0.13) best = t;
+    }
+  }
+  return best;
+};
 
 /**
  * Owns the complete Q-pickup transaction: targeting, world mutation,
@@ -153,7 +183,11 @@ export function useItemPickup({
       // Between the legs of a bench is still the bench, unless a piece lies there.
       const sight = furnitureInSight(Object.values(logs.logs), origin, dir, maxDist);
       const hitLog = sight && !(logHit && logHit.timeOfImpact <= sight.leave) ? sight.piece : hitId ? logs.logs[hitId] : undefined;
-      if (hitLog && (hitLog.state === 'loose' || (!carrying && hitLog.state === 'placed'))) {
+      // A small thing lying on a table or before a wall is meant, not the wood behind it.
+      const physicsHit = physicsItemAhead(world, rapier, camera, origin, dir, maxDist);
+      const wood = Math.min(logHit?.timeOfImpact ?? Infinity, sight?.leave ?? Infinity);
+      const small = !carrying && !!hitLog && Math.min(physicsHit?.t ?? Infinity, setAhead(origin, dir, maxDist)) < wood + 0.05;
+      if (hitLog && !small && (hitLog.state === 'loose' || (!carrying && hitLog.state === 'placed'))) {
         const wasPlaced = hitLog.state === 'placed';
         if (logs.pickUp(hitLog.id)) {
           window.dispatchEvent(new CustomEvent('vc-audio-play', { detail: { soundId: 'wood_hit', options: { pitch: 0.75, volume: 0.45 } } }));
@@ -222,12 +256,11 @@ export function useItemPickup({
       const groundHit = rayHitsGeneratedGroundPickup(chunkDataRef.current, origin, dir, maxDist, 0.55);
 
       // Physics Item Hit (Pickaxe, Shard, Stick, Stone)
-      const physicsHit = world.castRay(new rapier.Ray(origin, dir), maxDist, true, undefined, undefined, undefined, undefined, isPhysicsItemCollider);
       let physicsItemHit: { id: string; type: ItemType; from: Lying; t: number } | null = null;
 
-      if (physicsHit && physicsHit.collider) {
-        const parent = physicsHit.collider.parent();
-        const userData = parent?.userData as { type?: ItemType; id?: string };
+      if (physicsHit) {
+        const parent = physicsHit.body;
+        const userData = parent.userData as { type?: ItemType; id?: string };
         // Only real thrown/dropped physics items qualify. Placed flora and campfires also
         // carry an item userData type, but they live in WorldStore and have their own
         // pickup branches; treating them as physics items duplicated flora and
@@ -235,8 +268,8 @@ export function useItemPickup({
         const isPhysicsStoreItem = !!userData?.id &&
           usePhysicsItemStore.getState().items.some(i => i.id === userData.id);
         if (userData && userData.id && userData.type && isPhysicsStoreItem) {
-          const t = physicsHit.timeOfImpact;
-          const p = parent!.translation(), r = parent!.rotation();
+          const t = physicsHit.t;
+          const p = parent.translation(), r = parent.rotation();
           physicsItemHit = { id: userData.id, type: userData.type, from: standing(new THREE.Vector3(p.x, p.y, p.z), new THREE.Quaternion(r.x, r.y, r.z, r.w)), t };
         }
       }

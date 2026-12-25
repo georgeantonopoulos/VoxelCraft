@@ -3,12 +3,14 @@ import type { World } from '@dimforge/rapier3d-compat';
 import type { useRapier } from '@react-three/rapier';
 import { ItemType } from '@/types';
 import { useInventoryStore } from '@/state/InventoryStore';
+import { useLogStore } from '@/state/LogStore';
+import { isBoard } from '@features/building/logic/pieces';
 import { useWorldStore, type EntityData } from '@/state/WorldStore';
 import { emitGroveEvent } from '@features/grove/groveEvents';
 import { BiomeManager } from '@features/terrain/logic/BiomeManager';
 import { healedLand } from '@features/terrain/logic/healedLand';
 import { TerrainService } from '@features/terrain/logic/terrainService';
-import { CAGE_FOOT, HOOK, MADE, WALL_ROOM, type SetItem } from './makings';
+import { CAGE_FOOT, FLAT_ROOM, HOOK, MADE, WALL_ROOM, type SetItem } from './makings';
 
 type Rapier = ReturnType<typeof useRapier>['rapier'];
 /** How a made thing is held where it is. */
@@ -17,6 +19,8 @@ const UP = new THREE.Vector3(0, 1, 0);
 /** What it can stand on or hang from. */
 const FIXED = new Set(['terrain', 'log', 'flora_tree', 'fallen_tree', 'standing_stone']);
 const REACH = 3.6;
+/** Steeper than this a round log is met from above or below, not from the side. */
+const ROUND = 0.85;
 /** A beam is no deeper than this below where one looks at it (m). */
 const BEAM = 0.45;
 
@@ -42,7 +46,7 @@ export const placeOn = (item: SetItem, point: THREE.Vector3, normal: THREE.Vecto
   if (normal.y < -0.5) return { position: point.clone().addScaledVector(UP, -HOOK), rotation: turned(facing), held: 'under' };
   if (normal.y <= 0.5) {
     const out = normal.clone().setY(0).normalize();
-    return { position: point.clone().addScaledVector(out, WALL_ROOM).addScaledVector(UP, -HOOK), rotation: turned(Math.atan2(out.x, out.z)), held: 'side' };
+    return { position: point.clone().addScaledVector(out, 'flat' in MADE[item] ? FLAT_ROOM : WALL_ROOM).addScaledVector(UP, -HOOK), rotation: turned(Math.atan2(out.x, out.z)), held: 'side' };
   }
   return 'stands' in MADE[item]
     ? { position: point.clone().addScaledVector(UP, CAGE_FOOT), rotation: turned(facing), held: 'ground' }
@@ -70,6 +74,13 @@ export const setInPlace = (item: SetItem, world: World, rapier: Rapier, eye: THR
   const hit = world.castRayAndGetNormal(new rapier.Ray(eye, look), REACH, true, undefined, undefined, undefined, undefined, (c) => FIXED.has(typeOf(c)));
   if (!hit) { say(MADE[item].use === 'hang' ? 'Hang it from a beam, a wall or a trunk within reach' : 'Look at the ground within reach'); return false; }
   const point = eye.clone().addScaledVector(look, hit.timeOfImpact), normal = new THREE.Vector3(hit.normal.x, hit.normal.y, hit.normal.z);
+  // The logs of a wall are round: their upper curve is still the wall, and what hangs there hangs before their widest line.
+  const on = hit.collider.parent()?.userData as { type?: string; id?: string } | undefined, log = on?.type === 'log' ? useLogStore.getState().logs[on.id ?? ''] : undefined;
+  if (MADE[item].use === 'hang' && log && !isBoard(log.kind) && Math.abs(normal.y) < ROUND) {
+    const side = Math.hypot(normal.x, normal.z);
+    normal.setY(0).divideScalar(side);
+    point.addScaledVector(normal, log.radius * (1 - side));
+  }
   // The side of a beam with air under it: it hangs below, not on a peg.
   if (MADE[item].use === 'hang' && normal.y >= -0.5 && normal.y < 0.7 && look.y > 0) {
     const below = point.clone().addScaledVector(normal, -0.09).addScaledVector(UP, -BEAM);

@@ -70,6 +70,23 @@ await right(1800);
 const lies = () => run(`const w = L.getState().logs['${table.id}'].position; return [...(window.__itemBodies ?? new Map())].map(([, get]) => (typeof get === 'function' ? get() : get)).filter(Boolean).map((p) => p.translation ? p.translation() : p).filter((p) => Math.abs(p.x - w[0]) < 0.8 && Math.abs(p.z - w[2]) < 0.6).map((p) => p.y - w[1] - 0.37);`);
 const stones = await lies();
 check('the stone lies on the table', stones.length === 1 && stones[0] > 0 && stones[0] < 0.2, JSON.stringify(stones));
+await page.keyboard.press('q');
+await page.waitForTimeout(900);
+check('Q takes up the stone, not the table', (await lies()).length === 0 && (await all('table'))[0].state === 'placed');
+// A stick and an axe: long things lie flat, stay, and Q takes them and not the table.
+for (const [name, pick] of [['stick', "(s) => s === 'stick'"], ['axe', "(s) => String(s).startsWith('tool_')"]]) {
+  await run(`t.give('stick'); const w = L.getState().logs['${table.id}'].position; await t.goto(w[0] - 0.2, w[2] - 1.45); await t.wait(500); t.lookAt(w[0] - 0.25, w[1] + 0.37, w[2] - 0.12); await t.wait(400); t.select(__inventoryStore.getState().inventorySlots.findIndex(${pick}) + 1); await t.wait(400);`);
+  await right(3500);
+  await shot(`laid-${name}`);
+  const there = await lies();
+  check(`the ${name} lies on the table`, there.length === 1 && there.every((y) => y > 0 && y < 0.2), JSON.stringify(there));
+  await page.keyboard.press('q');
+  await page.waitForTimeout(900);
+  check(`Q takes up the ${name}, not the table`, (await lies()).length === 0 && (await all('table'))[0].state === 'placed');
+}
+await run(`const w = L.getState().logs['${table.id}'].position; await t.goto(w[0] + 1.35, w[2] + 0.4); await t.wait(400); t.lookAt(w[0] + 0.3, w[1] + 0.37, w[2]); await t.wait(400);`);
+check('the stone is laid back', await hold('stone'));
+await right(1500);
 const things = (type) => run(`return [...window.__worldStore.getState().entities.values()].filter((e) => e.type === '${type}').map((e) => { const p = e.bodyRef?.current?.translation() ?? e.position; return { x: p.x, y: p.y, z: p.z, held: e.held }; });`);
 const over = (p) => p && Math.abs(p.x - table.position[0]) < 0.75 && Math.abs(p.z - table.position[2]) < 0.45 && p.y > table.position[1] + 0.3;
 for (const [item, dx] of [['glasslamp', -0.15], ['flora', 0.05], ['torch', -0.5]]) {
@@ -92,6 +109,13 @@ await run(`const w = L.getState().logs['${table.id}'].position; t.lookAt(w[0], w
 await shot('sitting');
 console.log('     eye', JSON.stringify(await at()), 'stool', JSON.stringify(stool.position), JSON.stringify(await eye())?.slice(0, 200));
 check('one sits', await run(`return window.__sit.seat() === '${stool.id}' && window.__sit.down() === 1;`));
+// Over to the other one, without a jump.
+const other = (await all('stool'))[1];
+await run(`const s = [...L.getState().logs['${stool.id}'].position]; s[0] -= 1.1; L.getState().updateLog('${other.id}', { position: s }); await t.wait(500); t.lookAt(s[0], s[1] + 0.2, s[2]); await t.wait(400); window.__leap = 0; let last = __three.camera.position.clone(); window.__watch = setInterval(() => { const p = __three.camera.position; window.__leap = Math.max(window.__leap, p.distanceTo(last)); last = p.clone(); }, 16);`);
+await shot('other-stool');
+await right(1500);
+const slid = await run(`clearInterval(window.__watch); return { seat: window.__sit.seat(), leap: window.__leap };`);
+check('from one stool to the other the view glides', slid.seat === other.id && slid.leap > 0.005 && slid.leap < 0.5, JSON.stringify(slid));
 await page.keyboard.down('KeyS');
 await page.waitForTimeout(900);
 await page.keyboard.up('KeyS');

@@ -17,7 +17,7 @@ export const SitDirector: React.FC = () => {
   const { camera } = useThree();
   const input = usePlayerInput();
   const down = useRef(0);
-  const at = useRef(new THREE.Vector3());
+  const at = useRef(new THREE.Vector3()), goal = useRef(new THREE.Vector3());
 
   // Another world is entered on one's feet.
   useEffect(() => {
@@ -31,8 +31,11 @@ export const SitDirector: React.FC = () => {
     if (!seat && down.current === 0) return;
     if (seat) {
       const now = useLogStore.getState().logs[seat.id], keys = input();
-      at.current.set(seat.position[0], seat.position[1] + (furnitureOf(seat.kind)?.height ?? 0) / 2 + EYE, seat.position[2]);
-      if (now?.state !== 'placed' || keys.move.x || keys.move.z || keys.jump || isAsleep() || camera.position.distanceTo(at.current) > FAR) getUp();
+      goal.current.set(seat.position[0], seat.position[1] + (furnitureOf(seat.kind)?.height ?? 0) / 2 + EYE, seat.position[2]);
+      if (now?.state !== 'placed' || keys.move.x || keys.move.z || keys.jump || isAsleep() || camera.position.distanceTo(goal.current) > FAR) getUp();
+      // From one stool to the next one slides over.
+      else if (down.current > 0) at.current.lerp(goal.current, 1 - Math.exp(-dt * 6));
+      else at.current.copy(goal.current);
     }
     down.current = settle(down.current, !!seat, Math.min(dt, 0.1));
     camera.position.lerp(at.current, THREE.MathUtils.smootherstep(down.current, 0, 1));

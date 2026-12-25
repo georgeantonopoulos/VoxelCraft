@@ -12,7 +12,7 @@ import { terrainRuntime } from '@features/terrain/logic/TerrainRuntime';
 import { PLAIN_AXE, PLAIN_PICKAXE, UniversalTool } from './UniversalTool';
 import { createStoneGeometry } from '@core/items/ItemGeometry';
 import { STONE_WEIGHT } from '@features/terrain/logic/buoyancy';
-import { STICK_SLOTS } from '@features/crafting/CraftingData';
+import { SAW_EDGE_SLOTS, STICK_SLOTS } from '@features/crafting/CraftingData';
 import { setBurn, updateBurns } from '@core/graphics/burns';
 
 const FIRE_HALF_HEIGHT = 0.2;
@@ -278,6 +278,8 @@ export const PhysicsItem: React.FC<PhysicsItemProps> = ({ item }) => {
     return tool ? STICK_SLOTS.filter((slot) => tool.attachments[slot.id] && !slot.id.startsWith('edge')).map((slot) => slot.position) : [];
   }, [item.customToolData, item.type]);
 
+  const saws = SAW_EDGE_SLOTS.some((id) => item.customToolData?.attachments[id]);
+
   // Thrown, it turns over in the air: end over end, the way it flies; a stone a little askew.
   const spin = useMemo((): [number, number, number] => {
     const [x, , z] = item.velocity, speed = Math.hypot(...item.velocity);
@@ -305,6 +307,7 @@ export const PhysicsItem: React.FC<PhysicsItemProps> = ({ item }) => {
       ref={rigidBody}
       position={item.position}
       rotation={item.isPlanted ? [0, 0, 0] : undefined}
+      quaternion={item.isPlanted ? undefined : item.rotation}
       colliders={false}
       type={(item.isPlanted || item.isAnchored || isFire) ? "fixed" : "dynamic"}
       ccd={!(item.isPlanted || item.isAnchored)}
@@ -321,6 +324,8 @@ export const PhysicsItem: React.FC<PhysicsItemProps> = ({ item }) => {
           {onHandle && <CapsuleCollider args={[0.43, 0.045]} />}
           {/* What is lashed to it keeps a tool from rolling, and it lies on its side. */}
           {heads.map((at, i) => <CuboidCollider key={i} args={[0.09, 0.07, 0.035]} density={STONE_WEIGHT} position={at} />)}
+          {/* The teeth of a saw: without them it rolled until they were in the wood. */}
+          {saws && <CuboidCollider args={[0.04, 0.19, 0.012]} density={STONE_WEIGHT} position={[-0.075, 0.01, 0]} />}
           {/* Matches the flake (22 x 10 x 4 cm), so it lies flat instead of half-sunk. */}
           {item.type === ItemType.SHARD && <CuboidCollider args={[0.045, 0.11, 0.02]} density={STONE_WEIGHT} />}
           {item.type === ItemType.BLADE && <CuboidCollider args={[0.045, 0.1, 0.008]} density={STONE_WEIGHT * 3} />}

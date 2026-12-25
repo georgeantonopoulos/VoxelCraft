@@ -345,6 +345,8 @@ const parts = {
     ok(await g.page.getByText('What lies about').isVisible(), 'the sketchbook tells where finds lie');
     await g.key('ArrowRight', 700); await g.shot('page-made');
     ok(await g.page.getByText('Things made of finds').isVisible(), 'and what is made of them');
+    await g.key('ArrowRight', 700); await g.shot('page-walls');
+    ok(await g.page.getByText('For the walls').isVisible(), 'and what is for a wall');
     await g.close();
   },
 };

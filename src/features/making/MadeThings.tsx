@@ -15,9 +15,9 @@ import { standsSolid } from '@core/physics/staticBodies';
 import { PlacedTorch } from '@features/interaction/components/PlacedTorch';
 import { playerState } from '@core/player/PlayerState';
 import { tellOnce } from './atHand';
-import { Bough, CageMesh, ChimeMesh, LitLamp, MarkerMesh } from './MadeMeshes';
+import { AntlersMesh, Bough, CageMesh, ChimeMesh, HangingMesh, LitLamp, MarkerMesh } from './MadeMeshes';
 import { flickerAt } from '@features/interaction/components/Campfire';
-import { HOOK, LAMP_LIGHT, WALL_ROOM, isSet, type SetItem } from './makings';
+import { HOOK, LAMP_LIGHT, WALL_ROOM, isSet, type SetItem, MADE } from './makings';
 import { noFireflies, stillHeld } from './setting';
 import { stirAt } from './wind';
 
@@ -148,11 +148,13 @@ const Slung: React.FC<{ thing: EntityData; children: React.ReactNode }> = ({ thi
   useFrame(({ clock }) => {
     if (!swing.current || thing.held === 'ground') return;
     const stir = stirAt(thing.position.x, thing.position.z), t = clock.elapsedTime + thing.position.x;
-    swing.current.rotation.set(Math.sin(t * 2.3) * 0.02 + Math.sin(t * 3.4) * 0.1 * stir, 0, Math.cos(t * 2.1) * 0.02 + Math.cos(t * 3.1) * 0.12 * stir);
+    // What lies against a wall only sways along it.
+    const flat = thing.held === 'side' && 'flat' in MADE[thing.type as SetItem];
+    swing.current.rotation.set(flat ? 0 : Math.sin(t * 2.3) * 0.02 + Math.sin(t * 3.4) * 0.1 * stir, 0, Math.cos(t * 2.1) * 0.02 + Math.cos(t * 3.1) * 0.12 * stir);
   });
   return (
     <group position={thing.position} quaternion={thing.rotation}>
-      {thing.held === 'side' && <Peg />}
+      {thing.held === 'side' && !('flat' in MADE[thing.type as SetItem]) && <Peg />}
       <group position={[0, HOOK, 0]}><group ref={swing}><group position={[0, -HOOK, 0]}>{children}</group></group></group>
     </group>
   );
@@ -178,6 +180,8 @@ const SET: Record<SetItem, React.FC<{ thing: EntityData; full: boolean }>> = {
   [ItemType.CHIME]: Chime,
   [ItemType.LANTERN]: Cage,
   [ItemType.GLASSLAMP]: Lamp,
+  [ItemType.HANGING]: ({ thing }) => <Slung thing={thing}><HangingMesh /></Slung>,
+  [ItemType.ANTLERS]: ({ thing }) => <group position={thing.position} quaternion={thing.rotation}><AntlersMesh /></group>,
 };
 
 /** Seconds between looks at what holds them, and how far off that can be told (m). */

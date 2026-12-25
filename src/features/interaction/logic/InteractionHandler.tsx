@@ -24,7 +24,9 @@ import { emitSpark } from '../components/SparkSystem';
 import { emitImpact } from '../components/ImpactFX';
 import { useEntityHistoryStore } from '@/state/EntityHistoryStore';
 import { useLogStore } from '@/state/LogStore';
-import { frameOf } from '@features/building/logic/pieceFrame';
+import { UP, frameOf, lyingQuat } from '@features/building/logic/pieceFrame';
+import { furnitureOf } from '@features/building/logic/pieces';
+import { lastStood } from '@core/player/PlayerState';
 import { tryUseBuildPiece } from '@features/building/useBuildPiece';
 import { isHook } from '@features/rope/rope';
 import { ropes } from '@features/rope/ropes';
@@ -39,6 +41,8 @@ const SET_DOWN_LOOK = -0.4;
 const SET_DOWN_REACH = 3;
 /** From how high it is let go over the ground, and over wood: a shelf is narrow, what tumbles rolls off (m). */
 const LET_GO = 0.3, LET_GO_ON_WOOD = 0.13;
+/** Half a stick, less what may stand out over the end of a table (m). */
+const HALF_A_STICK = 0.3;
 
 /** The hand strikes, where no action of its own says so. */
 const swing = (): void => { window.dispatchEvent(new CustomEvent('vc-swing', { detail: { style: 'SMASH' } })); };
@@ -133,15 +137,24 @@ export const InteractionHandler: React.FC<InteractionHandlerProps> = () => {
       // Ground within arm's reach: the thing is laid there, not flung at it.
       const reach = groundInReach(direction);
       const velocity = new THREE.Vector3();
+      let turned: [number, number, number, number] | undefined;
       if (reach) {
         const { at, wood } = reach;
         // Not into the player's own feet.
         const out = Math.max(0, THROW_SPAWN_CLEARANCE - ((at.x - camera.position.x) * flat.x + (at.z - camera.position.z) * flat.z));
-        spawnPos.copy(at).addScaledVector(flat, wood && camera.position.y - at.y < 1.3 ? 0 : out);
-        if (wood?.kind === 'shelf') {
-          // Onto the middle of the board, not its edge.
-          const f = frameOf(wood);
-          spawnPos.addScaledVector(f.width, f.center.clone().sub(spawnPos).dot(f.width));
+        spawnPos.copy(at).addScaledVector(flat, wood && at.y - lastStood.y > 0.3 ? 0 : out);
+        if (wood) {
+          // Laid flat across the view; on a shelf or a table along it, and not half over its end.
+          let along = new THREE.Vector3().crossVectors(UP, flat);
+          if (wood.kind === 'shelf' || furnitureOf(wood.kind)) {
+            const f = frameOf(wood), off = spawnPos.clone().sub(f.center), room = Math.max(0, wood.length / 2 - HALF_A_STICK);
+            along = f.axis;
+            if (isCustom || selectedItem === ItemType.STICK) spawnPos.addScaledVector(along, THREE.MathUtils.clamp(off.dot(along), -room, room) - off.dot(along));
+            if (wood.kind === 'shelf') spawnPos.addScaledVector(f.width, -off.dot(f.width));
+          }
+          // A stone lies on its flat side as it is.
+          const q = lyingQuat(along);
+          if (selectedItem !== ItemType.STONE) turned = [q.x, q.y, q.z, q.w];
         }
         spawnPos.y += wood ? LET_GO_ON_WOOD : LET_GO;
         velocity.set(0, wood ? 0 : -0.5, 0);
@@ -156,13 +169,13 @@ export const InteractionHandler: React.FC<InteractionHandlerProps> = () => {
         // Find base type if possible, or default to STICK for visualization base
         const toolData = useInventoryStore.getState().customTools[selectedItem as string];
         const baseType = toolData?.baseType || ItemType.STICK;
-        spawnPhysicsItem(baseType, [spawnPos.x, spawnPos.y, spawnPos.z], [velocity.x, velocity.y, velocity.z], toolData);
+        spawnPhysicsItem(baseType, [spawnPos.x, spawnPos.y, spawnPos.z], [velocity.x, velocity.y, velocity.z], toolData, undefined, turned);
 
         // Remove from Inventory
         const removeCustomTool = useInventoryStore.getState().removeCustomTool;
         removeCustomTool(selectedItem as string);
       } else {
-        spawnPhysicsItem(selectedItem as ItemType, [spawnPos.x, spawnPos.y, spawnPos.z], [velocity.x, velocity.y, velocity.z]);
+        spawnPhysicsItem(selectedItem as ItemType, [spawnPos.x, spawnPos.y, spawnPos.z], [velocity.x, velocity.y, velocity.z], undefined, undefined, turned);
         removeItem(selectedItem as ItemType, 1);
       }
       }, STRIKE_CONTACT_MS);

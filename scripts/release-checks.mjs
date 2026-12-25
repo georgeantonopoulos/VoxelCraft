@@ -41,6 +41,7 @@ const CHECKS = [
   script('bed', 70, 'check-bed', ['OUT', H]),
   script('table', 70, 'check-table', ['OUT', H]),
   script('shelf', 45, 'check-shelf', ['OUT', H]),
+  script('hangings', 45, 'check-hangings', ['OUT', H]),
   script('heart', 150, 'check-heart', ['OUT', H]),
   ...['bag', 'kiln', 'lamp'].map((p) => script(`kiln-${p}`, 60, 'check-kiln', ['OUT', H, p])),
   ...['all', 'ladder', 'tools', 'touch'].map((p) => script(`stump-${p}`, 50, 'check-stump', ['OUT', H, p])),

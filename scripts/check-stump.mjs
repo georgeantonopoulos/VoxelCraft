@@ -29,7 +29,7 @@ const carry = (pack, pouch = {}, tools = [], hand = null) => run(`
   for (const [k, n] of Object.entries(${JSON.stringify(pack)})) __inventoryStore.getState().addItem(k, n);
   const s = __inventoryStore.getState(); s.setSelectedSlotIndex(${hand ? `s.inventorySlots.indexOf('${hand}')` : 0}); await t.wait(150);`);
 const left = () => run(`const s = __inventoryStore.getState(), m = __materials.getState(); return { hand: s.inventorySlots[s.selectedSlotIndex], open: !!document.querySelector('.stump-foot'), tools: Object.values(s.customTools).map((c) => c.attachments),
-  ...Object.fromEntries(['stick', 'rope', 'shard', 'stone', 'torch', 'ladder', 'shovel', 'bag', 'glasslamp', 'lantern', 'pitch', 'marker', 'chime', 'whistle'].map((k) => [k, s.getItemCount(k)]).filter(([, n]) => n)), ...Object.fromEntries(['fibre', 'resin', 'glass', 'feather', 'shell', 'antler'].map((k) => [k, m[k]]).filter(([, n]) => n)) };`);
+  ...Object.fromEntries(['stick', 'rope', 'shard', 'stone', 'torch', 'ladder', 'shovel', 'bag', 'glasslamp', 'lantern', 'pitch', 'marker', 'chime', 'whistle', 'hanging', 'antlers'].map((k) => [k, s.getItemCount(k)]).filter(([, n]) => n)), ...Object.fromEntries(['fibre', 'resin', 'glass', 'feather', 'shell', 'antler'].map((k) => [k, m[k]]).filter(([, n]) => n)) };`);
 
 if (wants('all')) {
   await open({ width: 1280, height: 720 });
@@ -43,6 +43,8 @@ if (wants('all')) {
     ['pitch', { torch: 1 }, { resin: 2 }, ['torch', 'resin'], {}],
     ['marker', { stick: 1 }, { feather: 3, fibre: 1 }, ['feather', 'stick', 'fibre'], {}],
     ['chime', { stick: 1 }, { shell: 4, fibre: 1 }, ['shell', 'fibre', 'stick'], {}],
+    ['hanging', { stick: 1 }, { fibre: 5, feather: 3, shell: 2 }, ['stick', 'fibre', 'feather', 'shell'], {}],
+    ['antlers', { stick: 1 }, { antler: 2, fibre: 2 }, ['antler', 'stick', 'fibre'], { fibre: 1 }],
     ['whistle', { shard: 1 }, { antler: 1 }, ['antler', 'shard'], { shard: 1 }],
   ]) {
     await carry(pack, pouch);

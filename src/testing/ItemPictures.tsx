@@ -53,6 +53,8 @@ const PICTURES: Record<string, { item?: ItemType | CustomTool; find?: ForageKind
   glass: { pouch: 'glass', roll: 0, yaw: 0.3, pitch: 0.6 },
   bag: { item: ItemType.BAG, roll: 0, yaw: -0.35, pitch: 0.15 },
   glasslamp: { item: ItemType.GLASSLAMP, roll: 0, yaw: 0.3, pitch: 0.12 },
+  hanging: { item: ItemType.HANGING, roll: 0, yaw: 0.25, pitch: 0.05 },
+  antlers: { item: ItemType.ANTLERS, roll: 0, yaw: 0.35, pitch: 0.1 },
   kiln: { see: KilnSmall, roll: 0, yaw: -0.45, pitch: 0.28 },
   fibre: { pouch: 'fibre', roll: -0.55, yaw: 0.3 },
   staff: { item: tool({ side_right: ItemType.STICK }), roll: -0.75, yaw: 0.3 },

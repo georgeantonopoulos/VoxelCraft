@@ -20,19 +20,25 @@ export interface SavedWorldObjects { gen?: number; items: ActivePhysicsItem[]; e
 
 export const worldObjectsKey = (type: string, seed: number) => `${PREFIX}${seed}:${type}`;
 
-const livePosition = (item: ActivePhysicsItem): [number, number, number] => {
+/** A stick or tool that was saved without it lay flat, like nearly all of them. */
+const FLAT: NonNullable<ActivePhysicsItem['rotation']> = [Math.SQRT1_2, 0, 0, Math.SQRT1_2];
+const long = (it: ActivePhysicsItem) => !!it.customToolData || it.type === ItemType.STICK || it.type === ItemType.AXE || it.type === ItemType.PICKAXE;
+
+/** Where it lies now, and how. */
+const livePose = (item: ActivePhysicsItem): Pick<ActivePhysicsItem, 'position' | 'rotation'> => {
+  const { position, rotation } = item;
   // Planted/anchored items are fixed at their stored position: no need to ask physics.
-  if (item.isPlanted || item.isAnchored) return item.position;
+  if (item.isPlanted || item.isAnchored) return { position, rotation };
   const body = physicsItemBodies.get(item.id)?.();
   // Never touch a body that is not in the world (a Rapier panic poisons the whole world).
-  if (!body || !body.isValid?.()) return item.position;
-  const t = body.translation();
-  return [t.x, t.y, t.z];
+  if (!body || !body.isValid?.()) return { position, rotation };
+  const t = body.translation(), r = body.rotation();
+  return { position: [t.x, t.y, t.z], rotation: [r.x, r.y, r.z, r.w] };
 };
 
 const snapshot = (): SavedWorldObjects => {
   const items = usePhysicsItemStore.getState().items
-    .map((it) => ({ ...it, position: livePosition(it), velocity: [0, 0, 0] as [number, number, number] }))
+    .map((it) => ({ ...it, ...livePose(it), velocity: [0, 0, 0] as [number, number, number] }))
     .filter((it) => it.position[1] > -50);
   const entities: SavedEntity[] = [];
   for (const e of useWorldStore.getState().entities.values()) {
@@ -70,7 +76,7 @@ export const bindWorldObjects = (type: string, seed: number): (() => void) => {
     const saved = raw ? (JSON.parse(raw) as SavedWorldObjects) : null;
     if (saved) {
       const have = new Set(usePhysicsItemStore.getState().items.map((i) => i.id));
-      const items = (saved.items ?? []).filter((i) => !have.has(i.id)).map((i) => ({ ...i, velocity: [0, 0, 0] as [number, number, number] }));
+      const items = (saved.items ?? []).filter((i) => !have.has(i.id)).map((i) => ({ ...i, rotation: i.rotation ?? (long(i) && !i.isPlanted ? FLAT : undefined), velocity: [0, 0, 0] as [number, number, number] }));
       if (items.length) usePhysicsItemStore.setState({ items: [...usePhysicsItemStore.getState().items, ...items] });
       const world = useWorldStore.getState();
       // A campfire is a physics item plus a world entity of the same id (rain and hollows look it up).
