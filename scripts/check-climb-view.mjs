@@ -9,7 +9,8 @@ const out = process.argv[2] ?? 'output/climb-view', url = (process.argv[3] ?? 'h
 mkdirSync(out, { recursive: true });
 const browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--enable-gpu', '--ignore-gpu-blocklist', '--use-angle=metal', '--enable-unsafe-webgpu'] });
 const page = await (await browser.newContext({ viewport: { width: 1280, height: 720 } })).newPage();
-page.on('pageerror', (e) => console.log('page error:', e.message));
+const errors = [];
+page.on('pageerror', (e) => { errors.push(e.message); console.log('page error:', e.message); });
 const run = (body) => page.evaluate(`(async () => { const t = window.__vcTest; ${body} })()`);
 const click = async (button, wait = 0) => { await page.mouse.move(640, 360); await page.mouse.down({ button }); await page.waitForTimeout(60); await page.mouse.up({ button }); await page.waitForTimeout(wait); };
 const rope = () => run('return __ropes.all[0]?.state ?? "none";');
@@ -63,3 +64,6 @@ console.log(`shake: the speed changes by ${rough.toFixed(2)} m/s from frame to f
 console.log(`the picture's near edge was inside rock in ${through.length} frames`);
 console.log(`nearest solid thing: ${(Math.min(...on.map((e) => e[8] ?? 9)) * 100).toFixed(1)} cm beyond the near edge`);
 await browser.close();
+const bad = [...errors, ...(on.length < 100 ? ['hardly climbed'] : []), ...(through.length ? ['the view went into rock'] : []), ...(lurches > frames.length * 0.02 ? ['the view lurched'] : [])];
+console.log(bad.length ? `FAIL ${bad.join('; ')}` : 'fine');
+process.exit(bad.length ? 1 : 0);

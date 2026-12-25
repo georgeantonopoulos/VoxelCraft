@@ -23,7 +23,7 @@ const flag = (name) => args.includes(`--${name}`);
 const out = path.resolve(opt('out', 'output/release')), was = opt('was'), older = opt('older'), jobs = Number(opt('jobs', 3));
 const only = opt('only')?.split(',');
 const PORT = Number(opt('port', 4190)), H = `http://localhost:${PORT}`, U = `${H}/`;
-const dist = path.resolve('dist');
+const dist = path.resolve('dist'), GEN = /GEN_VERSION = (\d+)/.exec(fs.readFileSync('src/constants.ts', 'utf8'))[1];
 
 /** `s`: about how long it takes (s), so that the long ones start first; learnt anew from every run. */
 const script = (name, s, file, argv, more = {}) => ({ name, s, run: ['node', `scripts/${file}.mjs`, ...argv.map((a) => (a === 'OUT' ? path.join(out, name) : a))], ...more });
@@ -50,7 +50,7 @@ const CHECKS = [
   script('climb-view', 45, 'check-climb-view', ['OUT', H, '42'], { weight: 2 }),
   script('see-through', 45, 'check-see-through', ['OUT', H]),
   ...[1, 2, 3].map((n) => script(`scenes-${n}`, 150, 'scene', ['all', '--share', `${n}/3`, '--url', H, '--out', 'OUT'])),
-  script('continue', 65, 'check-continue', [], { env: { URL: U, GEN: '16' }, alone: true }),
+  script('continue', 65, 'check-continue', [], { env: { URL: U, GEN }, alone: true }),
   script('quality', 30, 'check-quality', [U], { alone: true }),
   script('quality-slow', 180, 'check-quality', [U, '--slow'], { alone: true }),
   ...(was ? [
@@ -59,6 +59,8 @@ const CHECKS = [
   ] : []),
   ...(older ? [script('update-older', 65, 'check-update', [older, dist, 'OUT'], { port: true })] : []),
 ];
+
+for (const o of only ?? []) if (!CHECKS.some((c) => c.name === o || c.name.startsWith(`${o}-`))) { console.log(`no check is called ${o}`); process.exit(1); }
 
 fs.mkdirSync(out, { recursive: true });
 const sh = (cmd, argv) => new Promise((done) => {
@@ -72,7 +74,8 @@ console.log(`${clock()} unit tests ${unit ? 'FAILED' : 'fine'}, build ${build ? 
 if (build) process.exit(1);
 
 /** The build as it stands: what passed on another one says nothing. */
-const mark = createHash('sha1').update(fs.readFileSync(path.join(dist, 'index.html'))).digest('hex').slice(0, 12);
+const entry = (dir) => (dir ? fs.readFileSync(path.join(dir, 'index.html')) : '');
+const mark = createHash('sha1').update(entry(dist)).update('|').update(entry(was)).update('|').update(entry(older)).digest('hex').slice(0, 12);
 const file = path.join(out, 'result.json');
 const last = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : { took: {}, passed: {} };
 const passed = last.mark === mark && flag('again') ? last.passed : {}, took = last.took;

@@ -45,3 +45,4 @@ if (!only) {
 }
 console.log(errors.length ? errors.join('\n') : 'no errors');
 await b.close();
+process.exit(errors.length ? 1 : 0);
