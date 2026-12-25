@@ -1669,6 +1669,7 @@ export const VoxelTerrain: React.FC<VoxelTerrainProps> = React.memo(({
               key={chunk.key}
               chunk={chunk}
               terrainVersion={chunk.terrainVersion ?? 0}
+              visualVersion={chunk.visualVersion ?? 0}
               lodLevel={chunk.lodLevel}
               colliderEnabled={chunk.colliderEnabled ?? true}
               terrainThreeFogEnabled={terrainThreeFogEnabled}

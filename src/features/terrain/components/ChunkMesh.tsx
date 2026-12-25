@@ -42,6 +42,8 @@ export interface ChunkMeshProps {
   chunk: ChunkState;
   terrainVersion: number; // Passed as primitive to bypass object reference mutation issues
   lodLevel?: number;
+  /** chunk.visualVersion as a primitive: a dug chunk is brought up to date in place, so read from `chunk` before and after were always the same, and the first blow in every chunk stayed unseen. */
+  visualVersion: number;
   /** chunk.colliderEnabled as a primitive: the memo comparison must see it flip (see chunkMeshPropsEqual). */
   colliderEnabled?: boolean;
   // Material properties (not uniforms - must be passed to TriplanarMaterial)
@@ -294,7 +296,7 @@ export const ChunkMesh: React.FC<ChunkMeshProps> = React.memo(({
  */
 export function chunkMeshPropsEqual(prevProps: ChunkMeshProps, nextProps: ChunkMeshProps): boolean {
   if (prevProps.terrainVersion !== nextProps.terrainVersion) return false;
-  if (prevProps.chunk.visualVersion !== nextProps.chunk.visualVersion) return false;
+  if (prevProps.visualVersion !== nextProps.visualVersion) return false;
   if (prevProps.lodLevel !== nextProps.lodLevel) return false;
   if (prevProps.colliderEnabled !== nextProps.colliderEnabled) return false;
   if (prevProps.chunk.key !== nextProps.chunk.key) return false;
