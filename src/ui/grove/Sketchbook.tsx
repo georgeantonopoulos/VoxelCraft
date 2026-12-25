@@ -233,7 +233,7 @@ PAGES.push({
   title: 'Up and down a cliff',
   picture: (
     <Rows of={[
-        [ropeImg, 'A rope', `twisted on the stump from ${ROPE.fibre} handfuls of fibre. A flint in hand cuts fibre from long grass and from bark.`],
+        [ropeImg, 'A rope', `press C and twist it from ${ROPE.fibre} handfuls of fibre. A flint in hand cuts fibre from long grass and from bark.`],
         [hookImg, 'A climbing hook', 'a rope at the foot of a stick, a flint tied to its head.'],
         [MADE_PICTURES[ItemType.LADDER], 'A rope ladder', 'two ropes, with four sticks for the rungs. It can stay where it hangs.'],
     ]} />
@@ -247,7 +247,7 @@ PAGES.push({
   title: 'Sand into glass',
   picture: (
     <Rows of={[
-      [MADE_PICTURES[ItemType.BAG], 'A woven bag', 'four handfuls of fibre on the stump. Sand and earth you dig go into it by themselves.'],
+      [MADE_PICTURES[ItemType.BAG], 'A woven bag', 'press C and weave it from four handfuls of fibre. Sand and earth you dig go into it by themselves.'],
       [kilnImg, 'A clay kiln', `built round a burning campfire: ${KILN.rounds} rounds of wall, each of ${KILN.earth} scoops of earth.`],
       [glassImg, 'Glass', `up to ${KILN.sand} scoops of sand at a time, once the kiln is white hot.`],
       [MADE_PICTURES[ItemType.GLASSLAMP], 'A glass lamp', 'two lumps of glass, resin to burn and a cord. Rain does not reach its flame.'],
@@ -272,7 +272,7 @@ PAGES.push({
   ),
   notes: [
     <><K>Q</K> takes up what you look at, into the pouch.</>,
-    <><K>C</K> opens the stump. Lay a find on it: what goes with it lights up in your pack.</>,
+    <>Press <K>C</K> anywhere to craft. Lay a find on the wood: what goes with it lights up in your pack.</>,
     <>A place you have emptied has something new after a while.</>,
   ],
 }, {

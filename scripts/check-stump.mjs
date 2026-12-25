@@ -34,7 +34,7 @@ const left = () => run(`const s = __inventoryStore.getState(), m = __materials.g
 if (wants('all')) {
   await open({ width: 1280, height: 720 });
   for (const [gives, pack, pouch, kinds, rest] of [
-    ['rope', {}, { fibre: 7 }, ['fibre'], { fibre: 1 }],
+    ['rope', {}, { fibre: 9 }, ['fibre'], { fibre: 1 }],
     ['bag', {}, { fibre: 5 }, ['fibre'], { fibre: 1 }],
     ['ladder', { rope: 2, stick: 5 }, { fibre: 3 }, ['rope', 'fibre', 'stick'], { stick: 1, fibre: 1 }],
     ['shovel', { stick: 2, shard: 1 }, { fibre: 2 }, ['stick', 'shard', 'fibre'], { shard: 1 }],

@@ -27,7 +27,7 @@ const got = (at: THREE.Vector3, kind: 'leaf' | 'wood'): void => {
   emitImpact({ position: at, direction: new THREE.Vector3(0, 1, 0), kind, color: kind === 'leaf' ? '#7d8f45' : '#8a6c45', strength: 0.5, dust: false });
   window.dispatchEvent(new CustomEvent('vc-audio-woodwork', { detail: { kind: 'leaves', loudness: 0.9 } }));
   window.dispatchEvent(new CustomEvent('vc-item-picked-up', { detail: { name: 'Fibre', color: '#b59a68', amount: 1 } }));
-  if (mats.fibre + 1 === ROPE.fibre) tellOfRope('twist', `Enough for a rope. ${byTouch() ? 'Tap Craft' : 'Press C'} and lay the fibre on the stump`);
+  if (mats.fibre + 1 === ROPE.fibre) tellOfRope('twist', `Enough for a rope. ${byTouch() ? 'Tap Craft' : 'Press C'} to craft, and lay the fibre down`);
 };
 
 /** How far (m) from the ground's height a blow still meets the grass on it: below that it lands in a cave under the meadow. */

@@ -43,7 +43,7 @@ export const gain = (kind: MaterialId, n = 1): void => {
   MAKINGS.forEach((m, i) => {
     if (could[i] || !(kind in m.of) || Object.entries(m.of).some(([id, k]) => then.pouch(id as MaterialId) < (k ?? 0))) return;
     const lacks = missing(m, then).filter((w) => w !== `a ${ItemType.STICK}`);
-    tellOnce(`can-${m.gives}`, `Enough for ${oneOf(nameOf(m))}${lacks.length ? `, with ${lacks.join(' and ')}` : ''}. ${touch() ? 'Tap Craft' : 'Press C'} and lay them on the stump`);
+    tellOnce(`can-${m.gives}`, `Enough for ${oneOf(nameOf(m))}${lacks.length ? `, with ${lacks.join(' and ')}` : ''}. ${touch() ? 'Tap Craft' : 'Press C'} to craft, and lay them down`);
   });
 };
 

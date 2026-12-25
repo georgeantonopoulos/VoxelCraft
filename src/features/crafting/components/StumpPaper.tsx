@@ -71,7 +71,7 @@ export const StumpPaper: React.FC<{ wood: OnTheWood; bareStick: boolean }> = ({ 
           ? 'Tie the rope to the glowing foot of the stick for a climbing hook, or lay it on the wood beside it for a ladder.'
           : 'Bind something to a glowing point for a tool, or lay something on the wood beside it.')
         : wood.parts.length ? say('And now?', 'What goes with it is bright in your pack.')
-        : say('The stump', `${tap} something bright in your pack, then the wood to lay it down.`)}
+        : say('Crafting', `${tap} something bright in your pack, then the wood to lay it down.`)}
     </Paper>
   );
 };

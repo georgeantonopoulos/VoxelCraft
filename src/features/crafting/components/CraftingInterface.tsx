@@ -281,8 +281,8 @@ export const CraftingInterface: React.FC = () => {
           <DropManager near={near} onDrop={handleSlotDrop} onLay={handleLay} />
           <FinishedThings wood={wood} />
           {stickShows && <group position={[0, 0.08, 0]} rotation={[0, 0, -0.6]}>
-            {/* Base Item: with nothing in the hand, a click takes the finished tool up, or a bare stick off the wood. */}
-            <group onClick={(e) => { if (e.delta > 4) return; e.stopPropagation(); if (draggedItem || performance.now() - boundAt.current < 300) return; if (tied || apart) handleFinish(); else handleTakeBack(ItemType.STICK); }}><StickMesh /></group>
+            {/* Base Item: with nothing in the hand, a click takes a bare stick off the wood. A tool is only taken up by its name: missing one of its parts closed everything. */}
+            <group onClick={(e) => { if (e.delta > 4) return; e.stopPropagation(); if (draggedItem || performance.now() - boundAt.current < 300) return; if (bareStick && !apart) handleTakeBack(ItemType.STICK); }}><StickMesh /></group>
 
             {/* Lashings - rendered before attachments so they appear underneath */}
             {Object.entries(attachedItems).map(([slotId, itemType]) => (
@@ -347,7 +347,7 @@ export const CraftingInterface: React.FC = () => {
             <span className="stump-word">{take.word}</span>
           </button>
         )}
-        <button type="button" onClick={cancelCrafting} className="menu-back">Leave the stump</button>
+        <button type="button" onClick={cancelCrafting} className="menu-back">Back to the land</button>
       </div>
     </div>
   );

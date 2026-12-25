@@ -14,7 +14,7 @@ export const intoBag = (dug: MaterialType): void => {
   const what = scoopOf(dug);
   if (!what) return;
   const bags = useInventoryStore.getState().getItemCount(ItemType.BAG), { sand, earth } = useMaterialsStore.getState();
-  if (!bags) { if (what === 'sand') tellOnce('bag', 'A bag would carry this sand home: weave one of four handfuls of fibre, on the stump'); return; }
+  if (!bags) { if (what === 'sand') tellOnce('bag', 'A bag would carry this sand home: weave one of four handfuls of fibre'); return; }
   if (sand + earth >= bags * BAG_HOLDS) {
     if (performance.now() - toldFull > 30000) { toldFull = performance.now(); note('The bag is full'); }
     return;

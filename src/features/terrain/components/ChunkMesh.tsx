@@ -190,12 +190,9 @@ export const ChunkMesh: React.FC<ChunkMeshProps> = React.memo(({
   }, [chunk.cx, chunk.cz, chunk.grassHeightTex, chunk.grassMaterialTex, chunk.grassBiomeTex, chunk.grassCaveTex, chunk.lightGrid]);
   useEffect(() => () => groundAtlas.clear(chunk.cx, chunk.cz), [chunk.cx, chunk.cz]);
 
-  useEffect(() => {
-    return () => {
-      terrainGeometry?.dispose();
-      waterGeometry?.dispose();
-    };
-  }, [terrainGeometry, waterGeometry]);
+  // Each by itself: the water was thrown away, still in the picture, whenever the ground was made anew.
+  useEffect(() => () => terrainGeometry?.dispose(), [terrainGeometry]);
+  useEffect(() => () => waterGeometry?.dispose(), [waterGeometry]);
 
   if (!terrainGeometry && !waterGeometry) return null;
 
