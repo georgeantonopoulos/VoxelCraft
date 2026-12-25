@@ -139,7 +139,7 @@ export const RopeLayer: React.FC<{ seed: number; worldType: string }> = ({ seed,
   const list = useRopeHands((s) => s.list);
   const { world, rapier } = useRapier();
   const camera = useThree((s) => s.camera);
-  const wait = useRef(0);
+  const wait = useRef(0), stuck = useRef<{ on: string | null; for: number }>({ on: null, for: 0 });
 
   useEffect(() => ropes.bind(seed, worldType), [seed, worldType]);
   useEffect(() => {
@@ -189,6 +189,13 @@ export const RopeLayer: React.FC<{ seed: number; worldType: string }> = ({ seed,
     // What there is to know, each when it is first of use.
     if ((wait.current += delta) < 1.5) return;
     wait.current = 0;
+    // Stuck half way, one is told again what comes next.
+    const mine = ropes.inHand, idle = mine && !ropes.climber.hanging && ropes.climber.climbed === 0 && (mine.state === 'lying' || (mine.state === 'held' && mine.at.y > ropes.body.y + 2)) ? mine.state : null;
+    stuck.current = idle && idle === stuck.current.on ? { on: idle, for: stuck.current.for + 1.5 } : { on: idle, for: 0 };
+    if (idle && stuck.current.for >= 7.5) {
+      stuck.current.for = -7.5;
+      window.dispatchEvent(new CustomEvent('vc-hud-note', { detail: { text: idle === 'lying' ? `${byTouch() ? 'Pull' : 'Right click'} pulls the rope tight` : byTouch() ? 'Push forward to climb. Jump lets go' : 'Walk forward to climb. A jump lets go' } }));
+    }
     const inv = useInventoryStore.getState(), item = inv.inventorySlots[inv.selectedSlotIndex];
     if (isEdge(item) && longGrass(ropes.body.x, ropes.body.y - 0.95, ropes.body.z)) tellOfRope('fibre', `${item === ItemType.BLADE ? 'A blade' : 'A flint'} cuts long grass and bark into fibre. It binds tools together, and ${ROPE.fibre} handfuls twist into a rope`);
     else if (item && isHook(inv.customTools[item])) tellOfRope('throw', `${byTouch() ? 'Throw' : 'Right click'} sends the hook up. Aim just over the edge you want to climb`);

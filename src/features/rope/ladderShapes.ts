@@ -60,7 +60,7 @@ export const rolledShape = (): LadderShape => {
   const out = (p: THREE.Vector2, by: number) => p.clone().multiplyScalar(1 + by / Math.max(0.01, p.length()));
   for (const s of [side, -side]) cords.push(cord(line.map((p) => { const q = out(p, 0.016); return v(q.x, s, q.y); }), 1.2));
   // The last turn is tied shut.
-  const wide = spiral(turns) + 0.022;
-  cords.push(limb(Array.from({ length: 25 }, (_, i) => { const a = (i / 12) * Math.PI * 2; return v(Math.cos(a) * wide, (i / 24 - 0.5) * 0.02, Math.sin(a) * wide); }), () => CORD, 60, 6, 0, 1.2));
+  const wide = (a: number) => spiral(turns - ((((turns - a) % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2))) + THICK + CORD * 1.2;
+  cords.push(limb(Array.from({ length: 25 }, (_, i) => { const a = (i / 12) * Math.PI * 2; return v(Math.cos(a) * wide(a), (i / 24 - 0.5) * 0.03, Math.sin(a) * wide(a)); }), () => CORD, 60, 6, 0, 1.2));
   return { wood: mergeGeometries(wood)!, cord: mergeGeometries(cords)! };
 };

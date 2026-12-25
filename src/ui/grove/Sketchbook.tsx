@@ -1,4 +1,5 @@
 import React, { useEffect } from 'react';
+import { ItemType } from '@/types';
 import { WornPage } from './WornPage';
 import { MADE_PICTURES } from './ItemPicture';
 import type { MaterialId } from '@/state/MaterialsStore';
@@ -13,6 +14,9 @@ import doorwayImg from '@/assets/sketches/doorway.webp';
 import postsImg from '@/assets/sketches/posts.webp';
 import roofImg from '@/assets/sketches/roof.webp';
 import doorImg from '@/assets/sketches/door.webp';
+import ropeImg from '@assets/items/rope.webp';
+import hookImg from '@assets/items/hook.webp';
+import { ROPE } from '@features/rope/rope';
 
 /**
  * The Keeper's building sketches: an old, worn sheaf of ink drawings on how
@@ -211,6 +215,29 @@ const PAGES: Page[] = [
 const Pic: React.FC<{ of: MadeItem | ForageKind; size?: number }> = ({ of, size = 54 }) => (
   <img src={MADE_PICTURES[of]} alt="" draggable={false} style={{ width: size, height: size, filter: 'sepia(0.75) saturate(0.75) contrast(1.05)', mixBlendMode: 'multiply' }} />
 );
+PAGES.push({
+  title: 'Up and down a cliff',
+  picture: (
+    <div className="mt-2 grid gap-y-1.5 font-display text-[15.5px] italic leading-tight">
+      {[
+        [ropeImg, 'A rope', `twisted on the stump from ${ROPE.fibre} handfuls of fibre. A flint in hand cuts fibre from long grass and from bark.`],
+        [hookImg, 'A climbing hook', 'a rope at the foot of a stick, a flint tied to its head.'],
+        [MADE_PICTURES[ItemType.LADDER], 'A rope ladder', 'two ropes, with four sticks for the rungs. It can stay where it hangs.'],
+      ].map(([src, name, text]) => (
+        <div key={name} className="flex items-center gap-3">
+          <img src={src} alt="" draggable={false} style={{ width: 62, height: 62, filter: 'sepia(0.75) saturate(0.75) contrast(1.05)', mixBlendMode: 'multiply' }} />
+          <span><b className="font-semibold">{name}</b>: {text}</span>
+        </div>
+      ))}
+    </div>
+  ),
+  notes: [
+    <><em>Hook</em>: right click throws it over the edge above you, a second pulls it tight. When it holds, walk forward to climb. A jump lets go, <K>Q</K> hauls it in.</>,
+    <><em>Ladder</em>: stand at an edge, look over it and right click. Walk off the edge to go down, towards the rock to go up. <K>Q</K> rolls it up again.</>,
+    <>Trees, edges and earth hold a hook. Sand, snow and smooth rock let it go.</>,
+  ],
+});
+
 const LIES: Record<ForageKind, string> = { resin: 'bleeds from a pine where an edge cuts it', feather: 'falls under the trees birds sit in', shell: 'the water leaves it on the shore', antler: 'a stag sheds it where the herd rests' };
 PAGES.push({
   title: 'What lies about',
