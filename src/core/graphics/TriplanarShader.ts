@@ -232,14 +232,24 @@ export const triplanarFragmentShader = `
   // Copper where a vein comes out: a green crust in the hollows of the rock, threads of bare metal down the middle of it.
   void copperVein(vec3 p, float vein, inout vec3 col, inout float rough) {
     float broad = texture(uNoiseTexture, p * 0.31 + 0.17).g, fine = texture(uNoiseTexture, p * 2.7).r;
-    float crust = smoothstep(0.30, 0.62, vein * 0.75 + (broad - 0.5) * 0.9 + (fine - 0.5) * 0.45);
-    vec3 green = mix(vec3(0.022, 0.075, 0.055), vec3(0.075, 0.20, 0.155), smoothstep(0.3, 0.7, fine)) * mix(0.75, 1.2, broad);
-    col = mix(col, green * mix(0.8, 1.5, smoothstep(0.05, 0.3, dot(col, vec3(0.333)))), crust * 0.78);
-    // Lumps of metal in the heart of it, no lace: laid on blobs of noise, not on its lines.
-    float thread = smoothstep(0.60, 0.66, texture(uNoiseTexture, p * vec3(0.55, 1.3, 0.55) + 0.43).b + (fine - 0.5) * 0.12);
-    thread *= smoothstep(0.55, 0.9, vein + (broad - 0.5) * 0.6);
-    col = mix(col, vec3(0.50, 0.215, 0.105) * mix(0.55, 1.15, fine), thread * 0.9);
-    rough = mix(rough, 0.42, thread);
+    float grit = texture(uNoiseTexture, p * 9.1 + 0.31).g * 0.6 + texture(uNoiseTexture, p * 23.0 + 0.77).b * 0.4;
+    float rock = dot(col, vec3(0.333)), worn = smoothstep(0.03, 0.24, rock);
+    // The crust sits in the hollows of the rock and has flaked off what stands out.
+    float crust = smoothstep(0.34, 0.60, vein * 0.72 + (broad - 0.5) * 0.9 + (fine - 0.5) * 0.45 + (grit - 0.5) * 0.75 - (worn - 0.5) * 0.14);
+    vec3 green = mix(vec3(0.014, 0.062, 0.044), vec3(0.066, 0.165, 0.125), smoothstep(0.34, 0.66, fine * 0.5 + grit * 0.5)) * mix(0.75, 1.2, broad);
+    // Here and there it is pale and powdery.
+    green = mix(green, vec3(0.13, 0.215, 0.18), smoothstep(0.56, 0.72, grit) * 0.45);
+    col = mix(col, green * mix(0.7, 1.45, worn), crust * 0.8);
+    // Lumps of metal in the heart of it: jagged, brown with age in their hollows, bright on what sticks out.
+    float jag = (grit - 0.5) * 0.42 + (fine - 0.5) * 0.12;
+    float lump = texture(uNoiseTexture, p * vec3(1.15, 1.6, 1.15) + 0.43).b + jag;
+    float heart = smoothstep(0.55, 0.9, vein + (broad - 0.5) * 0.6);
+    float thread = smoothstep(0.618, 0.645, lump) * heart, edge = smoothstep(0.560, 0.618, lump) * heart * (1.0 - thread);
+    col *= 1.0 - 0.55 * edge; // it stands in a dark seam
+    float lit = smoothstep(0.64, 0.79, lump) * 0.55 + smoothstep(0.42, 0.66, grit) * 0.45;
+    vec3 metal = mix(vec3(0.030, 0.011, 0.007), vec3(0.205, 0.066, 0.030), lit) + vec3(0.30, 0.125, 0.06) * smoothstep(0.72, 0.98, lit);
+    col = mix(col, metal, thread * 0.94);
+    rough = mix(rough, mix(0.62, 0.34, lit), thread);
   }
 
   // Loose sand the wind can move.
