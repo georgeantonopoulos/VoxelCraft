@@ -17,16 +17,13 @@ import { playerState } from '@core/player/PlayerState';
 import { tellOnce } from './atHand';
 import { Bough, CageMesh, ChimeMesh, LitLamp, MarkerMesh } from './MadeMeshes';
 import { flickerAt } from '@features/interaction/components/Campfire';
-import { HOOK, WALL_ROOM, isSet, type SetItem } from './makings';
+import { HOOK, LAMP_LIGHT, WALL_ROOM, isSet, type SetItem } from './makings';
 import { noFireflies, stillHeld } from './setting';
 import { stirAt } from './wind';
 
 /** What is made of finds and set or hung in the world. */
 
 const near = (p: THREE.Vector3): number => Math.hypot(p.x - playerState.x, p.y - playerState.y, p.z - playerState.z);
-
-/** What a glass lamp sheds, hung up or carried. */
-export const LAMP_LIGHT = { color: '#ffb867', intensity: 1.15, distance: 13, decay: 1.6 } as const;
 
 /** What it hangs by: a stick driven into the wall or trunk. */
 const Peg: React.FC = () => <group position={[0, HOOK - 0.012, -WALL_ROOM / 2 - 0.03]} rotation={[Math.PI / 2 - 0.12, 0, 0]}><Bough length={WALL_ROOM + 0.13} thick={0.42} /></group>;

@@ -1,5 +1,4 @@
-import { MADE, isMade, isTorch } from '@features/making/makings';
-import { LAMP_LIGHT } from '@features/making/MadeThings';
+import { LAMP_LIGHT, MADE, isMade, isTorch } from '@features/making/makings';
 import { PooledPointLight } from '@core/graphics/PointLightPool';
 import React, { useEffect, useLayoutEffect, useRef, useMemo, useState } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';

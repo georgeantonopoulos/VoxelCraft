@@ -51,10 +51,19 @@ if (wants('bag')) {
 
 if (wants('kiln')) {
   await go('fire', 'give=bag,stick:3');
+  await run(`const a = t.aim(), c = t.camera(), y = c.yawDeg * Math.PI / 180, q = c.pitchDeg * Math.PI / 180, p = t.player(), d = a.distance; window.__fireAt = { x: p.x - Math.sin(y) * Math.cos(q) * (d + 0.3), y: t.groundAt(p.x, p.z), z: p.z - Math.cos(y) * Math.cos(q) * (d + 0.3) };`);
   await select('bag');
   await click();
   check('without earth it says what is missing', (await said()).includes('no earth') && await run('return __kilns.all.length === 0;'), await said());
   await run(`__materials.setState({ earth: 6, sand: 5 });`);
+  // A step too far off, and right on top of it.
+  const from = await run('return t.player();');
+  await run(`t.look(t.camera().yawDeg + 180, 0); await t.frames(2);`);
+  await page.keyboard.down('KeyW'); await page.waitForTimeout(420); await page.keyboard.up('KeyW'); await page.waitForTimeout(400);
+  await run(`const f = window.__fireAt; t.lookAt(f.x, f.y + 0.1, f.z); await t.wait(200);`);
+  await click();
+  check('from too far it asks one to come closer and pours nothing', (await said()).includes('closer') && (await pouch()).earth === 6, await said());
+  await run(`t.teleport(${from.x}, ${from.y + 0.1}, ${from.z}); await t.wait(700); const f = window.__fireAt; t.lookAt(f.x, f.y + 0.1, f.z); await t.wait(200);`);
   await click('right', 900);
   check('the bag on a campfire begins a kiln', await run('return __kilns.all.length === 1 && __kilns.all[0].state.built === 1;'), await said());
   await shot('one-round');
@@ -64,6 +73,11 @@ if (wants('kiln')) {
   await select('stick');
   await click(); await click();
   check('sticks go into the fire', await count('stick') === 1, await said());
+  // A log from the arms, and no place offered for it on the ground.
+  const fuel = await run(`const p = t.player(); __logStore.getState().addLogs([{ id: 'fw', length: 1.5, radius: 0.12, state: 'loose', position: [p.x, p.y, p.z], rotation: [0, 0, 0, 1] }]); __logStore.getState().pickUp('fw'); await t.wait(500); return __kilns.all[0].state.fuel;`);
+  await shot('log-in-arms');
+  await click();
+  check('a log goes into the fire', await run(`return !__logStore.getState().carriedId && __kilns.all[0].state.fuel > ${fuel} + 60;`), await said());
   await select('bag');
   await click();
   check('sand goes in, as much as fits', (await pouch()).sand === 1 && await run('return __kilns.all[0].state.sand === 4;'), await said());

@@ -944,6 +944,11 @@ export function useTerrainInteraction(
       // Smart build: if user hasn't manually selected a material recently, build what you're looking at.
       const nowMs = Date.now();
       const allowAutoMat = nowMs > manualBuildMatUntilMs.current;
+      // Earth does not stay where the feet are: hardly any of the scoop would lie there.
+      if (action === 'BUILD' && currentTool === ItemType.BAG && direction.y < 0 && Math.hypot(impactPoint.x - origin.x, impactPoint.z - origin.z) < 0.85) {
+        window.dispatchEvent(new CustomEvent('vc-hud-note', { detail: { text: 'Not on your own feet. Look a step ahead' } }));
+        return;
+      }
       const pouring = action === 'BUILD' && currentTool === ItemType.BAG ? outOfBag(sampledMat) : undefined;
       if (pouring === null) return;
       const effectiveBuildMat = pouring ??

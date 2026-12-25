@@ -156,9 +156,9 @@ export const InteractionHandler: React.FC<InteractionHandlerProps> = () => {
     };
 
     /** The fire or kiln looked at, within reach and with nothing before it: whose it is, which side of it the player stands on, and what it stands on. */
-    const aimedHearth = (kind: string): { id: string; side: number; ground: THREE.Vector3 } | null => {
+    const aimedHearth = (kind: string, reach = 3): { id: string; side: number; ground: THREE.Vector3 } | null => {
       const direction = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
-      const body = world.castRay(new rapier.Ray(camera.position, direction), 3.0, true, undefined, undefined, undefined, undefined,
+      const body = world.castRay(new rapier.Ray(camera.position, direction), reach, true, undefined, undefined, undefined, undefined,
         // The player's own body has no name.
         (c: { parent: () => { userData?: unknown } | null }) => !!(c.parent()?.userData as { type?: string } | undefined)?.type)?.collider.parent();
       const { id, type } = (body?.userData ?? {}) as { id?: string; type?: string };
@@ -427,6 +427,8 @@ export const InteractionHandler: React.FC<InteractionHandlerProps> = () => {
         if (kiln) { kilns.use(kiln, selectedItem); return; }
         const fire = aimedFire();
         if (fire && selectedItem === ItemType.BAG) { kilns.begin(fire.id, fire.ground, camera.position); return; }
+        // Poured from here, the earth would land behind it.
+        if (selectedItem === ItemType.BAG && (aimedHearth('kiln', 5) || aimedHearth(ItemType.FIRE, 5))) { window.dispatchEvent(new CustomEvent('vc-hud-note', { detail: { text: 'A step closer' } })); return; }
         if (fire && layCopper(fire.id, fire.side, !selectedItem)) return;
         if (ropes.use(camera.position, look)) return;
         // Empty-handed use of a build: swing a door, return to a workbench.

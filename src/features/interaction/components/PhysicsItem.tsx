@@ -22,6 +22,8 @@ import { emitSpark } from './SparkSystem';
 import { useEntityHistoryStore } from '@/state/EntityHistoryStore';
 
 import { FireSound } from './FireSound';
+import { PooledPointLight } from '@core/graphics/PointLightPool';
+import { LAMP_LIGHT } from '@features/making/makings';
 
 interface PhysicsItemProps {
   item: ActivePhysicsItem;
@@ -326,6 +328,7 @@ export const PhysicsItem: React.FC<PhysicsItemProps> = ({ item }) => {
           {isMade(item.type) && <CuboidCollider args={[...MADE[item.type].body]} />}
 
           <UniversalTool item={item.customToolData || item.type} />
+          {item.type === ItemType.GLASSLAMP && <PooledPointLight {...LAMP_LIGHT} castShadow={false} />}
         </>
       )}
 

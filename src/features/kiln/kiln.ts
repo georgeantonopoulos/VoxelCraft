@@ -51,13 +51,14 @@ export const hot = (k: KilnState): boolean => k.heat >= KILN.melts;
 /** One round more. Returns whether it is closed with this. */
 export const raise = (k: KilnState): boolean => { k.built = Math.min(KILN.rounds, k.built + 1); return closed(k); };
 
-/** Seconds of burning in a piece of wood; none in what is not firewood. */
-export const burnsFor = (piece: { kind?: PieceKind; length: number }): number => {
+/** Seconds of burning in a piece of wood; none in what somebody has shaped for a build. */
+export const burnsFor = (piece: { kind?: PieceKind; length: number; notches?: string }): number => {
   const kind = piece.kind ?? 'log';
-  if (kind === 'door' || kind === 'bench') return 0;
-  return piece.length * KILN.log * (kind === 'log' || kind === 'post' ? 1 : 0.4);
+  if ((kind !== 'log' && kind !== 'plank') || (piece.notches && piece.notches !== 'none')) return 0;
+  return piece.length * KILN.log * (kind === 'log' ? 1 : 0.4);
 };
-export const roomForWood = (k: KilnState): boolean => k.fuel < KILN.most - KILN.stick;
+/** Most of it must fit: a whole log is not burnt for the last minute. */
+export const roomForWood = (k: KilnState, seconds: number): boolean => k.fuel + seconds * 0.75 <= KILN.most;
 export const feed = (k: KilnState, seconds: number): void => { k.fuel = Math.min(KILN.most, k.fuel + seconds); };
 
 /** Takes as much sand as fits, of `has`. Cold sand sets back what was melting. */

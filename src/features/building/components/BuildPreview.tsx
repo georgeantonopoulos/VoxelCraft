@@ -1,3 +1,4 @@
+import { kilns } from '@features/kiln/kilns';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { useFrame, useThree } from '@react-three/fiber';
@@ -166,11 +167,14 @@ export const BuildPreview: React.FC<{ benches: Bench[] }> = ({ benches }) => {
       (c: { parent: () => { userData?: unknown } | null }) => {
         const ud = c.parent()?.userData as { type?: string; id?: string } | undefined;
         if (ud?.type === 'terrain') return true;
+        // Firewood held before a kiln is for its fire.
+        if (ud?.type === 'kiln') return kilns.takes(kilns.byId(ud.id ?? ''), carried);
         return ud?.type === 'log' && all[ud.id ?? '']?.state === 'placed';
       });
     if (!hit) { g.visible = false; placement.current = null; return; }
     const point = new THREE.Vector3().copy(origin).addScaledVector(dir, hit.timeOfImpact);
     const ud = hit.collider.parent()?.userData as { type?: string; id?: string } | undefined;
+    if (ud?.type === 'kiln') { g.visible = false; placement.current = null; return; }
     let target: LogData | undefined = ud?.type === 'log' ? all[ud.id ?? ''] : undefined;
     // A piece already waiting on a bench stands for the bench (it is busy).
     if (target?.onBench) target = all[target.onBench];

@@ -1,9 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
+import { GEN_VERSION } from '@/constants';
 import { ItemType, MaterialType } from '@/types';
+import { playerState } from '@core/player/PlayerState';
+import { resettle } from '@/state/resettle';
 import { useInventoryStore } from '@/state/InventoryStore';
 import { useMaterialsStore } from '@/state/MaterialsStore';
-import { KILN, alight, burn, burnsFor, closed, feed, fill, hot, kilnsKey, newKiln, pourOf, raise, scoopOf, type KilnState } from '@features/kiln/kiln';
+import { KILN, alight, burn, burnsFor, closed, feed, fill, hot, kilnsKey, newKiln, pourOf, raise, roomForWood, scoopOf, type KilnState } from '@features/kiln/kiln';
 import { clayAt } from '@features/kiln/kilnShape';
 import { kilns, readKiln } from '@features/kiln/kilns';
 import { intoBag, outOfBag, poured } from '@features/kiln/bag';
@@ -48,7 +51,8 @@ describe('a kiln', () => {
     expect(hot(k)).toBe(true);
     pass(k, KILN.cools);
     expect(k.heat).toBe(0);
-    expect(burnsFor({ kind: 'door', length: 2 })).toBe(0);
+    for (const shaped of [{ kind: 'door' }, { kind: 'post' }, { kind: 'roof' }, { kind: 'log', notches: 'one' }] as const) expect(burnsFor({ ...shaped, length: 2 })).toBe(0);
+    expect(roomForWood(shut({ fuel: KILN.most - 60 }), burnsFor({ length: 3 }))).toBe(false);
     expect(burnsFor({ length: 3 })).toBeGreaterThan(burnsFor({ kind: 'plank', length: 3 }));
   });
   it('has a way in at the mouth and a way out at the top, and a wall everywhere else', () => {
@@ -115,6 +119,21 @@ describe('kilns in the world', () => {
     expect(pouch().sand).toBe(0);
     kilns.breakDown(kilns.all[0]);
     expect([kilns.all.length, pouch().sand]).toEqual([0, 4]);
+  });
+  it('wall nobody in', () => {
+    holds('earth', 6);
+    Object.assign(playerState, { x: at.x + 0.5, y: at.y + 0.9, z: at.z });
+    kilns.begin('fire', at, eye);
+    expect([kilns.all.length, pouch().earth]).toEqual([0, 6]);
+    Object.assign(playerState, { x: 0, y: 0, z: 0 });
+  });
+  it('move with the homestead they belong to when the land changes', () => {
+    const kiln = { id: 'k', gen: GEN_VERSION - 1, p: [42, 23, 0] as [number, number, number], turn: 1, built: 3 };
+    const out = resettle({ logs: [], objects: { items: [], entities: [{ id: 't', type: ItemType.TORCH, p: [40, 23, 0] }] } as never, place: null, kilns: [kiln] }, (x) => (x < 60 ? 0 : 30));
+    const [k] = out.kilns!;
+    expect(k).toMatchObject({ gen: GEN_VERSION, built: 3 });
+    expect(k.p[1]).toBe(30);
+    expect(k.p[0] - out.objects.entities![0].p[0]).toBeCloseTo(2);
   });
   it('are not read from rubbish', () => {
     expect(readKiln({ id: 'a', p: [1, NaN, 2] })).toBeNull();

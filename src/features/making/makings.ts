@@ -74,6 +74,8 @@ export const madeKey = <T extends MadeItem>(item: T): `${T}Count` => `${item}Cou
 
 /** Both light the way and keep wolves off. */
 export const isTorch = (item: unknown): boolean => item === ItemType.TORCH || item === ItemType.PITCH;
+/** What a glass lamp sheds, hung up, lying or carried. */
+export const LAMP_LIGHT = { color: '#ffb867', intensity: 1.15, distance: 13, decay: 1.6 } as const;
 /** Has a flame of its own, in the hand and where it is set. */
 export const hasFlame = (item: unknown): boolean => isTorch(item) || item === ItemType.GLASSLAMP;
 

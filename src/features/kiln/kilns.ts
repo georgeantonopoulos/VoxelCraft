@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { create } from 'zustand';
-import { GEN_VERSION, WATER_LEVEL } from '@/constants';
+import { GEN_VERSION } from '@/constants';
 import { ItemType } from '@/types';
 import { SavedList } from '@/state/savedList';
 import { useInventoryStore } from '@/state/InventoryStore';
@@ -11,9 +11,8 @@ import { useLogStore } from '@/state/LogStore';
 import { playerState } from '@core/player/PlayerState';
 import { emitImpact } from '@features/interaction/components/ImpactFX';
 import { gain, inWords, tellOnce } from '@features/making/atHand';
-import { TerrainService } from '@features/terrain/logic/terrainService';
 import { terrainRuntime } from '@features/terrain/logic/TerrainRuntime';
-import { KILN, alight, burn, burnsFor, closed, feed, fill, hot, kilnsKey, newKiln, raise, roomForWood, type KilnState } from './kiln';
+import { KILN, KILN_RADIUS, burn, burnsFor, closed, feed, fill, hot, kilnsKey, newKiln, raise, roomForWood, type KilnState } from './kiln';
 
 /**
  * The kilns that stand in the world, saved per world. A kiln begins as a
@@ -47,6 +46,12 @@ let serial = 0;
 
 /** Solid land under it, as far as that is known. */
 const stands = (at: THREE.Vector3): boolean => terrainRuntime.isSolidAtWorld(at.x, at.y - 0.7, at.z) !== false;
+/** Nobody is walled in. */
+const inTheWay = (at: THREE.Vector3): boolean => {
+  if (Math.hypot(playerState.x - at.x, playerState.z - at.z) > KILN_RADIUS + 0.34 || Math.abs(playerState.y - at.y) > 3) return false;
+  note('You stand where the wall goes. Step back');
+  return true;
+};
 const scoops = (n: number): string => `${n} scoop${n === 1 ? '' : 's'}`;
 
 class Kilns {
@@ -63,14 +68,8 @@ class Kilns {
 
   bind(seed: number, worldType: string): () => void {
     const release = saved.bind(seed, worldType);
-    let lost = false;
-    this.show(saved.all.flatMap((s) => {
-      const [x, y, z] = s.p, ground = s.gen === GEN_VERSION ? y : TerrainService.getHeightAt(x, z);
-      // The land has changed since, and this is a lake now: what was in it is not lost.
-      if (ground < WATER_LEVEL && s.gen !== GEN_VERSION) { lost = true; const m = useMaterialsStore.getState(); m.add('glass', s.glass); m.add('sand', s.sand); return []; }
-      return [new Kiln(s.id, new THREE.Vector3(x, ground, z), s.turn, { built: s.built, fuel: s.fuel, heat: s.heat, sand: s.sand, melt: s.melt, glass: s.glass })];
-    }));
-    if (lost) this.keep(true);
+    // Already set on the present land by `resettleWorld` when it was saved on another.
+    this.show(saved.all.map((s) => new Kiln(s.id, new THREE.Vector3(...s.p as [number, number, number]), s.turn, { built: s.built, fuel: s.fuel, heat: s.heat, sand: s.sand, melt: s.melt, glass: s.glass })));
     return () => { this.keep(true); release(); this.show([]); };
   }
 
@@ -85,6 +84,7 @@ class Kilns {
 
   /** The bag in the hand, on a campfire: the first round goes up round it. `ground` is what it burns on. */
   begin(fire: string, ground: THREE.Vector3, eye: THREE.Vector3): void {
+    if (inTheWay(ground)) return;
     if (!stands(ground)) { note('A kiln is heavy. Build it on the ground itself'); return; }
     if (!this.takeEarth()) return;
     // The fire is the kiln's from here on; its ring of stones is inside the wall.
@@ -104,6 +104,7 @@ class Kilns {
     const s = kiln.state, m = useMaterialsStore.getState();
     if (!closed(s)) {
       if (hand !== ItemType.BAG) { note('The clay wall is still open. Go on with the bag of earth in hand'); return; }
+      if (inTheWay(kiln.at)) return;
       if (!this.takeEarth()) return;
       const done = raise(s);
       kiln.fresh = 0;
@@ -124,7 +125,7 @@ class Kilns {
       return;
     }
     if (hand === ItemType.STICK) {
-      if (!roomForWood(s)) { note('No more wood fits in now'); return; }
+      if (!roomForWood(s, KILN.stick)) { note('No more wood fits in now'); return; }
       useInventoryStore.getState().removeItem(ItemType.STICK, 1);
       this.fed(kiln, KILN.stick);
       return;
@@ -157,13 +158,15 @@ class Kilns {
     tellOnce('ash', 'Ash from the wood gets into the sand and helps it melt. That is where the green in the glass is from');
   }
 
+  /** Whether a piece in the arms would go into the fire here, and not be set in place. */
+  takes(kiln: Kiln | undefined, piece: Parameters<typeof burnsFor>[0]): boolean { return !!kiln && closed(kiln.state) && burnsFor(piece) > 0; }
+
   /** A carried piece goes into the fire. False when this is none of its business. */
   burnCarried(kiln: Kiln): boolean {
     const logs = useLogStore.getState(), piece = logs.carriedId ? logs.logs[logs.carriedId] : undefined;
-    if (!piece || !closed(kiln.state)) return false;
+    if (!piece || !this.takes(kiln, piece)) return false;
     const seconds = burnsFor(piece);
-    if (!seconds) return false;
-    if (!roomForWood(kiln.state)) { note('No more wood fits in now'); return true; }
+    if (!roomForWood(kiln.state, seconds)) { note('No more wood fits in now'); return true; }
     logs.removeLog(piece.id);
     this.fed(kiln, seconds);
     return true;
@@ -207,6 +210,4 @@ class Kilns {
 }
 
 export const kilns = new Kilns();
-/** Those with a fire in them, for all who look for light and warmth. */
-export const kilnsAlight = (): Kiln[] => kilns.all.filter((k) => alight(k.state));
 if (typeof window !== 'undefined') (window as unknown as { __kilns?: Kilns }).__kilns = kilns;
