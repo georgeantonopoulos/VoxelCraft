@@ -1,3 +1,4 @@
+import { troop, type Troop } from '@core/render/crowd';
 import * as THREE from 'three';
 import { litMaterial, shaderMaterial } from '@core/render/materials';
 import { AIR_BLOCK_GLSL } from '@core/render/airBlock';
@@ -280,25 +281,12 @@ export const createFarTreeMaterial = (from: FarTreeSheet, survey: boolean, alone
 
 const quad = new THREE.PlaneGeometry(2, 2);
 
-/** Cards for a list of trees (stride FAR_TREE_STRIDE, world space). */
-export function createFarTreeGeometry(trees: Float32Array): THREE.InstancedBufferGeometry {
-  const count = trees.length / FAR_TREE_STRIDE;
-  const g = new THREE.InstancedBufferGeometry();
-  g.setAttribute('position', quad.getAttribute('position'));
-  g.setAttribute('normal', quad.getAttribute('normal'));
-  g.setIndex(quad.getIndex());
-  const place = new Float32Array(count * 4), kind = new Float32Array(count * 2);
-  const box = new THREE.Box3(), p = new THREE.Vector3();
-  for (let i = 0; i < count; i++) {
-    const o = i * FAR_TREE_STRIDE;
-    place.set(trees.subarray(o, o + 4), i * 4);
-    kind.set(trees.subarray(o + 4, o + 6), i * 2);
-    box.expandByPoint(p.set(trees[o], trees[o + 1] + 8 * trees[o + 3], trees[o + 2]));
-  }
-  g.setAttribute('aTree', new THREE.InstancedBufferAttribute(place, 4));
-  g.setAttribute('aKind', new THREE.InstancedBufferAttribute(kind, 2));
-  g.instanceCount = count;
-  g.boundingSphere = box.getBoundingSphere(new THREE.Sphere());
-  g.boundingSphere.radius += 24;
-  return g;
-}
+/** One card, to be drawn many times. */
+export { quad as farTreeQuad };
+
+/** What the cards read of each tree (stride FAR_TREE_STRIDE, world space): where and how large; sheet row and turn. */
+export const CARD_ROWS = { aTree: 4, aKind: 2 };
+export const cardTroop = (trees: Float32Array): Troop => troop(trees, FAR_TREE_STRIDE, (i, out, o) => {
+  const k = i * FAR_TREE_STRIDE, size = trees[k + 3];
+  out[o] = trees[k]; out[o + 1] = trees[k + 1] + 8 * size; out[o + 2] = trees[k + 2]; out[o + 3] = 16 * size;
+});

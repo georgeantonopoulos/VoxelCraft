@@ -23,12 +23,27 @@ describe('how sharp the picture is drawn', () => {
   it('gives up pixels when play is slow, down to a floor', () => {
     const s = new Sharpness();
     expect(run(s, 6, 40)).toBeLessThan(1);
-    expect(run(s, 60, 20)).toBe(SHARPNESS.least);
+    // Every pixel less makes it quicker, but never quick enough.
+    expect(run(new Sharpness(), 60, (f) => 12 / (f * f))).toBe(SHARPNESS.least);
+  });
+
+  it('stays sharp where fewer pixels gain nothing', () => {
+    const s = new Sharpness();
+    let blurred = 0;
+    for (let i = 0; i < 40 * 600; i++) if (s.frame(1 / (39 + (i % 200 < 100 ? 1.5 : 0)), false) < 1) blurred++;
+    expect(blurred / (40 * 600)).toBeLessThan(0.1);
+  });
+
+  it('gives up pixels after all when it gets much slower', () => {
+    const s = new Sharpness();
+    run(s, 12, 40);
+    expect(run(s, 1.3, 40)).toBe(1);
+    expect(run(s, 8, (f) => 22 / f)).toBeLessThan(0.9);
   });
 
   it('is whole again within seconds of a long stall', () => {
     const s = new Sharpness();
-    run(s, 60, 20);
+    run(s, 60, (f) => 12 / (f * f));
     expect(run(s, 8, 60)).toBe(1);
   });
 

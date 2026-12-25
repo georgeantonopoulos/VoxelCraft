@@ -247,7 +247,6 @@ export const ChunkMesh: React.FC<ChunkMeshProps> = React.memo(({
               collidersEnabled={colliderEnabled}
               chunkKey={chunk.key}
               simplified={lodLevel > 0}
-              lodLevel={lodLevel}
             />
           )}
 
@@ -270,8 +269,6 @@ export const ChunkMesh: React.FC<ChunkMeshProps> = React.memo(({
             <LuminaLayer
               data={chunk.floraPositions}
               lightPositions={chunk.lightPositions}
-              cx={chunk.cx}
-              cz={chunk.cz}
               collidersEnabled={colliderEnabled}
               simplified={lodLevel > 1}
             />

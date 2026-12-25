@@ -1,3 +1,4 @@
+import { crowds } from '@core/render/crowd';
 import { DRAW_ORDER } from '@core/render/drawOrder';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
@@ -7,7 +8,7 @@ import { litMaterial } from '@core/render/materials';
 import { WATER_LEVEL } from '@/constants';
 import { AIR_BLOCK_GLSL } from '@core/render/airBlock';
 import { sharedUniforms } from '@core/graphics/SharedUniforms';
-import { createFarTreeGeometry, createFarTreeMaterial, getFarTreeSheet } from '@features/flora/trees/farTrees';
+import { CARD_ROWS, cardTroop, createFarTreeMaterial, farTreeQuad, getFarTreeSheet } from '@features/flora/trees/farTrees';
 import { beforeWater, createFarWaterMaterial } from '../materials/WaterMaterial';
 import type { WorldType } from '../logic/BiomeManager';
 import { FAR_TILE, healTile, type FarTile } from '../logic/farLand';
@@ -74,18 +75,53 @@ const FRAGMENT = /* glsl */ `
   }
 `;
 
-interface Slot { step: number; meshes: THREE.Mesh[]; /** Greens what woken hollows gave life; none where no hollow drained the ground. */ heal: (() => void) | null }
+interface Slot { step: number; tile: FarTile; leave: () => void; /** Greens what woken hollows gave life; none where no hollow drained the ground. */ heal: (() => void) | null }
 /** Seconds between looks at the far ground while a hollow's life spreads. */
 const HEAL_EVERY = 15;
+/** So many tiles along each side are drawn as one piece of land. */
+const PIECE = 4;
 
-const dropSlot = (slot: Slot): void => slot.meshes.forEach((mesh) => {
-  mesh.removeFromParent();
-  if (mesh.geometry !== waterSquare) mesh.geometry.dispose();
-});
+/** One geometry of all these tiles. */
+const joined = (tiles: FarTile[]): THREE.BufferGeometry => {
+  const verts = tiles.reduce((n, t) => n + t.biome.length, 0), corners = tiles.reduce((n, t) => n + t.indices.length, 0);
+  const position = new Float32Array(verts * 3), normal = new Float32Array(verts * 3), tint = new Float32Array(verts * 4), biome = new Float32Array(verts), index = new Uint32Array(corners);
+  let v = 0, c = 0;
+  for (const t of tiles) {
+    position.set(t.positions, v * 3); normal.set(t.normals, v * 3); tint.set(t.tint, v * 4); biome.set(t.biome, v);
+    for (let i = 0; i < t.indices.length; i++) index[c + i] = t.indices[i] + v;
+    v += t.biome.length; c += t.indices.length;
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(position, 3));
+  g.setAttribute('normal', new THREE.BufferAttribute(normal, 3));
+  g.setAttribute('aTint', new THREE.BufferAttribute(tint, 4));
+  g.setAttribute('aBiome', new THREE.BufferAttribute(biome, 1));
+  g.setIndex(new THREE.BufferAttribute(index, 1));
+  g.computeBoundingSphere();
+  return g;
+};
 
-/** One tile of sea. */
-const waterSquare = new THREE.PlaneGeometry(FAR_TILE, FAR_TILE).rotateX(-Math.PI / 2).translate(FAR_TILE / 2, 0, FAR_TILE / 2);
+/** The sea over all tiles that reach under its level. */
+const seaOver = (tiles: FarTile[]): THREE.BufferGeometry => {
+  const position = new Float32Array(tiles.length * 12), normal = new Float32Array(tiles.length * 12), uv = new Float32Array(tiles.length * 8), index = new Uint32Array(tiles.length * 6);
+  tiles.forEach((t, n) => {
+    const x = t.positions[0], z = t.positions[2];
+    [[0, 0], [1, 0], [0, 1], [1, 1]].forEach(([a, b], k) => {
+      position.set([x + a * FAR_TILE, WATER_LEVEL, z + b * FAR_TILE], n * 12 + k * 3);
+      normal.set([0, 1, 0], n * 12 + k * 3);
+      uv.set([a, 1 - b], n * 8 + k * 2);
+    });
+    index.set([0, 2, 1, 2, 3, 1].map((k) => k + n * 4), n * 6);
+  });
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(position, 3));
+  g.setAttribute('normal', new THREE.BufferAttribute(normal, 3));
+  g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  g.setIndex(new THREE.BufferAttribute(index, 1));
+  return g;
+};
 
+const pieceKey = (key: string): string => key.split(',').map((n) => Math.floor(Number(n) / PIECE)).join(',');
 const tileKey = (x: number, z: number): string => `${x},${z}`;
 
 export const FarLand: React.FC<{ seed?: number; worldType: WorldType }> = ({ seed, worldType }) => {
@@ -108,7 +144,7 @@ export const FarLand: React.FC<{ seed?: number; worldType: WorldType }> = ({ see
   }, [gl]);
   useEffect(() => () => { treeMaterial?.dispose(); }, [treeMaterial]);
 
-  const work = useMemo(() => ({ slots: new Map<string, Slot>(), asked: new Map<string, number>(), inFlight: 0, tile: '', worker: null as Worker | null, healed: -1, healWait: 0, healing: false, queue: [] as { x: number; z: number; d: number }[] }), []);
+  const work = useMemo(() => ({ slots: new Map<string, Slot>(), asked: new Map<string, number>(), inFlight: 0, tile: '', worker: null as Worker | null, healed: -1, healWait: 0, healing: false, pieces: new Map<string, THREE.Mesh>(), stale: new Set<string>(), sea: null as THREE.Mesh | null, seaStale: false, queue: [] as { x: number; z: number; d: number }[] }), []);
 
   useEffect(() => {
     if (!treeMaterial) return;
@@ -119,51 +155,30 @@ export const FarLand: React.FC<{ seed?: number; worldType: WorldType }> = ({ see
       const { request, tile, error } = e.data;
       work.inFlight--;
       const key = tileKey(request.tx, request.tz);
-      if (error) { console.error('[FarLand]', error); return; }
+      if (error) { console.error('[FarLand]', error); work.asked.delete(key); return; }
       if (!tile || !group.current || work.asked.get(key) !== request.step) return;
       const old = work.slots.get(key);
-      if (old) dropSlot(old);
-      work.slots.set(key, build(tile, request.step));
+      old?.leave();
+      work.slots.set(key, build(key, tile, request.step));
     };
-    const build = (tile: FarTile, step: number): Slot => {
+    const build = (key: string, tile: FarTile, step: number): Slot => {
       const lifeAt = (x: number, z: number) => healedLand.at(x, z), drained = healTile(tile, lifeAt);
-      const g = new THREE.BufferGeometry();
-      g.setAttribute('position', new THREE.BufferAttribute(tile.positions, 3));
-      g.setAttribute('normal', new THREE.BufferAttribute(tile.normals, 3));
-      g.setAttribute('aTint', new THREE.BufferAttribute(tile.tint, 4));
-      g.setAttribute('aBiome', new THREE.BufferAttribute(tile.biome, 1));
-      g.setIndex(new THREE.BufferAttribute(tile.indices, 1));
-      g.computeBoundingSphere();
-      const ground = new THREE.Mesh(g, material);
-      ground.receiveShadow = true;
-      ground.userData.cost = 'far land';
-      ground.renderOrder = DRAW_ORDER.farLand;
-      group.current?.add(ground);
-      const meshes: THREE.Mesh[] = [ground];
-      if (tile.trees.length > 0) {
-        const trees = new THREE.Mesh(createFarTreeGeometry(tile.trees), treeMaterial);
-        trees.castShadow = trees.receiveShadow = true;
-        trees.userData.cost = 'far trees';
-        trees.renderOrder = DRAW_ORDER.farTrees;
-        group.current?.add(trees);
-        meshes.push(trees);
-      }
-      if (tile.minY < WATER_LEVEL) {
-        const sea = new THREE.Mesh(waterSquare, water);
-        sea.position.set(tile.positions[0], WATER_LEVEL, tile.positions[2]);
-        sea.userData.cost = 'far water';
-        sea.onBeforeRender = beforeWater;
-        sea.renderOrder = DRAW_ORDER.farWater;
-        group.current?.add(sea);
-        meshes.push(sea);
-      }
-      return { step, meshes, heal: drained ? () => { healTile(tile, lifeAt); g.getAttribute('aTint').needsUpdate = true; } : null };
+      const { trees } = tile;
+      work.stale.add(pieceKey(key));
+      work.seaStale = true;
+      const leave = trees.length === 0 ? () => {} : crowds.join('cards far', () => ({ layout: CARD_ROWS, cost: 'far trees', parts: [{ geometry: farTreeQuad, material: treeMaterial, order: DRAW_ORDER.farTrees }] }), cardTroop(trees));
+      return { step, tile, leave, heal: drained ? () => { healTile(tile, lifeAt); work.stale.add(pieceKey(key)); } : null };
     };
     return () => {
       worker.terminate();
       work.worker = null;
-      work.slots.forEach(dropSlot);
+      work.slots.forEach((slot) => slot.leave());
       work.slots.clear();
+      [...work.pieces.values(), ...(work.sea ? [work.sea] : [])].forEach((m) => { m.removeFromParent(); m.geometry.dispose(); });
+      work.pieces.clear();
+      work.stale.clear();
+      work.sea = null;
+      crowds.drop('cards far');
       work.asked.clear();
       work.queue = [];
       work.inFlight = 0;
@@ -194,10 +209,52 @@ export const FarLand: React.FC<{ seed?: number; worldType: WorldType }> = ({ see
       work.slots.forEach((slot, key) => {
         const [x, z] = key.split(',').map(Number);
         if (Math.max(Math.abs(x - px), Math.abs(z - pz)) <= RADIUS + 1) return;
-        dropSlot(slot);
+        slot.leave();
+        work.stale.add(pieceKey(key));
+        work.seaStale = true;
         work.slots.delete(key);
         work.asked.delete(key);
       });
+    }
+    // One piece a frame, and while tiles keep coming in only when no more are on their way to it.
+    for (const key of work.stale) {
+      const tiles: FarTile[] = [];
+      let waits = false;
+      const [bx, bz] = key.split(',').map(Number);
+      for (let z = bz * PIECE; z < (bz + 1) * PIECE; z++) for (let x = bx * PIECE; x < (bx + 1) * PIECE; x++) {
+        const slot = work.slots.get(tileKey(x, z)), asked = work.asked.get(tileKey(x, z));
+        if (slot) tiles.push(slot.tile);
+        waits ||= asked !== undefined && asked !== slot?.step;
+      }
+      if (waits) continue;
+      work.stale.delete(key);
+      let piece = work.pieces.get(key);
+      piece?.geometry.dispose();
+      if (!tiles.length) { piece?.removeFromParent(); work.pieces.delete(key); break; }
+      if (!piece) {
+        work.pieces.set(key, piece = new THREE.Mesh(undefined, material));
+        piece.receiveShadow = true;
+        piece.userData.cost = 'far land';
+        piece.renderOrder = DRAW_ORDER.farLand;
+        group.current?.add(piece);
+      }
+      piece.geometry = joined(tiles);
+      break;
+    }
+    if (work.seaStale && work.inFlight === 0) {
+      work.seaStale = false;
+      const wet = [...work.slots.values()].map((slot) => slot.tile).filter((tile) => tile.minY < WATER_LEVEL);
+      work.sea?.geometry.dispose();
+      if (!work.sea) {
+        work.sea = new THREE.Mesh(undefined, water);
+        work.sea.frustumCulled = false;
+        work.sea.userData.cost = 'far water';
+        work.sea.onBeforeRender = beforeWater;
+        work.sea.renderOrder = DRAW_ORDER.farWater;
+        group.current?.add(work.sea);
+      }
+      work.sea.visible = wet.length > 0;
+      work.sea.geometry = seaOver(wet);
     }
     while (work.inFlight < 3 && work.queue.length > 0) {
       const next = work.queue.pop()!;

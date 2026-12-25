@@ -1,3 +1,4 @@
+import { crowds } from '@core/render/crowd';
 import { WindowMesh } from '@features/building/components/WindowMesh';
 import { FORAGE_KINDS, MADE_ITEMS } from '@features/making/makings';
 import { ForageMesh } from '@features/making/MadeMeshes';
@@ -52,7 +53,9 @@ const LONGEST_MS = 25000;
 const TREES = [TreeType.OAK, TreeType.PINE, TreeType.PALM, TreeType.JUNGLE, TreeType.ACACIA, TreeType.CACTUS];
 const ONE_OF_EACH_TREE = new Float32Array(TREES.flatMap((type, i) => [i * 8, 0, 0, type, 1]));
 const ONE_HOLLOW = new Float32Array([0, 0, 0, 0, 1, 0]);
-const ONE_FLOWER = new Float32Array([0, 0, 0, 0]);
+const TREES_BELOW = ONE_OF_EACH_TREE.map((v, i) => (i % 5 === 1 ? -4000 : v));
+/** Plants are handed over in world places. */
+const ONE_FLOWER = new Float32Array([0, -4000, 0, 0]);
 const ONE_LYING = new Float32Array([0, 0, 0, 0, 1, 0, 0.5]); // x, y, z, normal, seed
 const ROCKS = [RockVariant.MOUNTAIN, RockVariant.CAVE, RockVariant.BEACH, RockVariant.MOSSY];
 const ONE_OF_EACH_STONE = Object.fromEntries(ROCKS.map((v) => [v, ONE_LYING]));
@@ -60,6 +63,9 @@ const ONE_OF_EACH_BOULDER = new Float32Array(ROCKS.flatMap((v) => [v * 8, 0, 0, 
 const SEABED = new Float32Array(32 * 32);
 /** Same attributes as a chunk's water sheet: a spare one (uv) would make it another program. */
 const ONE_POOL = new THREE.PlaneGeometry(1, 1).deleteAttribute('uv');
+
+/** Far under the world, where the rest of these stand. */
+const BELOW = [0, -4000, 0] as const;
 
 const Prototypes: React.FC = React.memo(() => (
   <>
@@ -79,13 +85,13 @@ const Prototypes: React.FC = React.memo(() => (
     {FORAGE_KINDS.map((k) => <ForageMesh key={k} kind={k} />)}
     <WorkbenchMesh bark="#5b4a38" />
     {[ItemType.STICK, ItemType.STONE, ItemType.SHARD, ItemType.BLADE, ItemType.FLORA].map((t) => <UniversalTool key={t} item={t} />)}
-    <TreeLayer data={ONE_OF_EACH_TREE} collidersEnabled={false} chunkKey="warmup" />
+    <TreeLayer data={ONE_OF_EACH_TREE} collidersEnabled={false} chunkKey="warmup" corner={BELOW} />
     <FelledStumpLayer data={ONE_OF_EACH_TREE} collidersEnabled={false} />
     <StumpLayer positions={ONE_HOLLOW} chunkKey="warmup" />
-    <LuminaLayer data={ONE_FLOWER} cx={0} cz={0} collidersEnabled={false} />
-    <GroundItemsLayer drySticks={ONE_LYING} jungleSticks={ONE_LYING} rockDataBuckets={ONE_OF_EACH_STONE} largeRockData={ONE_OF_EACH_BOULDER} chunkKey="0,0" collidersEnabled={false} />
-    <ChunkTreeCards cx={0} cz={0} trees={ONE_OF_EACH_TREE} />
-    <ChunkTreeCards cx={0} cz={0} trees={ONE_OF_EACH_TREE} real={false} />
+    <LuminaLayer data={ONE_FLOWER} collidersEnabled={false} />
+    <GroundItemsLayer drySticks={ONE_LYING} jungleSticks={ONE_LYING} rockDataBuckets={ONE_OF_EACH_STONE} largeRockData={ONE_OF_EACH_BOULDER} chunkKey="0,0" corner={BELOW} collidersEnabled={false} />
+    <ChunkTreeCards cx={0} cz={0} trees={TREES_BELOW} />
+    <ChunkTreeCards cx={0} cz={0} trees={TREES_BELOW} real={false} />
     <HollowFireflies />
     <Suspense fallback={null}><LumaSwarm dissipating={false} /></Suspense>
     <LuminaTree seed={1} grown />
@@ -100,6 +106,7 @@ const Prototypes: React.FC = React.memo(() => (
  * which happens before `compile` returns, so nothing flashes up.
  */
 const compileAll = (gl: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera): Promise<unknown> => {
+  crowds.gather(camera, false);
   const back: (() => void)[] = [];
   scene.traverse((o) => {
     const mesh = o as THREE.InstancedMesh, form = mesh.geometry as THREE.InstancedBufferGeometry | undefined;
@@ -129,8 +136,10 @@ const wait = (ms: number) => new Promise<void>((r) => window.setTimeout(r, ms));
 
 /** All of it once more: another quality may need other shaders for nearly everything, hidden things too. */
 export const warmAgain = async (gl: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera): Promise<void> => {
+  crowds.all = true;
   await compileAll(gl, scene, camera);
   await drawn();
+  crowds.all = false;
 };
 
 /** `playing`: the player is in the world. `onWarm` fires once, as soon as nothing is left to build. */
@@ -148,8 +157,10 @@ export const SceneWarmup: React.FC<{ playing: boolean; onWarm: () => void }> = (
       await wait(50); // the picture and its lights are up
       const culled: THREE.Object3D[] = [];
       group.current?.traverse((o) => { if (o.frustumCulled) { culled.push(o); o.frustumCulled = false; } });
+      crowds.all = true;
       await compileAll(gl, scene, camera);
       await drawn();
+      crowds.all = false;
       culled.forEach((o) => { o.frustumCulled = true; });
       report.current();
     })();
@@ -169,5 +180,5 @@ export const SceneWarmup: React.FC<{ playing: boolean; onWarm: () => void }> = (
     return () => { gone = true; };
   }, [playing, gl, scene, camera]);
 
-  return <group ref={group} position={[0, -4000, 0]}><Prototypes /></group>;
+  return <><primitive object={crowds.group} /><group ref={group} position={[0, -4000, 0]}><Prototypes /></group></>;
 };

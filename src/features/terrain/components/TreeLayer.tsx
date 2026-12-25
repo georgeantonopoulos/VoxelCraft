@@ -1,10 +1,11 @@
 import { DRAW_ORDER } from '@core/render/drawOrder';
-import React, { useMemo, useRef, useLayoutEffect, useEffect } from 'react';
+import { crowds, troop } from '@core/render/crowd';
+import { ballOf, chunkCorner, placedAt, reachOf } from '@core/render/troops';
+import React, { useEffect, useMemo } from 'react';
 import * as THREE from 'three';
 import { useRapier } from '@react-three/rapier';
 import { useStaticBodies, type StaticThing } from '@core/physics/staticBodies';
 import { CHUNK_SIZE_XZ } from '@/constants';
-import { TreeType } from '@features/terrain/logic/VegetationConfig';
 import { buildTreeBatches, type TreeInstanceBatch } from '@features/flora/logic/treeInstance';
 import { TreeGeometryFactory } from '@features/flora/logic/TreeGeometryFactory';
 import { getTreeLeafMaterial, getTreeWoodMaterial } from '@features/flora/trees/treeMaterials';
@@ -15,22 +16,21 @@ interface TreeLayerProps {
     collidersEnabled: boolean;
     chunkKey: string;
     simplified?: boolean;
-    lodLevel?: number;
+    /** Where the chunk's corner lies; worked out from its key. */
+    corner?: readonly [number, number, number];
 }
 
 /** Limb shapes are scaled from this (`collisionData.scale.y` is the length). */
 const LIMB_RADIUS = 0.225;
 
-/** Groups trees in __vcTest.cost(). */
-const TREE_COST = { cost: 'trees' };
-
-export const TreeLayer: React.FC<TreeLayerProps> = React.memo(({ data, treeInstanceBatches, collidersEnabled, chunkKey, simplified, lodLevel = 0 }) => {
+export const TreeLayer: React.FC<TreeLayerProps> = React.memo(({ data, treeInstanceBatches, collidersEnabled, chunkKey, simplified, corner }) => {
+    const at = useMemo(() => corner ?? chunkCorner(chunkKey), [corner, chunkKey]);
 
     // From the worker; worked out here again once a tree has come or gone.
     const batches = useMemo(() => (treeInstanceBatches && Object.keys(treeInstanceBatches).length > 0 ? treeInstanceBatches : buildTreeBatches(data)), [data, treeInstanceBatches]);
 
     return (
-        <group>
+        <>
             {Object.entries(batches).map(([key, batch]) => (
                 <InstancedTreeBatch
                     key={`${key}:${batch.count}`}
@@ -42,10 +42,10 @@ export const TreeLayer: React.FC<TreeLayerProps> = React.memo(({ data, treeInsta
                     collidersEnabled={collidersEnabled}
                     chunkKey={chunkKey}
                     simplified={simplified}
-                    lodLevel={lodLevel}
+                    at={at}
                 />
             ))}
-        </group>
+        </>
     );
 });
 
@@ -58,22 +58,21 @@ const InstancedTreeBatch: React.FC<{
     collidersEnabled: boolean;
     chunkKey: string;
     simplified?: boolean;
-    lodLevel: number;
-}> = ({ type, variant, matrices, originalIndices, count, collidersEnabled, chunkKey, simplified, lodLevel }) => {
-    const woodMesh = useRef<THREE.InstancedMesh>(null);
-    const leafMesh = useRef<THREE.InstancedMesh>(null);
+    at: readonly [number, number, number];
+}> = ({ type, variant, matrices, originalIndices, count, collidersEnabled, chunkKey, simplified, at }) => {
     const { wood, leaves, collisionData } = useMemo(() => TreeGeometryFactory.getTreeGeometry(type, variant, simplified), [type, variant, simplified]);
 
-    useLayoutEffect(() => {
-        if (!woodMesh.current || !matrices || matrices.length === 0) return;
-        woodMesh.current.instanceMatrix.array.set(matrices);
-        woodMesh.current.instanceMatrix.needsUpdate = true;
-
-        if (leafMesh.current) {
-            leafMesh.current.instanceMatrix.array.set(matrices);
-            leafMesh.current.instanceMatrix.needsUpdate = true;
-        }
-    }, [matrices, wood, leaves]);
+    useEffect(() => {
+        if (!count) return;
+        const rows = placedAt(matrices, at), reach = reachOf(wood, leaves);
+        return crowds.join(`tree:${type}:${variant}:${simplified ? 'low' : 'high'}`, () => ({
+            layout: 'matrix', cost: 'trees',
+            parts: [
+                { geometry: wood, material: getTreeWoodMaterial(type), order: DRAW_ORDER.wood },
+                ...(leaves.getAttribute('position') ? [{ geometry: leaves, material: getTreeLeafMaterial(type), order: DRAW_ORDER.leaves }] : []),
+            ],
+        }), troop(rows, 16, (i, out, o) => ballOf(rows, i * 16, reach, out, o)));
+    }, [matrices, count, type, variant, simplified, wood, leaves, at]);
 
     // Solid trunks and thick limbs: one body per tree, its limbs as shapes.
     const { rapier } = useRapier();
@@ -99,30 +98,5 @@ const InstancedTreeBatch: React.FC<{
         }
     } : null, [collisionData, matrices, count, type, chunkKey, originalIndices]);
 
-    const woodMaterial = useMemo(() => getTreeWoodMaterial(type), [type]);
-    const leafMaterial = useMemo(() => getTreeLeafMaterial(type), [type]);
-
-    return (
-        <group userData={TREE_COST}>
-            <instancedMesh
-                ref={woodMesh}
-                renderOrder={DRAW_ORDER.wood}
-                args={[wood, woodMaterial, count]}
-                castShadow
-                receiveShadow
-                material={woodMaterial}
-            />
-            {leaves.getAttribute('position') && (
-                <instancedMesh
-                    ref={leafMesh}
-                    renderOrder={DRAW_ORDER.leaves}
-                    args={[leaves, leafMaterial, count]}
-                    castShadow
-                    receiveShadow
-                    material={leafMaterial}
-                />
-            )}
-
-        </group>
-    );
+    return null;
 };

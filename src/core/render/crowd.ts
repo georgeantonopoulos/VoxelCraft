@@ -1,0 +1,201 @@
+import * as THREE from 'three';
+
+/**
+ * Many alike things, drawn in one go. Every chunk used to draw its own three
+ * stones and its own two oaks: 1500 hand-overs to the graphics chip a frame,
+ * which took the processor longer than all the pixels took the chip, so a slower
+ * computer gained nothing from a smaller picture. A chunk now only says what
+ * stands on it (`join`); one `Crowd` per shape draws all of it. Before each
+ * picture, and before each shadow map, those in sight are gathered at the front
+ * of a buffer (`gather`).
+ */
+
+/** The four numbers of a thing's ball: where, and how far it reaches. */
+export interface Troop { rows: Float32Array; balls: Float32Array; count: number; whole: THREE.Sphere }
+
+/** Things of one chunk. `rows`: `stride` numbers each; `ball` writes the world ball of thing `i` into `out` at `o`. */
+export const troop = (rows: Float32Array, stride: number, ball: (i: number, out: Float32Array, o: number) => void): Troop => {
+  const count = Math.floor(rows.length / stride), balls = new Float32Array(count * 4), box = new THREE.Box3(), p = new THREE.Vector3();
+  let widest = 0;
+  for (let i = 0; i < count; i++) {
+    ball(i, balls, i * 4);
+    box.expandByPoint(p.fromArray(balls, i * 4));
+    widest = Math.max(widest, balls[i * 4 + 3]);
+  }
+  const whole = count ? box.getBoundingSphere(new THREE.Sphere()) : new THREE.Sphere();
+  whole.radius += widest;
+  return { rows, balls, count, whole };
+};
+
+/** Copies what `sight` holds to the front of `out`; returns how many. No sight: all of them. */
+export const gather = (troops: Iterable<Troop>, stride: number, sight: THREE.Frustum | null, out: Float32Array): number => {
+  let n = 0;
+  for (const { rows, balls, count, whole } of troops) {
+    if (sight && !sight.intersectsSphere(whole)) continue;
+    for (let i = 0; i < count; i++) {
+      if (sight) {
+        const x = balls[i * 4], y = balls[i * 4 + 1], z = balls[i * 4 + 2], r = balls[i * 4 + 3];
+        let out = false;
+        for (let k = 0; k < 6 && !out; k++) {
+          const { normal, constant } = sight.planes[k];
+          out = normal.x * x + normal.y * y + normal.z * z + constant < -r;
+        }
+        if (out) continue;
+      }
+      const from = i * stride, to = n * stride;
+      for (let k = 0; k < stride; k++) out[to + k] = rows[from + k];
+      n++;
+    }
+  }
+  return n;
+};
+
+/** How a row is read: a place (`instanceMatrix`, 16 numbers), or numbers with names. */
+export type RowLayout = 'matrix' | { [name: string]: number };
+export interface CrowdPart { geometry: THREE.BufferGeometry; material: THREE.Material; order?: number }
+export interface CrowdKind { layout: RowLayout; parts: CrowdPart[]; /** For `__vcTest.cost()`. */ cost: string; /** Throws and takes no shadow. */ glows?: boolean }
+
+/** Only the sun's cameras see this layer. */
+export const SHADOW_LAYER = 7;
+
+/** One set of buffers with its meshes: what the eye sees, or what throws shadows. */
+class Rank {
+  private room = 0;
+  private buffer: THREE.InstancedBufferAttribute | THREE.InstancedInterleavedBuffer | null = null;
+  meshes: THREE.Mesh[] = [];
+
+  constructor(private readonly kind: CrowdKind, private readonly stride: number, private readonly shadow: boolean, private readonly home: THREE.Object3D) {}
+
+  /** Buffers do not grow: a new set of meshes takes their place. */
+  private grow(room: number): void {
+    this.clear();
+    this.room = room;
+    const { layout, parts, cost } = this.kind, numbers = new Float32Array(room * this.stride);
+    const places = layout === 'matrix' ? new THREE.InstancedBufferAttribute(numbers, 16) : null;
+    const rows = places ? null : new THREE.InstancedInterleavedBuffer(numbers, this.stride);
+    this.buffer = places ?? rows;
+    this.meshes = parts.map(({ geometry, material, order = 0 }) => {
+      let mesh: THREE.Mesh;
+      if (places) {
+        const many = new THREE.InstancedMesh(geometry, material, 0);
+        many.instanceMatrix = places;
+        mesh = many;
+      } else {
+        const own = new THREE.InstancedBufferGeometry();
+        own.index = geometry.index;
+        for (const name of ['position', 'normal', 'uv']) if (geometry.attributes[name]) own.setAttribute(name, geometry.attributes[name]);
+        let at = 0;
+        for (const [name, size] of Object.entries(layout as { [name: string]: number })) { own.setAttribute(name, new THREE.InterleavedBufferAttribute(rows!, size, at)); at += size; }
+        mesh = new THREE.Mesh(own, material);
+      }
+      mesh.frustumCulled = false;
+      mesh.matrixAutoUpdate = false;
+      mesh.castShadow = this.shadow;
+      mesh.receiveShadow = !this.kind.glows;
+      mesh.renderOrder = order;
+      mesh.userData.cost = cost;
+      mesh.layers.set(this.shadow ? SHADOW_LAYER : 0);
+      this.home.add(mesh);
+      return mesh;
+    });
+  }
+
+  fill(troops: Set<Troop>, all: number, sight: THREE.Frustum | null): void {
+    if (all > this.room) this.grow(Math.ceil(all * 1.5) + 8);
+    if (!this.buffer) return;
+    const n = gather(troops, this.stride, sight, this.buffer.array as Float32Array);
+    if (n) {
+      this.buffer.clearUpdateRanges();
+      this.buffer.addUpdateRange(0, n * this.stride);
+      this.buffer.needsUpdate = true;
+    }
+    for (const mesh of this.meshes) {
+      mesh.visible = n > 0;
+      if (this.kind.layout === 'matrix') (mesh as THREE.InstancedMesh).count = n;
+      else (mesh.geometry as THREE.InstancedBufferGeometry).instanceCount = n;
+    }
+  }
+
+  clear(): void {
+    for (const mesh of this.meshes) {
+      mesh.removeFromParent();
+      // The shapes belong to others; the wrappers round them are our own.
+      if (this.kind.layout === 'matrix') (mesh as THREE.InstancedMesh).dispose();
+      else mesh.geometry.dispose();
+    }
+    this.meshes = [];
+    this.buffer = null;
+    this.room = 0;
+  }
+}
+
+class Crowd {
+  private readonly troops = new Set<Troop>();
+  private all = 0;
+  private readonly seen: Rank;
+  private readonly shadows: Rank;
+
+  constructor(readonly kind: CrowdKind, home: THREE.Object3D) {
+    const { layout } = kind, stride = layout === 'matrix' ? 16 : Object.values(layout).reduce((a, b) => a + b, 0);
+    this.seen = new Rank(kind, stride, false, home);
+    this.shadows = new Rank(kind, stride, true, home);
+  }
+
+  join(t: Troop): () => void {
+    this.troops.add(t);
+    this.all += t.count;
+    return () => { if (this.troops.delete(t)) this.all -= t.count; };
+  }
+
+  fill(sight: THREE.Frustum | null, shadow: boolean): void {
+    if (shadow && this.kind.glows) return;
+    (shadow ? this.shadows : this.seen).fill(this.troops, this.all, sight);
+  }
+
+  clear(): void {
+    this.seen.clear();
+    this.shadows.clear();
+  }
+
+  get size() { return this.all; }
+}
+
+/** All crowds of the game's scene. */
+export class Crowds {
+  readonly group = new THREE.Group();
+  private readonly crowds = new Map<string, Crowd>();
+  private readonly sight = new THREE.Frustum();
+  private readonly turn = new THREE.Matrix4();
+  /** While shaders are built everything is drawn, wherever it stands. */
+  all = false;
+
+  constructor() {
+    this.group.name = 'crowds';
+    this.group.matrixAutoUpdate = false;
+  }
+
+  /** `key` names the kind: the same key always means the same shapes and materials. Call what it returns to take them away. */
+  join(key: string, kind: () => CrowdKind, t: Troop): () => void {
+    let crowd = this.crowds.get(key);
+    if (!crowd) this.crowds.set(key, crowd = new Crowd(kind(), this.group));
+    return crowd.join(t);
+  }
+
+  /** For kinds whose materials go away with what made them. */
+  drop(key: string): void {
+    this.crowds.get(key)?.clear();
+    this.crowds.delete(key);
+  }
+
+  /** Before the picture, or before a shadow map: only what `camera` sees is drawn. */
+  gather(camera: THREE.Camera, shadow: boolean): void {
+    this.turn.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    this.sight.setFromProjectionMatrix(this.turn, camera.coordinateSystem);
+    this.crowds.forEach((crowd) => crowd.fill(this.all ? null : this.sight, shadow));
+  }
+
+  stats(): Record<string, number> { return Object.fromEntries([...this.crowds].map(([key, c]) => [key, c.size])); }
+}
+
+export const crowds = new Crowds();
+if (import.meta.env?.DEV) (globalThis as unknown as { __crowds?: Crowds }).__crowds = crowds;
