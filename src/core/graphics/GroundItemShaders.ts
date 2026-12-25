@@ -325,6 +325,10 @@ export const ROCK_SHADER = {
 export const STANDING_STONE_SHADER = {
   vertex: /* glsl */ `
     varying float vUpIt; // metres over the grass at its foot
+    #ifdef SPLIT
+      attribute float aDeep; // 1: down in the split, where no daylight comes
+      varying vec2 vSplit;   // that, and 1 out in the open, 0 hanging from the roof of a cave
+    #endif
     ${SURFACE_VARYINGS}
     ${LAY_GLSL}
     void main() {
@@ -334,6 +338,10 @@ export const STANDING_STONE_SHADER = {
         vCut = normal;
         vAt = (placing() * vec4(position, 1.0)).xyz;
         vUpIt = vAt.y - mid.y;
+        #ifdef SPLIT
+          vSplit = vec2(aDeep, step(0.0, placing()[1].y));
+          vUpIt = max(vUpIt, 1.0 - vSplit.y);
+        #endif
         vFacing = facing(normal);
         csm_Position = position;
         csm_Normal = normal;
@@ -344,9 +352,17 @@ export const STANDING_STONE_SHADER = {
     ${SCAN_UNIFORMS}
     uniform float uMoss;
     varying float vUpIt;
+    #ifdef SPLIT
+      varying vec2 vSplit;
+    #endif
     float grain(vec3 p) { return texture(uNoiseTexture, p).r; }
     void main() {
         vec3 geo = normalize(vFacing);
+        float open = 1.0, deep = 0.0; // what grows needs the sky
+        #ifdef SPLIT
+          open = 0.6 * vSplit.y * (1.0 - smoothstep(0.15, 0.55, vSplit.x));
+          deep = vSplit.x;
+        #endif
         vec3 w = pow(abs(normalize(vCut)) + 1e-4, vec3(6.0));
         w /= w.x + w.y + w.z;
         vec3 off = vec3(fract(vSeed * 0.731), fract(vSeed * 0.317), fract(vSeed * 0.193));
@@ -383,13 +399,13 @@ export const STANDING_STONE_SHADER = {
         float high = smoothstep(0.1, 1.6, vUpIt), sunny = 0.5 + 0.5 * dot(geo, normalize(vec3(0.3, 0.35, 0.85)));
         float p1 = mix(mid, fine, 0.25 + 0.55 * crowd) + torn * 0.8 + (broad - 0.5) * 0.5 + high * 0.02 - cleft * 0.08;
         float pale = smoothstep(0.545, 0.60, p1), rim1 = pale * (1.0 - smoothstep(0.60, 0.68, p1));
-        col = mix(col, mix(vec3(0.17, 0.18, 0.165), vec3(0.30, 0.31, 0.28), grit) * (1.0 + rim1 * 0.35), pale * 0.72);
+        col = mix(col, mix(vec3(0.17, 0.18, 0.165), vec3(0.30, 0.31, 0.28), grit) * (1.0 + rim1 * 0.35), pale * 0.72 * open);
         float p2 = mix(grain(vOwn * 0.7 + off.zxy), grain(vOwn * 3.3 + off.zxy), 0.7 - 0.5 * crowd) + torn * 0.75 + (sunny - 0.5) * 0.10;
         float map = smoothstep(0.64, 0.70, p2), rim2 = map * (1.0 - smoothstep(0.70, 0.76, p2));
-        col = mix(col, mix(vec3(0.17, 0.165, 0.06), vec3(0.29, 0.275, 0.11), grit) * (1.0 + rim2 * 0.3), map * 0.7);
+        col = mix(col, mix(vec3(0.17, 0.165, 0.06), vec3(0.29, 0.275, 0.11), grit) * (1.0 + rim2 * 0.3), map * 0.7 * open);
         float p3 = mix(grain(vOwn * 1.3 + off.xzy), grain(vOwn * 6.1 + off.xzy), 0.35 + 0.4 * crowd) + torn * 0.7 + (high - 0.8) * 0.16 + (sunny - 0.6) * 0.16 + max(geo.y, 0.0) * 0.10;
         float gold = smoothstep(0.68, 0.75, p3);
-        col = mix(col, mix(vec3(0.19, 0.075, 0.012), vec3(0.37, 0.17, 0.03), grit), gold * 0.82);
+        col = mix(col, mix(vec3(0.19, 0.075, 0.012), vec3(0.37, 0.17, 0.03), grit), gold * 0.82 * open);
 
         // Moss in the shade low down, and on what faces the sky; earth thrown up on the foot.
         float moss = uMoss * smoothstep(0.50, 0.66, mid * 0.4 + fine * 0.2 + 0.42 * (1.0 - smoothstep(0.0, 0.75, vUpIt)) + 0.22 * (0.5 - sunny) + 0.10 * max(geo.y, 0.0));
@@ -397,9 +413,9 @@ export const STANDING_STONE_SHADER = {
         float soil = 1.0 - smoothstep(0.02, 0.16, vUpIt + (fine - 0.5) * 0.12);
         col = mix(col, vec3(0.055, 0.043, 0.029), soil * 0.8);
 
-        col *= mix(1.0, 0.55, uRain * 0.8);
+        col *= mix(1.0, 0.55, uRain * 0.8) * mix(1.0, 0.16, deep);
         csm_DiffuseColor = vec4(col, 1.0);
-        csm_AO = clamp(cleft * 0.4 + soil * 0.35, 0.0, 1.0);
+        csm_AO = clamp(max(cleft * 0.4 + soil * 0.35, deep * 0.8), 0.0, 1.0);
         csm_Roughness = clamp(mix(mix(rough, 0.95, max(moss, pale)), 0.34, uRain * 0.6), 0.3, 1.0);
         vec3 N = normalize(geo + lean * uRelief * (1.0 - moss * 0.6));
         csm_FragNormal = normalize((viewMatrix * vec4(N, 0.0)).xyz);

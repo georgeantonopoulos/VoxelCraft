@@ -486,11 +486,21 @@ export const SCENARIOS: Record<string, Scenario> = {
       for (let i = 0; i < 60 && !nearest(); i++) await t.wait(250);
       const c = nearest();
       if (!c) throw new Error('no bats near the start');
-      const go = async (where: 'roost' | 'crack' = 'roost') => {
+      const go = async (where: 'roost' | 'crack' | 'over' = 'roost') => {
         if (where === 'crack') {
           const at = c.way[c.crack >= 0 ? c.crack : c.way.length - 1];
           await t.goto(at.x + 1.8, at.z + 3.4);
           t.lookAt(at.x, at.y + 0.3, at.z);
+          return;
+        }
+        // Standing over it, looking down into the slot.
+        if (where === 'over' && c.crack >= 0) {
+          const at = c.way[c.crack];
+          await t.goto(at.x + 6, at.z);
+          t.fly(true);
+          t.teleport(at.x + 0.5, at.y + 1.1, at.z + 0.7);
+          await t.wait(700);
+          t.lookAt(at.x, at.y, at.z);
           return;
         }
         // On the floor under them, a step to the side.
@@ -507,6 +517,14 @@ export const SCENARIOS: Record<string, Scenario> = {
       };
       (window as unknown as { __roost: typeof go }).__roost = go;
       await go();
+    },
+  },
+  crack: {
+    description: 'Standing over the split rock the bats come out of, looking down into it.',
+    time: 14,
+    setup: async (t) => {
+      await SCENARIOS.bats.setup?.(t);
+      await (window as unknown as { __roost: (where: string) => Promise<void> }).__roost('over');
     },
   },
   night: {

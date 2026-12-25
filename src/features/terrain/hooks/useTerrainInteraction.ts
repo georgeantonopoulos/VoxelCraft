@@ -44,6 +44,7 @@ import { RockVariant } from '@features/terrain/logic/GroundItemKinds';
 import {
   getMaterialColor,
   sampleMaterialAtWorldPoint,
+  oreAtWorldPoint,
   isTerrainCollider,
   rayHitsGeneratedGroundPickup,
   buildChunkLocalHotspots,
@@ -700,6 +701,7 @@ export function useTerrainInteraction(
       // Sample slightly inside the surface so particles/build reflect what we actually hit.
       const samplePoint = impactPoint.clone().addScaledVector(direction, 0.2);
       const sampledMat = sampleMaterialAtWorldPoint(chunkDataRef.current!, samplePoint);
+      const struckOre = oreAtWorldPoint(chunkDataRef.current!, samplePoint); // before the blow takes it away
 
       let isNearTree = false;
 
@@ -1041,7 +1043,7 @@ export function useTerrainInteraction(
         }
         // Copper hides in veins in the rock a few metres down.
         if (action === 'DIG') {
-          digForCopper(samplePoint, sampledMat, TerrainService.landOver(samplePoint.x, samplePoint.z), particlePos, particleDir);
+          digForCopper(samplePoint, struckOre, TerrainService.landOver(samplePoint.x, samplePoint.z), particlePos, particleDir);
         }
         // Let the burst breathe a bit longer so it actually reads as impact.
         setTimeout(() => onParticle({ active: false }), 140);

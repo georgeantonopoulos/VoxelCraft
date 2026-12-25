@@ -187,6 +187,8 @@ export const SettingsMenu: React.FC<SettingsMenuProps> = ({ onRestartWorld }) =>
           <Choice label="Controls" options={[['mouse', 'Mouse and keys'], ['touch', 'Touch']] as const} value={inputMode} onChange={setInputMode} />
         </Section>
 
+        <p className="paper-note">The game sends its makers a short diary of each visit, kept for 30 days: errors, how smoothly it runs, the kind of browser and screen, your land, what you carry and where you dig. Not who you are. Something wrong? Type /bug and what it is while you play.</p>
+
         <div className="paper-foot">
           <button type="button" className="paper-button" onClick={toggle}>Done</button>
           <button type="button" className="paper-button" onClick={() => setCredits(true)}>Credits</button>

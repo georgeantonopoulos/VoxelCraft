@@ -66,6 +66,8 @@ import { recordWorldEntered } from '@state/savedWorlds';
 import { bindFelledTrees } from '@state/FelledTreeStore';
 import { FrameLimiter } from '@core/graphics/FrameLimiter';
 import { gpuEngine } from '@core/gpu/gpu';
+import { note, noteAbout, notePace } from '@core/log/gameLog';
+import { useMaterialsStore } from '@/state/MaterialsStore';
 import { RopeLayer } from '@features/rope/RopeLayer';
 import { bindInventoryToWorld } from '@state/inventoryPersistence';
 import { CHUNK_SIZE_XZ, GEN_VERSION } from '@/constants';
@@ -205,8 +207,17 @@ const App: React.FC = () => {
   // Each world has its own inventory: load it on entry, keep it saved.
   useEffect(() => {
     if (!worldType) return;
+    noteAbout({ world: `${worldSeed}:${worldType}`, gen: GEN_VERSION });
     return bindInventoryToWorld(worldType, worldSeed);
   }, [worldType, worldSeed]);
+
+  // What they came in with, and how it runs, for the game's diary.
+  useEffect(() => {
+    if (!worldType || !gameStarted) return;
+    const { inventorySlots, customTools } = useInventoryStore.getState(), { copper, hinges, mined } = useMaterialsStore.getState();
+    note('play', { slots: inventorySlots.filter(Boolean), tools: Object.values(customTools).map((t) => [t.baseType, t.attachments]), copper, hinges, mined, quality: useSettingsStore.getState().qualityPreset });
+    return notePace();
+  }, [worldType, worldSeed, gameStarted]);
 
   // How far the player's builds had to move when the land changed under them.
   const movedBy = useRef(0);
