@@ -14,6 +14,7 @@ import { swardWear } from '@features/terrain/logic/swardWear';
 import { TerrainService } from '@features/terrain/logic/terrainService';
 import { useSettingsStore } from '@state/SettingsStore';
 import { tellOnce } from './atHand';
+import { wounds } from './resin';
 import { placesIn, taken, type ForagePlace } from './forage';
 import { FORAGE, type ForageKind } from './makings';
 import { ForageMesh } from './MadeMeshes';
@@ -58,6 +59,7 @@ const seat = (p: ForagePlace, groundAt: GroundAt): Lying | null => {
 /** Feathers, shells and antlers on the ground near the player. */
 export const ForageLying: React.FC<{ seed: number; worldType: string }> = ({ seed, worldType }) => {
   const { world, rapier } = useRapier();
+  useEffect(() => wounds.kept.bind(seed, worldType), [seed, worldType]);
   const [shown, setShown] = useState<Lies[]>([]);
   const dir = useMemo(() => new THREE.Vector3(), []);
   const work = useRef({ wait: 0, drawn: '', laid: [] as ForagePlace[], chunks: new Map<string, { trees: Float32Array | undefined; version: number; at: number; places: ForagePlace[] }>(), seats: new Map<string, Lying>(), out: new Set<string>() });

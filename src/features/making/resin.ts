@@ -1,24 +1,31 @@
 import * as THREE from 'three';
 import { TreeType } from '@features/terrain/logic/VegetationConfig';
 import { emitImpact } from '@features/interaction/components/ImpactFX';
+import { SavedList } from '@state/savedList';
 import { FORAGE } from './makings';
 import { gain } from './atHand';
 
 /** A cut pine bleeds resin: so many lumps, then it has to gather more (ms of real time). */
 export const WOUND = { lumps: 2, closes: 10 * 60 * 1000 };
 
+/** One cut tree: how many lumps it has left, and when it was cut. */
+interface Wound { tree: string; left: number; at: number }
+
+export const resinKey = (seed: number, worldType: string): string => `vc-resin-v1-${seed}:${worldType}`;
+
+/** Kept with the world: a new start of the game does not close a wound. */
 export class Wounds {
-  private readonly cut = new Map<string, { left: number; at: number }>();
+  readonly kept = new SavedList<Wound>(resinKey, (s) => (
+    typeof s.tree === 'string' && Number.isFinite(s.left) && Number.isFinite(s.at) ? { tree: s.tree, left: s.left!, at: s.at! } : null), 60);
   /** A blow lands on this tree: does resin come? */
   bleeds(tree: string, now: number): boolean {
-    let w = this.cut.get(tree);
-    if (!w || now - w.at > WOUND.closes) this.cut.set(tree, w = { left: WOUND.lumps, at: now });
-    if (w.left <= 0) return false;
-    w.left--;
+    const open = this.kept.all.filter((w) => now - w.at <= WOUND.closes), was = open.find((w) => w.tree === tree);
+    if (was && was.left <= 0) return false;
+    this.kept.set([...open.filter((w) => w !== was), { tree, left: (was?.left ?? WOUND.lumps) - 1, at: was?.at ?? now }]);
     return true;
   }
 }
-const wounds = new Wounds();
+export const wounds = new Wounds();
 
 /** An edge comes down on a tree at this place. True if it gave resin. */
 export const bleed = (type: number, x: number, z: number, at: THREE.Vector3): boolean => {

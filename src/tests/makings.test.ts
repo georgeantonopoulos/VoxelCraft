@@ -129,6 +129,10 @@ describe('resin', () => {
     const got = Array.from({ length: 6 }, () => w.bleeds('a', 1000)).filter(Boolean).length;
     expect(got).toBe(WOUND.lumps);
     expect(w.bleeds('b', 1000)).toBe(true);
+    // Opened again from its save, the tree is as dry as it was.
+    const again = new Wounds();
+    again.kept.load(JSON.parse(JSON.stringify(w.kept.all)));
+    expect(again.bleeds('a', 2000)).toBe(false);
     expect(w.bleeds('a', 1000 + WOUND.closes + 1)).toBe(true);
   });
 });
