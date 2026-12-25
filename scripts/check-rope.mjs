@@ -126,9 +126,16 @@ if (wants('climb')) {
   await shot('top-hook');
   await page.waitForTimeout(2500);
   await shot('top-rope-left');
+  if (process.env.FAR) await key('KeyW', 2200, 300);
   await key('KeyQ', 80, 300);
   let gone = await until(['none'], 5000);
-  if (gone.n) { console.log('     too far for Q, walking to it'); await key('KeyW', 700); await run(`const r = __ropes.all[0]; t.lookAt(r.at.x, r.at.y, r.at.z); await t.frames(3);`); await key('KeyQ', 80, 300); gone = await until(['none'], 5000); }
+  if (gone.n) { console.log('     too far for Q, walking to it'); 
+    // To within a step of the hook, looking at it all the way.
+    const far = () => run(`const r = __ropes.all[0], p = t.player(); t.lookAt(r.at.x, r.at.y, r.at.z); await t.frames(2); return Math.hypot(r.at.x - p.x, r.at.y - p.y - 0.7, r.at.z - p.z);`);
+    let d = await far();
+    for (let i = 0; i < 14 && d > 2; i++) { await key('KeyW', 200); d = await far(); }
+    console.log(`     ${d.toFixed(1)} m from it`);
+    await key('KeyQ', 80, 300); gone = await until(['none'], 5000); }
   check('taken back into the pack', gone.n === 0 && gone.hooks === 1);
 }
 
