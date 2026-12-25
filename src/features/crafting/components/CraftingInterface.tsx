@@ -87,16 +87,19 @@ const DropManager = ({ near, onDrop, onLay }: { near: NearAPoint;  onDrop: (slot
 
   useEffect(() => {
     const at = new Vector3();
-    near.current = (x, y) => {
-      const { left, top, width, height } = gl.domElement.getBoundingClientRect();
-      let close = false;
+    const points = () => {
+      const { left, top, width, height } = gl.domElement.getBoundingClientRect(), all: { id: string; x: number; y: number }[] = [];
       scene.traverse((o) => {
         if (!o.userData.slotId) return;
         o.getWorldPosition(at).project(camera);
-        if (Math.hypot(left + (at.x + 1) / 2 * width - x, top + (1 - at.y) / 2 * height - y) < height * 0.13) close = true;
+        all.push({ id: o.userData.slotId, x: left + (at.x + 1) / 2 * width, y: top + (1 - at.y) / 2 * height });
       });
-      return close;
+      return all;
     };
+    near.current = (x, y) => points().some((p) => Math.hypot(p.x - x, p.y - y) < gl.domElement.getBoundingClientRect().height * 0.13);
+    const w = window as unknown as { __stumpPoints?: typeof points }; // for the checks: where to click
+    w.__stumpPoints = points;
+    return () => { delete w.__stumpPoints; };
   }, [near, camera, scene, gl]);
 
   useEffect(() => {

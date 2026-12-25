@@ -94,19 +94,18 @@ if (wants('tools')) {
   await open({ width: 1280, height: 720 });
   await carry({ stick: 2, shard: 2 }, { fibre: 1 }, [], 'stick');
   await openStump(page);
-  // The stick turns: feel for a glowing point round its head.
-  const tie = async () => {
+  const tie = async (id) => {
     await page.locator('.grove-slot[data-item="shard"]').click();
-    const was = (await left()).shard ?? 0;
-    for (let y = 150; y < 330; y += 10) for (let x = 560; x < 780; x += 14) {
-      if (((await left()).shard ?? 0) < was) return true;
-      await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.up();
-      if (!(await page.locator('.stump-foot').count())) return false;
-      if (!(await page.locator('.grove-slot[data-item="shard"][data-selected="true"]').count()) && ((await left()).shard ?? 0) === was) await page.locator('.grove-slot[data-item="shard"]').click();
+    await page.waitForTimeout(300);
+    for (let i = 0; i < 4; i++) { // the stick turns slowly: ask again just before each try
+      const p = (await run('return window.__stumpPoints();')).find((q) => q.id === id);
+      if (p) { await page.mouse.move(p.x, p.y); await page.mouse.down(); await page.mouse.up(); }
+      await page.waitForTimeout(250);
+      if ((await left()).shard === 1) return true;
     }
     return false;
   };
-  check('a flint is bound to a glowing point', await tie(), JSON.stringify(await left()));
+  check('a flint is bound to a glowing point', await tie('side_right'), JSON.stringify(await left()));
   await page.waitForTimeout(500); await shot('tool');
   await takeTool(page);
   const t = await left();
