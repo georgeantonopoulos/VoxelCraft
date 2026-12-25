@@ -221,7 +221,7 @@ export const awayFrom = (m: CaveMouth, x: number, z: number): number => {
  */
 export function passageAt(m: CaveMouth, x: number, y: number, z: number, land: number): number {
   const [on, side, far] = along(m, x, z), t = Math.min(Math.max(on / far, 0), 1), past = on < -3 ? -3 - on : Math.max(on - far, 0);
-  if (past > 6 || Math.abs(side) > 9) return 9;
+  if (past > 6 || Math.abs(side) > 9) return Infinity; // no say in it at all: any number would shift cave floors far from here
   const narrow = Math.min(t * far / 14, 1), [wide, high] = sizeAt(t * far);
   const floor = m.y + (m.end.y - 1.2 - m.y) * t, up = y - floor;
   if (up < -5) return -up;
@@ -234,10 +234,11 @@ export function passageAt(m: CaveMouth, x: number, y: number, z: number, land: n
 }
 
 /**
- * Metres into the rock that carries the passage's floor (below 0: none asked for). Where another tunnel
+ * Metres into the rock that carries the passage's floor (below 0: outside it). Where another tunnel
  * runs right under it, this bridges that one, or one would step in and fall.
  */
 export function floorUnder(m: CaveMouth, x: number, y: number, z: number): number {
   const [on, side, far] = along(m, x, z), up = y - (m.y + (m.end.y - 1.2 - m.y) * Math.min(Math.max(on / far, 0), 1));
-  return Math.min(-up, up + 2.6, sizeAt(on)[0] + 1.2 - Math.abs(side), on + 1, far + 0.5 - on);
+  const inside = Math.min(-up, up + 2.6, sizeAt(on)[0] + 1.2 - Math.abs(side), on + 1, far + 0.5 - on);
+  return inside > -2 ? inside : -Infinity; // see passageAt
 }

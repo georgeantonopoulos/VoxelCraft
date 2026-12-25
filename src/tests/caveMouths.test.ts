@@ -109,6 +109,38 @@ describe('cave mouths', () => {
     expect(awayFrom(m, m.x, m.z)).toBe(0);
   }, 120000);
 
+  it('change nothing beyond the land that counts as theirs, and meet the next chunk exactly', () => {
+    // Pickups are known by their place in a chunk's lists: a changed list in a chunk that keeps no mouth shut would bring back the wrong stone.
+    const missed: string[] = [], torn: string[] = [];
+    let changed = 0;
+    for (const seed of [1337, 7]) {
+      world(seed);
+      for (const m of search(4)) {
+        const near = (x0: number, z0: number, x1: number, z1: number) => mouthsNear(x0, z0, x1, z1, caveAt);
+        const mx = Math.floor((m.x + m.end.x) / 2 / CHUNK_SIZE_XZ), mz = Math.floor((m.z + m.end.z) / 2 / CHUNK_SIZE_XZ);
+        const made = (shut: string[]) => { shutMouths(shut); return [-1, 0, 1].flatMap((dz) => [-1, 0, 1].map((dx) => TerrainService.generateChunk(mx + dx, mz + dz))); };
+        const open = made([]), closed = made([m.id]);
+        shutMouths([]);
+        const at = (c: (typeof open)[0], x: number, y: number, z: number) => c.density[x + PAD + y * TOTAL_SIZE_XZ + (z + PAD) * TOTAL_SIZE_XZ * TOTAL_SIZE_Y];
+        open.forEach((c, i) => {
+          const cx = mx + i % 3 - 1, cz = mz + Math.floor(i / 3) - 1, was = closed[i];
+          const same = (['stickPositions', 'rockPositions', 'floraPositions', 'largeRockPositions'] as const).every((k) => c[k].length === was[k].length && c[k].every((v, j) => v === was[k][j]));
+          if (!same) { changed++; if (!mouthsInTheWay([], [[cx, cz]], near).includes(m.id)) missed.push(`${seed}: ${cx},${cz}`); }
+          if (i % 3 === 2) return;
+          // The border columns, as each of the two chunks has them, wherever a surface runs between two cells.
+          for (let z = 0; z < CHUNK_SIZE_XZ; z++) for (let y = 1; y < TOTAL_SIZE_Y; y++) {
+            const a = at(c, CHUNK_SIZE_XZ, y, z), b = at(open[i + 1], 0, y, z), a0 = at(c, CHUNK_SIZE_XZ, y - 1, z), b0 = at(open[i + 1], 0, y - 1, z);
+            if ((a > ISO_LEVEL) !== (a0 > ISO_LEVEL) && (Math.abs(a - b) > 1e-3 || Math.abs(a0 - b0) > 1e-3)) torn.push(`${seed}: ${cx},${cz} at ${z}, ${y}: ${a} and ${b}`);
+          }
+        });
+      }
+    }
+    world(4242);
+    expect(changed).toBeGreaterThan(5);
+    expect(missed).toEqual([]);
+    expect(torn.slice(0, 5)).toEqual([]);
+  }, 240000);
+
   it('finds everything a world holds, in every form it was ever saved', () => {
     const saves: Record<string, unknown> = {
       'vc-logs-v1-5': [{ position: [1, 0, 2] }],
