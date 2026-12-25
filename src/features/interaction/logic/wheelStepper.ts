@@ -8,7 +8,11 @@
  *    have left it glides on for up to a second. A flick is one step, right at its start; fingers that
  *    keep moving go on stepping, evenly; the glide does nothing.
  */
-export interface WheelInput { deltaX?: number; deltaY: number; deltaMode?: number }
+export interface WheelInput {
+  deltaX?: number; deltaY: number; deltaMode?: number;
+  /** The old way of telling it: 120 for a click whatever the zoom of the page, three times the px for a flow. */
+  wheelDeltaX?: number; wheelDeltaY?: number;
+}
 
 export interface WheelStepper {
   /** Returns +1 / -1 when this event completes a step, else 0. `calm`: each step is a big change, so keep them apart. */
@@ -42,9 +46,10 @@ export const WHEEL = {
 /** What a slow click of a mouse wheel scrolls on a Mac, in Chrome and Safari; fast ones are multiples. */
 const MAC_CLICK = 4.000244140625;
 
-const isClick = (px: number, mode: number): boolean => {
+const isClick = (px: number, mode: number, told: number): boolean => {
   if (mode !== 0) return true; // counted in lines: only wheels do that
   if (px >= 100 && (px % 100 === 0 || px % 120 === 0)) return true;
+  if (told >= 120 && told % 120 === 0 && Math.abs(told - 3 * px) > 1) return true; // a zoomed page: 80 or 90.9 px
   const clicks = px / MAC_CLICK;
   return !Number.isInteger(px) && clicks > 0.99 && Math.abs(clicks - Math.round(clicks)) < 1e-3;
 };
@@ -74,7 +79,9 @@ export function createWheelStepper(): WheelStepper {
   };
 
   return {
-    push({ deltaX = 0, deltaY, deltaMode = 0 }, now, calm = false) {
+    push(e, now, calm = false) {
+      const { deltaMode = 0 } = e; // before the rest: Firefox counts in lines only for who asks first
+      const { deltaX = 0, deltaY, wheelDeltaX = 0, wheelDeltaY = 0 } = e;
       const fresh = now - lastEvent > WHEEL.pause;
       // Sideways counts too (a swipe along the bar, Shift with the wheel), but one swipe keeps to one axis.
       if (fresh || !flowing) sideways = Math.abs(deltaX) > Math.abs(deltaY);
@@ -84,7 +91,7 @@ export function createWheelStepper(): WheelStepper {
       lastEvent = now;
 
       // In the middle of a flow an event of just 100 px is chance, not a click.
-      flowing = (flowing && !fresh) || !isClick(px, deltaMode);
+      flowing = (flowing && !fresh) || !isClick(px, deltaMode, Math.abs(sideways ? wheelDeltaX : wheelDeltaY));
       if (!flowing) {
         begin(dir, now);
         if (now - lastStep < (calm ? WHEEL.calmClickGap : WHEEL.clickGap)) return 0;

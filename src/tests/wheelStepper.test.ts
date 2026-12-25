@@ -35,6 +35,19 @@ describe('a mouse wheel', () => {
     expect(feed(createWheelStepper(), times(5, 17.3), 200).sum).toBe(5);
     expect(feed(createWheelStepper(), times(5, 4), 200).sum).toBe(5);
   });
+  it('steps for every click on a zoomed page', () => {
+    for (const px of [80, 90.9, 57]) {
+      const s = createWheelStepper();
+      let steps = 0;
+      for (let i = 0; i < 8; i++) steps += s.push({ deltaY: px, wheelDeltaY: -120 }, i * 60);
+      expect(steps).toBe(8);
+    }
+  });
+  it('asks how it is counted before how far, or Firefox answers in px', () => {
+    const asked: string[] = [];
+    createWheelStepper().push(new Proxy({ deltaY: 3, deltaMode: 1 }, { get: (o, k) => { asked.push(String(k)); return Reflect.get(o, k); } }), 0);
+    expect(asked[0]).toBe('deltaMode');
+  });
   it('turns back at once', () => {
     const s = createWheelStepper();
     expect(feed(s, [100, 100, -100], 50).sum).toBe(1);

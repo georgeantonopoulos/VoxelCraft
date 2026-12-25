@@ -77,7 +77,7 @@ export const InteractionHandler: React.FC<InteractionHandlerProps> = () => {
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       // Only open crafting from active gameplay (not while typing or in menus).
-      if (e.key.toLowerCase() === 'c' && !e.repeat && !useSettingsStore.getState().isSettingsOpen && !isSketchbookOpen() && !isCarpentryOpen() && !isCommandOpen()) {
+      if (e.key.toLowerCase() === 'c' && !e.repeat && !e.metaKey && !e.ctrlKey && isPointerCaptured() && !useSettingsStore.getState().isSettingsOpen && !isSketchbookOpen() && !isCarpentryOpen() && !isCommandOpen()) {
         openStump();
         // Closing is handled by CraftingInterface, which cancels transactionally.
       }
