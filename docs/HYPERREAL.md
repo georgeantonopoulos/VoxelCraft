@@ -53,9 +53,10 @@ loosening it would only give pinholes wherever a tunnel happens to graze the gra
 What real ones look like (photos, Commons "Cave entrances"): a dark arch in bare steep rock, wider than it is
 high, a floor of earth and rubble that runs in level or gently down, broken blocks at its foot, plants hanging over the lip.
 
-Steps 1 and 2 are written (`caveMouths.ts`, `caveMouths.test.ts`): 25 to 38 mouths in 1.9 x 1.9 km of three worlds, the
-nearest about 330 m from the middle. Nothing calls them yet, so the land is unchanged. Not known yet: whether each
-tunnel they reach goes on far enough to be worth entering, and how a mouth looks. The plan:
+Steps 1 and 2 are written (`caveMouths.ts`, `caveMouths.test.ts`): 20 to 31 mouths in 1.9 x 1.9 km of three worlds.
+Nothing calls them yet, so the land is unchanged. A quarter of the first finds ended in a pocket; `leadsOn` now
+asks for a cave that goes on for 45 m, and nearly all measured since go 50 m and more (one of 75 only 31 m on a finer
+grid: a step of 2 m can jump a thin wall). Not known yet: how a mouth looks, and whether the floors behind it can be walked. The plan:
 
 1. **A mouth is a place, not an accident of noise.** `caveMouths.ts`, pure, like `stoneRings.ts`: at most one per
    square of about 200 m, on steep dry rock (`columnInfo`), foot above `WATER_LEVEL` + 2, facing downhill.

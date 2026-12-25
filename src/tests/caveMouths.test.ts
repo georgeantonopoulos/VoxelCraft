@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { WATER_LEVEL } from '@/constants';
 import { initializeNoise } from '@core/math/noise';
 import { BiomeManager, WorldType } from '@features/terrain/logic/BiomeManager';
-import { findMouth, MOUTH, type CaveAt, type CaveMouth } from '@features/terrain/logic/caveMouths';
+import { findMouth, leadsOn, MOUTH, type CaveAt, type CaveMouth } from '@features/terrain/logic/caveMouths';
 import { columnInfo } from '@features/terrain/logic/terrainShape';
 import { caveSdfAt } from '@features/terrain/logic/terrainService';
 
@@ -31,6 +31,12 @@ describe('cave mouths', () => {
       expect(level).toBeLessThan(MOUTH.far + 0.01);
       expect((m.y + 1.2 - m.end.y) / level).toBeLessThan(MOUTH.steep + 0.01);
     }
+  });
+
+  it('never open into a mere pocket', () => {
+    const pocket: CaveAt = (x, y, z) => Math.hypot(x, y + 20, z) - 12, tunnel: CaveAt = (_x, y, z) => Math.hypot(y + 20, z) - 4;
+    expect(leadsOn({ x: 0, y: -20, z: 0 }, pocket)).toBe(false);
+    expect(leadsOn({ x: 0, y: -20, z: 0 }, tunnel)).toBe(true);
   });
 
   it('are the same every time, with rock over their end', () => {

@@ -1,4 +1,4 @@
-import { WATER_LEVEL } from '@/constants';
+import { MESH_Y_OFFSET, WATER_LEVEL } from '@/constants';
 import { hash01 } from '@core/math/noise';
 import { BiomeManager, WorldType } from './BiomeManager';
 import { columnInfo } from './terrainShape';
@@ -20,6 +20,8 @@ export const MOUTH = {
   near: 8, far: 40, steep: 0.5, cover: 6,
   /** How deep in a tunnel its end must lie (see `CaveAt`). */
   inside: -2,
+  /** The cave behind must go on at least this far from there (m, level); looked at in steps of `stride`, giving up after `looks`. */
+  leads: 45, stride: 2, looks: 4000,
   /** How many faces of a square are tried, the steepest first. */
   tries: 14,
 } as const;
@@ -39,6 +41,29 @@ export interface CaveMouth {
 }
 
 const height = (x: number, z: number): number => columnInfo(x, z).height;
+
+const SIDES = [[1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1], [0, 1, 0], [0, -1, 0]] as const;
+
+/** Is there a cave behind that point, and not just a pocket? Followed through the air from step to step. */
+export const leadsOn = (at: { x: number; y: number; z: number }, caveAt: CaveAt): boolean => {
+  const { leads, stride, looks } = MOUTH, seen = new Set(['0,0,0']), open: number[][] = [[0, 0, 0]], lands = new Map<string, ReturnType<typeof columnInfo>>();
+  for (let q = 0; q < open.length && q < looks; q++) {
+    const [a, b, c] = open[q];
+    if (Math.hypot(a, c) * stride >= leads) return true;
+    for (const [i, j, k] of SIDES) {
+      const na = a + i, nb = b + j, nc = c + k, id = `${na},${nb},${nc}`;
+      if (seen.has(id)) continue;
+      seen.add(id);
+      const x = at.x + na * stride, y = at.y + nb * stride, z = at.z + nc * stride, column = `${na},${nc}`;
+      if (y < MESH_Y_OFFSET + 4) continue; // the floor of the world
+      let land = lands.get(column);
+      if (!land) lands.set(column, land = columnInfo(x, z));
+      // The generator keeps this much rock under the grass.
+      if (land.height - y > 4 && caveAt(x, y, z, land.climate) < -0.5) open.push([na, nb, nc]);
+    }
+  }
+  return false;
+};
 
 /** The way from a foot to a tunnel: the shortest that can be walked. */
 const wayIn = (x: number, y: number, z: number, inX: number, inZ: number, caveAt: CaveAt): Pick<CaveMouth, 'end' | 'length'> | null => {
@@ -74,7 +99,7 @@ export function findMouth(ix: number, iz: number, caveAt: CaveAt): CaveMouth | n
   faces.sort((a, b) => b.rise - a.rise);
   for (const { x, y, z, inX, inZ } of faces.slice(0, MOUTH.tries)) {
     const way = wayIn(x, y, z, inX, inZ, caveAt);
-    if (way) return { id: `${ix},${iz}`, x, y, z, inX, inZ, ...way };
+    if (way && leadsOn(way.end, caveAt)) return { id: `${ix},${iz}`, x, y, z, inX, inZ, ...way };
   }
   return null;
 }
