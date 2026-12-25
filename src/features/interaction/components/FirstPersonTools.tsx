@@ -249,7 +249,7 @@ export const FirstPersonTools: React.FC = () => {
     // (when useTerrainInteraction applies the hit), then a slower recover.
     const isDigging = useRef(false);
     const digProgress = useRef(0); // seconds into the swing
-    const swingStyle = useRef<'CHOP' | 'DIG' | 'SMASH' | 'THROW' | 'SAW'>('DIG');
+    const swingStyle = useRef<'CHOP' | 'DIG' | 'SHOVEL' | 'SMASH' | 'THROW' | 'SAW'>('DIG');
     const swingOff = useMemo(() => new THREE.Vector3(), []);
     const swingScratch = useMemo(() => ({
         ePose: new THREE.Euler(), eSwing: new THREE.Euler(),
@@ -296,7 +296,8 @@ export const FirstPersonTools: React.FC = () => {
         if (a === prev.interactionAction) return;
         if (a === 'DIG' || a === 'CHOP' || a === 'SMASH' || a === 'SAW') {
             if (isDigging.current && digProgress.current < SWING_CONTACT) return;
-            swingStyle.current = a;
+            const inv = useInventoryStore.getState();
+            swingStyle.current = a === 'DIG' && inv.inventorySlots[inv.selectedSlotIndex] === ItemType.SHOVEL ? 'SHOVEL' : a;
             isDigging.current = true;
             digProgress.current = 0;
         }
@@ -419,7 +420,7 @@ export const FirstPersonTools: React.FC = () => {
         let swingRoll = 0;
         swingOff.set(0, 0, 0);
         // Debug: window.__vcSwingHold = { t, style } freezes the swing at t seconds.
-        const hold = (window as unknown as { __vcSwingHold?: { t: number; style?: 'CHOP' | 'DIG' | 'SMASH' | 'THROW' | 'SAW' } }).__vcSwingHold;
+        const hold = (window as unknown as { __vcSwingHold?: { t: number; style?: 'CHOP' | 'DIG' | 'SHOVEL' | 'SMASH' | 'THROW' | 'SAW' } }).__vcSwingHold;
         if (hold) {
             isDigging.current = true;
             digProgress.current = hold.t;
@@ -452,6 +453,12 @@ export const FirstPersonTools: React.FC = () => {
                     swingPitch = -down * 0.5;
                     swingRoll = -up * 0.3 + down * 0.5;
                     swingOff.set(up * 0.05 - down * 0.08, up * 0.08 + down * 0.06, -down * 0.12);
+                } else if (style === 'SHOVEL') {
+                    // Drawn back, pushed in, and the load lifted out as it settles.
+                    const lifted = t > SWING_CONTACT ? Math.sin(((t - SWING_CONTACT) / (SWING_DURATION - SWING_CONTACT)) * Math.PI) : 0;
+                    swingPitch = up * 0.12 - down * 0.42 + lifted * 0.3;
+                    swingRoll = -up * 0.05;
+                    swingOff.set(-down * 0.1, up * 0.04 - down * 0.1 + lifted * 0.09, up * 0.12 - down * 0.3);
                 } else if (style === 'SAW') {
                     // A push-and-draw stroke along the blade (the saw lies across the view).
                     const stroke = Math.sin((t / SWING_DURATION) * Math.PI * 2);

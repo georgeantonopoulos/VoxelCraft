@@ -231,7 +231,7 @@ PAGES.push({
       {MAKINGS.filter((m) => isMade(m.gives)).map((m) => (
         <div key={m.gives} className="flex items-center gap-2.5">
           <Pic of={m.gives as MadeItem} />
-          <span><b className="font-semibold">{MADE[m.gives as MadeItem].name}</b>, of {[...(m.from ? [`a ${m.from.item}`] : []), ...Object.entries(m.of).map(([id, n]) => amountOf(id as MaterialId, n ?? 0)), ...(m.carved ? ['a flint to carve it'] : [])].join(' and ')}. {m.does}.</span>
+          <span><b className="font-semibold">{MADE[m.gives as MadeItem].name}</b>, of {[...(m.from ? [m.from.n === 1 ? `a ${m.from.item}` : `${m.from.n} ${m.from.item}s`] : []), ...Object.entries(m.of).map(([id, n]) => amountOf(id as MaterialId, n ?? 0)), ...(m.carved ? ['a flint to carve it'] : [])].join(' and ')}. {m.does}.</span>
         </div>
       ))}
     </div>

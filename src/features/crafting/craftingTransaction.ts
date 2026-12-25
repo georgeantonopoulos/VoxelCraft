@@ -32,6 +32,13 @@ export const netAttachmentDebit = (initial: Attachments, current: Attachments): 
   return out;
 };
 
+/** Whether what sits in this slot has a binding of its own: a rope ties itself, and the middle flake of a saw is held by its neighbours'. */
+export const isLashed = (slotId: string, item: ItemType): boolean => item !== ItemType.ROPE && slotId !== 'edge_2';
+
+/** Handfuls of fibre it takes to tie on what is new: one for every binding. What was bound before stays bound. */
+export const fibreToBind = (initial: Attachments, current: Attachments): number =>
+  Object.entries(current).filter(([slot, item]) => initial[slot] !== item && isLashed(slot, item)).length;
+
 export type FinishOutcome =
   | { kind: 'cancel' }                 // nothing to create: revert like a cancel
   | { kind: 'create'; consumeBase: ItemType }

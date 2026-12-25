@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { ItemType } from '@/types';
-import { netAttachmentDebit, resolveFinish } from '@features/crafting/craftingTransaction';
+import { fibreToBind, netAttachmentDebit, resolveFinish } from '@features/crafting/craftingTransaction';
 
 describe('Crafting transaction', () => {
   it('cancelling a new tool refunds everything attached', () => {
@@ -26,5 +26,21 @@ describe('Crafting transaction', () => {
     expect(resolveFinish(null, ItemType.STICK, {}, 3)).toEqual({ kind: 'cancel' });
     expect(resolveFinish('tool_1', ItemType.STICK, { tip: ItemType.SHARD }, 0)).toEqual({ kind: 'update' });
     expect(resolveFinish('tool_1', ItemType.STICK, {}, 0)).toEqual({ kind: 'dismantle', refundBase: ItemType.STICK });
+  });
+});
+
+describe('fibre binds tools', () => {
+  const S = ItemType.SHARD;
+  it('takes a handful for every binding, and a rope ties itself', () => {
+    expect(fibreToBind({}, {})).toBe(0);
+    expect(fibreToBind({}, { side_left: S, side_right: S })).toBe(2);
+    expect(fibreToBind({}, { side_left: S, tail: ItemType.ROPE })).toBe(1);
+    expect(fibreToBind({}, { edge_1: S, edge_2: S, edge_3: S })).toBe(2); // bound once at each end
+  });
+  it('what was bound before stays bound; what is new or changed is not', () => {
+    const pick = { side_left: S, side_right: S };
+    expect(fibreToBind(pick, pick)).toBe(0);
+    expect(fibreToBind(pick, { side_left: S })).toBe(0);
+    expect(fibreToBind(pick, { ...pick, side_right: ItemType.BLADE })).toBe(1);
   });
 });

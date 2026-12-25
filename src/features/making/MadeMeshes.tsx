@@ -149,6 +149,52 @@ export const WhistleMesh: React.FC = () => (
   </group>
 );
 
+// --- The shovel -------------------------------------------------------------
+
+/** Carved from one split piece: square shoulders, an end worn round, hollowed a little, a rib where the shaft runs into it. Up is +Y. */
+const BLADE = { from: 0.13, long: 0.36, half: 0.088 };
+const bladeGeometry = once(() => {
+  const along = 26, across = 14, { smoothstep } = THREE.MathUtils;
+  const half = (t: number) => BLADE.half * (0.3 + 0.7 * smoothstep(t, 0, 0.16)) * (1 - 0.1 * t) * Math.sqrt(Math.max(0.12, 1 - smoothstep(t, 0.78, 1.04) ** 2));
+  const point = (t: number, u: number, face: number) => {
+    const rib = Math.max(0, 1 - (u / (0.36 - 0.2 * t)) ** 2) * (1 - smoothstep(t, 0.25, 0.85));
+    const thick = 0.0085 * (1 - 0.6 * t) * (1 - 0.35 * u * u), hollow = 0.017 * u * u + 0.02 * t * t;
+    return [u * half(t), BLADE.from + BLADE.long * (t - 0.03 * u * u * smoothstep(t, 0.7, 1)), hollow + (face > 0 ? thick + rib * 0.012 : -thick - rib * 0.017)];
+  };
+  const sheet = (rows: number, columns: number, at: (r: number, c: number) => number[], turned: boolean) => {
+    const place: number[] = [], index: number[] = [], w = columns + 1;
+    for (let r = 0; r <= rows; r++) for (let c = 0; c <= columns; c++) place.push(...at(r / rows, c / columns));
+    for (let r = 0; r < rows; r++) for (let c = 0; c < columns; c++) {
+      const a = r * w + c, b = a + 1, d = a + w, e = d + 1;
+      index.push(...(turned ? [a, d, b, b, d, e] : [a, b, d, b, e, d]));
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(place, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array((place.length / 3) * 2), 2));
+    g.setIndex(index);
+    g.computeVertexNormals();
+    return g;
+  };
+  return mergeGeometries([
+    sheet(along, across, (t, c) => point(t, c * 2 - 1, 1), false),
+    sheet(along, across, (t, c) => point(t, c * 2 - 1, -1), true),
+    // Its edges: both sides, the end, the shoulder.
+    sheet(along, 1, (t, f) => point(t, 1, f ? -1 : 1), false),
+    sheet(along, 1, (t, f) => point(t, -1, f ? -1 : 1), true),
+    sheet(across, 1, (c, f) => point(1, c * 2 - 1, f ? -1 : 1), true),
+    sheet(across, 1, (c, f) => point(0, c * 2 - 1, f ? -1 : 1), false),
+  ])!;
+});
+const bladeMaterial = once(() => litMaterial({ baseMaterial: THREE.MeshStandardMaterial, vertexShader: STICK_SHADER.vertex, fragmentShader: STICK_SHADER.fragment, uniforms: woodUniforms({ skin: 'timber', color: '#8d7252', seed: 5.6, zoom: 1.7 }), metalness: 0, side: THREE.DoubleSide }));
+const lashing = once(() => mergeGeometries([winding(0.031, 0.112, 5, 0.0042), winding(0.032, 0.165, 3, 0.0042)])!);
+export const ShovelMesh: React.FC = () => (
+  <group>
+    <group position={[0, -0.13, 0]}><Bough length={0.68} thick={0.8} /></group>
+    <mesh geometry={bladeGeometry()} material={bladeMaterial()} castShadow receiveShadow />
+    <Cord geometry={lashing()} />
+  </group>
+);
+
 /** One mesh for every made thing: a new one will not compile without its entry here. */
 export const MADE_MESHES: Record<MadeItem, React.FC> = {
   [ItemType.PITCH]: () => <group position={[0, -0.35, 0]}><TorchModel length={0.6} pitch /></group>,
@@ -156,6 +202,7 @@ export const MADE_MESHES: Record<MadeItem, React.FC> = {
   [ItemType.CHIME]: ChimeMesh,
   [ItemType.WHISTLE]: WhistleMesh,
   [ItemType.LANTERN]: CageMesh,
+  [ItemType.SHOVEL]: ShovelMesh,
 };
 
 export const MadeMesh: React.FC<{ item: MadeItem }> = ({ item }) => {

@@ -71,6 +71,8 @@ export const GroveDirector: React.FC<{ seed: number; sunDirection: THREE.Vector3
       if (next.customToolIds.length > prev.customToolIds.length) {
         grove.record('toolsCrafted', next.customToolIds.length - prev.customToolIds.length);
       }
+      // Carved, not bound, and a tool all the same.
+      if (next.shovelCount > prev.shovelCount) grove.record('toolsCrafted', 1);
       prev = next;
     });
   }, []);

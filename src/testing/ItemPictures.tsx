@@ -39,6 +39,7 @@ const PICTURES: Record<string, { item?: ItemType | CustomTool; find?: ForageKind
   chime: { item: ItemType.CHIME, roll: 0, yaw: 0.35, pitch: 0.1 },
   whistle: { item: ItemType.WHISTLE, roll: -0.7, yaw: 0.5, pitch: 0.2 },
   lantern: { item: ItemType.LANTERN, roll: 0, yaw: 0.6, pitch: 0.3 },
+  shovel: { item: ItemType.SHOVEL, roll: -0.7, yaw: 0.35 },
   resin: { find: 'resin', roll: 0.5, pitch: 1.0 },
   feather: { find: 'feather', roll: 0.75, pitch: 1.15 },
   shell: { find: 'shell', roll: 0.6, pitch: 1.0 },

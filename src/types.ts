@@ -191,7 +191,9 @@ export enum ItemType {
   MARKER = 'marker',
   CHIME = 'chime',
   WHISTLE = 'whistle',
-  LANTERN = 'lantern'
+  LANTERN = 'lantern',
+  /** Digs earth, sand and snow; rock is for the pickaxe. */
+  SHOVEL = 'shovel'
 }
 
 export interface ActivePhysicsItem {

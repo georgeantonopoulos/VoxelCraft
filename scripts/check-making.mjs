@@ -1,7 +1,7 @@
 // Plays what can be made of finds the way a player does, with real keys and clicks:
 // takes finds up where they lie, cuts a pine for resin, makes each thing on the stump,
 // sets it up, sees what it does, and takes it back.
-//   node scripts/check-making.mjs [out dir] [url] [finds|resin|torch|marker|chime|cage|whistle|save|back|touch|pages ...]
+//   node scripts/check-making.mjs [out dir] [url] [shovel|finds|resin|torch|marker|chime|cage|whistle|save|back|touch|pages ...]
 import { chromium } from 'playwright-core';
 import { mkdirSync, readFileSync } from 'node:fs';
 
@@ -43,6 +43,48 @@ const open = async (query) => {
 };
 
 const parts = {
+  /** Carved on the stump; quick in earth, nothing on rock; a pickaxe the other way round. */
+  shovel: async () => {
+    const g = await open('test=meadow&time=11');
+    await g.run(`t.give('stick:3', 'shard:1', 'fibre:2');`);
+    await g.make('shovel', 'Carve a shovel', 'shovel-stump');
+    ok(await g.has('stick') === 1 && await g.has('shard') === 1 && (await g.pouch()).fibre === 0, 'two sticks and the fibre are spent, the flint is kept');
+    // Open ground, away from trunks; the depth is asked of the ground itself.
+    const spot = (k) => g.run(`const o = window.__open ??= (() => { const p = t.player(); return { x: p.x, z: p.z }; })(); await t.goto(o.x + ${k} * 5, o.z + 14); await t.wait(1800); t.look(0, -72); await t.frames(20);`);
+    const blows = async (item, k, n) => {
+      await spot(k); await g.hold(item);
+      const at = await g.run(`const p = t.player(), y = t.groundAt(p.x, p.z); return { x: p.x, z: p.z, y };`);
+      const heights = () => g.run(`const out = []; for (let dx = -2; dx <= 2; dx += 0.25) for (let dz = -2; dz <= 2; dz += 0.25) out.push(__vcDebug.rayDown(${at.x} + dx, ${at.y} + 3, ${at.z} + dz)); return out;`);
+      const was = await heights();
+      for (let i = 0; i < n; i++) await g.click('left', 900);
+      await g.page.waitForTimeout(900);
+      await g.shot(`shovel-${item}-earth`);
+      const now = await heights();
+      return Math.max(...was.map((y, i) => (y === null || now[i] === null ? 0 : y - now[i])));
+    };
+    const shovel = await blows('shovel', 0, 1);
+    await g.run(`t.give('pickaxe')`);
+    const pick = await blows('pickaxe', 1, 1);
+    ok(shovel > 0.5 && pick > 0.1 && shovel > pick * 1.5, `one blow in earth: shovel ${shovel.toFixed(2)} m, pickaxe ${pick.toFixed(2)} m`);
+    await g.page.waitForTimeout(6000); // one line at a time
+    ok((await g.run('return __said')).some((s) => s.includes('A shovel goes through earth')), 'the pickaxe in earth: told of the shovel');
+    await g.close();
+    const c = await open('test=cave');
+    await c.run(`t.give('shovel'); t.look(0, -50);`);
+    await c.hold('shovel');
+    /** Edits made to the land near by. */
+    const edits = () => c.run(`const p = t.player(); let n = 0; for (let x = -1; x <= 1; x++) for (let z = -1; z <= 1; z++) n += __chunkDataManager.getChunk((Math.floor(p.x / 32) + x) + ',' + (Math.floor(p.z / 32) + z))?.terrainVersion ?? 0; return n;`);
+    const before = await edits();
+    await c.click('left', 1200);
+    ok(await edits() === before, 'rock does not give way to the shovel');
+    ok((await c.run('return __said')).some((s) => s.includes('does not bite on rock')), 'and the game says so');
+    await c.run(`t.give('pickaxe')`); await c.hold('pickaxe');
+    await c.click('left', 1200);
+    ok(await edits() > before, 'but it does to a pickaxe');
+    await c.shot('shovel-rock');
+    await c.close();
+  },
+
   /** Finds lie where the game laid them: walked up to, looked at, taken with Q. */
   finds: async () => {
     const g = await open('test=meadow');

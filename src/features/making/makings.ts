@@ -26,8 +26,8 @@ export const FORAGE = {
 export type ForageKind = keyof typeof FORAGE;
 export const FORAGE_KINDS = Object.keys(FORAGE) as ForageKind[];
 
-/** How a made thing is used: set on the ground, hung from something, burnt like a torch, or used in the hand. */
-export type MadeUse = 'stand' | 'hang' | 'burn' | 'blow';
+/** How a made thing is used: set on the ground, hung from something, burnt like a torch, or used in the hand (blown, dug with). */
+export type MadeUse = 'stand' | 'hang' | 'burn' | 'blow' | 'dig';
 
 interface Made {
   name: string;
@@ -50,6 +50,7 @@ export const MADE = {
   [ItemType.CHIME]: { name: 'Shell chime', color: '#a9bcc0', use: 'hang', heldLike: ItemType.STONE, weight: 0.3, water: 0.9, body: [0.13, 0.12, 0.05] },
   [ItemType.WHISTLE]: { name: 'Antler whistle', color: '#d0b48b', use: 'blow', heldLike: ItemType.SHARD, weight: 0.15, water: 0.95, body: [0.02, 0.06, 0.02] },
   [ItemType.LANTERN]: { name: 'Firefly cage', color: '#cfe07a', use: 'hang', heldLike: ItemType.STONE, weight: 0.3, water: 0.5, body: [0.1, 0.13, 0.1] },
+  [ItemType.SHOVEL]: { name: 'Shovel', color: '#b08d5f', use: 'dig', heldLike: ItemType.STICK, weight: 0.6, water: 0.6, body: [0.09, 0.47, 0.03] },
 } as const satisfies Partial<Record<ItemType, Made>>;
 export type MadeItem = keyof typeof MADE;
 export const MADE_ITEMS = Object.keys(MADE) as MadeItem[];
@@ -58,8 +59,8 @@ export const HOOK = 0.2, WALL_ROOM = 0.17, CAGE_FOOT = 0.108;
 export const isMade = (item: unknown): item is MadeItem => typeof item === 'string' && Object.hasOwn(MADE, item);
 
 /** Those that stand or hang in the world once used; each is an entity of the `WorldStore`, saved with the torches. */
-export type SetItem = Exclude<MadeItem, ItemType.WHISTLE>;
-export const isSet = (item: unknown): item is SetItem => isMade(item) && MADE[item].use !== 'blow';
+export type SetItem = Exclude<MadeItem, ItemType.WHISTLE | ItemType.SHOVEL>;
+export const isSet = (item: unknown): item is SetItem => isMade(item) && MADE[item].use !== 'blow' && MADE[item].use !== 'dig';
 
 /** Their numbers in the pack: `pitchCount`, `markerCount` ... */
 export type MadeKey = `${MadeItem}Count`;
@@ -86,6 +87,8 @@ export interface Making {
 
 export const MAKINGS: readonly Making[] = [
   { gives: ItemType.ROPE, sign: 'Twist a rope', of: { fibre: ROPE.fibre }, does: 'With a flint, it climbs cliffs' },
+  { gives: ItemType.SHOVEL, sign: 'Carve a shovel', of: { fibre: 2 }, from: { item: ItemType.STICK, n: 2 }, carved: true,
+    does: 'Digs earth, sand and snow twice as fast as a pickaxe', next: 'It digs earth, sand and snow. Rock needs a pickaxe. {use} puts earth back' },
   { gives: ItemType.LANTERN, sign: 'Weave a firefly cage', of: { fibre: 3 }, from: { item: ItemType.STICK, n: 1 },
     does: 'Fireflies light it by night', next: '{use} hangs the cage from a beam or a trunk, or sets it down' },
   { gives: ItemType.PITCH, sign: 'Make a pitch torch', of: { resin: 2 }, from: { item: ItemType.TORCH, n: 1 },
@@ -114,7 +117,7 @@ export const comesToMind = (m: Making, at: AtHand): boolean => at.pouch(Object.k
 export const missing = (m: Making, at: AtHand): string[] => {
   const out: string[] = [];
   for (const [id, n] of Object.entries(m.of) as [MaterialId, number][]) if (at.pouch(id) < n) out.push(`${amountOf(id, n - at.pouch(id))} more`);
-  if (m.from && at.pack(m.from.item) < m.from.n) out.push(`a ${m.from.item}`);
+  if (m.from && at.pack(m.from.item) < m.from.n) out.push(m.from.n === 1 ? `a ${m.from.item}` : `${m.from.n} ${m.from.item}s`);
   if (m.carved && !at.edge) out.push('a flint to carve with');
   return out;
 };

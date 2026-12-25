@@ -26,7 +26,8 @@ import { usePhysicsItemStore } from '@state/PhysicsItemStore';
 import { useEntityHistoryStore } from '@/state/EntityHistoryStore';
 
 import { MATERIAL_HARDNESS, TerrainService } from '@features/terrain/logic/terrainService';
-import { biteOf, clearOfBody } from '@features/terrain/logic/digging';
+import { biteOf, clearOfBody, isSoft, powerIn } from '@features/terrain/logic/digging';
+import { tellOnce } from '@features/making/atHand';
 import { terrainRuntime } from '@features/terrain/logic/TerrainRuntime';
 import { metadataDB } from '@state/MetadataDB';
 import { simulationManager } from '@features/flora/logic/SimulationManager';
@@ -115,6 +116,9 @@ export interface ParticleState {
 }
 
 /** Fragments a dug or struck terrain material throws. */
+/** When the shovel was last told that rock is not for it. */
+let toldRock = -1e9;
+
 export const impactKindForMaterial = (mat: MaterialType): ImpactKind => {
   switch (mat) {
     case MaterialType.SAND:
@@ -931,7 +935,7 @@ export function useTerrainInteraction(
           : buildMat;
       const filling = action === 'BUILD', radius = TerrainService.SCOOP_RADIUS;
       // One blow takes this much of soft ground; rock less (`scoop`).
-      const bite = filling ? 0.5 : biteOf(capabilities.digPower, MATERIAL_HARDNESS[sampledMat] ?? 1,
+      const bite = filling ? 0.5 : biteOf(powerIn(capabilities.digs, capabilities.digPower, sampledMat), MATERIAL_HARDNESS[sampledMat] ?? 1,
         (t) => terrainRuntime.isSolidAtWorld(impactPoint.x + direction.x * t, impactPoint.y + direction.y * t, impactPoint.z + direction.z * t) !== true);
       // The ball stands before the face when digging and behind it when filling.
       const hitPoint = impactPoint.clone().addScaledVector(direction, (filling ? -1 : 1) * (bite - radius));
@@ -978,7 +982,7 @@ export function useTerrainInteraction(
                 MaterialType.WATER
               )
               : bite > 0 && TerrainService.scoop(chunk.density, chunk.material, metadata?.wetness, { x: localX, y: localY, z: localZ }, bite, cx, cz,
-                filling ? { material: effectiveBuildMat, keepOff } : undefined);
+                filling ? { material: effectiveBuildMat, keepOff } : undefined, capabilities.digs === 'soft' ? isSoft : undefined);
 
             if (modified) {
               anyModified = true;
@@ -1042,9 +1046,10 @@ export function useTerrainInteraction(
           emitImpact({ position: particlePos, direction: particleDir, kind: 'leaf', color: getMaterialColor(primaryMat), strength: 0.7, floorY: particlePos.y - 0.2 });
         }
         // Copper hides in veins in the rock a few metres down.
-        if (action === 'DIG') {
+        if (action === 'DIG' && !isSoft(sampledMat)) {
           digForCopper(samplePoint, struckOre, TerrainService.landOver(samplePoint.x, samplePoint.z), particlePos, particleDir);
         }
+        if (action === 'DIG' && capabilities.digs === 'rock' && isSoft(sampledMat)) tellOnce('shovel', 'A pickaxe is for rock. A shovel goes through earth twice as fast: two sticks and two handfuls of fibre, on the stump');
         // Let the burst breathe a bit longer so it actually reads as impact.
         setTimeout(() => onParticle({ active: false }), 140);
         window.dispatchEvent(new CustomEvent('tool-impact', { detail: { action, ok: true, color: getMaterialColor(primaryMat) } }));
@@ -1053,6 +1058,10 @@ export function useTerrainInteraction(
         if (terrainHit) {
           // Play rock hit sound with random pitch variation
           playSound('rock_hit', { pitch: 0.9 + Math.random() * 0.2 });
+          if (capabilities.digs === 'soft' && !isSoft(sampledMat) && performance.now() - toldRock > 15000) {
+            toldRock = performance.now();
+            window.dispatchEvent(new CustomEvent('vc-hud-note', { detail: { text: 'The shovel does not bite on rock. A pickaxe does' } }));
+          }
 
           // AAA FIX: Visual Feedback for Invincible Blocks
           emitParticle({

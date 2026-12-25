@@ -1656,6 +1656,8 @@ export class TerrainService {
         density: Float32Array, material: Uint8Array, wetness: Uint8Array | undefined,
         at: { x: number, y: number, z: number }, bite: number, cx: number, cz: number,
         fill?: { material: MaterialType; keepOff: (x: number, y: number, z: number) => number },
+        /** Only this ground gives way: a shovel leaves the rock beside the earth standing. */
+        gives?: (material: MaterialType) => boolean,
     ): boolean {
         const R = TerrainService.SCOOP_RADIUS, reach = R + 1.3;
         const hx = at.x + PAD, hy = at.y - MESH_Y_OFFSET + PAD, hz = at.z + PAD;
@@ -1671,7 +1673,7 @@ export class TerrainService {
             if (fill) next = Math.max(old, ISO_LEVEL + Math.min(R - dist, fill.keepOff(wx, wy, wz)));
             else {
                 const hardness = old > ISO_LEVEL ? MATERIAL_HARDNESS[material[idx]] ?? 1 : 1;
-                if (hardness <= 0) continue;
+                if (hardness <= 0 || (gives && old > ISO_LEVEL && !gives(material[idx]))) continue;
                 next = Math.min(old, ISO_LEVEL + dist - (R - bite * (1 - Math.sqrt(hardness))));
             }
             if (Math.abs(next - ISO_LEVEL) < 0.001) next = ISO_LEVEL + (fill ? 0.001 : -0.001);

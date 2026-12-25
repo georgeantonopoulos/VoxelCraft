@@ -6,12 +6,13 @@ import { Vector2, AdditiveBlending, CanvasTexture } from 'three';
 
 import { useCraftingStore } from '@/state/CraftingStore';
 import { useInventoryStore } from '@/state/InventoryStore';
+import { useMaterialsStore } from '@/state/MaterialsStore';
 import { STICK_SLOTS, slotTurn } from '../CraftingData';
 import { StumpList } from '@features/making/StumpList';
 import { make } from '@features/making/atHand';
-import type { Making } from '@features/making/makings';
+import { amountOf, type Making } from '@features/making/makings';
 import { isHook, ROPE } from '@features/rope/rope';
-import { netAttachmentDebit, resolveFinish } from '../craftingTransaction';
+import { fibreToBind, netAttachmentDebit, resolveFinish } from '../craftingTransaction';
 import { ItemType, CustomTool } from '@/types';
 import { getToolCapabilities, toolDisplayName } from '@/features/interaction/logic/ToolCapabilities';
 
@@ -63,6 +64,7 @@ const ToolStatsPanel: React.FC<{ attachedItems: Record<string, ItemType> }> = ({
   );
 
   const ropeInHand = useCraftingStore((s) => s.draggedItem === ItemType.ROPE);
+  const before = useCraftingStore((s) => s.initialAttachments), fibre = useMaterialsStore((s) => s.fibre), needed = fibreToBind(before, attachedItems);
   const hook = isHook(previewTool), roped = attachedItems.tail === ItemType.ROPE;
 
   return (
@@ -101,6 +103,9 @@ const ToolStatsPanel: React.FC<{ attachedItems: Record<string, ItemType> }> = ({
           ) : !hook && !caps.canDig && !caps.canChop && attachmentCount < 2 && (
             <p className="mt-3 font-display text-[15px] italic text-lichen">Another edge will give it purpose.</p>
           )}
+          {needed > 0 && (fibre >= needed
+            ? <p className="mt-3 text-[15px] text-lichen">Binding it takes {amountOf('fibre', needed)} of your {fibre}.</p>
+            : <p className="mt-3 text-[15px] leading-snug">Binding it takes {amountOf('fibre', needed)}, and you have {fibre || 'none'}. Take a flint in hand and cut long grass or bark.</p>)}
           <p className="mt-3 text-[14px] text-lichen">Click a bound part to take it off.</p>
         </>
       )}
@@ -186,6 +191,7 @@ const DropManager = ({ onDrop }: { onDrop: (slotId: string, itemType: ItemType) 
 export const CraftingInterface: React.FC = () => {
   const { isOpen, closeCrafting, attachedItems, attach, detach, draggedItem, baseItem, editingToolId } = useCraftingStore();
   const hasRope = useInventoryStore((s) => s.ropeCount > 0);
+  const lacksFibre = useMaterialsStore((s) => s.fibre) < fibreToBind(useCraftingStore((s) => s.initialAttachments), attachedItems);
   const { removeItem, addItem, addCustomTool, updateCustomTool, removeCustomTool } = useInventoryStore();
 
   /**
@@ -248,7 +254,8 @@ export const CraftingInterface: React.FC = () => {
   };
 
   const handleFinish = () => {
-    const base = baseItem || ItemType.STICK;
+    const base = baseItem || ItemType.STICK, needed = fibreToBind(useCraftingStore.getState().initialAttachments, attachedItems);
+    if (useMaterialsStore.getState().fibre < needed) return;
     const outcome = resolveFinish(editingToolId, baseItem, attachedItems, useInventoryStore.getState().getItemCount(base));
     switch (outcome.kind) {
       case 'cancel':
@@ -271,6 +278,7 @@ export const CraftingInterface: React.FC = () => {
         });
         break;
     }
+    if (outcome.kind !== 'dismantle' && needed) useMaterialsStore.getState().spend('fibre', needed);
     closeCrafting();
   };
 
@@ -346,7 +354,7 @@ export const CraftingInterface: React.FC = () => {
       <div className="work-actions work-actions-beside">
         <Sign
           onClick={handleFinish}
-          disabled={!editingToolId && Object.keys(attachedItems).length === 0}
+          disabled={lacksFibre || (!editingToolId && Object.keys(attachedItems).length === 0)}
         >
           {editingToolId && Object.keys(attachedItems).length === 0 ? 'Take it apart' : 'Bind the tool'}
         </Sign>
