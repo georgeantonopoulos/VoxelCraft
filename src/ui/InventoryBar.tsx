@@ -105,10 +105,10 @@ export const InventoryBar: React.FC = React.memo(() => {
             : (getItemMetadata(selectedItem)?.name ?? '');
 
     return (
-        <div className={`absolute bottom-5 left-1/2 flex -translate-x-1/2 flex-col items-center pointer-events-auto transition-all duration-300 ${isCraftingOpen ? 'z-[60] -translate-y-3 scale-110' : 'z-50'}`}>
+        <div className={`absolute bottom-5 left-1/2 flex -translate-x-1/2 flex-col items-center transition-all duration-300 ${isCraftingOpen ? 'z-[60] -translate-y-3 scale-110' : 'z-50'}`}>
             <HudNote />
             <SelectedName name={selectedName} slot={selectedSlotIndex} />
-            <div className="grove-rack-row">
+            <div className="grove-rack-row pointer-events-auto">
             {!paused && <Pouch awake={hudAwake || isCraftingOpen} />}
             {/* A rack of lashed branches; at rest only what lies in it shows, faintly. */}
             <div className="grove-rack" data-awake={hudAwake || isCraftingOpen} style={{ visibility: paused ? 'hidden' : undefined }}>

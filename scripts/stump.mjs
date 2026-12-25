@@ -4,7 +4,7 @@ const thing = (page, name) => page.locator(`.grove-slot[data-item="${name}"], .g
 /** A free place on the wood, whatever the size of the window. */
 const wood = async (page) => { const { width, height } = page.viewportSize(); return { x: width * 0.36, y: height * 0.2 }; };
 
-export const openStump = async (page) => { await page.keyboard.press('KeyC', { delay: 80 }); await page.waitForSelector('.stump-foot', { timeout: 8000 }); await page.waitForTimeout(1200); };
+export const openStump = async (page) => { await page.keyboard.press('KeyC', { delay: 80 }); await page.waitForSelector('.stump-foot', { state: 'attached', timeout: 8000 }); await page.waitForTimeout(1200); };
 
 /** With clicks: up, and down on the wood. */
 export const lay = async (page, ...names) => {

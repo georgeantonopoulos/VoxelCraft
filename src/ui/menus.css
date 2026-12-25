@@ -198,6 +198,18 @@
 .stump-tool[data-ready="true"] .stump-name { opacity: 1; }
 .stump-tool[data-ready="true"]:is(:hover, :focus-visible) { outline: none; color: #fff3cf; }
 .stump-tool[data-ready="true"]:is(:hover, :focus-visible) .stump-word { text-decoration: underline; text-underline-offset: 0.25em; }
+/* A phone on its side: what is made, what it is made of and the rack one under the other, the way out in the corner. */
+@media (max-height: 480px) {
+  .stump-made { translate: -50% -20vh; }
+  .stump-made-place { height: 28vh; }
+  .stump-made-place img { width: 18vh; height: 18vh; }
+  .stump-name { font-size: 18px; line-height: 1; white-space: nowrap; }
+  .stump-word { font-size: 14px; line-height: 1.1; }
+  .stump-parts { bottom: 104px; }
+  .stump-parts .stump-name { font-size: 15px; }
+  .stump-foot { bottom: 104px; }
+  .stump-foot .menu-back { position: fixed; right: 14px; top: 8px; padding: 10px 12px; }
+}
 
 /* --- Settings --- */
 
