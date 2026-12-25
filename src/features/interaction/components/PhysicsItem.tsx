@@ -337,7 +337,7 @@ export const PhysicsItem: React.FC<PhysicsItemProps> = ({ item }) => {
           <Campfire
             id={item.id}
             intensity={1.15}
-            color="#ff9a4a" // amber firelight (the registry's #ff5500 turned grey stone pink)
+            color="#ffa748" // amber firelight: any redder and grey stone and ash turn pink
           />
           <FireSound />
         </>
