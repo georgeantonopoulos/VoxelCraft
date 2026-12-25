@@ -1,3 +1,4 @@
+import { heartHere } from '@features/heart/heart';
 import { CHUNK_SIZE_XZ, GEN_VERSION, WATER_LEVEL } from '@/constants';
 import { burntAt } from '@core/graphics/burns';
 import { hash01 } from '@core/math/noise';
@@ -91,7 +92,7 @@ export interface TreeGround {
 }
 
 const real: TreeGround = {
-  built: (x, z) => Object.values(useLogStore.getState().logs).some((l) => l.state === 'placed' && Math.abs(l.position[0] - x) < 6 && Math.abs(l.position[2] - z) < 6 && besidePiece(l, x, z) < YOUNG.fromBuild),
+  built: (x, z) => (!!heartHere.at && Math.hypot(heartHere.at.x - x, heartHere.at.z - z) < 11) || Object.values(useLogStore.getState().logs).some((l) => l.state === 'placed' && Math.abs(l.position[0] - x) < 6 && Math.abs(l.position[2] - z) < 6 && besidePiece(l, x, z) < YOUNG.fromBuild),
   ground: (x, z) => groundUnder(groundAtlas, x, z),
   suits: (type, x, z) => {
     const biome = BiomeManager.getBiomeAt(x, z), { climate } = BiomeManager.getGround(x, z);

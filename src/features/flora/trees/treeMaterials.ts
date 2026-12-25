@@ -102,7 +102,11 @@ const LUMINA_GLSL = /* glsl */ `
   // its tip and thicker behind it, and all the while the whole of it gets bigger. So at any moment
   // it is a whole, smaller tree, and nothing ever hangs in the air.
   float sap(float growth) { return growth * uReach * 1.28; }
-  float grownSize(float growth) { return mix(0.30, 1.0, growth * (2.0 - growth)); }
+  #ifdef HEART
+    float grownSize(float growth) { return 1.0; } // it stands already; only its leaves are new
+  #else
+    float grownSize(float growth) { return mix(0.30, 1.0, growth * (2.0 - growth)); }
+  #endif
   // 0 where the sap has just got to, 1 when it is as thick as it will be.
   float woodAge(float growth) { return clamp((sap(growth) - aBorn.w) / (uReach * 1.28 - aBorn.w), 0.0, 1.0); }
   vec3 grownWood(vec3 p, vec3 before, float growth) {
@@ -116,6 +120,16 @@ const LUMINA_GLSL = /* glsl */ `
   vec3 grownLeaf(vec3 p, float rand, float growth) { return (aBorn.xyz + (p - aBorn.xyz) * leafOpen(rand, growth)) * grownSize(growth); }
 `;
 const LUMINA_LIGHT = 'vec3(0.123, 0.791, 0.687)'; // #62e6d8
+/** The Heart (`#define HEART`, with LUMINA): how far the light given to each of its seven roots has climbed, 0..1. */
+const VOICE_GLSL = /* glsl */ `
+  uniform vec4 uLitA; // roots 0..3
+  uniform vec4 uLitB; // roots 4..6
+  uniform float uShine; // less at night, when the eye is wide open
+  float litOf(float voice) {
+    vec4 a = max(vec4(0.0), 1.0 - abs(vec4(0.0, 1.0, 2.0, 3.0) - voice)), b = max(vec4(0.0), 1.0 - abs(vec4(4.0, 5.0, 6.0, 7.0) - voice));
+    return dot(a, uLitA) + dot(b, uLitB);
+  }
+`;
 
 /**
  * Real trees dissolve into their cards (farTrees.ts) over a few metres: both read
@@ -177,6 +191,9 @@ const WOOD_VERTEX = /* glsl */ `
     varying float vNewWood;
     ${LUMINA_GLSL}
   #endif
+  #ifdef HEART
+    varying vec4 vHeart; // whose wood, how open, how far from the root, how far the waking has come here
+  #endif
   void main() {
     vPos = position;
     vBarkUv = uv;
@@ -195,7 +212,10 @@ const WOOD_VERTEX = /* glsl */ `
       // The comb of spines is cut out of a strip by the picture only: in a shadow it would be a wall.
       if (uv.x > ${CACTUS_SPINES}.5 && uv.x < ${CACTUS_FLESH}.0) here -= normal * ${(SPINE_LENGTH + 0.002).toFixed(3)};
     #endif
-    #ifdef LUMINA
+    #ifdef HEART
+      vNewWood = 0.0;
+      vHeart = vec4(aBorn.xy, aBorn.w, smoothstep(0.0, 0.3 * uReach, sap(uGrowth) - aBorn.w));
+    #elif defined(LUMINA)
       here = grownWood(position, aBranchOrigin, uGrowth);
       was = grownWood(position, aBranchOrigin, uGrowthLast);
       vNewWood = (1.0 - smoothstep(0.0, 0.16 * uReach, sap(uGrowth) - aBorn.w)) * (1.0 - smoothstep(0.93, 1.0, uGrowth));
@@ -235,6 +255,11 @@ const WOOD_FRAGMENT = /* glsl */ `
     varying float vNewWood;
     uniform float uGrowth;
     uniform float uTime;
+  #endif
+  #ifdef HEART
+    varying vec4 vHeart;
+    uniform float uReach;
+    ${VOICE_GLSL}
   #endif
 
   #ifdef CACTUS_SKIN
@@ -278,7 +303,12 @@ const WOOD_FRAGMENT = /* glsl */ `
       vec3 surf = textureGrad(uBarkSurface, buv, gx, gy).rgb;
       float lum = dot(bark, vec3(0.2126, 0.7152, 0.0722));
       vec3 col = bark * mix(0.78, 1.22, broad) * mix(0.9, 1.1, vTreeSeed);
-      col = mix(col, vec3(lum) * vec3(1.25, 1.2, 1.12), uFade);
+      float faded = uFade;
+      #ifdef HEART
+        faded *= 1.0 - 0.8 * vHeart.w;
+        col *= mix(0.32, 1.0, smoothstep(0.1, 0.8, vHeart.y)) * mix(0.72, 1.0, vHeart.w); // no light finds its way into the furrows
+      #endif
+      col = mix(col, vec3(lum) * vec3(1.25, 1.2, 1.12), faded);
 
       // Bark relief: tangent frame from the screen derivatives of the mapping.
       vec3 p1 = dFdx(vPos), p2 = dFdy(vPos);
@@ -305,7 +335,23 @@ const WOOD_FRAGMENT = /* glsl */ `
       csm_DiffuseColor = vec4(col, 1.0);
       csm_Roughness = clamp(mix(mix(surf.b, 0.95, moss), 0.42, uRain * 0.6), 0.3, 1.0);
       csm_FragNormal = normalize((viewMatrix * vec4(N, 0.0)).xyz);
-      #ifdef LUMINA
+      #ifdef HEART
+        csm_AO = 1.0 - mix(0.25, 1.0, vHeart.y);
+        // Each root's light climbs its own strand, and stays in the furrows it has passed.
+        float given = litOf(floor(vHeart.x + 0.5)), front = given * (uReach + 6.0) - 3.0;
+        float passed = smoothstep(0.0, 2.5, front - vHeart.z), crest = exp(-pow((vHeart.z - front) / 1.6, 2.0)) * step(0.001, given) * (1.0 - step(0.999, given));
+        // Threads that run along the wood and join, deep in the bark.
+        float along = abs(texture(uNoiseTexture, vec3(buv * vec2(1.9, 0.42), vHeart.x * 0.37)).r - 0.5);
+        float strand = smoothstep(0.44, 0.60, texture(uNoiseTexture, vec3(buv * vec2(0.31, 0.11) + 3.7, vHeart.x * 0.61)).r);
+        // Far off they are finer than the picture can show: then a mean of them, not a crawl of dots.
+        float tooFar = clamp(fwidth(buv.x) * 14.0, 0.0, 1.0);
+        float thread = mix((0.8 * exp(-along * along * 30000.0) + 0.3 * exp(-along * along * 1800.0)) * (1.0 - smoothstep(0.02, 0.2, lum)), 0.02, tooFar) * mix(strand, 0.5, tooFar);
+        float wakes = uGrowth * (1.0 - smoothstep(0.75, 1.0, uGrowth)) * 3.0;
+        float beat = 0.65 + 0.35 * sin(uTime * 1.1 - vHeart.z * 0.45);
+        csm_Emissive = ${LUMINA_LIGHT} * (thread * passed * beat * (1.3 + 2.0 * wakes) * mix(1.0, 0.5, uGrowth) + crest * (0.05 + 0.5 * smoothstep(0.12, 0.02, lum) + thread));
+        csm_Emissive += ${LUMINA_LIGHT} * passed * smoothstep(0.45, 0.95, 1.0 - vHeart.y) * 0.12 * beat * mix(1.0, 0.4, uGrowth); // it gathers in the hollows
+        csm_Emissive *= uShine;
+      #elif defined(LUMINA)
         // Hair-thin light deep in a few furrows; brighter in wood that has only just grown.
         float thread = abs(texture(uNoiseTexture, vPos * vec3(1.7, 0.45, 1.7) + 11.0).r - 0.5);
         float vein = (1.0 - smoothstep(0.004, 0.022, thread)) * (1.0 - smoothstep(0.03, 0.10, lum)) * smoothstep(0.42, 0.58, broad);
@@ -329,11 +375,12 @@ const motionUniforms = (): Uniforms => ({
   uBrushLast: sharedUniforms.uBrushLast,
 });
 
-interface WoodOptions { moss?: number; around?: number; fade?: number; lumina?: LuminaUniforms }
+interface WoodOptions { moss?: number; around?: number; fade?: number; lumina?: LuminaUniforms | HeartUniforms }
 
 /** Shared by the wood and leaves of one woken tree. */
 export interface LuminaUniforms { uGrowth: THREE.IUniform<number>; uGrowthLast: THREE.IUniform<number>; uReach: THREE.IUniform<number> }
-const glsl = (text: string, lumina?: LuminaUniforms): string => (lumina ? '#define LUMINA\n' : '') + text;
+export interface HeartUniforms extends LuminaUniforms { uLitA: THREE.IUniform<THREE.Vector4>; uLitB: THREE.IUniform<THREE.Vector4>; uShine: THREE.IUniform<number> }
+const glsl = (text: string, lumina?: LuminaUniforms | HeartUniforms): string => (lumina && 'uLitA' in lumina ? '#define HEART\n' : '') + (lumina ? '#define LUMINA\n' : '') + text;
 
 function createWood(type: number, { moss = 1, around = 0, fade = 0, lumina }: WoodOptions): THREE.Material {
   const bark = BARK_FILES[type] ?? 'oak';
@@ -493,7 +540,7 @@ const LEAF_DEPTH_FRAGMENT = /* glsl */ `
   }
 `;
 
-const createLeaves = (type: number, lumina?: LuminaUniforms): THREE.Material => litMaterial({
+const createLeaves = (type: number, lumina?: LuminaUniforms | HeartUniforms): THREE.Material => litMaterial({
   baseMaterial: THREE.MeshStandardMaterial,
   vertexShader: glsl(LEAF_VERTEX, lumina),
   fragmentShader: glsl(LEAF_FRAGMENT, lumina),
@@ -523,5 +570,7 @@ export const getTreeWoodMaterial = (type: number) => pooled(`wood${type}`, () =>
 export const getTreeLeafMaterial = (type: number) => pooled(`leaf${type}`, () => createLeaves(type));
 /** Bark and leaves of one woken hollow's oak: its own, for it grows by itself. */
 export const createLuminaTreeMaterials = (lumina: LuminaUniforms) => ({ wood: createWood(TreeType.OAK, { lumina }), leaves: createLeaves(TreeType.OAK, lumina) });
+/** The Heart: dead and grey until its seven roots are lit, then an oak like no other. */
+export const createHeartMaterials = (heart: HeartUniforms) => ({ wood: createWood(TreeType.OAK, { lumina: heart, fade: 0.92, moss: 0.55 }), leaves: createLeaves(TreeType.OAK, heart) });
 /** The Root Hollow stump: long-dead, weathered grey oak, moss in its damp corners. */
 export const getHollowBarkMaterial = () => pooled('hollow', () => createWood(TreeType.OAK, { around: 4, moss: 0.75, fade: 0.75 }));

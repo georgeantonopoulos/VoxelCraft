@@ -79,5 +79,15 @@ export const VERSES: readonly Verse[] = [
   },
 ];
 
+/** The last page: written when the Heart wakes. */
+export const WAKING: Verse = {
+  title: 'The Waking',
+  lines: [
+    'It opened its leaves as if it had only blinked.',
+    'Far off, under snow and sand and still water, every root heard.',
+    'Take what is fallen. Give back what is living. You did.',
+  ],
+};
+
 /** The verse the n-th woken hollow gave (n from 1), if it gave one. */
 export const verseFor = (n: number): Verse | null => VERSES[n - 1] ?? null;

@@ -14,8 +14,9 @@ import { inView, journal, newsOf, PAGES, type Sight } from './journal';
 /** Animals in the world now, each with the page it belongs to (set by WildlifeManager). */
 export interface Seen extends Sight { page: string }
 export const wildlifeInSight: { all: () => Seen[] } = { all: () => [] };
-/** The same for old things in the land (set by StoneRings); a place one stands in is seen whichever way one looks. */
-export const placesInSight: { all: (eye: THREE.Vector3, dir: THREE.Vector3) => Seen[] } = { all: () => [] };
+/** The same for old things in the land, asked of each kind of place by itself (stone rings, the Heart); a place one stands in is seen whichever way one looks. */
+type Look = (eye: THREE.Vector3, dir: THREE.Vector3) => Seen[];
+export const placesInSight = { from: new Map<string, Look>(), all: (eye: THREE.Vector3, dir: THREE.Vector3): Seen[] => [...placesInSight.from.values()].flatMap((look) => look(eye, dir)) };
 
 /** The same for what lives in the dark (set by CaveLife). */
 export const cavesInSight: { all: (eye: THREE.Vector3, dir: THREE.Vector3) => Seen[] } = { all: () => [] };

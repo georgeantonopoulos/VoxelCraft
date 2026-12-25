@@ -8,7 +8,8 @@ import { beachAt } from '@features/terrain/logic/beaches';
 import { columnInfo } from '@features/terrain/logic/terrainShape';
 import { TreeType } from '@features/terrain/logic/VegetationConfig';
 import { rollTreeCell, TREE_CELL } from '@features/terrain/logic/treePlacement';
-import { findRing, type StoneRing } from '@features/terrain/logic/stoneRings';
+import { findHeart } from '@features/heart/heartPlace';
+import { findRing, treesRound, type StoneRing } from '@features/terrain/logic/stoneRings';
 import { findNearestGroveCenter } from '@features/grove/hollowSense';
 import { chunkDataManager } from '@core/terrain/ChunkDataManager';
 import { terrainRuntime } from '@features/terrain/logic/TerrainRuntime';
@@ -371,6 +372,22 @@ export const SCENARIOS: Record<string, Scenario> = {
       };
       (window as unknown as { __pike: typeof put }).__pike = put;
       put();
+    },
+  },
+  heart: {
+    description: 'Before the great dead tree. `__heart.hollows(7)`, `.light(0..6)`, `.skip()` play its waking.',
+    spawn: () => {
+      const at = findHeart();
+      if (!at) return null;
+      // From where no tree and no rise stands before it.
+      let least = Infinity, best = { x: at.x, z: at.z + 36 };
+      for (let i = 0; i < 24; i++) {
+        const x = at.x + Math.cos(i * 0.2618) * 36, z = at.z + Math.sin(i * 0.2618) * 36, h = TerrainService.getHeightAt(x, z);
+        let hidden = h < WATER_LEVEL + 1 ? 99 : Math.abs(h - at.y);
+        for (const t of [0.5, 0.7, 0.85, 1]) hidden += 6 * treesRound(at.x + (x - at.x) * t, at.z + (z - at.z) * t, 6, 9) + Math.max(0, TerrainService.getHeightAt(at.x + (x - at.x) * t, at.z + (z - at.z) * t) - h - 1) * 3;
+        if (hidden < least) { least = hidden; best = { x, z }; }
+      }
+      return { ...best, yaw: yawToward(best.x, best.z, at.x, at.z), pitch: 0.2 };
     },
   },
   stones: {

@@ -32,7 +32,7 @@ const WHOLE = { fern: 1.1, brittlebush: 1.15, needlegrass: 0.75 };
 const FINDS = { flute: 0.36, comb: 0.32, amber: 0.22, whorl: 0.22, arrowhead: 0.22 };
 /** What lives in the caves, and how wide the picture is. */
 const DARK = { bat: 0.5, glowworm: 0.5 };
-const wanted = args.length ? args : [...Object.keys(ANIMALS), ...Object.keys(DARK), ...Object.keys(WET), ...FLOWERS, 'stones', ...Object.keys(FINDS)];
+const wanted = args.length ? args : [...Object.keys(ANIMALS), ...Object.keys(DARK), ...Object.keys(WET), ...FLOWERS, 'stones', 'heart', ...Object.keys(FINDS)];
 const out = new URL('../../src/assets/journal/', import.meta.url).pathname;
 fs.mkdirSync(out, { recursive: true });
 
@@ -85,6 +85,12 @@ if (wanted.includes('stones')) {
     return { x: s.x, y: s.y + s.tall * 0.46, z: s.z };
   });
   await shoot('stones', spot, 5.8);
+}
+
+if (wanted.includes('heart')) {
+  await open('heart', '&time=9');
+  await page.waitForFunction('!!window.__heart');
+  await shoot('heart', await page.evaluate(() => { const { x, y, z } = window.__heart.at; return { x, y: y + 11.5, z }; }), 37);
 }
 
 const finds = wanted.filter((n) => FINDS[n]);

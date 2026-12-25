@@ -10,6 +10,8 @@ import { CHUNK_SIZE_XZ } from '@/constants';
 import { chunkDataManager } from '@core/terrain/ChunkDataManager';
 import { bearingTo, findNearestGroveCenter, nearestInPacked, type SenseHit } from './hollowSense';
 import { questAt } from './questLine';
+import { HOLLOWS_FOR_HEART } from './story';
+import { heartHere } from '@features/heart/heart';
 
 /** Within this distance a dormant hollow counts as "found". */
 const HOLLOW_FOUND_RADIUS = 9;
@@ -129,6 +131,13 @@ export const GroveDirector: React.FC<{ seed: number; sunDirection: THREE.Vector3
       const near = findNearestLoadedHollow(px, pz, (id) => !!restored[id]);
       if (near && near.id && near.distSq < HOLLOW_FOUND_RADIUS * HOLLOW_FOUND_RADIUS) {
         grove.markHollowFound(near.id);
+      }
+
+      // Seven are singing: nothing is louder than the Heart until it wakes.
+      if (heartHere.at && !grove.heart.woken && grove.progression.stats.hollowsRestored >= HOLLOWS_FOR_HEART) {
+        const { x, z } = heartHere.at;
+        grove.setCompass({ kind: 'heart', x, z, distance: Math.hypot(x - px, z - pz), bearing: bearingTo(px, pz, x, z) });
+        return;
       }
 
       if (near && near.distSq < NEAR_SENSE_RADIUS * NEAR_SENSE_RADIUS) {

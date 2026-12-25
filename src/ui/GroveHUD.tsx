@@ -1,3 +1,4 @@
+import { VOICES } from '@features/heart/heartShape';
 import { useSettingsStore } from '@/state/SettingsStore';
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ItemType } from '@/types';
@@ -63,6 +64,22 @@ const ProgressPips: React.FC<{ value: number; goal: number }> = ({ value, goal }
   );
 };
 
+/** At the foot of the Heart: how many of its roots have light. */
+const HeartAsks: React.FC = () => {
+  const near = useGroveStore((s) => s.compass?.kind === 'heart' && s.compass.distance < 24);
+  const lit = useGroveStore((s) => s.heart.lit.length);
+  if (!near) return null;
+  return (
+    <div className="mt-3">
+      <p className="font-display text-[16px] font-semibold italic leading-snug text-lumina">Each of its seven roots asks for one Lumina flora.</p>
+      <div className="mt-1.5 flex items-center gap-3">
+        <ProgressPips value={lit} goal={VOICES} />
+        <span className="grove-num text-[12px] text-lichen/90">{lit} / {VOICES}</span>
+      </div>
+    </div>
+  );
+};
+
 /** Standing before a sleeping hollow: what it asks, and what it has been given. */
 const HollowAsks: React.FC = () => {
   const id = useGroveStore((s) => (s.compass?.kind === 'hollow' && s.compass.distance < 14 ? hollowIdAt(s.compass.x, s.compass.z) : null));
@@ -122,7 +139,8 @@ const QuestTracker: React.FC = () => {
           </div>
         </div>
       )}
-      <div className="pl-[30px]"><HollowAsks /></div>
+      <div className="pl-[30px]"><HollowAsks />
+        <HeartAsks /></div>
     </div>
   );
 };
@@ -230,7 +248,7 @@ const LuminaCompass: React.FC = () => {
     return subscribeThrottled(update);
   }, [compass, ways, asked]);
 
-  const label = compass ? (compass.kind === 'hollow' ? 'Hollow oak' : 'Sacred grove') : '';
+  const label = compass ? { hollow: 'Hollow oak', grove: 'Sacred grove', heart: 'The Heart' }[compass.kind] : '';
   const dist = compass
     ? (compass.distance < 1000 ? `${Math.round(compass.distance)} m` : `${(compass.distance / 1000).toFixed(1)} km`)
     : '';
@@ -312,6 +330,9 @@ const ToastItem: React.FC<{ toast: GroveToast }> = ({ toast }) => {
       break;
     case 'offering':
       eyebrow = 'The hollow drinks the light'; title = `${n.left} more`; detail = 'It is not enough yet to wake it'; tone = '#a4f2e4';
+      break;
+    case 'voice':
+      eyebrow = 'A root takes the light'; title = n.lit < VOICES ? `${n.lit} of ${VOICES} voices` : 'Seven voices'; detail = n.lit < VOICES ? 'Its limb remembers' : 'Stand back, and look up'; tone = '#a4f2e4';
       break;
     case 'gift':
       eyebrow = 'The hollow gives you'; title = n.title; detail = n.does; tone = '#f2cf7c';

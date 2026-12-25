@@ -157,6 +157,15 @@ export const PLACE_PAGES = {
     ],
     notIn: ['SKY_ISLANDS'],
   },
+  heart: {
+    name: 'The Heart', near: 140, hint: 'In every land one tree is older than the land. You will see it from far off.',
+    about: 'Seven trunks grown into one. No leaf on it, and no moss of this age.',
+    deeds: [
+      { id: 'close', seen: 'Put your hand on the bark. It is not as cold as dead wood should be.', hint: 'Go up to it.', when: inState('close') },
+      { id: 'lit', seen: 'Give one root light, and one limb remembers.', hint: 'It is listening for seven hollows.', when: inState('lit') },
+      { id: 'awake', seen: 'It is in leaf. The whole land is a little louder.', hint: 'Seven roots, seven lights.', when: inState('awake') },
+    ],
+  },
 } satisfies Record<string, JournalPage>;
 
 const find = (name: string, about: string, hint: string): JournalPage => ({ name, about, hint, near: 0, deeds: [], notIn: ['SKY_ISLANDS'] });

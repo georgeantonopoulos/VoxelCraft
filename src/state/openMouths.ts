@@ -62,6 +62,9 @@ export function mouthsInTheWay(spots: readonly Spot[], chunks: readonly [number,
 const read = (key: string): unknown => { try { return JSON.parse(window.localStorage.getItem(key) ?? 'null'); } catch { return null; } };
 let current: readonly string[] | 'all' = [];
 
+/** Everything of the player's that stands in a world, as it was last saved. */
+export const leftIn = (type: string, seed: number): Spot[] => spotsOf(type, seed, read);
+
 /** For the workers: what this world was decided to be. */
 export const shutHere = (): readonly string[] | 'all' => current;
 const use = (ids: readonly string[] | 'all'): void => { current = ids; shutMouths(ids); };

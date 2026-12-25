@@ -20,7 +20,7 @@ export interface MusicMood {
   underwater: number;
 }
 
-export type MusicCue = 'quest-complete' | 'quest-start' | 'rank-up' | 'discovery' | 'hollow-restored' | 'gift' | 'offering' | 'verse';
+export type MusicCue = 'quest-complete' | 'quest-start' | 'rank-up' | 'discovery' | 'hollow-restored' | 'heart' | 'voice' | 'gift' | 'offering' | 'verse';
 
 const midiHz = (m: number) => 440 * Math.pow(2, (m - 69) / 12);
 
@@ -140,8 +140,10 @@ export class GroveMusic {
       'discovery': [3, 5, 8],
       'rank-up': [2, 4, 6, 9],
       'hollow-restored': [0, 2, 4, 7, 9],
+      'heart': [0, 2, 4, 7, 4, 7, 9, 7, 9],
       'gift': [5, 7, 9],
       'offering': [3],
+      'voice': [2, 5, 9],
       'verse': [6, 4],
     };
     (seqs[kind] ?? []).forEach((idx, i) => this.note(midiHz(set[idx]), t + i * 0.32, 0.05, 4.5));
