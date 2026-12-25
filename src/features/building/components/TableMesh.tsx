@@ -29,7 +29,7 @@ const useParts = <T extends Record<string, THREE.BufferGeometry>>(make: () => T,
 };
 
 /** A sawn board, planed by use: edges a little out of true, and rounded where hands and arms go over them. */
-const plank = (wide: number, length: number, thick: number, seed: number): THREE.BufferGeometry => {
+export const plank = (wide: number, length: number, thick: number, seed: number): THREE.BufferGeometry => {
   const round = Math.min(0.009, thick * 0.3), w = wide / 2, h = thick / 2;
   // Its cross-section, once round; every corner is cut twice.
   const ring: [number, number][] = [[1, 1], [-1, 1], [-1, -1], [1, -1]].flatMap(([x, z]) => {

@@ -51,8 +51,8 @@ const floorAt = (i: Pick<SnapInput, 'groundAt' | 'point'>, floor: readonly Laid[
 };
 
 /** A piece as the box it fills: its middle, its three directions, half its size along each. */
-interface Box { center: THREE.Vector3; axes: [THREE.Vector3, THREE.Vector3, THREE.Vector3]; half: [number, number, number] }
-const boxOf = (l: LogData): Box => {
+export interface Box { center: THREE.Vector3; axes: [THREE.Vector3, THREE.Vector3, THREE.Vector3]; half: [number, number, number] }
+export const boxOf = (l: LogData): Box => {
   const f = l.kind === 'door' ? doorFrame(l) : frameOf(l);
   return { center: f.center, axes: [f.width, f.axis, f.normal], half: [l.radius, l.length / 2, pieceHalfDepth(l)] };
 };
@@ -72,7 +72,7 @@ const throughBox = (origin: THREE.Vector3, dir: THREE.Vector3, box: Box): [numbe
 };
 
 /** Do two boxes overlap? They are apart when some direction separates them. */
-const overlap = (a: Box, b: Box): boolean => {
+export const overlap = (a: Box, b: Box): boolean => {
   if (a.center.distanceTo(b.center) > Math.hypot(...a.half) + Math.hypot(...b.half)) return false;
   const between = b.center.clone().sub(a.center);
   const reach = (x: Box, dir: THREE.Vector3) => x.axes.reduce((sum, axis, k) => sum + Math.abs(axis.dot(dir)) * x.half[k], 0);

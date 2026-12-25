@@ -38,6 +38,7 @@ const CutGlyph: React.FC<{ id: CutId }> = ({ id }) => {
     case 'bed': body = (<g {...common}><path d="M5 27 V8 M27 27 V15 M5 22 H27 M5 17 H27" /><path d="M7 17 C9 13,12 15,14 14 C18 12,22 15,26 15" stroke="#c9b26a" /></g>); break;
     case 'table': body = (<g {...common}><path d="M4 11 H28 V14 H4 Z M7 14 V27 M25 14 V27" /><path d="M7 21 H25" opacity={0.6} /></g>); break;
     case 'stools': body = (<g {...common}><path d="M3 14 H14 C13 18,4 18,3 14 M5 17 L4 26 M12 17 L13 26" /><path d="M18 14 H29 C28 18,19 18,18 14 M20 17 L19 26 M27 17 L28 26" /></g>); break;
+    case 'shelf': body = (<g {...common}><path d="M4 12 H28 V15 H4 Z" /><path d="M9 15 V25 L16 15 M23 15 V25 L27 15" opacity={0.7} /></g>); break;
     case 'window': body = (<g {...common}><path d="M7 6 H25 V26 H7 Z M5 26 H27" /><path d="M16 6 V26 M7 16 H25" stroke="#9fc3a4" /></g>); break;
     case 'cut': body = (<g {...common}><path d="M4 16 H28" /><path d="M16 8 V24" strokeDasharray="2 2" /></g>); break;
     case 'apart': body = (<g {...common}><path d="M8 6 V26 M16 6 V26 M24 6 V26" /><path d="M5 16 H27" opacity={0.4} /></g>); break;
@@ -46,7 +47,7 @@ const CutGlyph: React.FC<{ id: CutId }> = ({ id }) => {
 };
 
 const describe = (p: Pick<LogData, 'kind' | 'length' | 'radius' | 'notches'>): string => {
-  const size = ruleOf(p.kind).fitted ? `${p.length.toFixed(2)} m tall` : `${p.length.toFixed(1)} m`;
+  const size = ruleOf(p.kind).upright ? `${p.length.toFixed(2)} m tall` : `${p.length.toFixed(1)} m`;
   return `${pieceName(p.kind, p.notches)}, ${size}`;
 };
 
@@ -167,8 +168,8 @@ export const CarpentryInterface: React.FC = () => {
     });
     store.removeLog(piece.id);
     if (made.length) store.addLogs(made);
-    // Furniture goes straight into the arms, as much of it as they hold: it would only tumble off the bench.
-    for (const m of made) if (ruleOf(m.kind).furniture) store.pickUp(m.id);
+    // Furniture and shelves go straight into the arms, as much of it as they hold: it would only tumble off the bench.
+    for (const m of made) if (ruleOf(m.kind).furniture || m.kind === 'shelf') store.pickUp(m.id);
     const mats = useMaterialsStore.getState();
     for (const [k, v] of Object.entries(result.materials) as [keyof typeof result.materials, number][]) {
       if (v < 0) mats.spend(k, -v); else if (v > 0) mats.add(k, v);

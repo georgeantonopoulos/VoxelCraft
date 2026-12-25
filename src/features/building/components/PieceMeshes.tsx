@@ -9,6 +9,7 @@ import { buildNotchedLogGeometry } from '../logic/pieceGeometry';
 import { WorkbenchMesh } from './WorkbenchMesh';
 import { WindowMesh } from './WindowMesh';
 import { BedMesh } from './BedMesh';
+import { ShelfMesh } from './ShelfMesh';
 import { StoolMesh, TableMesh } from './TableMesh';
 
 /**
@@ -174,6 +175,7 @@ const PIECE_MESHES: Record<PieceKind, (piece: Look, seed: number, fresh?: boolea
   roof: (p, seed) => <RoofBoardMesh length={p.length} halfWidth={p.radius} seed={seed} />,
   door: (p, seed) => <DoorMesh height={p.length} halfWidth={p.radius} seed={seed} />,
   window: (p, seed) => <WindowMesh height={p.length} halfWidth={p.radius} seed={seed} />,
+  shelf: (p, seed) => <ShelfMesh length={p.length} halfWidth={p.radius} seed={seed} />,
   bench: (p, seed, fresh) => <WorkbenchMesh bark={p.bark} feet={p.feet} seed={seed} fresh={fresh} />,
   bed: (p, seed) => <BedMesh bark={p.bark} feet={p.feet} seed={seed} />,
   table: (p, seed) => <TableMesh feet={p.feet} seed={seed} />,

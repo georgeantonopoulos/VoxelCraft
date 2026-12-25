@@ -4,6 +4,7 @@ import { BENCH_SIZE, furnitureOf, isBoard, isFitted, pieceHalfDepth, type PlaceM
 import { holeAt, WINDOW } from './window';
 import type { Bench } from './benches';
 import { placeFurniture } from './furniture';
+import { placeShelf } from './shelf';
 import {
   UP, frameOf, isUpright, isFlatFace, lyingQuat, uprightQuat, basisQuat, yawOf, dirOfYaw, buildYawOf, snapYaw,
   type PieceFrame,
@@ -28,6 +29,7 @@ import {
  * - a roof board aimed at a wall top leans from an eave overhang up to the
  *   ridge between that wall and the one opposite;
  * - a door stands in a doorway with its hinge against the nearest wall end;
+ * - a shelf hangs on the side of a wall (shelf.ts);
  * - any piece aimed at a free workbench top lies on it, ready to shape.
  */
 
@@ -716,6 +718,7 @@ export function computePlacement(all: SnapInput): Placement {
   const kind = i.carried.kind ?? 'log';
   if (kind === 'door') return placeDoor(i);
   if (kind === 'window') return placeWindow(i);
+  if (kind === 'shelf') return placeShelf(all);
   if (isBoard(kind)) return placeBoard(i);
   return placeTimber(i);
 }

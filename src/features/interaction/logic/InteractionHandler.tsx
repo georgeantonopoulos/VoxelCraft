@@ -24,6 +24,7 @@ import { emitSpark } from '../components/SparkSystem';
 import { emitImpact } from '../components/ImpactFX';
 import { useEntityHistoryStore } from '@/state/EntityHistoryStore';
 import { useLogStore } from '@/state/LogStore';
+import { frameOf } from '@features/building/logic/pieceFrame';
 import { tryUseBuildPiece } from '@features/building/useBuildPiece';
 import { isHook } from '@features/rope/rope';
 import { ropes } from '@features/rope/ropes';
@@ -36,6 +37,8 @@ const THROW_SPAWN_CLEARANCE = 0.8;
 /** Looking down at least this steeply at ground this near (m) sets a thing down instead of throwing it. */
 const SET_DOWN_LOOK = -0.4;
 const SET_DOWN_REACH = 3;
+/** From how high it is let go over the ground, and over wood: a shelf is narrow, what tumbles rolls off (m). */
+const LET_GO = 0.3, LET_GO_ON_WOOD = 0.13;
 
 /** The hand strikes, where no action of its own says so. */
 const swing = (): void => { window.dispatchEvent(new CustomEvent('vc-swing', { detail: { style: 'SMASH' } })); };
@@ -93,7 +96,11 @@ export const InteractionHandler: React.FC<InteractionHandlerProps> = () => {
     const groundInReach = (direction: THREE.Vector3) => {
       const hit = world.castRayAndGetNormal(new rapier.Ray(camera.position, direction), SET_DOWN_REACH, true, undefined, undefined, undefined, undefined,
         (c: { parent: () => { userData?: unknown } | null }) => ['terrain', 'log'].includes((c.parent()?.userData as { type?: string } | undefined)?.type ?? ''));
-      return hit && hit.normal.y > 0.5 ? hit : null;
+      if (!hit || hit.normal.y <= 0.5) return null;
+      const on = hit.collider.parent()?.userData as { type?: string; id?: string } | undefined;
+      const wood = on?.type === 'log' ? useLogStore.getState().logs[on.id ?? ''] : undefined;
+      // The top of a table or shelf is seen at a flat angle, and still nobody throws a thing at it.
+      return direction.y < SET_DOWN_LOOK || (wood && hit.normal.y > 0.9) ? { at: camera.position.clone().addScaledVector(direction, hit.timeOfImpact), wood } : null;
     };
 
     const tryThrowSelected = (): boolean => {
@@ -124,15 +131,20 @@ export const InteractionHandler: React.FC<InteractionHandlerProps> = () => {
       flat.normalize();
       const spawnPos = origin.addScaledVector(flat, THROW_SPAWN_CLEARANCE).addScaledVector(direction, 0.25);
       // Ground within arm's reach: the thing is laid there, not flung at it.
-      const reach = direction.y < SET_DOWN_LOOK ? groundInReach(direction) : null;
+      const reach = groundInReach(direction);
       const velocity = new THREE.Vector3();
       if (reach) {
-        const at = camera.position.clone().addScaledVector(direction, reach.timeOfImpact);
+        const { at, wood } = reach;
         // Not into the player's own feet.
         const out = Math.max(0, THROW_SPAWN_CLEARANCE - ((at.x - camera.position.x) * flat.x + (at.z - camera.position.z) * flat.z));
-        spawnPos.copy(at).addScaledVector(flat, out);
-        spawnPos.y += 0.3;
-        velocity.set(0, -0.5, 0);
+        spawnPos.copy(at).addScaledVector(flat, wood && camera.position.y - at.y < 1.3 ? 0 : out);
+        if (wood?.kind === 'shelf') {
+          // Onto the middle of the board, not its edge.
+          const f = frameOf(wood);
+          spawnPos.addScaledVector(f.width, f.center.clone().sub(spawnPos).dot(f.width));
+        }
+        spawnPos.y += wood ? LET_GO_ON_WOOD : LET_GO;
+        velocity.set(0, wood ? 0 : -0.5, 0);
         if (selectedItem === ItemType.STONE) tellOfFire();
       } else {
         velocity.copy(direction).multiplyScalar(24);
@@ -437,7 +449,7 @@ export const InteractionHandler: React.FC<InteractionHandlerProps> = () => {
         // Empty-handed use of a build: swing a door, return to a workbench.
         if (tryUseBuildPiece(world, rapier, camera.position.clone(), new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion), !inventorySlots[selectedSlotIndex])) return;
         // A hook is thrown, its rope running out behind it. (At one's feet it is laid down like any tool.)
-        if (resolvedItem && typeof resolvedItem === 'object' && isHook(resolvedItem) && (look.y > SET_DOWN_LOOK || !groundInReach(look))) {
+        if (resolvedItem && typeof resolvedItem === 'object' && isHook(resolvedItem) && !groundInReach(look)) {
           window.dispatchEvent(new CustomEvent('vc-throw'));
           const tool = resolvedItem;
           window.setTimeout(() => {
