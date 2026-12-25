@@ -122,8 +122,12 @@ export function mouthsNear(x0: number, z0: number, x1: number, z1: number, caveA
   return out;
 }
 
-/** Metres to the wall of the passage: below 0 is air. Wide at the face, a flat floor all the way. */
-export function passageAt(m: CaveMouth, x: number, y: number, z: number): number {
+/**
+ * Metres to the wall of the passage: below 0 is air. Wide at the face, a flat floor all the way.
+ * `land` is the height of the ground there: a roof thinner than THIN is no roof but crumbs in the air, so it is open to the sky.
+ */
+const THIN = 2;
+export function passageAt(m: CaveMouth, x: number, y: number, z: number, land: number): number {
   const dx = m.end.x - m.x, dz = m.end.z - m.z, far = Math.hypot(dx, dz), ux = dx / far, uz = dz / far;
   const along = (x - m.x) * ux + (z - m.z) * uz, t = Math.min(Math.max(along / far, 0), 1);
   const past = along < -3 ? -3 - along : Math.max(along - far, 0), side = (x - m.x) * -uz + (z - m.z) * ux;
@@ -132,6 +136,7 @@ export function passageAt(m: CaveMouth, x: number, y: number, z: number): number
   const floor = m.y + (m.end.y - 1.2 - m.y) * t, up = y - floor, bent = side + Math.sin(along * 0.23 + m.x) * 0.9 * narrow;
   const rough = noise3D(x * 0.23, y * 0.23, z * 0.23) * 0.5 + noise3D(x * 0.6, y * 0.6, z * 0.6) * 0.18;
   // An arch: half a circle's worth of roof on low walls.
-  const arch = (Math.hypot(bent / wide, Math.max(up - high * 0.35, 0) / (high * 0.65)) - 1) * wide;
+  const roofed = land - (floor + high) >= THIN;
+  const arch = (Math.hypot(bent / wide, roofed ? Math.max(up - high * 0.35, 0) / (high * 0.65) : 0) - 1) * wide;
   return Math.max(Math.hypot(Math.max(arch, 0), past) + Math.min(arch, 0) + rough, -up + rough * 0.35);
 }

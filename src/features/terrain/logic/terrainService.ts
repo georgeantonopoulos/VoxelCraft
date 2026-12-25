@@ -361,7 +361,7 @@ export class TerrainService {
                         }
 
                         // Where caves open to the sky.
-                        for (const m of mouths) d = Math.min(d, ISO_LEVEL + passageAt(m, wx, wy, wz));
+                        for (const m of mouths) d = Math.min(d, ISO_LEVEL + passageAt(m, wx, wy, wz, surfaceHeight + overhang));
 
                         // Bedrock
                         if (wy <= MESH_Y_OFFSET) d += 100.0;

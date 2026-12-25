@@ -47,9 +47,10 @@ story game; the lore is short, fun and optional (`THE_KEEPERS_PATH.md` holds it)
 ## Cave mouths (next; changes the land, so GEN_VERSION 17)
 
 **State: a trial, on the branch `cave-mouths` only. Not to be released.** Mouths are cut (`passageAt`, asked in
-`generateChunk`), GEN_VERSION is 17, and one can stand inside and look out (scene `mouth`). Seen on two of them:
+`generateChunk`), GEN_VERSION is 17, and one can stand inside and look out (scene `mouth`). Seen on three of them:
 
-- chips of rock hang in the air before the opening: the roughness leaves crumbs where the wall is thin;
+- (mended: chips of rock hung in the air where the roof was thin; under 2 m of roof the cutting is now open to the sky;)
+- trees stand on the doorstep, and their roots come through the roof as pale slabs (third mouth, jungle): none within some 8 m;
 - they sit in grassy slopes of earth. Ask for bare rock, or lay rock round the mouth;
 - the ground right before the first is too steep: seen from 10 m below, the opening is hidden by the slope;
 - behind the second the floor drops about 4 m into the tunnel: the end must meet the tunnel's floor, not its air.
