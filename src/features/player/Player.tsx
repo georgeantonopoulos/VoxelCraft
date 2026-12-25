@@ -4,14 +4,15 @@ import { useCommandStore } from '@/state/CommandStore';
 import { useRef, useState, useEffect, useMemo } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import { RigidBody, CapsuleCollider, useRapier } from '@react-three/rapier';
-import { PLAYER_SPEED, PLAYER_RUN_SPEED, JUMP_FORCE } from '@/constants';
+import { ISO_LEVEL, PLAYER_SPEED, PLAYER_RUN_SPEED, JUMP_FORCE } from '@/constants';
+import { note } from '@core/log/gameLog';
 import { MaterialType } from '@/types';
 import { useLogStore, CARRY_CAPACITY } from '@/state/LogStore';
 import { gifted, useGroveStore } from '@state/GroveStore';
 import { strideMultiplier } from '@features/grove/questLine';
 import { makeMover } from './mover';
 import { climbOut } from './climbOut';
-import { Eye, Walker, type Mover } from './walker';
+import { Eye, Walker, type Mover, type Wish } from './walker';
 import { ropes } from '@features/rope/ropes';
 import { hand } from '@features/interaction/logic/pickup';
 import { amongLeaves, paceThroughLeaves } from '@features/flora/logic/foliage';
@@ -60,6 +61,7 @@ const footstepSurface = (m: MaterialType | null): 'grass' | 'dirt' | 'sand' | 's
 const scratchVelocity = new THREE.Vector3();
 const scratchCameraPos = new THREE.Vector3();
 const scratchPushDir = new THREE.Vector3();
+const scratchAway = new THREE.Vector3();
 
 /** Camera wall probes only consider terrain (not items, flora, etc.). */
 const isTerrainCollider = (collider: { parent: () => { userData?: unknown } | null }): boolean =>
@@ -68,11 +70,15 @@ const isTerrainCollider = (collider: { parent: () => { userData?: unknown } | nu
 // Camera collision constants
 const EYE_HEIGHT = 0.75;
 const EYE_HEIGHT_CROUCHED = 0.25;
-const CAMERA_CLIP_MARGIN = 0.15; // Larger than the near plane's corner distance (~0.09 m at near 0.05) so walls never clip
+/** Nearer than this to anything solid the eye is eased away from it (m). */
+const CAMERA_CLIP_MARGIN = 0.17;
 
 // Crouch constants
-/** The eye is never nearer to rock (m): the corner of the near plane is 0.093 away. */
-const CAMERA_LEAST = 0.1;
+/** How far the corners of the picture's near edge are from the eye: with anything solid nearer than that, one sees through it. */
+const nearCorner = (camera: THREE.Camera): number => {
+  const { near, fov, aspect } = camera as THREE.PerspectiveCamera, up = Math.tan(THREE.MathUtils.degToRad(fov / 2));
+  return near * Math.sqrt(1 + up * up * (1 + aspect * aspect));
+};
 /** Under the lowest rock there is. */
 const BEDROCK_Y = -35.5;
 const CROUCH_SPEED_MULTIPLIER = 0.5;
@@ -85,19 +91,6 @@ const SPAWN_GROUND_SEARCH = 64;
 const BURIED_GRACE = 0.1;
 /** Downward reach of the unloaded-ground guard (deeper than any column: surface to bedrock). */
 const UNLOADED_GROUND_SEARCH = 256;
-const CAMERA_PUSH_DIRECTIONS = [
-  { x: 1, y: 0, z: 0 },   // Right
-  { x: -1, y: 0, z: 0 },  // Left
-  { x: 0, y: 0, z: 1 },   // Forward
-  { x: 0, y: 0, z: -1 },  // Back
-  { x: 0, y: 1, z: 0 },   // Up
-  { x: 0, y: -1, z: 0 },  // Down
-  // Diagonals for corners
-  { x: 0.707, y: 0, z: 0.707 },
-  { x: 0.707, y: 0, z: -0.707 },
-  { x: -0.707, y: 0, z: 0.707 },
-  { x: -0.707, y: 0, z: -0.707 },
-];
 export const Player = ({ position = [16, 32, 16], yaw = null }: { position?: [number, number, number]; yaw?: number | null }) => {
   const body = useRef<any>(null);
   const collider = useRef<any>(null);
@@ -123,6 +116,22 @@ export const Player = ({ position = [16, 32, 16], yaw = null }: { position?: [nu
   // Swim strokes / treading sounds while floating or underwater.
   const swimSoundTimer = useRef(0);
   const wasAtSurface = useRef(false);
+  /** Seconds until it is told again that the eye is inside something. */
+  const toldInside = useRef(0);
+
+  /** How far the nearest solid thing that stands still is from a point (below 0: in it); `scratchAway` becomes the way off it. */
+  const nearest = useMemo(() => (p: THREE.Vector3): number => {
+    const { EXCLUDE_SENSORS, EXCLUDE_DYNAMIC } = rapier.QueryFilterFlags;
+    const hit = world.projectPoint(p, false, EXCLUDE_SENSORS | EXCLUDE_DYNAMIC, undefined, undefined, body.current ?? undefined);
+    if (!hit) return Infinity;
+    scratchAway.set(p.x - hit.point.x, p.y - hit.point.y, p.z - hit.point.z);
+    const far = scratchAway.length();
+    if (far < 1e-5) { scratchAway.set(0, 0, 0); return far; }
+    // Land is a skin without an inside: which side one is on is for the ray from the body to say.
+    const inside = hit.isInside && !isTerrainCollider(hit.collider);
+    scratchAway.divideScalar(inside ? -far : far);
+    return inside ? -far : far;
+  }, [world, rapier]);
 
   const setPlayerParams = useWorldStore((state) => state.setPlayerParams);
 
@@ -186,6 +195,13 @@ export const Player = ({ position = [16, 32, 16], yaw = null }: { position?: [nu
         const ray = new rapier.Ray({ x: o[0], y: o[1], z: o[2] }, { x: d[0], y: d[1], z: d[2] });
         return world.castRay(ray, max, true, undefined, undefined, undefined, undefined, isTerrainCollider)?.timeOfImpact ?? null;
       },
+      /** How far the eye is from anything solid that stands still, and how far it has to be. */
+      eyeGap: () => ({ gap: nearest(camera.position), least: nearCorner(camera) }),
+      /** What solid thing a short ray meets (its kind), or null. */
+      near: (x: number, y: number, z: number, dx: number, dy: number, dz: number, far: number) => {
+        const hit = world.castRay(new rapier.Ray({ x, y, z }, { x: dx, y: dy, z: dz }), far, true, rapier.QueryFilterFlags.EXCLUDE_SENSORS, undefined, undefined, body.current ?? undefined);
+        return hit ? (hit.collider.parent()?.userData as { type?: string } | undefined)?.type ?? 'something' : null;
+      },
       /** What the crosshair rests on (the player's own body skipped): hit point, distance, owner userData. */
       aim: (max = 12) => {
         const o = camera.getWorldPosition(new THREE.Vector3());
@@ -199,7 +215,7 @@ export const Player = ({ position = [16, 32, 16], yaw = null }: { position?: [nu
     };
     (window as unknown as { __vcDebug?: typeof api }).__vcDebug = api;
     return () => { delete (window as unknown as { __vcDebug?: typeof api }).__vcDebug; };
-  }, [camera, world, rapier, walker]);
+  }, [camera, world, rapier, walker, nearest]);
 
   // The body is moved by us, not by forces: swept through the world each drawn
   // frame, sliding along what it meets, up small steps and down with the ground.
@@ -454,10 +470,14 @@ export const Player = ({ position = [16, 32, 16], yaw = null }: { position?: [nu
       const wish = climber.line && ropes.around && !isFlying ? climber.wish(dt, walker.at, walker.grounded || inWater, {
         on: -move.z, side: move.x, leap, sideX: -scratchSide.x, sideZ: -scratchSide.z, aheadX: scratchForward.x, aheadZ: scratchForward.z,
       }, walk, ropes.around) : walk;
+      const climbing = !!climber.line && (climber.hanging || climber.climbed > 0 || !!(wish as Wish).steep);
+      scratchVelocity.copy(walker.at);
       walker.step(dt, wish, mover.current);
+      // Hand over hand past bumps and ledges the body goes by fits and starts; the head rides it out.
+      if (climbing) eye.follow(scratchVelocity.sub(walker.at));
       ropes.body.copy(walker.at);
       body.current.setTranslation(walker.at, true);
-      eye.shift(walker.stepped);
+      if (!climbing) eye.shift(walker.stepped);
       if (walker.landed) eye.land(walker.landed, heft);
     }
     scratchVelocity.copy(walker.velocity);
@@ -536,31 +556,18 @@ export const Player = ({ position = [16, 32, 16], yaw = null }: { position?: [nu
     scratchCameraPos.add(eye.step(dt, horizSpeed, walker.grounded && !inWater && !isFlying, strides.current, scratchSide.x, scratchSide.z, heft));
     scratchPushDir.set(0, 0, 0);
 
-    // Raycast in multiple directions from camera position to detect nearby terrain walls
-    // Push camera away from any walls that are too close
-    // Filter to only hit terrain colliders (not items, flora, etc.)
-    for (const dir of CAMERA_PUSH_DIRECTIONS) {
-      cameraRay.origin.x = scratchCameraPos.x;
-      cameraRay.origin.y = scratchCameraPos.y;
-      cameraRay.origin.z = scratchCameraPos.z;
-      cameraRay.dir = dir;
-      const hit = world.castRay(cameraRay, CAMERA_CLIP_MARGIN, true, undefined, undefined, undefined, undefined, isTerrainCollider);
-      if (hit && hit.timeOfImpact < CAMERA_CLIP_MARGIN) {
-        // Wall is too close - push camera away from it
-        const pushDistance = CAMERA_CLIP_MARGIN - hit.timeOfImpact;
-        scratchPushDir.x -= dir.x * pushDistance; scratchPushDir.y -= dir.y * pushDistance; scratchPushDir.z -= dir.z * pushDistance;
-      }
-    }
+    // Whatever stands still and is solid keeps the eye off: rock, trunks, boulders, roofs.
+    const least = Math.min(CAMERA_CLIP_MARGIN, nearCorner(camera) + 0.012);
+    const gap = nearest(scratchCameraPos);
+    if (gap < CAMERA_CLIP_MARGIN) scratchPushDir.copy(scratchAway).multiplyScalar(CAMERA_CLIP_MARGIN - gap);
     // Eased: a push that came and went with each bump shook the view.
     push.lerp(scratchPushDir, 1 - Math.exp(-dt / 0.05));
     scratchCameraPos.add(push);
-
-    // Eased or not, never nearer to rock than this: the picture's own edge would cut into it and show the caves behind.
-    for (let pass = 0; pass < 2; pass++) for (const dir of CAMERA_PUSH_DIRECTIONS) {
-      cameraRay.origin.x = scratchCameraPos.x; cameraRay.origin.y = scratchCameraPos.y; cameraRay.origin.z = scratchCameraPos.z;
-      cameraRay.dir = dir;
-      const hit = world.castRay(cameraRay, CAMERA_LEAST, true, undefined, undefined, undefined, undefined, isTerrainCollider);
-      if (hit) scratchCameraPos.addScaledVector(dir as THREE.Vector3, hit.timeOfImpact - CAMERA_LEAST);
+    // Eased or not, never nearer than this: the picture's own edge would cut into it and show what is behind.
+    for (let pass = 0; pass < 4; pass++) {
+      const near = nearest(scratchCameraPos);
+      if (near >= least) break;
+      scratchCameraPos.addScaledVector(scratchAway, least - near + 0.001);
     }
     // Nor through it: what lies between the body and the eye stops the eye.
     scratchPushDir.set(scratchCameraPos.x - pos.x, scratchCameraPos.y - pos.y, scratchCameraPos.z - pos.z);
@@ -569,11 +576,20 @@ export const Player = ({ position = [16, 32, 16], yaw = null }: { position?: [nu
       scratchPushDir.divideScalar(far);
       cameraRay.origin.x = pos.x; cameraRay.origin.y = pos.y; cameraRay.origin.z = pos.z;
       cameraRay.dir = scratchPushDir;
-      const hit = world.castRay(cameraRay, far + CAMERA_LEAST, true, undefined, undefined, undefined, undefined, isTerrainCollider);
-      if (hit) scratchCameraPos.copy(pos).addScaledVector(scratchPushDir, Math.max(0, hit.timeOfImpact - CAMERA_LEAST));
+      const hit = world.castRay(cameraRay, far + least, true, undefined, undefined, undefined, undefined, isTerrainCollider);
+      if (hit) scratchCameraPos.copy(pos).addScaledVector(scratchPushDir, Math.max(0, hit.timeOfImpact - least));
     }
 
     camera.position.copy(scratchCameraPos);
+    // For all that, inside something: whoever mends the game wants to know where.
+    toldInside.current -= delta;
+    if (toldInside.current <= 0 && spawnSettled && !isFlying) {
+      const near = nearest(scratchCameraPos), inRock = (ropes.around?.density(scratchCameraPos.x, scratchCameraPos.y, scratchCameraPos.z) ?? 0) > ISO_LEVEL;
+      if (near < nearCorner(camera) || inRock) {
+        toldInside.current = 20;
+        note('eye inside', { at: scratchCameraPos.toArray().map((v) => Math.round(v * 100) / 100), facing: Math.round(camera.rotation.y * 100) / 100, gap: Math.round(near * 1000) / 1000, inRock, onRope: !!ropes.climber.line });
+      }
+    }
     frameProfiler.end('player');
   });
 

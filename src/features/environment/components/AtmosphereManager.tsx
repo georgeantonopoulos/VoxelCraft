@@ -33,7 +33,9 @@ import { SKY_LOOKUP_GLSL, SkyRenderer, type SkyState } from '@core/render/skyRen
 /** Moonlight relative to the sun: far brighter than real, so nights can be played. */
 const MOON_ILLUMINANCE = 0.08;
 /** How much more the night sky lights the shade than it would: eyes used to the dark see into it. The sky itself stays as it is. */
-const NIGHT_SHADE = 1.8;
+const NIGHT_SHADE = 5;
+/** The glow round the player underground: enough to feel the walls by, a flame shows the rest. */
+const CAVE_GLOW = 0.12;
 /** Light of the northern lights at their strongest, in the sky's own measure. */
 const AURORA_LIGHT = 0.075;
 /** For looking at them at any time: `__aurora.set(0..1, reach?)`, `set(null)` gives them back to the night. */
@@ -340,7 +342,7 @@ export const AtmosphereManager: React.FC<AtmosphereProps> = ({ sunDirection, sun
     const caveGlow = THREE.MathUtils.smoothstep(undergroundBlend, 0.25, 0.85);
     const nightGlow = (1 - THREE.MathUtils.smoothstep(state.sun.y, -0.3, -0.05)) * 0.02;
     const nightEyes = gifted('nightEyes');
-    sharedUniforms.uPlayerGlow.value = Math.max(caveGlow * 0.5, nightGlow) * (nightEyes ? GIFT.glow : 1);
+    sharedUniforms.uPlayerGlow.value = Math.max(caveGlow * CAVE_GLOW, nightGlow) * (nightEyes ? GIFT.glow : 1);
     sharedUniforms.uPlayerGlowReach.value = nightEyes ? GIFT.glowReach : 1;
 
     // --- Key light and its shadow maps ---

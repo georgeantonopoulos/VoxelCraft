@@ -74,6 +74,7 @@ function useLook(props: GrovePictureProps, grade: GradeSink, shafts: ShaftSink |
     grade.setUniform('uVitality', smoothed.vitality);
     grade.setUniform('uUnderwater', env.underwaterBlend);
     grade.setUniform('uNight', night * (1 - env.undergroundBlend)); // a cave looks the same at any hour
+    grade.setUniform('uCave', env.undergroundBlend);
     grade.setUniform('uPulse', pulse);
     grade.setUniform('uPulseRadius', pulseRadius);
     grade.setUniform('uVignette', vignetteDarkness + env.underwaterBlend * 0.15 + env.undergroundBlend * 0.15);

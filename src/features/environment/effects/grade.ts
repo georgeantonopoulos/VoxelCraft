@@ -6,6 +6,7 @@ uniform float uExposure;
 uniform float uVitality;
 uniform float uUnderwater;
 uniform float uNight;
+uniform float uCave;
 uniform float uPulse;
 uniform float uPulseRadius;
 uniform float uVignette;
@@ -49,7 +50,8 @@ float hash12(vec2 p) {
 void mainImage(in vec4 inputColor, in vec2 uv, out vec4 outputColor) {
   // Eye adaptation: dark places stay darker than bright ones, but readable.
   float seen = exp2(texture2D(uMeter, vec2(0.5)).r);
-  float adapted = 0.29 / (0.35 * pow(max(seen, 1e-5) / 0.35, 0.78));
+  // Underground they open less: a cave without a flame is dark, with one it is as it was.
+  float adapted = 0.29 / (0.35 * pow(max(seen, 1e-5) / 0.35, mix(0.78, 0.42, uCave)));
   vec3 c = inputColor.rgb * uExposure * clamp(adapted, 0.12, 36.0);
 
   // Restoration pulse: a Lumina-coloured ring sweeping outward from the centre.
@@ -98,11 +100,11 @@ void mainImage(in vec4 inputColor, in vec2 uv, out vec4 outputColor) {
 `;
 
 export type GradeUniform =
-  | 'uExposure' | 'uVitality' | 'uUnderwater' | 'uNight' | 'uPulse'
+  | 'uExposure' | 'uVitality' | 'uUnderwater' | 'uNight' | 'uCave' | 'uPulse'
   | 'uPulseRadius' | 'uVignette' | 'uGrain' | 'uAspect' | 'uSeed';
 
 export const gradeUniforms = (): Record<GradeUniform | 'uMeter', THREE.Uniform> => ({
-  uExposure: new THREE.Uniform(1), uVitality: new THREE.Uniform(0.3), uUnderwater: new THREE.Uniform(0), uNight: new THREE.Uniform(0),
+  uExposure: new THREE.Uniform(1), uVitality: new THREE.Uniform(0.3), uUnderwater: new THREE.Uniform(0), uNight: new THREE.Uniform(0), uCave: new THREE.Uniform(0),
   uPulse: new THREE.Uniform(0), uPulseRadius: new THREE.Uniform(0), uVignette: new THREE.Uniform(0.5), uGrain: new THREE.Uniform(0.025),
   uAspect: new THREE.Uniform(1), uSeed: new THREE.Uniform(0), uMeter: new THREE.Uniform(null),
 });
