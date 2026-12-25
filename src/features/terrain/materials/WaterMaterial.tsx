@@ -127,7 +127,7 @@ if (typeof window !== 'undefined') {
 }
 
 export interface WaterMaterialProps {
-  /** Chunk surface heights (world Y, 32x32), i.e. chunk.grassHeightTex. */
+  /** Chunk surface heights (world Y, 32x32), i.e. chunk.waterBedTex. */
   seabedHeights?: Float32Array;
   /** Chunk coordinates, for the river current. */
   cx: number;

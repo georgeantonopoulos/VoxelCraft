@@ -161,6 +161,7 @@ export interface ChunkState {
   // Procedural grass textures (GPU-friendly replacement for vegetationData)
   // All are 32x32 textures matching chunk XZ grid
   grassHeightTex?: Float32Array;   // Surface Y in world space (-999 = no surface)
+  waterBedTex?: Float32Array;      // What the water's depth is measured from: its bed, never what hangs over it
   grassMaterialTex?: Uint8Array;   // 255 = grass-friendly material, 0 = no grass
   grassNormalTex?: Uint8Array;     // RG format (2 bytes): packed XZ normal components
   grassBiomeTex?: Uint8Array;      // Biome ID (0-15)

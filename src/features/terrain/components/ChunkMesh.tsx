@@ -233,7 +233,7 @@ export const ChunkMesh: React.FC<ChunkMeshProps> = React.memo(({
           onBeforeRender={beforeWater}
         >
           {/* Seabed heights give the shader true water depth (shoreline, colour, foam). */}
-          <WaterMaterial seabedHeights={chunk.grassHeightTex} cx={chunk.cx} cz={chunk.cz} />
+          <WaterMaterial seabedHeights={chunk.waterBedTex} cx={chunk.cx} cz={chunk.cz} />
         </mesh>
       )}
 
