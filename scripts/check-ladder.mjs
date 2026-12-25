@@ -4,6 +4,7 @@
  *   node scripts/check-ladder.mjs <out dir> <address of the game> [make|climb|save] [seed]
  */
 import { chromium } from 'playwright-core';
+import { makeByHand } from './stump.mjs';
 import fs from 'node:fs';
 const [out, base, only, seed = 1337] = process.argv.slice(2);
 fs.mkdirSync(out, { recursive: true });
@@ -25,9 +26,7 @@ if (wants('make')) {
   await go('meadow', 'give=stick:4,rope:2');
   await run(`__materials.getState().add('fibre', 2);`);
   await select('stick');
-  await key('KeyC', 80); await page.waitForTimeout(1500);
-  await shot('stump');
-  await page.getByText('Tie a rope ladder').click();
+  await makeByHand(page, 'ladder', () => shot('stump'));
   await page.waitForTimeout(1200);
   const left = await run(`const s = __inventoryStore.getState(); return { ladder: s.getItemCount('ladder'), rope: s.getItemCount('rope'), stick: s.getItemCount('stick'), fibre: __materials.getState().fibre };`);
   check('two ropes, four sticks and two handfuls of fibre make a ladder', left.ladder === 1 && left.rope === 0 && left.stick === 0 && left.fibre === 0, JSON.stringify(left));

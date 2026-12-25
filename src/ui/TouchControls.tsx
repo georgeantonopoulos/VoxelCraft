@@ -5,12 +5,13 @@ import { useInputStore } from '@/state/InputStore';
 import { useSettingsStore } from '@/state/SettingsStore';
 import { useInventoryStore } from '@/state/InventoryStore';
 import { useLogStore } from '@/state/LogStore';
+import { useMaterialsStore } from '@/state/MaterialsStore';
 import { useSketchbookStore } from '@/state/SketchbookStore';
 import { ItemType } from '@/types';
 import { getToolCapabilities } from '@features/interaction/logic/ToolCapabilities';
 import { useRopeHands } from '@features/rope/ropes';
 import { isHook } from '@features/rope/rope';
-import { openCraftingForSelected } from '@features/crafting/openCrafting';
+import { canCraft, openStump } from '@features/crafting/openCrafting';
 
 /** Forward on-screen button presses to InteractionHandler (mouse equivalents). */
 const touchAction = (button: number, pressed: boolean) => {
@@ -46,7 +47,7 @@ export const TouchControls: React.FC = () => {
   const primaryLabel = caps.canSaw ? 'Saw' : caps.canChop && !caps.canDig ? 'Chop' : caps.canSmash ? 'Strike' : isEdge(selected) ? 'Cut' : 'Dig';
   const onRope = useRopeHands((s) => s.hands);
   const useLabel = carrying ? 'Place' : onRope === 'gripped' ? 'Let go' : onRope === 'thrown' ? 'Pull' : isHook(selectedTool) ? 'Throw' : isMade(selected) ? USE_WORD[MADE[selected].use] : 'Use';
-  const showCraft = !carrying && (selected === ItemType.STICK || !!selectedTool);
+  const inPack = useInventoryStore(canCraft), inPouch = useMaterialsStore(canCraft), showCraft = (inPack || inPouch) && !carrying;
 
   if (inputMode !== 'touch') return null;
 
@@ -161,7 +162,7 @@ export const TouchControls: React.FC = () => {
           <button
             aria-label="Craft"
             className="grove-touch h-12 w-12 text-[13px]"
-            onPointerDown={(event) => { event.preventDefault(); openCraftingForSelected(); }}
+            onPointerDown={(event) => { event.preventDefault(); openStump(); }}
           >
             Craft
           </button>

@@ -3,6 +3,7 @@
 // sets it up, sees what it does, and takes it back.
 //   node scripts/check-making.mjs [out dir] [url] [shovel|finds|resin|torch|marker|chime|cage|whistle|save|back|touch|pages ...]
 import { chromium } from 'playwright-core';
+import { lay, makeByHand, take } from './stump.mjs';
 import { mkdirSync, readFileSync } from 'node:fs';
 
 const [out = 'output/making', at = 'http://localhost:3000', ...only] = process.argv.slice(2), url = at.replace(/\/$/, '');
@@ -27,12 +28,10 @@ const open = async (query) => {
   g.pouch = () => run(`const m = __materials.getState(); return { resin: m.resin, feather: m.feather, shell: m.shell, antler: m.antler, fibre: m.fibre }`);
   g.hold = (item) => run(`const s = __inventoryStore.getState(), i = s.inventorySlots.indexOf('${item}'); s.setSelectedSlotIndex(i); await t.frames(20); return i;`);
   g.inHand = () => run(`const s = __inventoryStore.getState(); return s.inventorySlots[s.selectedSlotIndex]`);
-  /** On the stump: a stick in hand, C, and the sign. */
+  /** On the stump, by hand. */
   g.make = async (item, sign, picture) => {
     await g.hold('stick');
-    await key('c', 900);
-    if (picture) await shot(picture);
-    await page.getByText(sign, { exact: true }).click({ timeout: 4000 });
+    await makeByHand(page, item, async () => { if (picture) await shot(picture); });
     await page.mouse.move(640, 360); // moving the mouse turns the view: before anything is looked at
     await page.waitForTimeout(900);
     ok(await g.inHand() === item, `${sign}: ${item} in the hand`);
@@ -312,8 +311,9 @@ const parts = {
     ok((await g.pouch()).antler === p + 1, 'Gather takes up a find');
     await g.hold('stick');
     await tap('Craft');
+    await lay(g.page, 'fibre'); // the stick in the hand lies there already
     await g.shot('touch-stump');
-    await g.page.getByText('Weave a firefly cage', { exact: true }).click();
+    await take(g.page, 'lantern');
     await g.page.waitForTimeout(900);
     ok(await g.inHand() === 'lantern', 'the cage is woven');
     const n = (await g.set('lantern')).length;
@@ -322,7 +322,8 @@ const parts = {
     await tap('Hang');
     ok((await g.set('lantern')).length === n + 1, 'Hang sets it down');
     await g.hold('stick'); await tap('Craft');
-    await g.page.getByText('Carve a whistle', { exact: true }).click();
+    await lay(g.page, 'antler', 'shard');
+    await take(g.page, 'whistle');
     await g.page.waitForTimeout(900);
     await g.run(`window.__blown = 0; addEventListener('vc-audio-whistle', () => __blown++);`);
     await tap('Blow');

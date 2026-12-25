@@ -81,9 +81,7 @@ export const hasFlame = (item: unknown): boolean => isTorch(item) || item === It
 
 export interface Making {
   gives: ItemType;
-  /** On the sign that makes it. */
-  sign: string;
-  /** From the pouch; the first is what gives the idea: with none of it, it is not spoken of. */
+  /** From the pouch. */
   of: Partial<Record<MaterialId, number>>;
   /** From the pack. */
   from?: readonly { item: ItemType; n: number }[];
@@ -96,24 +94,24 @@ export interface Making {
 }
 
 export const MAKINGS: readonly Making[] = [
-  { gives: ItemType.ROPE, sign: 'Twist a rope', of: { fibre: ROPE.fibre }, does: 'With a flint, it climbs cliffs' },
-  { gives: ItemType.SHOVEL, sign: 'Carve a shovel', of: { fibre: 2 }, from: [{ item: ItemType.STICK, n: 2 }], carved: true,
+  { gives: ItemType.ROPE, of: { fibre: ROPE.fibre }, does: 'With a flint, it climbs cliffs' },
+  { gives: ItemType.SHOVEL, of: { fibre: 2 }, from: [{ item: ItemType.STICK, n: 2 }], carved: true,
     does: 'Digs earth, sand and snow twice as fast as a pickaxe', next: 'It digs earth, sand and snow. Rock needs a pickaxe. {use} puts earth back' },
-  { gives: ItemType.LADDER, sign: 'Tie a rope ladder', of: { fibre: 2 }, from: [{ item: ItemType.ROPE, n: 2 }, { item: ItemType.STICK, n: 4 }],
+  { gives: ItemType.LADDER, of: { fibre: 2 }, from: [{ item: ItemType.ROPE, n: 2 }, { item: ItemType.STICK, n: 4 }],
     does: 'Hangs from an edge, to walk up and down', next: 'Stand at an edge and look over it. {use} lets the ladder down' },
-  { gives: ItemType.BAG, sign: 'Weave a bag', of: { fibre: 4 },
+  { gives: ItemType.BAG, of: { fibre: 4 },
     does: 'Keeps the sand and earth you dig', next: 'Sand and earth you dig now go into it. {use} pours them out again' },
-  { gives: ItemType.GLASSLAMP, sign: 'Set a lamp in glass', of: { glass: 2, resin: 2, fibre: 1 },
+  { gives: ItemType.GLASSLAMP, of: { glass: 2, resin: 2, fibre: 1 },
     does: 'Lights a room, in any weather', next: '{use} hangs the lamp from a beam or a wall, or sets it down' },
-  { gives: ItemType.LANTERN, sign: 'Weave a firefly cage', of: { fibre: 3 }, from: [{ item: ItemType.STICK, n: 1 }],
+  { gives: ItemType.LANTERN, of: { fibre: 3 }, from: [{ item: ItemType.STICK, n: 1 }],
     does: 'Fireflies light it by night', next: '{use} hangs the cage from a beam or a trunk, or sets it down' },
-  { gives: ItemType.PITCH, sign: 'Make a pitch torch', of: { resin: 2 }, from: [{ item: ItemType.TORCH, n: 1 }],
+  { gives: ItemType.PITCH, of: { resin: 2 }, from: [{ item: ItemType.TORCH, n: 1 }],
     does: 'Rain does not put it out', next: 'This torch burns on in the rain. {use} sets it in the ground or on a wall' },
-  { gives: ItemType.MARKER, sign: 'Tie a way marker', of: { feather: 3, fibre: 1 }, from: [{ item: ItemType.STICK, n: 1 }],
+  { gives: ItemType.MARKER, of: { feather: 3, fibre: 1 }, from: [{ item: ItemType.STICK, n: 1 }],
     does: 'The compass leads back to it', next: '{use} plants it. The compass will show the way back to it' },
-  { gives: ItemType.CHIME, sign: 'String a shell chime', of: { shell: 4, fibre: 1 }, from: [{ item: ItemType.STICK, n: 1 }],
+  { gives: ItemType.CHIME, of: { shell: 4, fibre: 1 }, from: [{ item: ItemType.STICK, n: 1 }],
     does: 'It sounds with the wind, and louder before rain', next: '{use} hangs it from a beam, a wall or a trunk' },
-  { gives: ItemType.WHISTLE, sign: 'Carve a whistle', of: { antler: 1 }, carved: true,
+  { gives: ItemType.WHISTLE, of: { antler: 1 }, carved: true,
     does: 'Animals answer, or come near', next: '{use} blows it. Then stand still and wait' },
 ];
 
@@ -128,10 +126,6 @@ export const someOf = (item: ItemType, n: number): string => (n === 1 ? `a ${ite
 
 /** "a rope", "an antler whistle". */
 export const oneOf = (name: string): string => `${/^[aeiou]/i.test(name) ? 'an' : 'a'} ${name}`;
-
-/** Is it worth speaking of: the find that gives the idea is in the pouch, or there is a rope for it. */
-export const comesToMind = (m: Making, at: AtHand): boolean =>
-  at.pouch(Object.keys(m.of)[0] as MaterialId) > 0 || !!m.from?.some(({ item }) => item === ItemType.ROPE && at.pack(item) > 0);
 
 /** What is still missing, in words; empty when it can be made now. */
 export const missing = (m: Making, at: AtHand): string[] => {

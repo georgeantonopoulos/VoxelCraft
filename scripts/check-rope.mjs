@@ -5,6 +5,7 @@
 // after a reload. Says what the game says, and what went wrong.
 //   node scripts/check-rope.mjs [out dir] [url] [only: make|climb|slip|dig|save|tree] [seed]
 import { chromium } from 'playwright-core';
+import { lay, makeByHand, takeTool } from './stump.mjs';
 import { mkdirSync } from 'node:fs';
 
 const out = process.argv[2] ?? 'output/rope', url = (process.argv[3] ?? 'http://localhost:3000').replace(/\/$/, ''), only = process.argv[4], seed = process.argv[5] ?? '1337';
@@ -70,10 +71,8 @@ if (wants('make')) {
   console.log('    ', (await said()).join(' | '));
   await shot('cut');
   await run(`__inventoryStore.getState().setSelectedSlotIndex(__inventoryStore.getState().inventorySlots.indexOf('stick')); await t.frames(5);`);
-  await key('KeyC', 80, 1500);
-  await shot('bench');
-  await page.getByText('Twist a rope').click();
-  await page.waitForTimeout(700);
+  check('a rope is twisted on the stump', await makeByHand(page, 'rope', () => shot('bench')));
+  await lay(page, 'stick');
   await shot('twisted');
   // The foot of the stick, then a flint to either side of its head. The stage shows a metre as 347 pixels.
   const put = async (what, dx, dy) => {
@@ -83,12 +82,12 @@ if (wants('make')) {
     await page.mouse.move(x, y); await page.waitForTimeout(150);
     await page.mouse.click(x, y); await page.waitForTimeout(500);
   };
-  await put(null, 0, -0.52);
+  await put('rope', 0, -0.52);
   await put('shard', 0.12, 0.35);
   await put('shard', -0.12, 0.35);
   await page.waitForTimeout(500);
   await shot('bound');
-  await page.getByText('Bind the tool').click();
+  await takeTool(page);
   await page.waitForTimeout(1500);
   const tool = await run(`const s = __inventoryStore.getState(); return Object.values(s.customTools).map((c) => c.attachments);`);
   check('a hook in the pack', tool.length === 1 && tool[0].tail === 'rope' && (tool[0].side_left === 'shard' || tool[0].side_right === 'shard'), JSON.stringify(tool));

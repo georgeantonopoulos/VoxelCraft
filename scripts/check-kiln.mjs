@@ -5,6 +5,7 @@
  * The burning is hurried along (`__kilns.step`); all else takes the time it takes.
  */
 import { chromium } from 'playwright-core';
+import { makeByHand } from './stump.mjs';
 import fs from 'node:fs';
 const [out, base, only, seed = 1337] = process.argv.slice(2);
 fs.mkdirSync(out, { recursive: true });
@@ -23,13 +24,13 @@ const click = async (button = 'right', then = 500) => { await page.mouse.click(6
 const pouch = () => run('const { sand, earth, glass, fibre, resin } = __materials.getState(); return { sand, earth, glass, fibre, resin };');
 const said = () => run('return __said.at(-1) ?? "";');
 const count = (item) => run(`return __inventoryStore.getState().getItemCount('${item}');`);
-const stump = async (sign) => { await page.keyboard.press('KeyC', { delay: 80 }); await page.waitForTimeout(1300); await shot(`stump-${sign.split(' ')[0]}`); await page.getByText(sign).click(); await page.waitForTimeout(900); await page.keyboard.press('Escape'); await page.waitForTimeout(600); };
+const stump = async (item) => { await makeByHand(page, item, () => shot(`stump-${item}`)); await page.waitForTimeout(500); };
 
 if (wants('bag')) {
   await go('shore', 'give=stick:1,shovel');
   await run(`__materials.getState().add('fibre', 4);`);
   await select('stick');
-  await stump('Weave a bag');
+  await stump('bag');
   check('four handfuls of fibre make a bag', await count('bag') === 1 && (await pouch()).fibre === 0);
   await select('shovel');
   await run('t.look(0, -55); await t.wait(400);');
@@ -112,7 +113,7 @@ if (wants('lamp')) {
   await go('meadow', 'give=stick:1&time=22');
   await run(`const m = __materials.getState(); m.add('glass', 2); m.add('resin', 2); m.add('fibre', 1);`);
   await select('stick');
-  await stump('Set a lamp in glass');
+  await stump('glasslamp');
   check('glass, resin and a cord make a lamp', await count('glasslamp') === 1 && (await pouch()).glass === 0);
   await select('glasslamp');
   await shot('lamp-in-hand');

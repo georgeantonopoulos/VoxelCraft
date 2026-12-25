@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import * as THREE from 'three';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { WATER_LEVEL } from '@/constants';
 import { ItemType } from '@/types';
 import { useInventoryStore } from '@/state/InventoryStore';
@@ -11,7 +11,7 @@ import { weightOf } from '@features/interaction/logic/pickup';
 import { COUNT_KEYS, getItemMetadata } from '@features/interaction/logic/ItemRegistry';
 import { TreeType } from '@features/terrain/logic/VegetationConfig';
 import { FORAGE_TUNING, placesIn, type ForageLand } from '@features/making/forage';
-import { FORAGE, FORAGE_KINDS, MADE, MADE_ITEMS, MAKINGS, comesToMind, isSet, madeKey, missing, oneOf, type AtHand } from '@features/making/makings';
+import { FORAGE, FORAGE_KINDS, MADE, MADE_ITEMS, MAKINGS, isSet, madeKey, missing, oneOf, type AtHand } from '@features/making/makings';
 import { placeOn } from '@features/making/setting';
 import { Wounds, WOUND } from '@features/making/resin';
 import { pull } from '@features/making/wind';
@@ -56,10 +56,6 @@ describe('the table of finds and makings', () => {
 
 describe('making', () => {
   const chime = MAKINGS.find((m) => m.gives === ItemType.CHIME)!, whistle = MAKINGS.find((m) => m.gives === ItemType.WHISTLE)!;
-  it('is spoken of only once its first find is in the pouch', () => {
-    expect(comesToMind(chime, pouch({ fibre: 9 }))).toBe(false);
-    expect(comesToMind(chime, pouch({ shell: 1 }))).toBe(true);
-  });
   it('is named with the right little word', () => {
     const said = MADE_ITEMS.map((i) => oneOf(MADE[i].name.toLowerCase()));
     expect(said).toContain('an antler whistle');

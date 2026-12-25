@@ -64,19 +64,30 @@ const SoftShadow: React.FC<{ y: number; size: number }> = ({ y, size }) => {
   );
 };
 
+const StraightOn: React.FC<{ at: [number, number, number] }> = ({ at: [x, y, z] }) => {
+  const camera = useThree((s) => s.camera);
+  useEffect(() => { camera.position.set(x, y, z); camera.lookAt(0, 0, 0); }, [camera, x, y, z]);
+  return null;
+};
+
 /** Where things made by hand are shown and turned over: the crafting stick and the workbench. */
 export const ItemStage: React.FC<{
   camera: { position: [number, number, number]; fov: number };
   near: number; far: number;
   spin?: number | false;
   light?: number;
-  shadow: { y: number; size: number };
+  shadow?: { y: number; size: number };
+  /** The view stands still, looking straight on. */
+  still?: boolean;
+  /** A click beside everything. */
+  onBeside?: () => void;
   children: React.ReactNode;
-}> = ({ camera, near, far, spin = false, light = 1, shadow, children }) => (
-  <Canvas camera={camera} dpr={[1, 2]} gl={async (props) => await gpuEngine().createRenderer(props.canvas as HTMLCanvasElement, true) as unknown as THREE.WebGLRenderer}>
+}> = ({ camera, near, far, spin = false, light = 1, shadow, still = false, onBeside, children }) => (
+  <Canvas camera={camera} onPointerMissed={onBeside} dpr={[1, 2]} gl={async (props) => await gpuEngine().createRenderer(props.canvas as HTMLCanvasElement, true) as unknown as THREE.WebGLRenderer}>
     <StageLight strength={light} />
-    <OrbitControls enablePan={false} minDistance={near} maxDistance={far} makeDefault autoRotate={spin !== false} autoRotateSpeed={spin || 0} />
+    <OrbitControls enablePan={false} minDistance={near} maxDistance={far} key={still ? 'still' : 'free'} enabled={!still} makeDefault autoRotate={spin !== false && !still} autoRotateSpeed={spin || 0} />
+    {still && <StraightOn at={camera.position} />}
     {children}
-    <SoftShadow {...shadow} />
+    {shadow && <SoftShadow {...shadow} />}
   </Canvas>
 );

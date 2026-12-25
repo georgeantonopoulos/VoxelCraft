@@ -272,7 +272,7 @@ PAGES.push({
   ),
   notes: [
     <><K>Q</K> takes up what you look at, into the pouch.</>,
-    <>With a stick in hand, <K>C</K> opens the stump. The paper there shows what your finds can become.</>,
+    <><K>C</K> opens the stump. Lay a find on it: what goes with it lights up in your pack.</>,
     <>A place you have emptied has something new after a while.</>,
   ],
 }, {

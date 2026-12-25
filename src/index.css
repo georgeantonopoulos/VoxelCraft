@@ -224,6 +224,12 @@ body {
 .grove-slot-item { position: relative; width: 74%; aspect-ratio: 1; object-fit: contain; filter: drop-shadow(0 3px 2px rgba(0, 0, 0, 0.75)); transition: opacity 600ms ease, transform 240ms cubic-bezier(0.3, 1.5, 0.5, 1); }
 .grove-slot-item[data-lit="true"] { filter: drop-shadow(0 0 6px rgba(98, 230, 216, 0.75)) drop-shadow(0 3px 2px rgba(0, 0, 0, 0.75)); }
 .grove-slot-count { position: absolute; right: 15%; bottom: 13%; font-size: 14px; line-height: 1; font-weight: 700; color: #f3e6c3; text-shadow: 0 1px 2px #000, 0 0 5px #000; transition: opacity 600ms ease; }
+/* At the stump: what goes with what lies there is bright, the rest steps back. */
+.grove-slot[data-fits="false"] .grove-slot-item, .grove-pouch-thing[data-fits="false"] { opacity: 0.28; }
+.grove-slot[data-fits="true"] .grove-slot-item { filter: brightness(1.15) drop-shadow(0 0 7px rgba(255, 206, 128, 0.75)) drop-shadow(0 3px 2px rgba(0, 0, 0, 0.75)); }
+.grove-pouch-thing[data-fits] { cursor: grab; }
+.grove-pouch-thing[data-fits="true"] img { filter: brightness(1.25) drop-shadow(0 0 7px rgba(255, 206, 128, 0.8)) drop-shadow(0 1px 3px rgba(0, 0, 0, 0.85)); }
+.grove-pouch-thing[data-held="true"] { transform: translateY(-5px) scale(1.15); }
 .grove-slot[data-selected="true"] { transform: translateY(-5px) scale(1.09); z-index: 1; }
 .grove-slot[data-selected="true"]::before { filter: brightness(1.7) sepia(0.45) saturate(1.7) drop-shadow(0 0 9px rgba(255, 178, 84, 0.5)); }
 .grove-slot[data-selected="true"]::after { content: ''; position: absolute; inset: 15%; pointer-events: none; mix-blend-mode: soft-light; background: radial-gradient(circle at 50% 40%, rgba(255, 206, 128, 0.95), rgba(255, 160, 60, 0.25) 75%); transition: opacity 600ms ease; }

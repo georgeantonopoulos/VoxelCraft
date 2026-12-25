@@ -50,6 +50,7 @@ import { ItemType } from '@/types';
 import { useHudPresence } from '@/state/HudPresenceStore';
 import { ItemPicture } from '@/ui/grove/ItemPicture';
 import { Pouch } from '@/ui/grove/Pouch';
+import { fits, type Laid } from '@features/making/stump';
 import { noteSeconds } from '@/ui/hudNote';
 
 export const InventoryBar: React.FC = React.memo(() => {
@@ -79,6 +80,7 @@ export const InventoryBar: React.FC = React.memo(() => {
         }
     };
 
+    const laid = useCraftingStore(state => state.laid), attached = useCraftingStore(state => state.attachedItems);
     const handleDragEnd = () => {
         setDraggedItem(null);
     };
@@ -135,6 +137,8 @@ export const InventoryBar: React.FC = React.memo(() => {
                         }}
                         data-selected={isCraftingOpen ? heldForCrafting === item && !!item : isSelected}
                         data-empty={!item}
+                        data-item={item ?? undefined}
+                        data-fits={isCraftingOpen && item ? fits(item as Laid, laid, attached) : undefined}
                         title={metadata?.name}
                         className={`grove-slot
               ${isCraftingOpen && !!item && (count > 0 || isCustom) ? 'cursor-grab active:cursor-grabbing' : ''}

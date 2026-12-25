@@ -1,20 +1,21 @@
-import React, { useEffect, useState, useMemo, useCallback } from 'react';
+import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { useThree } from '@react-three/fiber';
 import { ItemStage } from '@ui/grove/ItemStage';
-import { Paper, Place, Sign } from '@ui/grove/Carved';
+import { Place } from '@ui/grove/Carved';
 import { Vector2, AdditiveBlending, CanvasTexture } from 'three';
 
 import { useCraftingStore } from '@/state/CraftingStore';
 import { useInventoryStore } from '@/state/InventoryStore';
 import { useMaterialsStore } from '@/state/MaterialsStore';
 import { STICK_SLOTS, slotTurn } from '../CraftingData';
-import { StumpList } from '@features/making/StumpList';
-import { make } from '@features/making/atHand';
+import { FinishedThings, InHand, StumpWood } from '@features/making/StumpWood';
+import { layOn, onTheWood, towards, laidAs, type Laid } from '@features/making/stump';
+import { atHand, make } from '@features/making/atHand';
 import { amountOf, type Making } from '@features/making/makings';
-import { isHook, ROPE } from '@features/rope/rope';
+import { StumpPaper } from './StumpPaper';
 import { fibreToBind, netAttachmentDebit, resolveFinish, setAside } from '../craftingTransaction';
-import { ItemType, CustomTool } from '@/types';
-import { getToolCapabilities, toolDisplayName } from '@/features/interaction/logic/ToolCapabilities';
+import { ItemType } from '@/types';
+import { toolDisplayName } from '@/features/interaction/logic/ToolCapabilities';
 
 import { BoundItem, StickMesh, LashingMesh } from '@/features/interaction/components/UniversalTool';
 
@@ -35,82 +36,6 @@ const getSlotGlowTexture = (): CanvasTexture => {
   g.fillRect(0, 0, size, size);
   slotGlowTexture = new CanvasTexture(c);
   return slotGlowTexture;
-};
-
-/**
- * ToolStatsPanel - Shows preview of tool capabilities before crafting is complete.
- * Helps players understand what they're building.
- */
-const ToolStatsPanel: React.FC<{ attachedItems: Record<string, ItemType> }> = ({ attachedItems }) => {
-  // Create a mock tool to compute capabilities
-  const previewTool: CustomTool = useMemo(() => ({
-    id: 'preview',
-    baseType: ItemType.STICK,
-    attachments: attachedItems
-  }), [attachedItems]);
-
-  const caps = useMemo(() => getToolCapabilities(previewTool), [previewTool]);
-  const attachmentCount = Object.keys(attachedItems).length;
-
-  // What this would be called if bound now.
-  const formName = useMemo(() => toolDisplayName(previewTool), [previewTool]);
-
-  const statRow = (label: string, value: string, color: string) => (
-    <div className="flex items-baseline gap-3">
-      <span className="h-2 w-2 translate-y-[-1px] rounded-[0_70%]" style={{ background: color }} />
-      <span className="text-parchment/90">{label}</span>
-      <span className="grove-num ml-auto text-lichen/75">{value}</span>
-    </div>
-  );
-
-  const ropeInHand = useCraftingStore((s) => s.draggedItem === ItemType.ROPE);
-  const before = useCraftingStore((s) => s.initialAttachments), fibre = useMaterialsStore((s) => s.fibre), needed = fibreToBind(before, attachedItems);
-  const hook = isHook(previewTool), roped = attachedItems.tail === ItemType.ROPE;
-
-  return (
-    <Paper plain className="work-note left-6 w-[300px]">
-      {attachmentCount === 0 ? (
-        <>
-          <h2>Shape a tool</h2>
-          <p className="mt-2 text-[16.5px] leading-snug">{ropeInHand ? 'Tie the rope to the foot of the stick, then bind a flint to the side of its head.' : 'Pick up a stone, a shard or a plant below, then a glowing point of the stick to bind it there.'}</p>
-        </>
-      ) : (
-        <>
-          <div className="mb-3 border-b border-lichen/15 pb-3">
-            <h2>{formName}</h2>
-          </div>
-
-          <div className="space-y-1.5 text-[16px]">
-            {hook && statRow('Climbing', `${ROPE.length} m of rope`, '#7d5f2e')}
-            {caps.canDig && statRow('Mining', caps.digPower.toFixed(1), '#f2cf7c')}
-            {caps.canChop && statRow('Chopping', caps.woodDamage.toFixed(1), '#9dbd62')}
-            {caps.canSmash && statRow('Smashing', caps.shatterForce.toFixed(1), '#f0b3a3')}
-            {caps.canSaw && statRow('Sawing', 'felled trees', '#d9b98a')}
-            {caps.isLuminaTool && statRow('Lumina', `×${caps.luminaCount}`, '#a4f2e4')}
-            {caps.isLuminaTool && (
-              <p className="pl-4 font-display text-[15px] italic text-lumina">In a cave, tap three times to follow the light out.</p>
-            )}
-            {!hook && !caps.canDig && !caps.canChop && !caps.canSmash && !caps.canSaw && (
-              <>
-                {statRow('Against wood', caps.woodDamage.toFixed(1), 'rgba(215,220,182,0.5)')}
-                {statRow('Against stone', caps.stoneDamage.toFixed(1), 'rgba(215,220,182,0.5)')}
-              </>
-            )}
-          </div>
-
-          {roped && !hook ? (
-            <p className="mt-3 font-display text-[15px] italic text-lichen">Bind a flint to the side of its head and it hooks onto ledges.</p>
-          ) : !hook && !caps.canDig && !caps.canChop && attachmentCount < 2 && (
-            <p className="mt-3 font-display text-[15px] italic text-lichen">Another edge will give it purpose.</p>
-          )}
-          {needed > 0 && (fibre >= needed
-            ? <p className="mt-3 text-[15px] text-lichen">Binding it takes {amountOf('fibre', needed)} of your {fibre}.</p>
-            : <p className="mt-3 text-[15px] leading-snug">Binding it takes {amountOf('fibre', needed)}, and you have {fibre || 'none'}. Take a flint in hand and cut long grass or bark.</p>)}
-          <p className="mt-3 text-[14px] text-lichen">Click a bound part to take it off.</p>
-        </>
-      )}
-    </Paper>
-  );
 };
 
 // The "Ghost" Slot
@@ -153,13 +78,14 @@ const SlotIndicator = ({ slot, isFilled, onInteract, draggedItem }: any) => {
 };
 
 // Internal component to handle native drops via raycasting
-const DropManager = ({ onDrop }: { onDrop: (slotId: string, itemType: ItemType) => void }) => {
+const DropManager = ({ onDrop, onLay }: { onDrop: (slotId: string, itemType: Laid) => void; onLay: (thing: Laid) => void }) => {
   const { raycaster, camera, scene } = useThree();
   const draggedItem = useCraftingStore(state => state.draggedItem);
 
   useEffect(() => {
     const handleDrop = (e: DragEvent) => {
-      if (!draggedItem) return;
+      // Let go over the pack again: it stays there.
+      if (!draggedItem || (e.target as Element | null)?.closest?.('.grove-rack-row')) return;
 
       const x = (e.clientX / window.innerWidth) * 2 - 1;
       const y = -(e.clientY / window.innerHeight) * 2 + 1;
@@ -170,7 +96,7 @@ const DropManager = ({ onDrop }: { onDrop: (slotId: string, itemType: ItemType) 
 
       if (slotHit) {
         onDrop(slotHit.object.userData.slotId, draggedItem);
-      }
+      } else onLay(draggedItem);
     };
 
     const handleDragOver = (e: DragEvent) => {
@@ -183,18 +109,37 @@ const DropManager = ({ onDrop }: { onDrop: (slotId: string, itemType: ItemType) 
       window.removeEventListener('drop', handleDrop);
       window.removeEventListener('dragover', handleDragOver);
     };
-  }, [draggedItem, camera, raycaster, scene, onDrop]);
+  }, [draggedItem, camera, raycaster, scene, onDrop, onLay]);
 
   return null;
 };
 
+/** Kept outside: a new object would be a new view. */
+const STAGE: { position: [number, number, number]; fov: number } = { position: [0, 0, 2.5], fov: 45 }, STICK_SHADOW = { y: -0.5, size: 1.6 };
+
+/** A small knock: something is put on the wood. */
+const knock = (pitch: number) => window.dispatchEvent(new CustomEvent('vc-audio-play', { detail: { soundId: 'wood_hit', options: { pitch, volume: 0.22 } } }));
+
+/**
+ * The stump, where everything is made by hand. Things picked up in the pack or the pouch are bound to the stick's glowing points,
+ * or laid on the wood; what lies there together becomes something (`making/stump.ts`), and that is taken up. No list, no buttons.
+ */
 export const CraftingInterface: React.FC = () => {
-  const { isOpen, closeCrafting, attachedItems, attach, detach, draggedItem, baseItem, editingToolId } = useCraftingStore();
+  const { isOpen, closeCrafting, attachedItems, attach, detach, draggedItem, baseItem, editingToolId, laid, setLaid, startAfresh, setDraggedItem } = useCraftingStore();
   const hasRope = useInventoryStore((s) => s.ropeCount > 0);
-  const lacksFibre = useMaterialsStore((s) => s.fibre) < fibreToBind(useCraftingStore((s) => s.initialAttachments), attachedItems);
+  const fibre = useMaterialsStore((s) => s.fibre), needed = fibreToBind(useCraftingStore((s) => s.initialAttachments), attachedItems), lacksFibre = fibre < needed;
   /** A rope on a bare stick is good for nothing, and the rope is gone for a ladder. */
   const ropeAlone = attachedItems.tail === ItemType.ROPE && Object.keys(attachedItems).length === 1;
   const { removeItem, addItem, addCustomTool, updateCustomTool, removeCustomTool } = useInventoryStore();
+  const tied = Object.keys(attachedItems).length > 0, bareStick = !tied && laid.length === 1 && laid[0] === ItemType.STICK, stickShows = tied || bareStick;
+  /** A tool of which everything was taken off. */
+  const apart = bareStick && !!editingToolId;
+  /** When a glowing point last took something: the click that did it also counts as one beside it. */
+  const boundAt = useRef(0);
+
+  // Drawn again whenever anything in the pack changes; the pouch only changes here.
+  useInventoryStore((s) => s.inventorySlots);
+  const wood = isOpen && !stickShows ? onTheWood(laid, atHand(editingToolId ? [ItemType.STICK] : [])) : { becomes: [], parts: [] };
 
   /**
    * Leave without changes: return the inventory to its state at open time
@@ -215,29 +160,46 @@ export const CraftingInterface: React.FC = () => {
     if (!isOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.repeat) return;
-      if (e.key.toLowerCase() === 'c' || e.key === 'Escape') {
-        cancelCrafting();
-      }
+      if (e.key.toLowerCase() === 'c' || e.key === 'Escape') cancelCrafting();
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isOpen, cancelCrafting]);
 
-  // Interaction Logic
-  const handleSlotDrop = (slotId: string, itemType: ItemType) => {
-    const slot = STICK_SLOTS.find(s => s.id === slotId);
-    if (!slot || !slot.allowedItems.includes(itemType)) return;
-    // Tap-to-attach keeps the item in hand: stop once none are left.
-    if (useInventoryStore.getState().getItemCount(itemType) <= 0) { useCraftingStore.getState().setDraggedItem(null); return; }
+  /** The tool on the stump goes back into the pack as it is: what was taken off stays off, what was only just tied on comes loose. */
+  const putToolBack = () => {
+    const { initialAttachments, attachedItems: now } = useCraftingStore.getState(), { kept, loose } = setAside(initialAttachments, now);
+    for (const item of loose) addItem(item, 1);
+    if (!editingToolId) return;
+    if (Object.keys(kept).length) updateCustomTool(editingToolId, { attachments: kept });
+    else { removeCustomTool(editingToolId); addItem(baseItem ?? ItemType.STICK, 1); }
+  };
 
-    // If slot is already filled, return previous item to inventory
-    if (attachedItems[slotId]) {
-      addItem(attachedItems[slotId], 1);
+  /** Down on the wood, beside whatever goes with it. */
+  const handleLay = (thing: Laid) => {
+    if (performance.now() - boundAt.current < 300) return;
+    setDraggedItem(null);
+    if (thing !== ItemType.STICK && !towards([laidAs(thing)]).length) {
+      window.dispatchEvent(new CustomEvent('vc-hud-note', { detail: { text: stickShows ? 'That is bound to a glowing point of the stick' : 'Lay a stick on the wood first, then bind it on' } }));
+      return;
     }
+    if (tied) { putToolBack(); startAfresh([laidAs(thing)]); } else setLaid(layOn(laid, thing));
+    knock(thing === ItemType.STICK ? 1 : 0.75);
+  };
+  const handleTakeBack = (thing: Laid) => { setLaid(laid.filter((l) => l !== thing)); knock(1.3); };
 
+  const handleSlotDrop = (slotId: string, thing: Laid) => {
+    const slot = STICK_SLOTS.find((s) => s.id === slotId), itemType = thing as ItemType;
+    if (!slot || !slot.allowedItems.includes(itemType)) return;
+    boundAt.current = performance.now();
+    // Tap-to-attach keeps the item in hand: stop once none are left.
+    if (useInventoryStore.getState().getItemCount(itemType) <= 0) { setDraggedItem(null); return; }
+    // If slot is already filled, return previous item to inventory
+    if (attachedItems[slotId]) addItem(attachedItems[slotId], 1);
     removeItem(itemType, 1);
     attach(slotId, itemType);
-    if (useInventoryStore.getState().getItemCount(itemType) <= 0) useCraftingStore.getState().setDraggedItem(null);
+    knock(1.15);
+    if (useInventoryStore.getState().getItemCount(itemType) <= 0) setDraggedItem(null);
   };
 
   const handleDetach = (slotId: string, itemType: ItemType) => {
@@ -245,52 +207,34 @@ export const CraftingInterface: React.FC = () => {
     detach(slotId);
   };
 
-  /** Something of what lies in the pouch. A rope is tied to the stick at once; anything else goes into the hand, and the stump is left. */
-  const handleMake = (m: Making) => {
-    if (m.gives === ItemType.ROPE) {
-      if (make(m) && attachedItems.tail !== ItemType.ROPE) useCraftingStore.getState().setDraggedItem(ItemType.ROPE);
-      return;
-    }
-    const { initialAttachments, attachedItems: now } = useCraftingStore.getState(), { kept, loose } = setAside(initialAttachments, now);
-    for (const item of loose) addItem(item, 1);
-    if (editingToolId) {
-      if (Object.keys(kept).length) updateCustomTool(editingToolId, { attachments: kept });
-      else { removeCustomTool(editingToolId); addItem(baseItem ?? ItemType.STICK, 1); }
-    }
-    closeCrafting();
+  /** The finished thing is taken up. A rope is for making more with: the stump stays, and the rope is bright in the pack. */
+  const handleTake = (m: Making) => {
+    putToolBack();
+    if (m.gives === ItemType.ROPE) startAfresh([]); else closeCrafting();
     make(m);
   };
 
   const handleFinish = () => {
-    const base = baseItem || ItemType.STICK, needed = fibreToBind(useCraftingStore.getState().initialAttachments, attachedItems);
-    if (useMaterialsStore.getState().fibre < needed) return;
+    const base = baseItem || ItemType.STICK;
+    if (lacksFibre || ropeAlone || !(tied || apart)) return;
     const outcome = resolveFinish(editingToolId, baseItem, attachedItems, useInventoryStore.getState().getItemCount(base));
-    switch (outcome.kind) {
-      case 'cancel':
-        cancelCrafting();
-        return;
-      case 'update':
-        updateCustomTool(editingToolId!, { attachments: { ...attachedItems } });
-        break;
-      case 'dismantle':
-        // Every attachment was detached (and refunded); the base returns too.
-        removeCustomTool(editingToolId!);
-        addItem(outcome.refundBase, 1);
-        break;
-      case 'create':
-        removeItem(outcome.consumeBase, 1);
-        addCustomTool({
-          id: `tool_${Date.now()}`,
-          baseType: base,
-          attachments: { ...attachedItems }
-        });
-        break;
+    if (outcome.kind === 'cancel') { cancelCrafting(); return; }
+    if (outcome.kind === 'update') updateCustomTool(editingToolId!, { attachments: { ...attachedItems } });
+    if (outcome.kind === 'create') {
+      removeItem(outcome.consumeBase, 1);
+      addCustomTool({ id: `tool_${Date.now()}`, baseType: base, attachments: { ...attachedItems } });
     }
-    if (outcome.kind !== 'dismantle' && needed) useMaterialsStore.getState().spend('fibre', needed);
+    if (outcome.kind === 'dismantle') { removeCustomTool(editingToolId!); addItem(outcome.refundBase, 1); }
+    if (needed) useMaterialsStore.getState().spend('fibre', needed);
     closeCrafting();
   };
 
   if (!isOpen) return null;
+
+  const take = apart ? { ready: true, word: 'Take up all of it, apart' } : !tied ? null
+    : ropeAlone ? { ready: false, word: 'A flint at the side of its head makes it a hook' }
+    : lacksFibre ? { ready: false, word: `${amountOf('fibre', needed - fibre)} more to bind it` }
+    : { ready: true, word: 'Take it up' };
 
   return (
     <div className="absolute inset-0 z-[55] pointer-events-none">
@@ -299,11 +243,12 @@ export const CraftingInterface: React.FC = () => {
       {/* 3D Scene */}
       <div className="w-full h-full pointer-events-auto">
         {/* Framed so the whole stick sits between the title and the buttons. */}
-        <ItemStage camera={{ position: [0, 0, 2.5], fov: 45 }} near={1.2} far={3.2} spin={draggedItem ? false : 0.5} shadow={{ y: -0.5, size: 1.6 }}>
-          <DropManager onDrop={handleSlotDrop} />
-          <group position={[0, 0.08, 0]} rotation={[0, 0, -0.6]}>
-            {/* Base Item */}
-            <StickMesh />
+        <ItemStage camera={STAGE} near={1.2} far={3.2} spin={draggedItem ? false : 0.5} still={!stickShows} shadow={stickShows ? STICK_SHADOW : undefined} onBeside={() => { if (draggedItem) handleLay(draggedItem); }}>
+          <DropManager onDrop={handleSlotDrop} onLay={handleLay} />
+          <FinishedThings wood={wood} />
+          {stickShows && <group position={[0, 0.08, 0]} rotation={[0, 0, -0.6]}>
+            {/* Base Item: with nothing in the hand, a click takes the finished tool up, or a bare stick off the wood. */}
+            <group onClick={(e) => { if (e.delta > 4) return; e.stopPropagation(); if (draggedItem) handleLay(draggedItem); else if (tied || apart) handleFinish(); else handleTakeBack(ItemType.STICK); }}><StickMesh /></group>
 
             {/* Lashings - rendered before attachments so they appear underneath */}
             {Object.entries(attachedItems).map(([slotId, itemType]) => (
@@ -324,8 +269,9 @@ export const CraftingInterface: React.FC = () => {
                     rotation={slotTurn(slot, attachedItems)}
                     scale={slot.scale ?? 1}
                     onClick={(e) => {
+                      if (e.delta > 4) return;
                       e.stopPropagation();
-                      handleDetach(slot.id, attachedItems[slot.id]);
+                      if (performance.now() - boundAt.current > 300) handleDetach(slot.id, attachedItems[slot.id]);
                     }}
                     onPointerOver={(e) => {
                       e.stopPropagation();
@@ -351,22 +297,23 @@ export const CraftingInterface: React.FC = () => {
                 </group>}
               </group>
             ))}
-          </group>
+          </group>}
         </ItemStage>
       </div>
 
-      <ToolStatsPanel attachedItems={attachedItems} />
-      <StumpList onMake={handleMake} />
+      {!stickShows && <StumpWood wood={wood} onLay={handleLay} onTakeBack={handleTakeBack} onTake={handleTake} />}
+      <StumpPaper wood={wood} bareStick={bareStick} />
+      <InHand thing={draggedItem} />
 
-      {/* Action Buttons (above the hotbar, which stays usable for dragging) */}
-      <div className="work-actions work-actions-beside">
-        <Sign
-          onClick={handleFinish}
-          disabled={lacksFibre || ropeAlone || (!editingToolId && Object.keys(attachedItems).length === 0)}
-        >
-          {editingToolId && Object.keys(attachedItems).length === 0 ? 'Take it apart' : 'Bind the tool'}
-        </Sign>
-        <button type="button" onClick={cancelCrafting} className="menu-back">Set aside</button>
+      {/* The tool is taken up by its name, as everything here is. */}
+      <div className="work-actions stump-foot">
+        {take && (
+          <button type="button" className="stump-tool" data-testid="take-tool" data-ready={take.ready} disabled={!take.ready} onClick={handleFinish}>
+            <span className="stump-name">{apart ? 'Stick' : toolDisplayName({ id: 'preview', baseType: ItemType.STICK, attachments: attachedItems })}</span>
+            <span className="stump-word">{take.word}</span>
+          </button>
+        )}
+        <button type="button" onClick={cancelCrafting} className="menu-back">Leave the stump</button>
       </div>
     </div>
   );

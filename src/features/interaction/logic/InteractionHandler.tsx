@@ -14,7 +14,10 @@ import { useWorldStore } from '@state/WorldStore';
 import { Vector3 } from 'three';
 import { ItemType } from '@/types';
 import { useInputStore } from '@/state/InputStore';
-import { openCraftingForSelected } from '@features/crafting/openCrafting';
+import { openStump } from '@features/crafting/openCrafting';
+import { isCarpentryOpen } from '@/state/CarpentryStore';
+import { isSketchbookOpen } from '@/state/SketchbookStore';
+import { isCommandOpen } from '@/state/CommandStore';
 import { useSettingsStore } from '@state/SettingsStore';
 import { useRapier } from '@react-three/rapier';
 import { emitSpark } from '../components/SparkSystem';
@@ -74,8 +77,8 @@ export const InteractionHandler: React.FC<InteractionHandlerProps> = () => {
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       // Only open crafting from active gameplay (not while typing or in menus).
-      if (e.key.toLowerCase() === 'c' && !e.repeat && !useSettingsStore.getState().isSettingsOpen) {
-        openCraftingForSelected();
+      if (e.key.toLowerCase() === 'c' && !e.repeat && !useSettingsStore.getState().isSettingsOpen && !isSketchbookOpen() && !isCarpentryOpen() && !isCommandOpen()) {
+        openStump();
         // Closing is handled by CraftingInterface, which cancels transactionally.
       }
     };
