@@ -5,6 +5,7 @@ import { COPPER_SHADER } from '@core/graphics/GroundItemShaders';
 import { copperUniforms } from '@core/graphics/scans';
 import { nuggetGeometry } from '@features/building/logic/nuggetGeometry';
 import { limb } from '@features/making/forageShapes';
+import { EarthHeap, GlassLumps, SandHeap } from '@features/kiln/glassware';
 
 /** Things of the pouch that are never seen lying about, only for their photographs. */
 const metal = litMaterial({ baseMaterial: THREE.MeshStandardMaterial, vertexShader: COPPER_SHADER.vertex, fragmentShader: COPPER_SHADER.fragment, uniforms: copperUniforms() });
@@ -47,4 +48,4 @@ const Fibre: React.FC = () => (
   </>
 );
 
-export const POUCH_THINGS: Record<'copper' | 'hinges' | 'fibre', React.FC> = { copper: Copper, hinges: Hinges, fibre: Fibre };
+export const POUCH_THINGS: Record<'copper' | 'hinges' | 'fibre' | 'sand' | 'earth' | 'glass', React.FC> = { copper: Copper, hinges: Hinges, fibre: Fibre, sand: SandHeap, earth: EarthHeap, glass: GlassLumps };

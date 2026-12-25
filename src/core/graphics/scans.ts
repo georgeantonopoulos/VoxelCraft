@@ -31,7 +31,7 @@ export const scanTexture = (path: string, kind: 'color' | 'surface', wrap: THREE
 const SCAN_MEAN = 0.25;
 
 /** The picture is exposed for grass and leaves: paints given as seen in the shade are this much too bright in the sun. */
-const IN_SUN = 0.5;
+export const IN_SUN = 0.5;
 
 interface Skin { path: string; /** metres the picture covers: across the grain, along it */ size: [number, number]; mean: [number, number, number]; wrap?: THREE.Wrapping; relief: number }
 const prop = (name: string, size: [number, number], relief: number, wrap?: THREE.Wrapping): Skin => ({ path: `props/${name}`, size, relief, wrap, mean: [SCAN_MEAN, SCAN_MEAN, SCAN_MEAN] });

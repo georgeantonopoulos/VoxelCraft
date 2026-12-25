@@ -23,6 +23,7 @@ import { LuminaPlant } from '@features/flora/components/LuminaFlora';
 import { LuminaTree } from '@features/flora/components/LuminaTree';
 import { gpuEngine } from '@core/gpu/gpu';
 import type { Picture } from '@core/render/picture';
+import { KilnSample } from '@features/kiln/KilnLayer';
 import { RopeSample } from '@features/rope/RopeLayer';
 import { ItemType } from '@/types';
 
@@ -70,6 +71,7 @@ const Prototypes: React.FC = React.memo(() => (
     <RoofBoardMesh length={1} halfWidth={0.12} />
     <DoorMesh height={1.85} halfWidth={0.46} />
     <RopeSample />
+    <KilnSample />
     <UniversalTool item={ItemType.ROPE} />
     {MADE_ITEMS.map((t) => <UniversalTool key={t} item={t} isThumbnail />)}
     {FORAGE_KINDS.map((k) => <ForageMesh key={k} kind={k} />)}

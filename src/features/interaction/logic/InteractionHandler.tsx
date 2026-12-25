@@ -1,4 +1,6 @@
 import { isSet } from '@features/making/makings';
+import { kilns } from '@features/kiln/kilns';
+import { alight } from '@features/kiln/kiln';
 import { setInPlace } from '@features/making/setting';
 import { blowWhistle } from '@features/making/whistle';
 import { terrainRuntime } from '@features/terrain/logic/TerrainRuntime';
@@ -153,18 +155,20 @@ export const InteractionHandler: React.FC<InteractionHandlerProps> = () => {
       return true;
     };
 
-    /** The fire looked at, within reach and with nothing before it: whose it is, and which side of it the player stands on. */
-    const aimedFire = (): { id: string; side: number } | null => {
+    /** The fire or kiln looked at, within reach and with nothing before it: whose it is, which side of it the player stands on, and what it stands on. */
+    const aimedHearth = (kind: string): { id: string; side: number; ground: THREE.Vector3 } | null => {
       const direction = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
       const body = world.castRay(new rapier.Ray(camera.position, direction), 3.0, true, undefined, undefined, undefined, undefined,
         // The player's own body has no name.
         (c: { parent: () => { userData?: unknown } | null }) => !!(c.parent()?.userData as { type?: string } | undefined)?.type)?.collider.parent();
       const { id, type } = (body?.userData ?? {}) as { id?: string; type?: string };
-      if (!body || !id || type !== ItemType.FIRE) return null;
+      if (!body || !id || type !== kind) return null;
       const at = body.translation(), turn = body.rotation();
       const to = camera.position.clone().sub(at).applyQuaternion(new THREE.Quaternion(turn.x, turn.y, turn.z, turn.w).invert());
-      return { id, side: Math.atan2(to.z, to.x) };
+      return { id, side: Math.atan2(to.z, to.x), ground: new THREE.Vector3(at.x, at.y - (type === ItemType.FIRE ? 0.2 : 0), at.z) };
     };
+    const aimedFire = () => aimedHearth(ItemType.FIRE);
+    const aimedKiln = () => kilns.byId(aimedHearth('kiln')?.id ?? '');
 
     /** A flint in the hand comes down on long grass or bark: fibre for a rope. */
     const cutFibre = () => {
@@ -198,7 +202,9 @@ export const InteractionHandler: React.FC<InteractionHandlerProps> = () => {
 
       // Hands full: a carried log can only be set in place (right click).
       if (useLogStore.getState().carriedId) {
-        if (e.button === 2) window.dispatchEvent(new CustomEvent('vc-log-place-request'));
+        if (e.button !== 2) return;
+        const kiln = aimedKiln();
+        if (!kiln || !kilns.burnCarried(kiln)) window.dispatchEvent(new CustomEvent('vc-log-place-request'));
         return;
       }
 
@@ -394,14 +400,15 @@ export const InteractionHandler: React.FC<InteractionHandlerProps> = () => {
 
           const ray = new rapier.Ray(origin, direction);
           const hit = world.castRay(ray, 3.0, true, undefined, undefined, undefined, undefined, (collider: any) => {
-            return collider.parent()?.userData?.type === ItemType.FIRE;
+            const { type, id } = collider.parent()?.userData ?? {}, kiln = type === 'kiln' ? kilns.byId(id) : undefined;
+            return type === ItemType.FIRE || (!!kiln && alight(kiln.state));
           });
 
           if (hit) {
             const collider = hit.collider;
             const rigidBody = collider.parent();
 
-            if (rigidBody && (rigidBody.userData as any)?.type === ItemType.FIRE) {
+            if (rigidBody) {
               const inv = useInventoryStore.getState();
               inv.removeItem(ItemType.STICK, 1);
               inv.addItem(ItemType.TORCH, 1);
@@ -416,7 +423,10 @@ export const InteractionHandler: React.FC<InteractionHandlerProps> = () => {
 
       // Right Click: BUILD or Throw
       if (e.button === 2) {
+        const kiln = aimedKiln();
+        if (kiln) { kilns.use(kiln, selectedItem); return; }
         const fire = aimedFire();
+        if (fire && selectedItem === ItemType.BAG) { kilns.begin(fire.id, fire.ground, camera.position); return; }
         if (fire && layCopper(fire.id, fire.side, !selectedItem)) return;
         if (ropes.use(camera.position, look)) return;
         // Empty-handed use of a build: swing a door, return to a workbench.
@@ -435,7 +445,7 @@ export const InteractionHandler: React.FC<InteractionHandlerProps> = () => {
         if (isSet(selectedItem)) { setInPlace(selectedItem, world, rapier, camera.position.clone(), look); return; }
         if (selectedItem === ItemType.WHISTLE) { blowWhistle(); return; }
         if (selectedItem === ItemType.LADDER) { ladders.letDown(look); return; }
-        if (pickaxeSelected || capabilities.canDig) {
+        if (pickaxeSelected || capabilities.canDig || selectedItem === ItemType.BAG) {
           setInteractionAction('BUILD');
           return;
         }

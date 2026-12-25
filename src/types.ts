@@ -195,7 +195,11 @@ export enum ItemType {
   /** Digs earth, sand and snow; rock is for the pickaxe. */
   SHOVEL = 'shovel',
   /** A rope ladder, to hang from an edge. */
-  LADDER = 'ladder'
+  LADDER = 'ladder',
+  /** Carries the sand and earth one digs. */
+  BAG = 'bag',
+  /** A flame of resin under glass: neither rain nor wind reaches it. */
+  GLASSLAMP = 'glasslamp'
 }
 
 export interface ActivePhysicsItem {

@@ -17,6 +17,8 @@ import { useLogStore, type LogData } from '@/state/LogStore';
 import { usePhysicsItemStore } from '@/state/PhysicsItemStore';
 import { ItemType } from '@/types';
 import { useWorldStore } from '@/state/WorldStore';
+import { newKiln } from '@features/kiln/kiln';
+import { Kiln, kilns, useKilns } from '@features/kiln/kilns';
 import { HOOK, type ForageKind } from '@features/making/makings';
 import { lyingQuat, uprightQuat } from '@features/building/logic/pieceFrame';
 import type { WeatherPhase } from '@/state/WeatherStore';
@@ -552,6 +554,22 @@ export const SCENARIOS: Record<string, Scenario> = {
       __forage?.lay('feather', p.x - 0.5, p.z - 1.7, 0.5); __forage?.lay('antler', p.x + 0.35, p.z - 2.0, 0.4);
       __forage?.lay('shell', p.x - 0.1, p.z - 1.5, 1.2); __forage?.lay('shell', p.x + 0.08, p.z - 1.42, 2.6, true);
       await t.wait(1500);
+    },
+  },
+  kiln: {
+    description: 'Three kilns side by side: one round of wall, two, and a closed one that burns white hot with sand in it (the kiln in the middle of the view is the closed one). A bag of sand and earth, sticks.',
+    time: 17.5,
+    give: ['bag', 'sand:6', 'earth:6', 'stick:6', 'shovel'],
+    spawn: () => searchOut(400, 6, (x, z) => (BiomeManager.getBiomeAt(x, z) === 'THE_GROVE' || BiomeManager.getBiomeAt(x, z) === 'PLAINS') && TerrainService.getHeightAt(x, z) > WATER_LEVEL + 2
+      && DIRS.every((a) => Math.abs(TerrainService.getHeightAt(x + Math.cos(a) * 4, z + Math.sin(a) * 4) - TerrainService.getHeightAt(x, z)) < 0.4) && sees(x, z, x, z - 5) ? { x, z, yaw: 0, pitch: -0.24 } : null),
+    setup: async (t) => {
+      const p = t.player(), at = (dx: number, dz: number) => new THREE.Vector3(p.x + dx, t.groundAt(p.x + dx, p.z + dz), p.z + dz);
+      const { all } = kilns;
+      if (!all.length) useKilns.setState({ list: [
+        new Kiln('k-one', at(-2.1, -3.4), 0.5, { ...newKiln(), built: 1 }), new Kiln('k-two', at(2.2, -3.6), -0.5, { ...newKiln(), built: 2, heat: 0.3 }),
+        new Kiln('k-hot', at(0, -2.9), 0.15, { built: 3, fuel: 400, heat: 1, sand: 4, melt: 0.3, glass: 0 }),
+      ] });
+      await t.wait(1200);
     },
   },
   fire: {

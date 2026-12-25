@@ -139,6 +139,7 @@ export const eraseWorldData = async (type: WorldType, seed: number, seedWide: bo
     window.localStorage.removeItem(`vc-stones-v1-${seed}:${type}`);
     window.localStorage.removeItem(`vc-ropes-v1-${seed}:${type}`);
     window.localStorage.removeItem(`vc-ladders-v1-${seed}:${type}`);
+    window.localStorage.removeItem(`vc-kilns-v1-${seed}:${type}`);
     window.localStorage.removeItem(`vc-felled-v1-${seed}:${type}`);
     window.localStorage.removeItem(`vc-map-v1-${seed}:${type}`);
     window.localStorage.removeItem(`vc-forage-v1-${seed}:${type}`);

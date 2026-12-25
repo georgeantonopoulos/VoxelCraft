@@ -16,7 +16,10 @@ import roofImg from '@/assets/sketches/roof.webp';
 import doorImg from '@/assets/sketches/door.webp';
 import ropeImg from '@assets/items/rope.webp';
 import hookImg from '@assets/items/hook.webp';
+import kilnImg from '@assets/items/kiln.webp';
+import glassImg from '@assets/items/glass.webp';
 import { ROPE } from '@features/rope/rope';
+import { KILN } from '@features/kiln/kiln';
 
 /**
  * The Keeper's building sketches: an old, worn sheaf of ink drawings on how
@@ -215,29 +218,50 @@ const PAGES: Page[] = [
 const Pic: React.FC<{ of: MadeItem | ForageKind; size?: number }> = ({ of, size = 54 }) => (
   <img src={MADE_PICTURES[of]} alt="" draggable={false} style={{ width: size, height: size, filter: 'sepia(0.75) saturate(0.75) contrast(1.05)', mixBlendMode: 'multiply' }} />
 );
+/** Pictures one under another, each with its name and a line or two. */
+const Rows: React.FC<{ of: [src: string, name: string, text: string][] }> = ({ of }) => (
+  <div className="mt-2 grid gap-y-1.5 font-display text-[15.5px] italic leading-tight">
+    {of.map(([src, name, text]) => (
+      <div key={name} className="flex items-center gap-3">
+        <img src={src} alt="" draggable={false} style={{ width: 62, height: 62, filter: 'sepia(0.75) saturate(0.75) contrast(1.05)', mixBlendMode: 'multiply' }} />
+        <span><b className="font-semibold">{name}</b>: {text}</span>
+      </div>
+    ))}
+  </div>
+);
 PAGES.push({
   title: 'Up and down a cliff',
   picture: (
-    <div className="mt-2 grid gap-y-1.5 font-display text-[15.5px] italic leading-tight">
-      {[
+    <Rows of={[
         [ropeImg, 'A rope', `twisted on the stump from ${ROPE.fibre} handfuls of fibre. A flint in hand cuts fibre from long grass and from bark.`],
         [hookImg, 'A climbing hook', 'a rope at the foot of a stick, a flint tied to its head.'],
         [MADE_PICTURES[ItemType.LADDER], 'A rope ladder', 'two ropes, with four sticks for the rungs. It can stay where it hangs.'],
-      ].map(([src, name, text]) => (
-        <div key={name} className="flex items-center gap-3">
-          <img src={src} alt="" draggable={false} style={{ width: 62, height: 62, filter: 'sepia(0.75) saturate(0.75) contrast(1.05)', mixBlendMode: 'multiply' }} />
-          <span><b className="font-semibold">{name}</b>: {text}</span>
-        </div>
-      ))}
-    </div>
+    ]} />
   ),
   notes: [
     <><em>Hook</em>: right click throws it over the edge above you, a second pulls it tight. When it holds, walk forward to climb. A jump lets go, <K>Q</K> hauls it in.</>,
     <><em>Ladder</em>: stand at an edge, look over it and right click. Walk off the edge to go down, towards the rock to go up. <K>Q</K> rolls it up again.</>,
     <>Trees, edges and earth hold a hook. Sand, snow and smooth rock let it go.</>,
   ],
+}, {
+  title: 'Sand into glass',
+  picture: (
+    <Rows of={[
+      [MADE_PICTURES[ItemType.BAG], 'A woven bag', 'four handfuls of fibre on the stump. Sand and earth you dig go into it by themselves.'],
+      [kilnImg, 'A clay kiln', `built round a burning campfire: ${KILN.rounds} rounds of wall, each of ${KILN.earth} scoops of earth.`],
+      [glassImg, 'Glass', `up to ${KILN.sand} scoops of sand at a time, once the kiln is white hot.`],
+      [MADE_PICTURES[ItemType.GLASSLAMP], 'A glass lamp', 'two lumps of glass, resin to burn and a cord. Rain does not reach its flame.'],
+    ]} />
+  ),
+  notes: [
+    <><em>Build</em>: bag in hand, right click the fire. Once more for every round, until it is closed.</>,
+    <><em>Burn</em>: a stick in hand or a log in your arms, right click. Then the bag, for the sand.</>,
+    <>When the sand has run together, right click takes the glass out.</>,
+  ],
 });
 
+/** Made things that are on a page of their own trade. */
+const ELSEWHERE: unknown[] = [ItemType.LADDER, ItemType.BAG, ItemType.GLASSLAMP];
 const LIES: Record<ForageKind, string> = { resin: 'bleeds from a pine where an edge cuts it', feather: 'falls under the trees birds sit in', shell: 'the water leaves it on the shore', antler: 'a stag sheds it where the herd rests' };
 PAGES.push({
   title: 'What lies about',
@@ -255,7 +279,7 @@ PAGES.push({
   title: 'Things made of finds',
   picture: (
     <div className="mt-2 grid gap-y-1 font-display text-[15.5px] italic leading-tight">
-      {MAKINGS.filter((m) => isMade(m.gives)).map((m) => (
+      {MAKINGS.filter((m) => isMade(m.gives) && !ELSEWHERE.includes(m.gives)).map((m) => (
         <div key={m.gives} className="flex items-center gap-2.5">
           <Pic of={m.gives as MadeItem} />
           <span><b className="font-semibold">{MADE[m.gives as MadeItem].name}</b>, of {[...(m.from ?? []).map(({ item, n }) => someOf(item, n)), ...Object.entries(m.of).map(([id, n]) => amountOf(id as MaterialId, n ?? 0)), ...(m.carved ? ['a flint to carve it'] : [])].join(' and ')}. {m.does}.</span>

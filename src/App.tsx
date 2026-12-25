@@ -70,6 +70,7 @@ import { note, noteAbout, notePace } from '@core/log/gameLog';
 import { useMaterialsStore } from '@/state/MaterialsStore';
 import { RopeLayer } from '@features/rope/RopeLayer';
 import { LadderLayer } from '@features/rope/LadderLayer';
+import { KilnLayer } from '@features/kiln/KilnLayer';
 import { bindInventoryToWorld } from '@state/inventoryPersistence';
 import { CHUNK_SIZE_XZ, GEN_VERSION } from '@/constants';
 import { bindPlace, loadPlace } from '@state/placePersistence';
@@ -711,7 +712,7 @@ const App: React.FC = () => {
             <Physics gravity={[0, -20, 0]}>
               <StaticBuilder />
               {gameStarted && spawnPos && collidersReady && <Player position={spawnPos} yaw={spawnYaw} />}
-              {gameStarted && spawnPos && collidersReady && worldType && <><RopeLayer seed={worldSeed} worldType={worldType} /><LadderLayer seed={worldSeed} worldType={worldType} /></>}
+              {gameStarted && spawnPos && collidersReady && worldType && <><RopeLayer seed={worldSeed} worldType={worldType} /><LadderLayer seed={worldSeed} worldType={worldType} /><KilnLayer seed={worldSeed} worldType={worldType} /></>}
               {!gameStarted && <CinematicCamera spawnPos={spawnPos} />}
               <AmbientLife enabled={gameStarted} />
               {gameStarted && terrainLoaded && <WildlifeManager enabled />}

@@ -1,4 +1,4 @@
-import React, { useMemo, useRef } from 'react';
+import React, { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { spriteCloud } from '@core/render/sprites';
@@ -104,12 +104,14 @@ const coalBed = (): THREE.BufferGeometry => {
   return mergeGeometries(parts);
 };
 
+type Coal = THREE.Material & { uniforms: Record<string, THREE.IUniform> };
 const looks = (() => {
-  let made: { coals: THREE.BufferGeometry; coal: THREE.Material & { uniforms: Record<string, THREE.IUniform> }; stones: THREE.Material[]; branches: THREE.Material[] } | null = null;
+  let made: { coals: THREE.BufferGeometry; coal: Coal; ash: Coal; stones: THREE.Material[]; branches: THREE.Material[] } | null = null;
   const base = { baseMaterial: THREE.MeshStandardMaterial, metalness: 0 };
+  const coal = (breath: number): Coal => litMaterial({ ...base, vertexShader: COAL_SHADER.vertex, fragmentShader: COAL_SHADER.fragment, uniforms: { uNoiseTexture: { value: getNoiseTexture() }, uTime: sharedUniforms.uTime, uBreath: { value: breath } } }) as never;
   return () => (made ??= {
     coals: coalBed(),
-    coal: litMaterial({ ...base, vertexShader: COAL_SHADER.vertex, fragmentShader: COAL_SHADER.fragment, uniforms: { uNoiseTexture: { value: getNoiseTexture() }, uTime: sharedUniforms.uTime, uBreath: { value: 1 } } }) as never,
+    coal: coal(1), ash: coal(0.22),
     // Sooty: darker than stones in the field.
     stones: [3.7, 21.4, 48.9].map((seed, i) => litMaterial({ ...base, vertexShader: ROCK_SHADER.vertex, fragmentShader: ROCK_SHADER.fragment, uniforms: stoneUniforms({ color: ['#565448', '#48463b', '#5c594c'][i], seed, zoom: 0.8 }) })),
     branches: [1.3, 8.6].map((seed) => litMaterial({ ...base, vertexShader: STICK_SHADER.vertex, fragmentShader: STICK_SHADER.fragment, uniforms: woodUniforms({ skin: 'oak', color: '#54432f', seed, spin: true, zoom: 0.32, burnt: [-0.16, 0.12, 0.9] }) })),
@@ -187,6 +189,60 @@ const FLAMES: { at: [number, number, number]; width: number; height: number }[] 
   { at: [0.21, 0.05, -0.10], width: 0.28, height: 0.40 },
 ];
 
+/** How strongly a fire burns this moment, about 1. */
+export const flickerAt = (t: number): number => 0.82 + 0.1 * Math.sin(t * 7.3) + 0.06 * Math.sin(t * 13.1 + 1.3) + 0.04 * Math.sin(t * 23.7);
+
+/** The bed of coals, burning or (`low`) down to embers under ash. */
+export const Coals: React.FC<{ low?: boolean }> = ({ low = false }) => <mesh geometry={looks().coals} material={low ? looks().ash : looks().coal} receiveShadow />;
+
+/** What rises from a fire: embers and a wisp of smoke. */
+export const FireAir: React.FC = () => {
+  const embers = useMemo(() => {
+    const pos = new Float32Array(EMBERS * 3);
+    const seed = new Float32Array(EMBERS * 4);
+    for (let i = 0; i < EMBERS; i++) {
+      pos.set([(hash(i + 40) - 0.5) * 0.2, 0.2, (hash(i + 41) - 0.5) * 0.2], i * 3);
+      seed.set([hash(i + 42), 0.6 + hash(i + 43) * 0.7, 0.05 + hash(i + 44) * 0.12, 0.009 + hash(i + 45) * 0.012], i * 4);
+    }
+    const m = shaderMaterial({
+      vertexShader: EMBER_VERT, fragmentShader: EMBER_FRAG,
+      uniforms: { uTime: { value: 0 }, uViewScale: { value: 800 } },
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false,
+    });
+    return spriteCloud({ position: new THREE.BufferAttribute(pos, 3), aSeed: new THREE.BufferAttribute(seed, 4) }, m);
+  }, []);
+
+  const smoke = useMemo(() => {
+    const pos = new Float32Array(SMOKE * 3);
+    const seed = new Float32Array(SMOKE * 2);
+    for (let i = 0; i < SMOKE; i++) {
+      pos.set([(hash(i + 60) - 0.5) * 0.1, 0, (hash(i + 61) - 0.5) * 0.1], i * 3);
+      seed.set([i / SMOKE, (hash(i + 62) - 0.5) * 0.3], i * 2);
+    }
+    const m = shaderMaterial({
+      vertexShader: SMOKE_VERT, fragmentShader: SMOKE_FRAG,
+      uniforms: { uTime: { value: 0 }, uViewScale: { value: 800 }, uLight: { value: 1 } },
+      transparent: true, depthWrite: false,
+    });
+    return spriteCloud({ position: new THREE.BufferAttribute(pos, 3), aSeed: new THREE.BufferAttribute(seed, 2) }, m);
+  }, []);
+
+  useEffect(() => () => { for (const c of [embers, smoke]) { c.geometry.dispose(); c.material.dispose(); } }, [embers, smoke]);
+  useFrame((state) => {
+    const cam = state.camera as THREE.PerspectiveCamera;
+    const viewScale = (state.size.height * state.gl.getPixelRatio()) / (2 * Math.tan(THREE.MathUtils.degToRad(cam.fov ?? 60) / 2));
+    for (const pts of [embers, smoke]) {
+      const u = pts.material.uniforms;
+      u.uTime.value = state.clock.elapsedTime;
+      u.uViewScale.value = viewScale;
+    }
+    const fc = sharedUniforms.uFogColor.value as THREE.Color;
+    smoke.material.uniforms.uLight.value =
+      THREE.MathUtils.clamp((fc.r * 0.2126 + fc.g * 0.7152 + fc.b * 0.0722) * 1.5, 0.08, 1);
+  });
+  return <><primitive object={embers} /><primitive object={smoke} /></>;
+};
+
 /** `id`: the fire's own, for what is laid in it. */
 export const Campfire: React.FC<{ id?: string; intensity?: number; color?: string }> = ({ id, intensity = 2.5, color = '#ffaa55' }) => {
   const lightRef = useRef<VirtualPointLight>(null);
@@ -221,50 +277,9 @@ export const Campfire: React.FC<{ id?: string; intensity?: number; color?: strin
     return { q, base, len: 0.52 + hash(i + 22) * 0.12, thick: 0.026 + hash(i + 23) * 0.012, material: looks().branches[i % 2] };
   }), []);
 
-  const embers = useMemo(() => {
-    const pos = new Float32Array(EMBERS * 3);
-    const seed = new Float32Array(EMBERS * 4);
-    for (let i = 0; i < EMBERS; i++) {
-      pos.set([(hash(i + 40) - 0.5) * 0.2, 0.2, (hash(i + 41) - 0.5) * 0.2], i * 3);
-      seed.set([hash(i + 42), 0.6 + hash(i + 43) * 0.7, 0.05 + hash(i + 44) * 0.12, 0.009 + hash(i + 45) * 0.012], i * 4);
-    }
-    const m = shaderMaterial({
-      vertexShader: EMBER_VERT, fragmentShader: EMBER_FRAG,
-      uniforms: { uTime: { value: 0 }, uViewScale: { value: 800 } },
-      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false,
-    });
-    return spriteCloud({ position: new THREE.BufferAttribute(pos, 3), aSeed: new THREE.BufferAttribute(seed, 4) }, m);
-  }, []);
-
-  const smoke = useMemo(() => {
-    const pos = new Float32Array(SMOKE * 3);
-    const seed = new Float32Array(SMOKE * 2);
-    for (let i = 0; i < SMOKE; i++) {
-      pos.set([(hash(i + 60) - 0.5) * 0.1, 0, (hash(i + 61) - 0.5) * 0.1], i * 3);
-      seed.set([i / SMOKE, (hash(i + 62) - 0.5) * 0.3], i * 2);
-    }
-    const m = shaderMaterial({
-      vertexShader: SMOKE_VERT, fragmentShader: SMOKE_FRAG,
-      uniforms: { uTime: { value: 0 }, uViewScale: { value: 800 }, uLight: { value: 1 } },
-      transparent: true, depthWrite: false,
-    });
-    return spriteCloud({ position: new THREE.BufferAttribute(pos, 3), aSeed: new THREE.BufferAttribute(seed, 2) }, m);
-  }, []);
-
   useFrame((state) => {
-    const t = state.clock.elapsedTime;
-    const cam = state.camera as THREE.PerspectiveCamera;
-    const viewScale = (state.size.height * state.gl.getPixelRatio()) / (2 * Math.tan(THREE.MathUtils.degToRad(cam.fov ?? 60) / 2));
-    for (const pts of [embers, smoke]) {
-      const u = pts.material.uniforms;
-      u.uTime.value = t;
-      u.uViewScale.value = viewScale;
-    }
-    const fc = sharedUniforms.uFogColor.value as THREE.Color;
-    smoke.material.uniforms.uLight.value =
-      THREE.MathUtils.clamp((fc.r * 0.2126 + fc.g * 0.7152 + fc.b * 0.0722) * 1.5, 0.08, 1);
     // The light and the coals breathe with the flames.
-    const flicker = 0.82 + 0.1 * Math.sin(t * 7.3) + 0.06 * Math.sin(t * 13.1 + 1.3) + 0.04 * Math.sin(t * 23.7);
+    const flicker = flickerAt(state.clock.elapsedTime);
     if (lightRef.current) lightRef.current.intensity = intensity * flicker;
     looks().coal.uniforms.uBreath.value = 0.55 + 0.5 * flicker;
   });
@@ -274,7 +289,7 @@ export const Campfire: React.FC<{ id?: string; intensity?: number; color?: strin
       {stones.map((s, i) => (
         <mesh key={`s${i}`} geometry={s.geo} material={s.material} position={s.pos} rotation={s.rot} scale={s.s} castShadow receiveShadow />
       ))}
-      <mesh geometry={looks().coals} material={looks().coal} receiveShadow />
+      <Coals />
       {branches.map((b, i) => (
         <group key={`b${i}`} position={b.base} quaternion={b.q}>
           <mesh geometry={branch} material={b.material} position={[0, b.len * 0.5, 0]} scale={[b.thick, b.len, b.thick]} castShadow receiveShadow />
@@ -282,8 +297,7 @@ export const Campfire: React.FC<{ id?: string; intensity?: number; color?: strin
       ))}
       {FLAMES.map((f, i) => <TorchFlame key={`f${i}`} position={f.at} width={f.width} height={f.height} phase={i * 7.31 + 1.7} />)}
       <CopperInFire fire={id} stones={ring} ring={RING} />
-      <primitive object={embers} />
-      <primitive object={smoke} />
+      <FireAir />
       <PooledPointLight ref={lightRef} position={[0, 0.62, 0]} intensity={intensity} distance={10} color={color} decay={2} />
     </group>
   );

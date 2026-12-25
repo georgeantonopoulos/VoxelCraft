@@ -1,9 +1,9 @@
 import { ItemType } from '@/types';
 import { useInventoryStore } from '@/state/InventoryStore';
-import { useMaterialsStore } from '@/state/MaterialsStore';
+import { useMaterialsStore, type MaterialId } from '@/state/MaterialsStore';
 import { useSettingsStore } from '@state/SettingsStore';
 import { tellInTurn } from '@features/grove/FieldNotes';
-import { FORAGE, MADE, MAKINGS, isMade, missing, oneOf, type AtHand, type ForageKind, type Making } from './makings';
+import { FORAGE, MADE, MAKINGS, isMade, missing, oneOf, type AtHand, type Making } from './makings';
 
 /** Pouch and pack as they are now. */
 export const atHand = (): AtHand => {
@@ -35,13 +35,13 @@ export const tellOnce = (id: string, text: string): void => {
 const nameOf = (m: Making): string => (isMade(m.gives) ? MADE[m.gives].name.toLowerCase() : m.gives);
 
 /** A find goes into the pouch: what it is, and what it makes possible. */
-export const gain = (kind: ForageKind, n = 1): void => {
+export const gain = (kind: MaterialId, n = 1): void => {
   const now = atHand(), could = MAKINGS.map((m) => missing(m, now).length === 0);
   useMaterialsStore.getState().add(kind, n);
-  tellOnce(kind, FORAGE[kind].first);
+  if (kind in FORAGE) tellOnce(kind, FORAGE[kind as keyof typeof FORAGE].first);
   const then = atHand();
   MAKINGS.forEach((m, i) => {
-    if (could[i] || !(kind in m.of) || Object.entries(m.of).some(([id, k]) => then.pouch(id as ForageKind) < (k ?? 0))) return;
+    if (could[i] || !(kind in m.of) || Object.entries(m.of).some(([id, k]) => then.pouch(id as MaterialId) < (k ?? 0))) return;
     const lacks = missing(m, then).filter((w) => w !== `a ${ItemType.STICK}`);
     tellOnce(`can-${m.gives}`, `Enough for ${oneOf(nameOf(m))}${lacks.length ? `, with ${lacks.join(' and ')}` : ''}. Take a stick in hand and ${touch() ? 'tap Craft' : 'press C'}`);
   });
@@ -51,7 +51,7 @@ export const gain = (kind: ForageKind, n = 1): void => {
 export const make = (m: Making): boolean => {
   if (missing(m, atHand()).length) return false;
   const pouch = useMaterialsStore.getState();
-  for (const [id, n] of Object.entries(m.of)) pouch.spend(id as ForageKind, n ?? 0);
+  for (const [id, n] of Object.entries(m.of)) pouch.spend(id as MaterialId, n ?? 0);
   const pack = useInventoryStore.getState();
   for (const { item, n } of m.from ?? []) pack.removeItem(item, n);
   pack.addItem(m.gives, 1);

@@ -13,6 +13,9 @@
  * - Handles tree damage and destruction
  */
 
+import { intoBag, outOfBag, poured } from '@features/kiln/bag';
+import { KILN } from '@features/kiln/kiln';
+import { kilns } from '@features/kiln/kilns';
 import { bleed } from '@features/making/resin';
 import { useEffect, useRef } from 'react';
 import * as THREE from 'three';
@@ -555,6 +558,17 @@ export function useTerrainInteraction(
             return;
           }
 
+          // --- A KILN --- stands many blows; the ground behind it is not reached.
+          if (userData.type === 'kiln' && reached <= STRIKE_REACH && reached < (terrainHit?.timeOfImpact ?? Infinity)) {
+            const kiln = kilns.byId(userData.id), raw = ray.pointAt(reached), at = new THREE.Vector3(raw.x, raw.y, raw.z);
+            if (!kiln) return;
+            emitParticle({ pos: at, dir: direction.clone().multiplyScalar(-1), kind: 'debris', fx: 'earth', color: '#7a6852' });
+            playSound(getRandomDigSound(), { pitch: 0.8 });
+            window.dispatchEvent(new CustomEvent('tool-impact', { detail: { action, ok: true } }));
+            if (useEntityHistoryStore.getState().damageEntity(kiln.id, 1, KILN.blows, 'Kiln') <= 0) { useEntityHistoryStore.getState().setTargetEntity(null); kilns.breakDown(kiln); }
+            return;
+          }
+
           // --- STONE PHYSICS ITEM --- (within arm's reach)
           if (userData.type === ItemType.STONE && ((physicsHit as any).timeOfImpact ?? Infinity) <= STRIKE_REACH) {
             const { inventorySlots, selectedSlotIndex, customTools } = useInventoryStore.getState();
@@ -930,10 +944,12 @@ export function useTerrainInteraction(
       // Smart build: if user hasn't manually selected a material recently, build what you're looking at.
       const nowMs = Date.now();
       const allowAutoMat = nowMs > manualBuildMatUntilMs.current;
-      const effectiveBuildMat =
-        action === 'BUILD' && allowAutoMat && buildMat === MaterialType.STONE && sampledMat !== MaterialType.AIR && sampledMat !== MaterialType.WATER
+      const pouring = action === 'BUILD' && currentTool === ItemType.BAG ? outOfBag(sampledMat) : undefined;
+      if (pouring === null) return;
+      const effectiveBuildMat = pouring ??
+        (action === 'BUILD' && allowAutoMat && buildMat === MaterialType.STONE && sampledMat !== MaterialType.AIR && sampledMat !== MaterialType.WATER
           ? sampledMat
-          : buildMat;
+          : buildMat);
       const filling = action === 'BUILD', radius = TerrainService.SCOOP_RADIUS;
       // One blow takes this much of soft ground; rock less (`scoop`).
       const bite = filling ? 0.5 : biteOf(powerIn(capabilities.digs, capabilities.digPower, sampledMat), MATERIAL_HARDNESS[sampledMat] ?? 1,
@@ -1027,6 +1043,8 @@ export function useTerrainInteraction(
           }
         });
 
+        if (action === 'DIG') intoBag(sampledMat);
+        if (pouring) poured(pouring);
         // Auto-switch build material to whatever we just dug (unless user manually picked recently).
         if (action === 'DIG' && allowAutoMat && sampledMat !== MaterialType.AIR && sampledMat !== MaterialType.WATER) {
           setBuildMat(sampledMat);

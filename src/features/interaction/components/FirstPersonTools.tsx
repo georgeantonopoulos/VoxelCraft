@@ -1,4 +1,6 @@
 import { MADE, isMade, isTorch } from '@features/making/makings';
+import { LAMP_LIGHT } from '@features/making/MadeThings';
+import { PooledPointLight } from '@core/graphics/PointLightPool';
 import React, { useEffect, useLayoutEffect, useRef, useMemo, useState } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import { useControls, button } from 'leva';
@@ -648,6 +650,7 @@ export const FirstPersonTools: React.FC = () => {
             </group>
             {/* Fire sound for held torch - conditionally rendered so mount/unmount controls playback */}
             {isTorch(selectedItem) && <TorchSound />}
+            {selectedItem === ItemType.GLASSLAMP && !carriedLog && <PooledPointLight position={[0.15, 0.05, -1.5]} {...LAMP_LIGHT} intensity={1.9} distance={18} castShadow={false} />}
             <group ref={loadRef} position={LOAD_HOLD}>
                 {carriedLog && (
                     <group rotation={[0.1, 0.12, Math.PI / 2 - 0.08]}>

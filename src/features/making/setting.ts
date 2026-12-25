@@ -44,7 +44,7 @@ export const placeOn = (item: SetItem, point: THREE.Vector3, normal: THREE.Vecto
     const out = normal.clone().setY(0).normalize();
     return { position: point.clone().addScaledVector(out, WALL_ROOM).addScaledVector(UP, -HOOK), rotation: turned(Math.atan2(out.x, out.z)), held: 'side' };
   }
-  return item === ItemType.LANTERN
+  return 'stands' in MADE[item]
     ? { position: point.clone().addScaledVector(UP, CAGE_FOOT), rotation: turned(facing), held: 'ground' }
     : 'Hang it from a beam, a wall or a trunk';
 };

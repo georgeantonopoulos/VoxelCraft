@@ -15,7 +15,8 @@ import { standsSolid } from '@core/physics/staticBodies';
 import { PlacedTorch } from '@features/interaction/components/PlacedTorch';
 import { playerState } from '@core/player/PlayerState';
 import { tellOnce } from './atHand';
-import { Bough, CageMesh, ChimeMesh, MarkerMesh } from './MadeMeshes';
+import { Bough, CageMesh, ChimeMesh, LitLamp, MarkerMesh } from './MadeMeshes';
+import { flickerAt } from '@features/interaction/components/Campfire';
 import { HOOK, WALL_ROOM, isSet, type SetItem } from './makings';
 import { noFireflies, stillHeld } from './setting';
 import { stirAt } from './wind';
@@ -23,6 +24,9 @@ import { stirAt } from './wind';
 /** What is made of finds and set or hung in the world. */
 
 const near = (p: THREE.Vector3): number => Math.hypot(p.x - playerState.x, p.y - playerState.y, p.z - playerState.z);
+
+/** What a glass lamp sheds, hung up or carried. */
+export const LAMP_LIGHT = { color: '#ffb867', intensity: 1.15, distance: 13, decay: 1.6 } as const;
 
 /** What it hangs by: a stick driven into the wall or trunk. */
 const Peg: React.FC = () => <group position={[0, HOOK - 0.012, -WALL_ROOM / 2 - 0.03]} rotation={[Math.PI / 2 - 0.12, 0, 0]}><Bough length={WALL_ROOM + 0.13} thick={0.42} /></group>;
@@ -141,7 +145,8 @@ const Fireflies: React.FC<{ id: string; at: THREE.Vector3; /** Already dark when
 
 /** Seconds after the world is entered in which what is there was there before. */
 const SETTLED = 6;
-const Cage: React.FC<{ thing: EntityData; full: boolean }> = ({ thing, full }) => {
+/** Hangs by its hook and swings with the wind, or stands. */
+const Slung: React.FC<{ thing: EntityData; children: React.ReactNode }> = ({ thing, children }) => {
   const swing = useRef<THREE.Group>(null);
   useFrame(({ clock }) => {
     if (!swing.current || thing.held === 'ground') return;
@@ -151,10 +156,22 @@ const Cage: React.FC<{ thing: EntityData; full: boolean }> = ({ thing, full }) =
   return (
     <group position={thing.position} quaternion={thing.rotation}>
       {thing.held === 'side' && <Peg />}
-      <group position={[0, HOOK, 0]}><group ref={swing}><group position={[0, -HOOK, 0]}><CageMesh /></group></group></group>
-      <Fireflies id={thing.id} at={thing.position} full={full} />
+      <group position={[0, HOOK, 0]}><group ref={swing}><group position={[0, -HOOK, 0]}>{children}</group></group></group>
     </group>
   );
+};
+const Cage: React.FC<{ thing: EntityData; full: boolean }> = ({ thing, full }) => (
+  <>
+    <Slung thing={thing}><CageMesh /></Slung>
+    <group position={thing.position} quaternion={thing.rotation}><Fireflies id={thing.id} at={thing.position} full={full} /></group>
+  </>
+);
+
+/** Glass keeps the wind off: its light hardly stirs. */
+const Lamp: React.FC<{ thing: EntityData }> = ({ thing }) => {
+  const light = useRef<VirtualPointLight>(null);
+  useFrame(({ clock }) => { if (light.current) light.current.intensity = LAMP_LIGHT.intensity * (0.9 + 0.1 * flickerAt(clock.elapsedTime * 0.6 + thing.position.x)); });
+  return <Slung thing={thing}><LitLamp /><PooledPointLight ref={light} position={[0, 0, 0]} {...LAMP_LIGHT} castShadow={false} /></Slung>;
 };
 
 /** One picture for every thing that is set: a new one will not compile without its entry here. */
@@ -163,6 +180,7 @@ const SET: Record<SetItem, React.FC<{ thing: EntityData; full: boolean }>> = {
   [ItemType.MARKER]: Marker,
   [ItemType.CHIME]: Chime,
   [ItemType.LANTERN]: Cage,
+  [ItemType.GLASSLAMP]: Lamp,
 };
 
 /** Seconds between looks at what holds them, and how far off that can be told (m). */

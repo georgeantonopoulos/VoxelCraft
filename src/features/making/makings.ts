@@ -26,8 +26,8 @@ export const FORAGE = {
 export type ForageKind = keyof typeof FORAGE;
 export const FORAGE_KINDS = Object.keys(FORAGE) as ForageKind[];
 
-/** How a made thing is used: set on the ground, hung from something, burnt like a torch, let down from an edge, or used in the hand (blown, dug with). */
-export type MadeUse = 'stand' | 'hang' | 'burn' | 'blow' | 'dig' | 'let';
+/** How a made thing is used: set on the ground, hung from something, burnt like a torch, let down from an edge, or used in the hand (blown, dug with, poured out). */
+export type MadeUse = 'stand' | 'hang' | 'burn' | 'blow' | 'dig' | 'let' | 'pour';
 
 interface Made {
   name: string;
@@ -41,6 +41,8 @@ interface Made {
   water: number;
   /** Half its size when it lies about (metres). */
   body: [number, number, number];
+  /** Hangs, but may also be set down. */
+  stands?: boolean;
 }
 
 /** What can be made that is carried by number. */
@@ -49,9 +51,11 @@ export const MADE = {
   [ItemType.MARKER]: { name: 'Way marker', color: '#c9b79a', use: 'stand', heldLike: ItemType.STICK, weight: 0.35, water: 0.6, body: [0.05, 0.45, 0.05] },
   [ItemType.CHIME]: { name: 'Shell chime', color: '#a9bcc0', use: 'hang', heldLike: ItemType.STONE, weight: 0.3, water: 0.9, body: [0.13, 0.12, 0.05] },
   [ItemType.WHISTLE]: { name: 'Antler whistle', color: '#d0b48b', use: 'blow', heldLike: ItemType.SHARD, weight: 0.15, water: 0.95, body: [0.02, 0.06, 0.02] },
-  [ItemType.LANTERN]: { name: 'Firefly cage', color: '#cfe07a', use: 'hang', heldLike: ItemType.STONE, weight: 0.3, water: 0.5, body: [0.1, 0.13, 0.1] },
+  [ItemType.LANTERN]: { name: 'Firefly cage', color: '#cfe07a', use: 'hang', heldLike: ItemType.STONE, weight: 0.3, water: 0.5, body: [0.1, 0.13, 0.1], stands: true },
   [ItemType.SHOVEL]: { name: 'Shovel', color: '#b08d5f', use: 'dig', heldLike: ItemType.STICK, weight: 0.6, water: 0.6, body: [0.09, 0.47, 0.03] },
   [ItemType.LADDER]: { name: 'Rope ladder', color: '#b59a6c', use: 'let', heldLike: ItemType.STONE, weight: 0.85, water: 0.7, body: [0.2, 0.09, 0.09] },
+  [ItemType.BAG]: { name: 'Woven bag', color: '#b59a6c', use: 'pour', heldLike: ItemType.STONE, weight: 0.5, water: 0.8, body: [0.11, 0.13, 0.1] },
+  [ItemType.GLASSLAMP]: { name: 'Glass lamp', color: '#ffd79a', use: 'hang', heldLike: ItemType.STONE, weight: 0.4, water: 0.8, body: [0.07, 0.11, 0.07], stands: true },
 } as const satisfies Partial<Record<ItemType, Made>>;
 export type MadeItem = keyof typeof MADE;
 export const MADE_ITEMS = Object.keys(MADE) as MadeItem[];
@@ -60,7 +64,8 @@ export const HOOK = 0.2, WALL_ROOM = 0.17, CAGE_FOOT = 0.108;
 export const isMade = (item: unknown): item is MadeItem => typeof item === 'string' && Object.hasOwn(MADE, item);
 
 /** Those that stand or hang in the world once used; each is an entity of the `WorldStore`, saved with the torches. */
-export type SetItem = Exclude<MadeItem, ItemType.WHISTLE | ItemType.SHOVEL | ItemType.LADDER>;
+type SetUse = 'stand' | 'hang' | 'burn';
+export type SetItem = { [K in MadeItem]: (typeof MADE)[K]['use'] extends SetUse ? K : never }[MadeItem];
 export const isSet = (item: unknown): item is SetItem => isMade(item) && ['stand', 'hang', 'burn'].includes(MADE[item].use);
 
 /** Their numbers in the pack: `pitchCount`, `markerCount` ... */
@@ -69,6 +74,8 @@ export const madeKey = <T extends MadeItem>(item: T): `${T}Count` => `${item}Cou
 
 /** Both light the way and keep wolves off. */
 export const isTorch = (item: unknown): boolean => item === ItemType.TORCH || item === ItemType.PITCH;
+/** Has a flame of its own, in the hand and where it is set. */
+export const hasFlame = (item: unknown): boolean => isTorch(item) || item === ItemType.GLASSLAMP;
 
 export interface Making {
   gives: ItemType;
@@ -92,6 +99,10 @@ export const MAKINGS: readonly Making[] = [
     does: 'Digs earth, sand and snow twice as fast as a pickaxe', next: 'It digs earth, sand and snow. Rock needs a pickaxe. {use} puts earth back' },
   { gives: ItemType.LADDER, sign: 'Tie a rope ladder', of: { fibre: 2 }, from: [{ item: ItemType.ROPE, n: 2 }, { item: ItemType.STICK, n: 4 }],
     does: 'Hangs from an edge, to walk up and down', next: 'Stand at an edge and look over it. {use} lets the ladder down' },
+  { gives: ItemType.BAG, sign: 'Weave a bag', of: { fibre: 4 },
+    does: 'Keeps the sand and earth you dig', next: 'Sand and earth you dig now go into it. {use} pours them out again' },
+  { gives: ItemType.GLASSLAMP, sign: 'Set a lamp in glass', of: { glass: 2, resin: 2, fibre: 1 },
+    does: 'Lights a room, in any weather', next: '{use} hangs the lamp from a beam or a wall, or sets it down' },
   { gives: ItemType.LANTERN, sign: 'Weave a firefly cage', of: { fibre: 3 }, from: [{ item: ItemType.STICK, n: 1 }],
     does: 'Fireflies light it by night', next: '{use} hangs the cage from a beam or a trunk, or sets it down' },
   { gives: ItemType.PITCH, sign: 'Make a pitch torch', of: { resin: 2 }, from: [{ item: ItemType.TORCH, n: 1 }],
@@ -107,7 +118,7 @@ export const MAKINGS: readonly Making[] = [
 /** What is in the pouch and the pack, as far as making goes. */
 export interface AtHand { pouch: (id: MaterialId) => number; pack: (item: ItemType) => number; edge: boolean }
 
-const PLURAL: Partial<Record<MaterialId, string>> = { fibre: 'fibre', resin: 'resin', feather: 'feathers', shell: 'shells', antler: 'antlers', copper: 'copper', hinges: 'hinges' };
+const PLURAL: Partial<Record<MaterialId, string>> = { fibre: 'fibre', resin: 'resin', feather: 'feathers', shell: 'shells', antler: 'antlers', copper: 'copper', hinges: 'hinges', sand: 'sand', earth: 'earth', glass: 'glass' };
 export const amountOf = (id: MaterialId, n: number): string => `${n} ${n === 1 ? id : PLURAL[id] ?? id}`;
 
 /** "a stick", "2 ropes". */

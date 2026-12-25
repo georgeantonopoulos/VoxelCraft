@@ -63,7 +63,7 @@ export interface LeafSource {
 
 export type FootstepSurface = 'grass' | 'dirt' | 'sand' | 'stone' | 'snow' | 'leaves' | 'water';
 /** Woodworking sounds: a saw stroke, a trunk sawn through, an axe biting a log, a log splitting open. */
-export type WoodworkSound = 'saw' | 'sawDone' | 'split' | 'splitDone' | 'fell' | 'crash' | 'leaves' | 'copper' | 'rope';
+export type WoodworkSound = 'saw' | 'sawDone' | 'split' | 'splitDone' | 'fell' | 'crash' | 'leaves' | 'copper' | 'rope' | 'clay' | 'sand' | 'glass';
 
 interface StepVoice {
   filter: BiquadFilterType;
@@ -811,6 +811,17 @@ export class ProceduralAmbience {
       // Twisted fibre taking a weight: a dry creak in little slips, a brush of the hand along it.
       for (let i = 0, at = t; i < 3; i++, at += 0.05 + this.rand() * 0.05) creak(at, 330 * j(), 250 * j(), 0.07, 0.028 * L);
       noise(t, 0.16 * j(), 'bandpass', 1500 * j(), 2300 * j(), 0.9, 0.045 * L);
+    } else if (kind === 'clay') {
+      // Wet earth slapped on by the handful, and smoothed over.
+      for (let i = 0, at = t; i < 3; i++, at += 0.17 * j()) { thump(at, 130 * j(), 62, 0.09, 0.09 * L); noise(at, 0.07, 'lowpass', 1100 * j(), 420, 0.8, 0.10 * L); }
+      noise(t + 0.55, 0.3, 'bandpass', 900 * j(), 620, 0.9, 0.035 * L);
+    } else if (kind === 'sand') {
+      // Poured: a hiss that thins out.
+      noise(t, 0.75, 'bandpass', 3600 * j(), 5200 * j(), 0.6, 0.045 * L);
+      noise(t + 0.1, 0.4, 'highpass', 6000 * j(), 5200, 0.5, 0.02 * L);
+    } else if (kind === 'glass') {
+      // Two lumps touch: high, short, a little apart.
+      for (const [at, f] of [[0, 2650], [0.09, 3120], [0.21, 2380]] as const) { thump(t + at, f * j(), f * 0.99, 0.28, 0.028 * L); thump(t + at, f * 2.7 * j(), f * 2.68, 0.1, 0.012 * L); }
     } else if (kind === 'crash') {
       // The trunk lands, limbs snap under it, the leaves wash down after.
       thump(t, 92, 30, 0.7, 0.5 * L);

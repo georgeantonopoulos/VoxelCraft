@@ -1,5 +1,5 @@
+import { flameInHand, flames } from '@features/making/fires';
 import { answerCall } from './called';
-import { isTorch } from '@features/making/makings';
 import { GIFT } from '@features/grove/gifts';
 import { FLOWERS } from '@features/flora/flowers/flowerKinds';
 import { headOf, meadowFlowers } from '@features/flora/flowers/meadowFlowers';
@@ -18,10 +18,6 @@ import { treeRotationY, treeVariant } from '@features/flora/logic/treeInstance';
 import { playerState } from '@core/player/PlayerState';
 import { sharedUniforms } from '@core/graphics/SharedUniforms';
 import { gifted, useGroveStore } from '@state/GroveStore';
-import { useInventoryStore } from '@state/InventoryStore';
-import { usePhysicsItemStore } from '@state/PhysicsItemStore';
-import { useWorldStore } from '@state/WorldStore';
-import { ItemType } from '@/types';
 import { PooledPointLight, VirtualPointLight } from '@core/graphics/PointLightPool';
 import { frameProfiler } from '@core/utils/FrameProfiler';
 import { useCreatureBodies } from '../body/useCreatureBodies';
@@ -170,15 +166,10 @@ const grazeAt: NonNullable<WildlifeWorld['graze']> = (kind, x, z, dt) => {
 /** Hooves and paws leave their tracks in long grass: how wide, and how flat. */
 const HOOVES: Partial<Record<GroupKind, { reach: number; most: number }>> = { deer: { reach: 0.05, most: 0.45 }, boar: { reach: 0.15, most: 0.6 }, fox: { reach: 0, most: 0.3 }, wolf: { reach: 0.05, most: 0.45 } };
 
-const torchInHand = (): boolean => { const { inventorySlots, selectedSlotIndex } = useInventoryStore.getState(); return isTorch(inventorySlots[selectedSlotIndex]); };
-
 /** Fires and torches that burn, and the torch in the player's hand. */
 const fireNear: NonNullable<WildlifeWorld['fire']> = (x, z, reach) => {
   let best: { x: number; z: number } | null = null, near = reach;
-  const ask = (fx: number, fz: number) => { const d = Math.hypot(fx - x, fz - z); if (d < near) { near = d; best = { x: fx, z: fz }; } };
-  for (const it of usePhysicsItemStore.getState().items) if (it.type === ItemType.FIRE) ask(it.position[0], it.position[2]);
-  for (const e of useWorldStore.getState().entities.values()) if (isTorch(e.type) && e.position) ask(e.position.x, e.position.z);
-  if (torchInHand()) ask(playerState.x, playerState.z);
+  for (const f of flames()) { const d = Math.hypot(f.x - x, f.z - z); if (d < near) { near = d; best = { x: f.x, z: f.z }; } }
   return best;
 };
 
@@ -384,7 +375,7 @@ export const WildlifeManager: React.FC<{ enabled: boolean }> = ({ enabled }) => 
     const daylight = THREE.MathUtils.smoothstep(sharedUniforms.uSunDir.value.y, -0.1, 0.15);
     const rain = sharedUniforms.uRain.value;
     if (world.conditions) { world.conditions.daylight = daylight; world.conditions.rain = rain; }
-    sharedUniforms.uEyeshine.value = (1 - daylight) ** 2 * (torchInHand() ? 6 : 1.6);
+    sharedUniforms.uEyeshine.value = (1 - daylight) ** 2 * (flameInHand() ? 6 : 1.6);
     const vitality = useGroveStore.getState().vitality;
     const life = 0.35 + 0.65 * vitality;
 

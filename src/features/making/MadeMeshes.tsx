@@ -3,12 +3,15 @@ import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { litMaterial } from '@core/render/materials';
-import { CORD_SHADER, STICK_SHADER } from '@core/graphics/GroundItemShaders';
-import { cordUniforms, woodUniforms } from '@core/graphics/scans';
-import { ITEM_COLORS, ITEM_DIMENSIONS, createStickGeometry } from '@core/items/ItemGeometry';
+import { STICK_SHADER } from '@core/graphics/GroundItemShaders';
+import { woodUniforms } from '@core/graphics/scans';
+import { ITEM_DIMENSIONS, createStickGeometry } from '@core/items/ItemGeometry';
 import { TorchModel } from '@features/interaction/components/TorchModel';
 import { ItemType } from '@/types';
-import { forageGeometry, forageMaterial, limb, whistleGeometry } from './forageShapes';
+import { forageGeometry, forageMaterial, whistleGeometry } from './forageShapes';
+import { BagMesh, GlassLampMesh, LAMP_FLAME } from '@features/kiln/glassware';
+import { TorchFlame } from '@features/interaction/components/TorchFlame';
+import { cordMaterial, cordOf, winding } from './cord';
 import { rolledShape } from '@features/rope/ladderShapes';
 import { HOOK, type ForageKind, type MadeItem } from './makings';
 import { WIND_WAY, stirAt } from './wind';
@@ -22,22 +25,12 @@ export const ForageMesh: React.FC<{ kind: ForageKind; scale?: number }> = ({ kin
 const once = <T,>(make: () => T): (() => T) => { let made: T | null = null; return () => (made ??= make()); };
 const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 
-/** Twists of a cord to the metre. */
-const TWISTS = 100;
-const cordOf = (points: THREE.Vector3[], r: number, round = 6): THREE.BufferGeometry => {
-  const curve = new THREE.CatmullRomCurve3(points), long = curve.getLength();
-  return limb(points, () => r, Math.max(3, Math.round(long * 150)), round, 0, long);
-};
-export const cordMaterial = once(() => litMaterial({ baseMaterial: THREE.MeshStandardMaterial, vertexShader: CORD_SHADER.vertex, fragmentShader: CORD_SHADER.fragment, uniforms: cordUniforms(ITEM_COLORS.rope, TWISTS), metalness: 0 }));
 const barkMaterial = once(() => litMaterial({ baseMaterial: THREE.MeshStandardMaterial, vertexShader: STICK_SHADER.vertex, fragmentShader: STICK_SHADER.fragment, uniforms: woodUniforms({ skin: 'oak', color: '#8d7a62', seed: 7.3, spin: true, zoom: 0.32 }), metalness: 0 }));
 const Cord: React.FC<{ geometry: THREE.BufferGeometry }> = ({ geometry }) => <mesh geometry={geometry} material={cordMaterial()} castShadow receiveShadow />;
 /** A stick with its bark on, along Y. */
 export const Bough: React.FC<{ length: number; thick?: number }> = ({ length, thick = 0.8 }) => (
   <mesh geometry={createStickGeometry(false)} material={barkMaterial()} scale={[thick, length / ITEM_DIMENSIONS.stick.height, thick]} castShadow receiveShadow />
 );
-const winding = (r: number, y: number, turns: number, thick: number): THREE.BufferGeometry =>
-  cordOf(Array.from({ length: turns * 12 + 1 }, (_, i) => { const a = (i / 12) * Math.PI * 2; return v(Math.cos(a) * r, y + (i / 12) * thick * 1.9, Math.sin(a) * r); }), thick);
-
 const at = new THREE.Vector3(), way = new THREE.Vector3(), turn = new THREE.Quaternion(), X = new THREE.Vector3(1, 0, 0);
 
 // --- The way marker ---------------------------------------------------------
@@ -208,6 +201,9 @@ export const LadderMesh: React.FC = () => (
   </group>
 );
 
+/** Burning, but without the light it gives: that belongs to where it hangs, or to the hand. */
+export const LitLamp: React.FC = () => <GlassLampMesh><TorchFlame position={[0, LAMP_FLAME, 0]} width={0.11} height={0.17} phase={3.3} /></GlassLampMesh>;
+
 /** One mesh for every made thing: a new one will not compile without its entry here. */
 export const MADE_MESHES: Record<MadeItem, React.FC> = {
   [ItemType.PITCH]: () => <group position={[0, -0.35, 0]}><TorchModel length={0.6} pitch /></group>,
@@ -217,6 +213,8 @@ export const MADE_MESHES: Record<MadeItem, React.FC> = {
   [ItemType.LANTERN]: CageMesh,
   [ItemType.SHOVEL]: ShovelMesh,
   [ItemType.LADDER]: LadderMesh,
+  [ItemType.BAG]: BagMesh,
+  [ItemType.GLASSLAMP]: LitLamp,
 };
 
 export const MadeMesh: React.FC<{ item: MadeItem }> = ({ item }) => {

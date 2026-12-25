@@ -17,7 +17,7 @@ const touchAction = (button: number, pressed: boolean) => {
   window.dispatchEvent(new CustomEvent('vc-touch-action', { detail: { button, pressed } }));
 };
 
-const USE_WORD: Record<MadeUse, string> = { stand: 'Plant', hang: 'Hang', burn: 'Place', blow: 'Blow', dig: 'Fill', let: 'Let down' };
+const USE_WORD: Record<MadeUse, string> = { stand: 'Plant', hang: 'Hang', burn: 'Place', blow: 'Blow', dig: 'Fill', let: 'Let down', pour: 'Pour' };
 
 export const TouchControls: React.FC = () => {
   const inputMode = useSettingsStore(s => s.inputMode);

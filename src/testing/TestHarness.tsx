@@ -1,11 +1,11 @@
-import { FORAGE_KINDS, MADE_ITEMS } from '@features/making/makings';
+import { MADE_ITEMS } from '@features/making/makings';
 import { gpuEngine } from '@core/gpu/gpu';
 import { useEffect } from 'react';
 import { useFrame, useThree, type RootState } from '@react-three/fiber';
 import * as THREE from 'three';
 import { ItemType, type CustomTool } from '@/types';
 import { useInventoryStore } from '@/state/InventoryStore';
-import { savedMaterials, useMaterialsStore } from '@/state/MaterialsStore';
+import { MATERIAL_IDS, savedMaterials, useMaterialsStore } from '@/state/MaterialsStore';
 import { useSettingsStore } from '@/state/SettingsStore';
 import { useHudPresence } from '@/state/HudPresenceStore';
 import { useLogStore } from '@/state/LogStore';
@@ -286,11 +286,8 @@ const giveOne = (token: string): boolean => {
     inv.addCustomTool({ id: `tool_test_${name}_${Date.now()}_${toolSerial++}`, baseType: ItemType.STICK, attachments: { ...TOOLS[name] } });
     return true;
   }
-  if (name === 'copper') { useMaterialsStore.getState().add('copper', n); return true; }
-  if (name === 'fibre') { useMaterialsStore.getState().add('fibre', n); return true; }
-  const find = FORAGE_KINDS.find((k) => k === name);
-  if (find) { useMaterialsStore.getState().add(find, n); return true; }
-  if (name === 'hinge' || name === 'hinges') { useMaterialsStore.getState().add('hinges', n); return true; }
+  const kept = MATERIAL_IDS.find((k) => k === name || k === `${name}s`);
+  if (kept) { useMaterialsStore.getState().add(kept, n); return true; }
   if (name === 'all') {
     ['pickaxe', 'axe', 'torch', 'stick', 'stone', 'shard', 'flora', 'saw', 'flintaxe', 'copper', 'hinge'].forEach(giveOne);
     return true;

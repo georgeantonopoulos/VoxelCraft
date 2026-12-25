@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
-import { Bough, cordMaterial, rungMaterial } from '@features/making/MadeMeshes';
+import { Bough, rungMaterial } from '@features/making/MadeMeshes';
+import { cordMaterial } from '@features/making/cord';
 import { hangingShape } from './ladderShapes';
 import { ladders, useLadders, type LadderOut } from './ladders';
 
