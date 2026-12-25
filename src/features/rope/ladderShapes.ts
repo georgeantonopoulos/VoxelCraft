@@ -12,7 +12,7 @@ import { LADDER, type Rung } from './ladder';
  */
 const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 /** Rungs, cords: how thick (m), and how far a rung stands out past its cords. */
-const THICK = 0.0135, CORD = 0.0075, PAST = 0.045;
+const THICK = 0.0185, CORD = 0.0105, PAST = 0.045;
 
 const rungAt = (x: number, z: number, seed: number, long: number = LADDER.wide): THREE.BufferGeometry => {
   const { radiusBottom, height } = ITEM_DIMENSIONS.stick, thick = (THICK * (0.88 + hash01(seed, 1, 5, 0) * 0.3)) / radiusBottom;

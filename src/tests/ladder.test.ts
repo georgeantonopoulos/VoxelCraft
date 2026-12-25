@@ -35,6 +35,15 @@ describe('where a ladder hangs', () => {
     expect(e.peg.y).toBeCloseTo(8, 1);
   });
 
+  it('finds a rounded edge over a leaning face too, as the land makes them', () => {
+    const lean = (x: number) => 9 - 9 * THREE.MathUtils.smoothstep(x, 0, 5), l = land(lean), e = edgeAhead(l, v(-1, 9), 1, 0)!;
+    expect(e).not.toBeNull();
+    const { line, grounded } = hangs(l, e), foot = line[line.length - 1];
+    expect(grounded).toBe(true);
+    expect(foot.y).toBeLessThan(1);
+    for (const p of line) expect(p.y - lean(e.peg.x + p.out)).toBeLessThan(1.2); // it lies along the face
+  });
+
   it('wants a drop: not on level ground, a step, before a wall, or away from the edge', () => {
     expect(edgeAhead(land(() => 3), v(0, 3), 1, 0)).toBeNull();
     expect(edgeAhead(land((x) => (x < 0 ? 3 : 2)), v(-1, 3), 1, 0)).toBeNull();
@@ -91,6 +100,23 @@ describe('somebody on it', () => {
     expect(wish.kick!.x).toBeGreaterThan(1);
     expect(c.on).toBeNull();
     run(0.3, w, c, l, h, 0);
+    expect(c.on).toBeNull();
+  });
+
+  it('comes down a leaning face without sliding', () => {
+    const l = land((x) => 9 - 9 * THREE.MathUtils.smoothstep(x, 0, 5)), h = hung(l, v(-1, 9)), w = new Walker(7), c = new LadderClimber();
+    w.place(-1, 9.9, 0);
+    let fastest = 0;
+    run(8, w, c, l, h, 1, () => { fastest = Math.min(fastest, w.velocity.y); });
+    expect(w.at.y).toBeLessThan(1.5);
+    expect(fastest).toBeGreaterThan(-4);
+  });
+
+  it('goes up a leaning face and stands on top', () => {
+    const l = land((x) => 9 - 9 * THREE.MathUtils.smoothstep(x, 0, 5)), h = hung(l, v(-1, 9)), w = new Walker(7), c = new LadderClimber();
+    w.place(6, 0.9, 0);
+    run(12, w, c, l, h, -1);
+    expect(w.at.y).toBeGreaterThan(9.3);
     expect(c.on).toBeNull();
   });
 

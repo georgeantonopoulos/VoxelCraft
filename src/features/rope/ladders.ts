@@ -62,13 +62,14 @@ class Ladders {
     return all.length ? all.filter((l) => l.line.length > 1 && Math.hypot(l.edge.peg.x - at.x, l.edge.peg.z - at.z) < 9) : all;
   }
 
+  edgeFrom(x: number, y: number, z: number, wayX: number, wayZ: number): Edge | null { return ropes.around && edgeAhead(ropes.around, new THREE.Vector3(x, y, z), wayX, wayZ); }
+
   /** Right click with a ladder in the hand: over the edge one stands at. */
-  letDown(eye: THREE.Vector3, look: THREE.Vector3): boolean {
+  letDown(look: THREE.Vector3): boolean {
     const land = ropes.around;
     if (!land) return false;
     const flat = Math.hypot(look.x, look.z);
-    const edge = flat > 0.05 ? edgeAhead(land, new THREE.Vector3(ropes.body.x, ropes.body.y - 0.8, ropes.body.z), look.x / flat, look.z / flat) : null;
-    void eye;
+    const edge = flat > 0.05 ? this.edgeFrom(ropes.body.x, ropes.body.y - 0.8, ropes.body.z, look.x / flat, look.z / flat) : null;
     if (!edge) { note('Stand at an edge and look over it: the ladder hangs from there'); return false; }
     if (land.loose(edge.peg.x, edge.peg.y - 0.3, edge.peg.z)) { note('Pegs do not hold in sand or snow'); return false; }
     const ladder = new LadderOut(`ladder-${Date.now()}-${++serial}`, edge), hung = hangs(land, edge);

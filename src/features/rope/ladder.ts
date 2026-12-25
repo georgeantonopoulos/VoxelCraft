@@ -14,7 +14,7 @@ export const LADDER = {
   /** Metres from the pegs to the last rung. */
   length: 12,
   /** Between two rungs, and from side to side. */
-  rung: 0.32, wide: 0.36,
+  rung: 0.32, wide: 0.42,
   /** The pegs stand so far behind the edge. */
   back: 0.5,
   /** Speeds on it (m/s). */
@@ -27,6 +27,14 @@ type Solid = Pick<Land, 'density'>;
 /** From the middle of the body down to the soles, and how far it keeps before the rungs. */
 const LEG = 0.8, BEFORE = 0.42;
 const FINE = 0.1;
+/** So near its last rung one stands before it, not on it (m). */
+const NEAR_FOOT = 0.8;
+/** Looked at over so many points, a slope of less than about 39 degrees is walked, not climbed. */
+const EASY = 8;
+/** Across a rung, where the rock behind it is felt, and how far it keeps off (m). */
+const ACROSS = [-LADDER.wide / 2, 0, LADDER.wide / 2], FINGERS = 0.09;
+/** A step in the face no deeper than this is hung over (m). */
+const LEDGE = 0.7;
 
 /** Where the ground is between `high` and `low` in this column (the uppermost), or null. */
 export const groundUnder = (land: Solid, x: number, high: number, low: number, z: number): number | null => {
@@ -42,21 +50,22 @@ export const groundUnder = (land: Solid, x: number, high: number, low: number, z
 
 export interface Edge { /** On the ground behind the edge, where it is pegged. */ peg: THREE.Vector3; /** Level, out over the drop. */ x: number; z: number; /** The last of the ground. */ lip: number }
 
-/** The nearest edge ahead of these feet, along a level way of length 1. */
+/** The nearest edge ahead of these feet, along a level way of length 1: where level ground turns into a face too steep to walk, rounded or sharp. */
 export const edgeAhead = (land: Solid, feet: THREE.Vector3, wayX: number, wayZ: number): Edge | null => {
-  let y = feet.y, last = -1;
   const at = (s: number, high: number, low: number) => groundUnder(land, feet.x + wayX * s, high, low, feet.z + wayZ * s);
+  /** How far it is down from `y` to the ground there; further than is looked for counts as that. */
+  const falls = (s: number, y: number) => land.density(feet.x + wayX * s, y + 0.7, feet.z + wayZ * s) > ISO_LEVEL ? 0 : y - (at(s, y + 0.7, y - LADDER.drop - 0.5) ?? y - LADDER.drop - 0.5);
+  let y = feet.y;
   for (let s = 0; s <= LADDER.reach; s += FINE) {
-    const g = at(s, y + 0.7, y - 0.6);
-    if (g !== null) { y = g; last = s; continue; }
     // A wall, not an edge.
     if (land.density(feet.x + wayX * s, y + 0.7, feet.z + wayZ * s) > ISO_LEVEL) return null;
-    // Past the edge: is it deep there, and still a little further out?
-    if (last < 0) return null;
-    for (const on of [0.35, 0.8]) if (at(last + on, y + 0.7, y - LADDER.drop) !== null) return null;
-    const back = last - LADDER.back, peg = at(back, y + 1, y - 0.8);
+    const g = at(s, y + 0.7, y - 1);
+    if (g === null) return null;
+    y = g;
+    if (falls(s + 0.3, y) < 0.3 || falls(s + 1.4, y) < LADDER.drop) continue;
+    const back = s - LADDER.back, peg = at(back, y + 1, y - 0.8);
     if (peg === null) return null;
-    return { peg: new THREE.Vector3(feet.x + wayX * back, peg, feet.z + wayZ * back), x: wayX, z: wayZ, lip: last - back };
+    return { peg: new THREE.Vector3(feet.x + wayX * back, peg, feet.z + wayZ * back), x: wayX, z: wayZ, lip: LADDER.back };
   }
   return null;
 };
@@ -66,14 +75,16 @@ export interface Rung { out: number; y: number }
 
 /** How it hangs from its pegs, a point every `FINE` metres of it. `grounded`: its foot reaches the ground. */
 export const hangs = (land: Solid, edge: Edge): { line: Rung[]; grounded: boolean } => {
-  const { peg } = edge, solid = (out: number, y: number) => land.density(peg.x + edge.x * out, y, peg.z + edge.z * out) > ISO_LEVEL;
+  const { peg } = edge;
+  /** Rock behind any part of a rung here, or closer than fingers need. */
+  const solid = (out: number, y: number) => ACROSS.some((s) => land.density(peg.x + edge.x * (out - FINGERS) + edge.z * s, y, peg.z + edge.z * (out - FINGERS) - edge.x * s) > ISO_LEVEL);
   const line: Rung[] = [{ out: 0, y: peg.y + 0.03 }];
   let left: number = LADDER.length, out = 0, y = peg.y + 0.03;
   // Over the ground to the edge, following it.
   while (out < edge.lip) {
     out = Math.min(edge.lip, out + FINE);
-    const g = groundUnder(land, peg.x + edge.x * out, y + 0.5, y - 0.7, peg.z + edge.z * out);
-    if (g !== null) y = g + 0.03;
+    const grounds = ACROSS.map((s) => groundUnder(land, peg.x + edge.x * out + edge.z * s, y + 0.5, y - 0.7, peg.z + edge.z * out - edge.x * s)).filter((g) => g !== null);
+    if (grounds.length) y = Math.max(...grounds) + 0.05;
     line.push({ out, y });
     left -= FINE;
   }
@@ -81,11 +92,15 @@ export const hangs = (land: Solid, edge: Edge): { line: Rung[]; grounded: boolea
   while (left > 0) {
     y -= FINE;
     let push = 0;
-    while (solid(out + push, y) && push < 0.45) push += 0.03;
-    if (push >= 0.45) return { line, grounded: true };
+    while (solid(out + push, y) && push < LEDGE) push += 0.03;
+    // Too far out to be the face: it lies on the ground.
+    if (push >= LEDGE) return { line, grounded: true };
     out += push;
     line.push({ out, y });
     left -= Math.hypot(FINE, push);
+    // The face has run out into a slope one can walk: what lay on that is no use to anyone.
+    const before = line[line.length - 1 - EASY];
+    if (before && before.out >= edge.lip && out - before.out > EASY * FINE * 1.25) { line.length -= EASY; return { line, grounded: true }; }
   }
   // A step out from the face: rock just below the last rung may be only the wall leaning out.
   return { line, grounded: groundUnder(land, peg.x + edge.x * (out + 0.35), y, y - 0.7, peg.z + edge.z * (out + 0.35)) !== null };
@@ -95,14 +110,17 @@ export const hangs = (land: Solid, edge: Edge): { line: Rung[]; grounded: boolea
 export interface Hanging { edge: Edge; line: readonly Rung[] }
 
 /** Where on a ladder a body is: its place in the line beside the middle of the body, how far before it, and how far to its side. */
-export const beside = ({ edge, line }: Hanging, at: THREE.Vector3): { rung: Rung; before: number; side: number } | null => {
+export const beside = ({ edge, line }: Hanging, at: THREE.Vector3): { rung: Rung; before: number; lean: number; side: number } | null => {
   const dx = at.x - edge.peg.x, dz = at.z - edge.peg.z, side = dx * -edge.z + dz * edge.x, out = dx * edge.x + dz * edge.z;
   const top = line[0].y + LEG + 0.35, foot = line[line.length - 1].y;
   if (at.y > top || at.y < foot - 0.3) return null;
   // The hanging part only: what lies on the ground above is walked over.
   let rung: Rung | null = null;
   for (const p of line) if (p.out >= edge.lip - 0.02 && (!rung || Math.abs(p.y - at.y) < Math.abs(rung.y - at.y))) rung = p;
-  return rung && { rung, before: out - rung.out, side };
+  if (!rung) return null;
+  // On a leaning face the feet are further out than the middle.
+  const low = at.y - LEG, from = rung.out, feet = line.find((p) => p.out >= from && p.y <= low) ?? line[line.length - 1];
+  return { rung, before: out - from, lean: Math.max(0, feet.out - from), side };
 };
 
 /** Somebody on a ladder. */
@@ -124,21 +142,23 @@ export class LadderClimber {
       for (const h of near) {
         const b = beside(h, at);
         if (!b || Math.abs(b.side) > 0.6 || b.before < -0.5 || b.before > 1.15) continue;
-        // On the ground only by walking at it, where it goes further up; off the ground always.
-        if (grounded ? push(h) > 0.4 && b.before < 0.75 && h.line[0].y > at.y + 0.5 : this.aloft > 0.03 && b.before > 0) { this.on = h; this.gone = 0; break; }
+        // On the face, wherever the feet are. At its foot only by walking at it; off the ground always.
+        const feet = at.y - LEG, above = feet > h.line[h.line.length - 1].y + NEAR_FOOT;
+        if (above && feet < h.line[0].y - 0.35) { this.on = h; this.gone = 0; break; }
+        if (grounded ? push(h) > 0.4 && b.before < 0.75 && h.line[0].y > at.y + 0.5 : above && this.aloft > 0.03 && b.before > 0) { this.on = h; this.gone = 0; break; }
       }
     }
     const h = this.on;
     if (!h) return walk;
     const b = beside(h, at), { edge, line } = h, on = THREE.MathUtils.clamp(push(h), -1, 1);
-    if (!b || Math.abs(b.side) > 1.2 || b.before > 1.8) { this.letGo(); return walk; }
+    if (!b || Math.abs(b.side) > 1.2 || b.before > 1.8 + b.lean) { this.letGo(); return walk; }
     if (leap) {
       this.letGo();
       this.refused = 0.7;
       return { ...walk, jump: false, kick: { x: edge.x * 2.2, y: 2.6, z: edge.z * 2.2 } };
     }
     // Down on the ground again, and off.
-    if (grounded && on < 0.1 && at.y < line[0].y - 0.5) { this.letGo(); return walk; }
+    if (grounded && on < 0.1 && at.y - LEG < line[line.length - 1].y + NEAR_FOOT) { this.letGo(); return walk; }
     // Feet over the edge: a step on, and one stands.
     const lip = line.find((p) => p.out >= edge.lip - 0.02)!, over = at.y - LEG - lip.y;
     if (over > -0.4 && b.before < (grounded ? 0.1 : -0.4)) { this.letGo(); return walk; }
@@ -150,7 +170,7 @@ export class LadderClimber {
     // The last rung: no further.
     const lowest = at.y - LEG < line[line.length - 1].y + 0.1 && lift < 0;
     // Before the rungs, and in the middle of them.
-    const need = BEFORE - b.before, x = edge.x * need + edge.z * b.side, z = edge.z * need - edge.x * b.side, far = Math.hypot(x, z);
+    const need = BEFORE + b.lean - b.before, x = edge.x * need + edge.z * b.side, z = edge.z * need - edge.x * b.side, far = Math.hypot(x, z);
     return { x: far > 1e-4 ? x / far : 0, z: far > 1e-4 ? z / far : 0, speed: Math.min(2.4, far * 7), jump: false, lift: lowest ? 0 : lift, steep: true };
   }
 }

@@ -434,7 +434,7 @@ export const InteractionHandler: React.FC<InteractionHandlerProps> = () => {
         // BUILD with pickaxe or digging tools
         if (isSet(selectedItem)) { setInPlace(selectedItem, world, rapier, camera.position.clone(), look); return; }
         if (selectedItem === ItemType.WHISTLE) { blowWhistle(); return; }
-        if (selectedItem === ItemType.LADDER) { ladders.letDown(camera.position, look); return; }
+        if (selectedItem === ItemType.LADDER) { ladders.letDown(look); return; }
         if (pickaxeSelected || capabilities.canDig) {
           setInteractionAction('BUILD');
           return;

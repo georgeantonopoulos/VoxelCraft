@@ -17,7 +17,7 @@ const check = (what, ok, more = '') => { if (!ok) faults++; console.log(`${ok ? 
 const run = (js) => page.evaluate(`(async () => { const t = window.__vcTest; ${js} })()`);
 const shot = (name) => page.screenshot({ path: `${out}/ladder-${name}.png` });
 const key = async (k, ms) => { await page.keyboard.down(k); await page.waitForTimeout(ms); await page.keyboard.up(k); };
-const go = async (scene, more) => { await page.goto(`${base}/?test=${scene}&seed=${seed}&${more}`, { waitUntil: 'load' }); await page.evaluate(() => window.__vcTest.ready()); await run(`window.__said = []; addEventListener('vc-hud-note', (e) => __said.push(e.detail.text));`); };
+const go = async (scene, more) => { await page.goto(`${base}/?test=${scene}&seed=${seed}&${more}`, { waitUntil: 'load' }); await page.waitForFunction(() => window.__vcTest, null, { timeout: 60000 }); await page.evaluate(() => window.__vcTest.ready()); await run(`window.__said = []; addEventListener('vc-hud-note', (e) => __said.push(e.detail.text));`); };
 const select = (item) => run(`const s = __inventoryStore.getState(); s.setSelectedSlotIndex(s.inventorySlots.indexOf('${item}')); await t.wait(700);`);
 const at = () => run('const p = t.player(); return { x: p.x, y: p.y, z: p.z };');
 
@@ -38,24 +38,16 @@ if (wants('make')) {
   check('on level ground it says where to stand, and is kept', await run(`return __inventoryStore.getState().getItemCount('ladder') === 1 && __ladders.all.length === 0 && __said.some((s) => s.includes('edge'));`));
 }
 
-/** On top of the cliff of the scene, a few steps behind its edge, looking out over it. Radians of the way out are kept in `way`. */
+/** Above the face the scene stands before: a place a step or two behind an edge the game itself would hang a ladder from. */
 const toTheEdge = async () => run(`
-  const p = t.player(); let best = null;
-  const h = (x, z) => __vcDebug.rayDown(x, 110, z);
-  for (let r = 2; r < 40 && !best; r += 1) for (let k = 0; k < 24; k++) {
-    const x = p.x + Math.cos(k / 24 * 6.283) * r, z = p.z + Math.sin(k / 24 * 6.283) * r, y = h(x, z);
-    if (y === null) continue;
-    for (let j = 0; j < 12; j++) {
-      const a = j / 12 * 6.283, wx = Math.cos(a), wz = Math.sin(a), on = (s) => h(x + wx * s, z + wz * s);
-      const near = [0.5, 1].map(on), far = [2.2, 2.8, 3.4].map(on);
-      if (near.some((v) => v === null || Math.abs(v - y) > 0.35) || far.some((v) => v === null || y - v < 5 || y - v > 10.5)) continue;
-      if ([-0.7, 0.7].some((s) => { const v = h(x + -wz * s, z + wx * s); return v === null || Math.abs(v - y) > 0.4; })) continue;
-      if (h(x - wx * 1.5, z - wz * 1.5) === null || Math.abs(h(x - wx * 1.5, z - wz * 1.5) - y) > 0.8) continue;
-      best = { x, y, z, wx, wz, drop: y - far[2] }; break;
-    }
-    if (best) break;
+  const p = t.player(), yaw = t.camera().yawDeg * Math.PI / 180, ax = -Math.sin(yaw), az = -Math.cos(yaw);
+  for (const s of [0, -2, 2, -4, 4]) for (let d = 13; d > 4; d -= 0.5) {
+    const x = p.x + ax * d - az * s, z = p.z + az * d + ax * s, y = __vcDebug.rayDown(x, 110, z);
+    if (y === null || y - p.y < 3) continue;
+    const e = __ladders.edgeFrom(x, y, z, -ax, -az);
+    if (e) return { x, y, z, wx: -ax, wz: -az, drop: y - p.y };
   }
-  return best;`);
+  return null;`);
 
 if (wants('climb') || wants('save')) {
   await go('cliff', 'give=ladder:1');
@@ -81,6 +73,7 @@ if (wants('climb') || wants('save')) {
         const p = await at(), now = Date.now(); on ||= await run('return !!__ladders.climber.on;');
         fastest = Math.max(fastest, (last - p.y) / ((now - stamp) / 1000)); last = p.y; stamp = now;
         if (i === 14) await shot('on-the-way');
+        if (process.env.TRACE && i % 6 === 0) console.log('   ', JSON.stringify(p), await run('return JSON.stringify({ on: !!__ladders.climber.on });'));
         if (p.y - 0.8 < hung.foot + 0.5) break;
       }
       await page.keyboard.up('KeyW');
@@ -94,7 +87,7 @@ if (wants('climb') || wants('save')) {
       await run(`t.look(${yaw} + 180, 5); await t.frames(3);`);
       await page.keyboard.down('KeyW');
       let up = await at(), steady = 0, worst = 0;
-      for (let i = 0; i < 90; i++) { await page.waitForTimeout(120); const p = await at(); if (await run('return !!__ladders.climber.on;')) { steady++; worst = Math.max(worst, up.y - p.y); } if (i === 25) await shot('climbing'); up = p; if (p.y > top.y - 0.4 && !(await run('return !!__ladders.climber.on;'))) break; }
+      for (let i = 0; i < 90; i++) { await page.waitForTimeout(120); const p = await at(); if (await run('return !!__ladders.climber.on;')) { steady++; worst = Math.max(worst, up.y - p.y); } if (i === 8) await shot('climbing'); up = p; if (p.y > top.y - 0.4 && !(await run('return !!__ladders.climber.on;'))) break; }
       await page.keyboard.up('KeyW');
       await page.waitForTimeout(500);
       const back = await at();
