@@ -398,7 +398,7 @@ Changing these breaks mesher output dimensions and worker communication. Light g
 
 ## The web preview
 
-Cloudflare Pages project, open only with its link: `functions/_middleware.js` wants the secret `PREVIEW_KEY` (as `?key=`, then a cookie) in front of every file, and stays shut without it.
+Cloudflare Pages project, open only with its link: `functions/_middleware.js` wants the secret `PREVIEW_KEY` or `FRIEND_KEY` (as `?key=`, then a cookie) in front of every file, and stays shut without them. Two keys, so that the link given to others can be shut alone.
 
 **The game's diary** (`core/log/gameLog.ts`, `functions/log.js`; the store is bound in `wrangler.toml`, which stays out of the public repository: `git show web-preview-N:wrangler.toml`): errors, how smoothly it runs, blows into rock and what the player types after `/bug` go from the published game to a store on Cloudflare (KV `LOGS`, kept 30 days). Read it first when something is reported: `node scripts/read-logs.mjs [how many] [--errors]`. `note(what, detail)` adds a line; never put anything about the person in it. Off in dev and test mode (`?log` turns it on). Settings tells the player about it: keep that true.
 
