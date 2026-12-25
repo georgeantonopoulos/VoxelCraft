@@ -40,8 +40,8 @@ const SHY = { body: 1.7, light: 7.5 };
 /** Bats drawn at most, how far off they are drawn, and how far off they still fly (metres). */
 const BATS_DRAWN = 220, BATS_SEEN = 100, BATS_LIVE = 130;
 
-interface Known { cx: number; cz: number; version: number; growth: CaveGrowth | null; colony: Colony | null; perches: Perch[]; /** Seconds until the way out is looked for again, after somebody has dug. */ again: number }
-interface Scan { key: string; chunk: ChunkState; row: number; spots: CaveSpot[]; perches: Perch[] | null; way: Generator<void, Way | null> | null; colony: Colony | null; /** Known already: only the way is looked for. */ growth?: CaveGrowth | null; grow: Generator<void, CaveGrowth> | null }
+interface Known { cx: number; cz: number; version: number; /** What `dugRound` said when their way out was last looked for. */ round: number; growth: CaveGrowth | null; colony: Colony | null; perches: Perch[]; /** Seconds until the way out is looked for again, after somebody has dug. */ again: number }
+interface Scan { key: string; chunk: ChunkState; /** As it was when the look began: a dig in the meantime shows afterwards. */ version: number; round: number; row: number; spots: CaveSpot[]; perches: Perch[] | null; way: Generator<void, Way | null> | null; colony: Colony | null; /** Known already: only the way is looked for. */ growth?: CaveGrowth | null; grow: Generator<void, CaveGrowth> | null }
 
 /** Metres within which bats are heard, and seconds between two sounds of them at least. */
 const HEARD = 26, HEARD_EVERY = 0.13;
@@ -53,6 +53,12 @@ const topAt = (x: number, z: number): number => { const o = groundAtlas.at(x, z)
 const aroundIsThere = (cx: number, cz: number): boolean => {
   for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) if (!terrainRuntime.knows((cx + i + 0.5) * CHUNK_SIZE_XZ, (cz + j + 0.5) * CHUNK_SIZE_XZ)) return false;
   return true;
+};
+/** How often anyone has dug in the chunks round one. */
+const dugRound = (cx: number, cz: number): number => {
+  let n = 0;
+  for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) n += chunkDataManager.getChunk(`${cx + i},${cz + j}`)?.terrainVersion ?? 0;
+  return n;
 };
 /** What a search for the way asks: the land as the seed made it, and the rock as it is now. */
 const wayFrom = (p: Perch, cx: number, cz: number): Generator<void, Way | null> => {
@@ -171,7 +177,7 @@ export const CaveLife: React.FC<{ seed: number; worldType: string }> = ({ seed, 
         if (!step) s.growth = null; else if (step.done) s.growth = step.value;
       } else {
         work.known.set(s.key, {
-          cx: s.chunk.cx, cz: s.chunk.cz, version: s.chunk.terrainVersion, colony: s.colony, perches: s.perches, again: 0,
+          cx: s.chunk.cx, cz: s.chunk.cz, version: s.version, round: s.round, colony: s.colony, perches: s.perches, again: 0,
           growth: s.growth,
         });
         work.scan = null; work.fresh = true;
@@ -181,7 +187,7 @@ export const CaveLife: React.FC<{ seed: number; worldType: string }> = ({ seed, 
       const key = `${pcx + i},${pcz + j}`, chunk = terrainRuntime.knows((pcx + i + 0.5) * CHUNK_SIZE_XZ, (pcz + j + 0.5) * CHUNK_SIZE_XZ) ? chunkDataManager.getChunk(key) : undefined, known = work.known.get(key);
       if (!chunk || (!known && chosenByBats(pcx + i, pcz + j) && !aroundIsThere(pcx + i, pcz + j))) continue;
       // Seen from further off before, only its bats were looked for: they stay as they are.
-      if (!known || (!known.growth && d <= AROUND)) { work.scan = { key, chunk, row: 0, spots: [], perches: known?.perches ?? null, way: null, colony: known?.colony ?? null, grow: null }; looked = true; }
+      if (!known || (!known.growth && d <= AROUND)) { work.scan = { key, chunk, version: chunk.terrainVersion, round: dugRound(pcx + i, pcz + j), row: 0, spots: [], perches: known?.perches ?? null, way: null, colony: known?.colony ?? null, grow: null }; looked = true; }
       else if (known.version !== chunk.terrainVersion) {
         // Somebody has been digging: what hung there has come down.
         known.version = chunk.terrainVersion;
@@ -190,10 +196,13 @@ export const CaveLife: React.FC<{ seed: number; worldType: string }> = ({ seed, 
         if (known.colony) known.colony.bats = known.colony.bats.filter((b) => terrainRuntime.isSolidAtWorld(b.perch.x - b.perch.nx * 0.3, b.perch.y - b.perch.ny * 0.3, b.perch.z - b.perch.nz * 0.3) !== false);
         if (g) known.growth = { hanging: stillThere(g.hanging, STRIDE), standing: stillThere(g.standing, STRIDE), worms: stillThere(g.worms, WORM_STRIDE), mushrooms: stillThere(g.mushrooms, STRIDE) };
         looked = work.fresh = true;
+      } else if (known.colony && known.again <= 0 && aroundIsThere(pcx + i, pcz + j) && known.round !== dugRound(pcx + i, pcz + j)) {
+        // Dug next door: the way out may lead through there.
+        known.round = dugRound(pcx + i, pcz + j); known.again = 2.5;
       } else if (known.again > 0 && known.colony && (known.again -= delta) <= 0) {
         // They try the way anew: perhaps there is an opening now.
         const p = known.colony.bats[0]?.perch;
-        if (p) work.scan = { key, chunk, row: CHUNK_SIZE_XZ, spots: [], perches: known.perches, way: wayFrom(p, pcx + i, pcz + j), colony: known.colony, growth: known.growth, grow: null };
+        if (p) work.scan = { key, chunk, version: chunk.terrainVersion, round: dugRound(pcx + i, pcz + j), row: CHUNK_SIZE_XZ, spots: [], perches: known.perches, way: wayFrom(p, pcx + i, pcz + j), colony: known.colony, growth: known.growth, grow: null };
         looked = true;
       }
     }

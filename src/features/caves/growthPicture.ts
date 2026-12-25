@@ -80,7 +80,7 @@ const STONE_VERTEX = /* glsl */ `
     float hangs = aOut.y < 0.0 ? 1.0 : 0.0, t = position.y;
     // Rows lie closer together at both ends, where it bends most.
     t = mix(t, t * t * (3.0 - 2.0 * t), 0.6);
-    float up = min(t + 0.012, 1.0), low = up - 0.024;
+    float up = min(t + 0.012, 1.0), low = max(up - 0.024, 0.0);
     vec3 at = stand(skin(position.x, t, hangs), t, hangs);
     vec3 round = stand(skin(position.x + 0.02, min(t, 0.97), hangs), min(t, 0.97), hangs) - stand(skin(position.x - 0.02, min(t, 0.97), hangs), min(t, 0.97), hangs);
     vec3 along = stand(skin(position.x, up, hangs), up, hangs) - stand(skin(position.x, low, hangs), low, hangs);

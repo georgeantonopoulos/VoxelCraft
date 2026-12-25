@@ -57,7 +57,7 @@ const VERTEX = /* glsl */ `
 
     // On a pebble beach, or a shell or a lone stone near the tide line.
     float stony = clamp(kind.x * 1.15 + (patches - 0.5) * 0.9 * smoothstep(0.03, 0.35, kind.x), 0.0, 1.0) * (1.0 - smoothstep(2.0, ${HIGH.toFixed(1)}, h + (patches - 0.5) * 2.0));
-    float tide = exp(-pow((h - 0.34 - (surfNoise(xz * 0.35) - 0.5) * 0.22) / 0.10, 2.0)) * kind.w;
+    float line = (h - 0.34 - (surfNoise(xz * 0.35) - 0.5) * 0.22) / 0.10, tide = exp(-line * line) * kind.w;
     float strewn = (0.008 + 0.10 * tide) * smoothstep(0.02, 0.2, h);
     float lone = step(stony * 0.8, r.y); // not one of the pebbles' own
     float there = step(r.y, max(stony * 0.8, strewn + stony * 0.8)) * step(${LOW.toFixed(1)}, h) * step(abs(biome - ${BIOME_IDS.BEACH.toFixed(1)}), 0.5) * step(g.y, 0.05) * step(0.5, g.w) * smoothstep(0.62, 0.8, up.y) * step(0.3, g.z);
