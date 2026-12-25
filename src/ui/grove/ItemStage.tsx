@@ -80,7 +80,7 @@ export const ItemStage: React.FC<{
   /** The view stands still, looking straight on. */
   still?: boolean;
   /** A click beside everything. */
-  onBeside?: () => void;
+  onBeside?: (e: MouseEvent) => void;
   children: React.ReactNode;
 }> = ({ camera, near, far, spin = false, light = 1, shadow, still = false, onBeside, children }) => (
   <Canvas camera={camera} onPointerMissed={onBeside} dpr={[1, 2]} gl={async (props) => await gpuEngine().createRenderer(props.canvas as HTMLCanvasElement, true) as unknown as THREE.WebGLRenderer}>

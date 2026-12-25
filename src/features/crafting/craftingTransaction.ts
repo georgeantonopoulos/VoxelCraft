@@ -46,8 +46,19 @@ export const fibreToBind = (initial: Attachments, current: Attachments): number 
 export const setAside = (initial: Attachments, current: Attachments): { kept: Record<string, ItemType>; loose: ItemType[] } => {
   const kept: Record<string, ItemType> = {}, loose: ItemType[] = [];
   for (const [slot, item] of Object.entries(current)) if (initial[slot] === item) kept[slot] = item; else loose.push(item);
+  // A rope alone on a stick is good for nothing, and nobody can bind one like that: the tool comes apart.
+  if (Object.values(kept).every((item) => item === ItemType.ROPE)) return { kept: {}, loose: [...loose, ...Object.values(kept)] };
   return { kept, loose };
 };
+
+/** A tool that went back into the pack changed, or came apart, while nothing has been made yet: leaving the stump undoes it. */
+export interface PutBack { id: string; base: ItemType; before: Attachments; after: Attachments }
+
+/** What the pack got out of that tool, and has to give up again when it is undone. */
+export const cameLoose = ({ base, before, after }: PutBack): ItemType[] => [
+  ...[...netAttachmentDebit(after, before)].flatMap(([item, n]) => Array<ItemType>(Math.max(0, n)).fill(item)),
+  ...(Object.keys(after).length ? [] : [base]),
+];
 
 export type FinishOutcome =
   | { kind: 'cancel' }                 // nothing to create: revert like a cancel

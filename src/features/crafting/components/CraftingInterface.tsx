@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { useThree } from '@react-three/fiber';
 import { ItemStage } from '@ui/grove/ItemStage';
 import { Place } from '@ui/grove/Carved';
-import { Vector2, AdditiveBlending, CanvasTexture } from 'three';
+import { Vector2, Vector3, AdditiveBlending, CanvasTexture } from 'three';
 
 import { useCraftingStore } from '@/state/CraftingStore';
 import { useInventoryStore } from '@/state/InventoryStore';
@@ -13,7 +13,7 @@ import { layOn, onTheWood, towards, laidAs, type Laid } from '@features/making/s
 import { atHand, make } from '@features/making/atHand';
 import { amountOf, type Making } from '@features/making/makings';
 import { StumpPaper } from './StumpPaper';
-import { fibreToBind, netAttachmentDebit, resolveFinish, setAside } from '../craftingTransaction';
+import { cameLoose, fibreToBind, netAttachmentDebit, resolveFinish, setAside, type PutBack } from '../craftingTransaction';
 import { ItemType } from '@/types';
 import { toolDisplayName } from '@/features/interaction/logic/ToolCapabilities';
 
@@ -77,10 +77,27 @@ const SlotIndicator = ({ slot, isFilled, onInteract, draggedItem }: any) => {
   );
 };
 
+/** Is this place on the screen so close to a glowing point that it was meant? Then it is a miss, not something laid beside the stick. */
+type NearAPoint = React.MutableRefObject<(x: number, y: number) => boolean>;
+
 // Internal component to handle native drops via raycasting
-const DropManager = ({ onDrop, onLay }: { onDrop: (slotId: string, itemType: Laid) => void; onLay: (thing: Laid) => void }) => {
-  const { raycaster, camera, scene } = useThree();
+const DropManager = ({ near, onDrop, onLay }: { near: NearAPoint;  onDrop: (slotId: string, itemType: Laid) => void; onLay: (thing: Laid) => void }) => {
+  const { raycaster, camera, scene, gl } = useThree();
   const draggedItem = useCraftingStore(state => state.draggedItem);
+
+  useEffect(() => {
+    const at = new Vector3();
+    near.current = (x, y) => {
+      const { left, top, width, height } = gl.domElement.getBoundingClientRect();
+      let close = false;
+      scene.traverse((o) => {
+        if (!o.userData.slotId) return;
+        o.getWorldPosition(at).project(camera);
+        if (Math.hypot(left + (at.x + 1) / 2 * width - x, top + (1 - at.y) / 2 * height - y) < height * 0.13) close = true;
+      });
+      return close;
+    };
+  }, [near, camera, scene, gl]);
 
   useEffect(() => {
     const handleDrop = (e: DragEvent) => {
@@ -96,7 +113,7 @@ const DropManager = ({ onDrop, onLay }: { onDrop: (slotId: string, itemType: Lai
 
       if (slotHit) {
         onDrop(slotHit.object.userData.slotId, draggedItem);
-      } else onLay(draggedItem);
+      } else if (!near.current(e.clientX, e.clientY)) onLay(draggedItem);
     };
 
     const handleDragOver = (e: DragEvent) => {
@@ -135,7 +152,9 @@ export const CraftingInterface: React.FC = () => {
   /** A tool of which everything was taken off. */
   const apart = bareStick && !!editingToolId;
   /** When a glowing point last took something: the click that did it also counts as one beside it. */
-  const boundAt = useRef(0);
+  const boundAt = useRef(0), near: NearAPoint = useRef(() => false);
+  /** The tool that was put back into the pack with something changed, until something is made. */
+  const putBack = useRef<PutBack | null>(null);
 
   // Drawn again whenever anything in the pack changes; the pouch only changes here.
   useInventoryStore((s) => s.inventorySlots);
@@ -152,6 +171,13 @@ export const CraftingInterface: React.FC = () => {
       if (debit > 0) inventory.addItem(item, debit);
       else inventory.removeItem(item, -debit);
     }
+    const tool = putBack.current;
+    if (tool) {
+      for (const item of cameLoose(tool)) inventory.removeItem(item, 1);
+      if (Object.keys(tool.after).length) inventory.updateCustomTool(tool.id, { attachments: { ...tool.before } });
+      else inventory.addCustomTool({ id: tool.id, baseType: tool.base, attachments: { ...tool.before } });
+    }
+    putBack.current = null;
     closeCrafting();
   }, [closeCrafting]);
 
@@ -171,6 +197,7 @@ export const CraftingInterface: React.FC = () => {
     const { initialAttachments, attachedItems: now } = useCraftingStore.getState(), { kept, loose } = setAside(initialAttachments, now);
     for (const item of loose) addItem(item, 1);
     if (!editingToolId) return;
+    putBack.current = { id: editingToolId, base: baseItem ?? ItemType.STICK, before: initialAttachments, after: kept };
     if (Object.keys(kept).length) updateCustomTool(editingToolId, { attachments: kept });
     else { removeCustomTool(editingToolId); addItem(baseItem ?? ItemType.STICK, 1); }
   };
@@ -194,6 +221,11 @@ export const CraftingInterface: React.FC = () => {
     boundAt.current = performance.now();
     // Tap-to-attach keeps the item in hand: stop once none are left.
     if (useInventoryStore.getState().getItemCount(itemType) <= 0) { setDraggedItem(null); return; }
+    if (itemType === ItemType.STICK && !editingToolId && useInventoryStore.getState().stickCount < 2) {
+      window.dispatchEvent(new CustomEvent('vc-hud-note', { detail: { text: 'That stick is the handle: it takes another one' } }));
+      setDraggedItem(null);
+      return;
+    }
     // If slot is already filled, return previous item to inventory
     if (attachedItems[slotId]) addItem(attachedItems[slotId], 1);
     removeItem(itemType, 1);
@@ -210,6 +242,7 @@ export const CraftingInterface: React.FC = () => {
   /** The finished thing is taken up. A rope is for making more with: the stump stays, and the rope is bright in the pack. */
   const handleTake = (m: Making) => {
     putToolBack();
+    putBack.current = null;
     if (m.gives === ItemType.ROPE) startAfresh([]); else closeCrafting();
     make(m);
   };
@@ -219,6 +252,7 @@ export const CraftingInterface: React.FC = () => {
     if (lacksFibre || ropeAlone || !(tied || apart)) return;
     const outcome = resolveFinish(editingToolId, baseItem, attachedItems, useInventoryStore.getState().getItemCount(base));
     if (outcome.kind === 'cancel') { cancelCrafting(); return; }
+    putBack.current = null;
     if (outcome.kind === 'update') updateCustomTool(editingToolId!, { attachments: { ...attachedItems } });
     if (outcome.kind === 'create') {
       removeItem(outcome.consumeBase, 1);
@@ -243,12 +277,12 @@ export const CraftingInterface: React.FC = () => {
       {/* 3D Scene */}
       <div className="w-full h-full pointer-events-auto">
         {/* Framed so the whole stick sits between the title and the buttons. */}
-        <ItemStage camera={STAGE} near={1.2} far={3.2} spin={draggedItem ? false : 0.5} still={!stickShows} shadow={stickShows ? STICK_SHADOW : undefined} onBeside={() => { if (draggedItem) handleLay(draggedItem); }}>
-          <DropManager onDrop={handleSlotDrop} onLay={handleLay} />
+        <ItemStage camera={STAGE} near={1.2} far={3.2} spin={draggedItem ? false : 0.5} still={!stickShows} shadow={stickShows ? STICK_SHADOW : undefined} onBeside={(e) => { if (draggedItem && !near.current(e.clientX, e.clientY)) handleLay(draggedItem); }}>
+          <DropManager near={near} onDrop={handleSlotDrop} onLay={handleLay} />
           <FinishedThings wood={wood} />
           {stickShows && <group position={[0, 0.08, 0]} rotation={[0, 0, -0.6]}>
             {/* Base Item: with nothing in the hand, a click takes the finished tool up, or a bare stick off the wood. */}
-            <group onClick={(e) => { if (e.delta > 4) return; e.stopPropagation(); if (draggedItem) handleLay(draggedItem); else if (tied || apart) handleFinish(); else handleTakeBack(ItemType.STICK); }}><StickMesh /></group>
+            <group onClick={(e) => { if (e.delta > 4) return; e.stopPropagation(); if (draggedItem || performance.now() - boundAt.current < 300) return; if (tied || apart) handleFinish(); else handleTakeBack(ItemType.STICK); }}><StickMesh /></group>
 
             {/* Lashings - rendered before attachments so they appear underneath */}
             {Object.entries(attachedItems).map(([slotId, itemType]) => (
@@ -301,7 +335,7 @@ export const CraftingInterface: React.FC = () => {
         </ItemStage>
       </div>
 
-      {!stickShows && <StumpWood wood={wood} onLay={handleLay} onTakeBack={handleTakeBack} onTake={handleTake} />}
+      {!stickShows && <StumpWood wood={wood} onLay={(t) => handleLay(draggedItem ?? t)} onTakeBack={(t) => (draggedItem ? handleLay(draggedItem) : handleTakeBack(t))} onTake={handleTake} />}
       <StumpPaper wood={wood} bareStick={bareStick} />
       <InHand thing={draggedItem} />
 

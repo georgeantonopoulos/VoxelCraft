@@ -111,6 +111,15 @@ if (wants('tools')) {
   await takeTool(page);
   const t = await left();
   check('and the tool is taken up by its name', !t.open && t.tools.length === 1 && Object.values(t.tools[0]).includes('shard') && t.stick === 1 && !t.fibre, JSON.stringify(t));
+  // Changed, put away for something else, and left: the tool is as it was.
+  await carry({ stone: 1 }, { fibre: 3 }, [{ side_left: 'shard' }], 'tool_0');
+  await openStump(page);
+  for (let y = 150; y < 330 && !(await left()).shard; y += 12) for (let x = 560; x < 780 && !(await left()).shard; x += 14) { await page.mouse.click(x, y); if (!(await page.locator('.stump-foot').count())) await openStump(page); }
+  const off = await left();
+  await lay(page, 'fibre');
+  await page.keyboard.press('Escape'); await page.waitForTimeout(400);
+  const whole = await left();
+  check('a tool taken apart is whole again when one leaves', off.shard === 1 && !whole.shard && !whole.stick && whole.fibre === 3 && JSON.stringify(whole.tools) === JSON.stringify([{ side_left: 'shard' }]), JSON.stringify([off, whole]));
   await page.context().close();
 }
 
