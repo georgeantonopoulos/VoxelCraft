@@ -229,6 +229,12 @@ export const endlessQuest = (tier: number): QuestDef => ({
 export const questAt = (index: number): QuestDef =>
   index < QUEST_LINE.length ? QUEST_LINE[index] : endlessQuest(index - QUEST_LINE.length + 1);
 
+/** A save from before the Heart was in the chain may already be among the renewals: the Heart comes first. */
+export const withTheHeart = (state: ProgressionState): ProgressionState => {
+  const heart = QUEST_LINE.findIndex((q) => q.stat === 'heartWoken');
+  return state.questIndex > heart && state.stats.heartWoken < 1 ? { ...state, questIndex: heart } : state;
+};
+
 export interface Rank {
   title: string;
   minEssence: number;

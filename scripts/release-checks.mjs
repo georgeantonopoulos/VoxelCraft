@@ -39,6 +39,7 @@ const CHECKS = [
   ...['1337:DEFAULT', '4242:DEFAULT', '77:DEFAULT', '1337:FROZEN', '9:LUSH'].map((w) => script(`green-${w.replace(':', '-')}`, 70, 'check-green', [U, 'OUT', w])),
   script('window', 60, 'check-window', ['OUT', H]),
   script('bed', 70, 'check-bed', ['OUT', H]),
+  script('table', 70, 'check-table', ['OUT', H]),
   script('heart', 150, 'check-heart', ['OUT', H]),
   ...['bag', 'kiln', 'lamp'].map((p) => script(`kiln-${p}`, 60, 'check-kiln', ['OUT', H, p])),
   ...['all', 'ladder', 'tools', 'touch'].map((p) => script(`stump-${p}`, 50, 'check-stump', ['OUT', H, p])),

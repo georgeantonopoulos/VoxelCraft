@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { useFrame } from '@react-three/fiber';
 import { barkOf } from '@features/flora/trees/treeMaterials';
-import { BENCH_SIZE } from '@/state/LogStore';
+import { BENCH_SIZE, type Furniture } from '../logic/pieces';
 import { SAWN_WOOD, Wood } from './PieceMeshes';
 
 /**
@@ -132,10 +132,10 @@ const sharedParts = () => (shared ??= {
 
 const Y = new THREE.Vector3(0, 1, 0);
 
-/** Middle, turn and length of a leg whose foot reaches `down` below the level foot. */
-const legPose = (k: number, down: number) => {
-  const { top, foot } = LEGS[k];
-  const a = new THREE.Vector3(top[0], top[1], HALF - T + 0.01), b = new THREE.Vector3(foot[0], foot[1], -HALF);
+/** Middle, turn and length of a leg whose foot reaches `down` below the level foot; `into`: how far it goes up into the top. */
+export const legPose = (size: Furniture, k: number, down: number, into = 0.01) => {
+  const { top, foot } = size.legs[k], half = size.height / 2;
+  const a = new THREE.Vector3(top[0], top[1], half - size.top + into), b = new THREE.Vector3(foot[0], foot[1], -half);
   // Longer legs go on in their own direction only a little: straight down under the foot.
   b.z -= down;
   const d = a.clone().sub(b), length = d.length();
@@ -157,7 +157,7 @@ export const WorkbenchMesh: React.FC<{ bark: string; feet?: readonly number[]; s
   const [a, b, c, d] = feet;
   const parts = useMemo(() => {
     const down = [a, b, c, d], z = -HALF + RAIL;
-    const legs = down.map((v, k) => { const pose = legPose(k, v); return { ...pose, geometry: hewn(pose.length, 0.15, 0.115, seed + k * 3, 0.82) }; });
+    const legs = down.map((v, k) => { const pose = legPose(BENCH_SIZE, k, v); return { ...pose, geometry: hewn(pose.length, 0.15, 0.115, seed + k * 3, 0.82) }; });
     const at = (k: number, up = 0) => legAt(k, z + up, down[k]);
     const rail = (from: [number, number], to: [number, number], up: number, s: number) => {
       const dx = to[0] - from[0], dy = to[1] - from[1], length = Math.hypot(dx, dy);

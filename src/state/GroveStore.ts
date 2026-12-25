@@ -3,6 +3,7 @@ import {
   applyStat,
   computeVitality,
   initialProgression,
+  withTheHeart,
   GroveNotice,
   GroveStatKey,
   ProgressionState,
@@ -180,7 +181,7 @@ export const useGroveStore = create<GroveState>((set, get) => {
       // Merge saved stats over defaults: stats added in later versions start at 0.
       const base = initialProgression();
       const progression = saved?.progression
-        ? { ...saved.progression, stats: { ...base.stats, ...saved.progression.stats } }
+        ? withTheHeart({ ...saved.progression, stats: { ...base.stats, ...saved.progression.stats } })
         : base;
       set({
         seed,

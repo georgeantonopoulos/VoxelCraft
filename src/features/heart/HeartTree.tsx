@@ -2,11 +2,11 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
 import { useRapier } from '@react-three/rapier';
-import { GEN_VERSION } from '@/constants';
+import { CHUNK_SIZE_XZ, GEN_VERSION } from '@/constants';
 import { ItemType } from '@/types';
 import { useGroveStore } from '@state/GroveStore';
 import { useWorldStore } from '@state/WorldStore';
-import { leftIn } from '@state/openMouths';
+import { dugIn, leftIn } from '@state/openMouths';
 import { sharedUniforms } from '@core/graphics/SharedUniforms';
 import { packAttributes } from '@core/render/packAttributes';
 import { DRAW_ORDER } from '@core/render/drawOrder';
@@ -75,8 +75,18 @@ export const HeartTree: React.FC<{ seed: number | undefined; worldType: string }
       heartHere.at = data.place;
       setFound({ at: data.place, shape: data.shape });
     };
-    worker.postMessage({ seed, worldType: worldType as WorldType, place: kept ? { x: kept.x, y: kept.y, z: kept.z } : null, taken: seed === undefined ? [] : leftIn(worldType, seed) } satisfies HeartAsk);
-    return () => { worker.terminate(); heartHere.at = null; setFound(null); unbind?.(); };
+    const ask = (taken: HeartAsk['taken']) => worker.postMessage({ seed, worldType: worldType as WorldType, place: kept ? { x: kept.x, y: kept.y, z: kept.z } : null, taken } satisfies HeartAsk);
+    let gone = false;
+    if (kept || seed === undefined) ask([]);
+    else {
+      // Ground that was dug counts as the player's too.
+      const left = leftIn(worldType, seed);
+      dugIn(worldType, seed).then(
+        (chunks) => { if (!gone) ask([...left, ...chunks.flatMap(([cx, cz]) => [8, 24].flatMap((dx) => [8, 24].map((dz) => ({ x: cx * CHUNK_SIZE_XZ + dx, z: cz * CHUNK_SIZE_XZ + dz }))))]); },
+        (e) => console.warn('[HeartTree] what was dug cannot be read: looked for another time', e),
+      );
+    }
+    return () => { gone = true; worker.terminate(); heartHere.at = null; setFound(null); unbind?.(); };
   }, [seed, worldType]);
   return found && <Standing {...found} seed={seed} />;
 };
@@ -116,8 +126,8 @@ const Standing: React.FC<{ at: HeartPlace; shape: HeartShape; seed: number | und
   // For the field notes: the bole, a little before its bark.
   useEffect(() => {
     placesInSight.from.set('heart', (eye) => {
-      const dx = eye.x - at.x, dz = eye.z - at.z, d = Math.hypot(dx, dz) || 1, { heart } = useGroveStore.getState(), out = Math.min(d, 8);
-      return [{ page: 'heart', state: heart.woken ? 'awake' : heart.lit.length ? 'lit' : d < 14 ? 'close' : 'asleep', agent: makeAgent(at.x + (dx / d) * out, at.y + 4, at.z + (dz / d) * out, 0, () => 0.5) }];
+      const dx = eye.x - at.x, dz = eye.z - at.z, d = Math.hypot(dx, dz) || 1, { heart } = useGroveStore.getState(), close = d < 14, out = close ? Math.min(Math.max(0, d - 1.2), 8) : 8;
+      return [{ page: 'heart', state: heart.woken ? 'awake' : heart.lit.length ? 'lit' : close ? 'close' : 'asleep', agent: makeAgent(at.x + (dx / d) * out, close ? eye.y - 0.4 : at.y + 4, at.z + (dz / d) * out, 0, () => 0.5) }];
     });
     return () => { placesInSight.from.delete('heart'); };
   }, [at]);

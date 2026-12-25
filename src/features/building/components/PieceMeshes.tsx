@@ -9,6 +9,7 @@ import { buildNotchedLogGeometry } from '../logic/pieceGeometry';
 import { WorkbenchMesh } from './WorkbenchMesh';
 import { WindowMesh } from './WindowMesh';
 import { BedMesh } from './BedMesh';
+import { StoolMesh, TableMesh } from './TableMesh';
 
 /**
  * How every building piece looks: sawn logs (with saddle notches when hewn
@@ -175,6 +176,8 @@ const PIECE_MESHES: Record<PieceKind, (piece: Look, seed: number, fresh?: boolea
   window: (p, seed) => <WindowMesh height={p.length} halfWidth={p.radius} seed={seed} />,
   bench: (p, seed, fresh) => <WorkbenchMesh bark={p.bark} feet={p.feet} seed={seed} fresh={fresh} />,
   bed: (p, seed) => <BedMesh bark={p.bark} feet={p.feet} seed={seed} />,
+  table: (p, seed) => <TableMesh feet={p.feet} seed={seed} />,
+  stool: (p, seed) => <StoolMesh bark={p.bark} feet={p.feet} seed={seed} />,
 };
 
 /** Any building piece. */

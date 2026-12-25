@@ -188,6 +188,8 @@ export const MadeThings: React.FC = () => {
   const { world, rapier } = useRapier();
   const began = useRef(performance.now()), wait = useRef(0), misses = useRef(new Map<string, number>());
   const things = useMemo(() => [...entities.values()].filter((e) => isSet(e.type) && e.rotation), [entities]);
+  /** Torches on a wall or a table fall with it, too. (FloraPlacer draws them.) */
+  const torches = useMemo(() => [...entities.values()].filter((e) => e.type === ItemType.TORCH && e.held), [entities]);
   const early = performance.now() - began.current < SETTLED * 1000;
   // Whether a cage was here before is settled when it is first drawn.
   const before = useRef(new Map<string, boolean>());
@@ -197,7 +199,7 @@ export const MadeThings: React.FC = () => {
     wait.current -= delta;
     if (wait.current > 0) return;
     wait.current = LOOK;
-    for (const e of things) {
+    for (const e of [...things, ...torches]) {
       if (near(e.position) > FELT || !standsSolid(`${Math.floor(e.position.x / CHUNK_SIZE_XZ)},${Math.floor(e.position.z / CHUNK_SIZE_XZ)}`)) continue;
       if (stillHeld(e, world, rapier)) { misses.current.set(e.id, 0); continue; }
       // Once held, it falls soon; one that was never seen held may still wait for its wall to be there.
@@ -206,7 +208,7 @@ export const MadeThings: React.FC = () => {
       if (n < 3) continue;
       misses.current.delete(e.id);
       useWorldStore.getState().removeEntity(e.id);
-      usePhysicsItemStore.getState().spawnItem(e.type as SetItem, [e.position.x, e.position.y + 0.1, e.position.z], [0, 0, 0]);
+      usePhysicsItemStore.getState().spawnItem(e.type === ItemType.TORCH ? ItemType.STICK : e.type as SetItem, [e.position.x, e.position.y + 0.1, e.position.z], [0, 0, 0]);
     }
   });
 

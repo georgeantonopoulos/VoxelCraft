@@ -4,6 +4,7 @@ import { DAY_FRACTION, START_PHASE, calculateOrbitAngle } from '@core/graphics/c
 import { isTired, SLEEP, sleepAt, untilMorning } from '@features/rest/night';
 import type { LogData } from '@/state/LogStore';
 import { BED_SIZE } from '@features/building/logic/pieces';
+import { settle } from '@features/rest/sit';
 import { computePlacement, type SnapInput } from '@features/building/logic/buildSnap';
 import { feetOf, furnitureInSight } from '@features/building/logic/furniture';
 import { isHeld, supportedSet } from '@features/building/logic/support';
@@ -93,5 +94,21 @@ describe('the bed as a thing', () => {
     expect([...supportedSet([made, beam], () => 0)]).toEqual(['bed']);
     const [moved] = settleLogs([made], () => 3);
     expect(moved.position[1] - BED_SIZE.height / 2).toBeCloseTo(3, 0);
+  });
+});
+
+describe('table and stools', () => {
+  it('a long log gives two stools and goes on being a log', () => {
+    const trunk = log('t', 0, 0, 0, new THREE.Vector3(1, 0, 0), 2.4), short = { ...trunk, length: 0.9 };
+    const cut = cutsFor(trunk).find((c) => c.id === 'stools')!;
+    expect(applyCut(trunk, cut).pieces.map((p) => p.kind)).toEqual(['stool', 'stool', 'log']);
+    expect(applyCut(short, cut).pieces.map((p) => p.kind)).toEqual(['stool', 'stool']);
+  });
+  it('one sits down and gets up again all the way', () => {
+    let down = 0;
+    for (let i = 0; i < 60; i++) down = settle(down, true, 1 / 60);
+    expect(down).toBe(1);
+    for (let i = 0; i < 60; i++) down = settle(down, false, 1 / 60);
+    expect(down).toBe(0);
   });
 });

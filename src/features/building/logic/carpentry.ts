@@ -1,7 +1,7 @@
 import type { LogData, NotchFormation, PieceKind } from '@/state/LogStore';
 import type { Materials } from '@/state/MaterialsStore';
 import { WINDOW } from './window';
-import { BED_SIZE } from './pieces';
+import { BED_SIZE, STOOL_SIZE, TABLE_SIZE } from './pieces';
 
 /**
  * What can be shaped at the workbench (pure rules; CarpentryInterface shows
@@ -14,7 +14,7 @@ export interface CarpentryTools { saw: boolean; axe: boolean }
 
 export interface CutChoice<T extends string = string> { id: T; label: string }
 
-export type CutId = 'wall' | 'post' | 'tall' | 'short' | 'roof' | 'door' | 'bed' | 'window' | 'cut' | 'apart';
+export type CutId = 'wall' | 'post' | 'tall' | 'short' | 'roof' | 'door' | 'bed' | 'table' | 'stools' | 'window' | 'cut' | 'apart';
 
 export interface Cut {
   id: CutId;
@@ -111,6 +111,16 @@ export function cutsFor(piece: LogData): Cut[] {
           blurb: 'A frame of boards on four posts, filled with dry grass. Under a roof you can sleep the night away in it.',
           needs: { axe: true, saw: true, fibre: BED_FIBRE, minLength: BED_SIZE.length },
         },
+        {
+          id: 'table', title: 'Table',
+          blurb: 'Three boards on four squared legs. Lamps, stones and tools stand on it where you set them down.',
+          needs: { axe: true, saw: true, minLength: TABLE_SIZE.length },
+        },
+        {
+          id: 'stools', title: 'Two stools',
+          blurb: 'A short length split down the middle, each half on four legs. The bark stays on underneath. Right click sits down.',
+          needs: { axe: true, saw: true, minLength: 0.8 },
+        },
       ];
     }
     case 'plank':
@@ -132,6 +142,8 @@ export function cutsFor(piece: LogData): Cut[] {
       return [{ id: 'apart', title: 'Take apart', blurb: 'The panes come out whole, and the frame makes a plank again.', needs: {} }];
     case 'bench': // never lie on another bench
     case 'bed':
+    case 'table':
+    case 'stool':
       return [];
   }
 }
@@ -184,6 +196,13 @@ export function applyCut(piece: LogData, cut: Cut, opts: CutOptions = {}): CutRe
       return { pieces: [{ kind: 'door', length: DOOR_HEIGHT, radius: DOOR_HALF_WIDTH, bark }], materials: { hinges: -1 } };
     case 'bed':
       return { pieces: [{ kind: 'bed', length: BED_SIZE.length, radius: BED_SIZE.halfWidth, bark }], materials: { fibre: -BED_FIBRE } };
+    case 'table':
+      return { pieces: [{ kind: 'table', length: TABLE_SIZE.length, radius: TABLE_SIZE.halfWidth, bark }], materials: {} };
+    case 'stools': {
+      // What is left of a long log goes on being a log.
+      const rest = piece.length - 0.8 - KERF;
+      return { pieces: [...repeat({ kind: 'stool', length: STOOL_SIZE.length, radius: STOOL_SIZE.halfWidth, bark }, 2), ...(rest >= MIN_PIECE ? [{ kind: 'log' as const, length: rest, radius: piece.radius, bark, notches: 'none' as const }] : [])], materials: {} };
+    }
     case 'window':
       return { pieces: [{ kind: 'window', length: WINDOW.height, radius: WINDOW.halfWidth, bark }, ...(piece.length - WINDOW.board >= OFFCUT ? [{ kind: 'plank' as const, length: piece.length - WINDOW.board, radius: piece.radius, bark }] : [])], materials: { glass: -WINDOW.glass } };
     case 'cut':

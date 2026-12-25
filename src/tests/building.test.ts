@@ -102,8 +102,8 @@ describe('carpentry', () => {
   const tools = { saw: true, axe: true };
   const none = { hinges: 0, glass: 0, fibre: 0 };
 
-  it('offers wall logs, posts, planks, roof boards, a door and a bed from a log', () => {
-    expect(cutsFor(log).map((c) => c.id)).toEqual(['wall', 'post', 'tall', 'short', 'roof', 'door', 'bed']);
+  it('offers wall logs, posts, planks, roof boards, a door and furniture from a log', () => {
+    expect(cutsFor(log).map((c) => c.id)).toEqual(['wall', 'post', 'tall', 'short', 'roof', 'door', 'bed', 'table', 'stools']);
   });
 
   it('needs an axe to notch and a saw to cut lengths', () => {

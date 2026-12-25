@@ -36,6 +36,10 @@ const fourLegs = (L: number, W: number, top: readonly [number, number], foot: re
 
 /** A built workbench. */
 export const BENCH_SIZE: Furniture = { length: 1.7, halfWidth: 0.34, height: 0.82, top: 0.1, legs: fourLegs(1.7, 0.34, [0.12, 0.27], [0.04, 0.2]) };
+/** A table to eat and work at: what is set down on it stays there. */
+export const TABLE_SIZE: Furniture = { length: 1.4, halfWidth: 0.38, height: 0.74, top: 0.055, legs: fourLegs(1.4, 0.38, [0.075, 0.1], [0.075, 0.1]) };
+/** A stool: half a log on four legs that spread. */
+export const STOOL_SIZE: Furniture = { length: 0.42, halfWidth: 0.16, height: 0.45, top: 0.09, legs: fourLegs(0.42, 0.16, [0.07, 0.1], [0.01, 0.02]) };
 /** A bed: floor to the top of the straw. */
 export const BED_SIZE: Furniture = { length: 1.9, halfWidth: 0.45, height: 0.48, top: 0.24, legs: fourLegs(1.9, 0.45, [0.05, 0.05], [0.05, 0.05]), head: 0.36 };
 
@@ -60,6 +64,8 @@ export interface PieceRule {
   upright?: boolean;
   /** Stands level on its own feet and carries no part of a build; always of this size. */
   furniture?: Furniture;
+  /** Said once it stands: what one can do with it. */
+  hint?: string;
 }
 
 const long = (length: number) => length > 1.6;
@@ -73,7 +79,9 @@ const RULES = {
   door: { name: 'door', thick: DOOR_THICKNESS, modes: ['upright'], load: () => 3, fitted: true, clings: true, upright: true },
   window: { name: 'window', thick: WINDOW_THICKNESS, modes: ['upright'], load: () => 2, fitted: true, clings: true, upright: true },
   bench: { name: 'workbench', thick: null, modes: ['bench'], load: () => 5, furniture: BENCH_SIZE },
-  bed: { name: 'bed', thick: null, modes: ['level'], load: () => 6, furniture: BED_SIZE },
+  bed: { name: 'bed', thick: null, modes: ['level'], load: () => 6, furniture: BED_SIZE, hint: 'A bed. Lie down on it with a right click once the sun is low' },
+  table: { name: 'table', thick: null, modes: ['level'], load: () => 5, furniture: TABLE_SIZE, hint: 'A table. What you set down on it stays there' },
+  stool: { name: 'stool', thick: null, modes: ['level'], load: () => 2, furniture: STOOL_SIZE, hint: 'A stool. Right click sits down on it' },
 } satisfies Record<string, PieceRule>;
 
 /**
@@ -84,7 +92,9 @@ const RULES = {
  * - door: a ledged board door on copper-pinned hinges (length is its height, radius half its width);
  * - window: panes in a frame (length is its height, radius half its width), made to measure where it is set (logic/window.ts);
  * - bench: a workbench made of boards in one go (logic/workbench.ts);
- * - bed: a frame filled with dry grass, to sleep the night in (rest/sleep.ts).
+ * - bed: a frame filled with dry grass, to sleep the night in (rest/sleep.ts);
+ * - table: boards on four legs, to set things on;
+ * - stool: half a log on legs, to sit on (rest/sit.ts).
  */
 export type PieceKind = keyof typeof RULES;
 export const PIECES: Readonly<Record<PieceKind, PieceRule>> = RULES;

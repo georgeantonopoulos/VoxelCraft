@@ -5,6 +5,7 @@ import { useCarpentryStore } from '@/state/CarpentryStore';
 import { findBenches, workpieceOn } from './logic/benches';
 import { furnitureInSight } from './logic/furniture';
 import { lieDown } from '@features/rest/sleep';
+import { isSeatedOn, sitDown } from '@features/rest/sit';
 
 type RapierApi = { Ray: typeof import('@dimforge/rapier3d-compat').Ray };
 
@@ -37,11 +38,11 @@ const workAt = (piece: LogData, all: LogData[]): { benchId?: string; waiting: bo
 export const usesBuildPiece = (world: World, rapier: RapierApi, origin: THREE.Vector3, dir: THREE.Vector3): boolean => {
   const { logs, carriedId } = useLogStore.getState();
   const piece = carriedId ? undefined : pieceAhead(world, rapier, origin, dir);
-  return !!piece && (piece.kind === 'door' || piece.kind === 'bed' || workAt(piece, Object.values(logs)).waiting);
+  return !!piece && (piece.kind === 'door' || piece.kind === 'bed' || (piece.kind === 'stool' && !isSeatedOn(piece.id)) || workAt(piece, Object.values(logs)).waiting);
 };
 
 /**
- * Right click on a placed piece: swing a door, lie down on a bed, or go back
+ * Right click on a placed piece: swing a door, lie down on a bed, sit down on a stool, or go back
  * to a workbench that has a piece waiting on it. Returns true if used.
  */
 export const tryUseBuildPiece = (world: World, rapier: RapierApi, origin: THREE.Vector3, dir: THREE.Vector3, emptyHanded: boolean): boolean => {
@@ -58,6 +59,7 @@ export const tryUseBuildPiece = (world: World, rapier: RapierApi, origin: THREE.
   }
 
   if (piece.kind === 'bed') { lieDown(piece, world, rapier); return true; }
+  if (piece.kind === 'stool' && !isSeatedOn(piece.id)) { sitDown(piece); return true; }
 
   const { benchId, waiting } = workAt(piece, Object.values(store.logs));
   if (benchId && waiting) {

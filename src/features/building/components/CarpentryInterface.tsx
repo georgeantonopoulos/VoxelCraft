@@ -36,6 +36,8 @@ const CutGlyph: React.FC<{ id: CutId }> = ({ id }) => {
     case 'roof': body = (<g {...common}><path d="M4 24 L16 8 L28 24" /><path d="M8 24 L17 12" opacity={0.6} /></g>); break;
     case 'door': body = (<g {...common}><path d="M9 28 V5 H23 V28" /><path d="M9 11 H14 M9 22 H14" stroke="#c47a45" /><circle cx="20" cy="17" r="1" /></g>); break;
     case 'bed': body = (<g {...common}><path d="M5 27 V8 M27 27 V15 M5 22 H27 M5 17 H27" /><path d="M7 17 C9 13,12 15,14 14 C18 12,22 15,26 15" stroke="#c9b26a" /></g>); break;
+    case 'table': body = (<g {...common}><path d="M4 11 H28 V14 H4 Z M7 14 V27 M25 14 V27" /><path d="M7 21 H25" opacity={0.6} /></g>); break;
+    case 'stools': body = (<g {...common}><path d="M3 14 H14 C13 18,4 18,3 14 M5 17 L4 26 M12 17 L13 26" /><path d="M18 14 H29 C28 18,19 18,18 14 M20 17 L19 26 M27 17 L28 26" /></g>); break;
     case 'window': body = (<g {...common}><path d="M7 6 H25 V26 H7 Z M5 26 H27" /><path d="M16 6 V26 M7 16 H25" stroke="#9fc3a4" /></g>); break;
     case 'cut': body = (<g {...common}><path d="M4 16 H28" /><path d="M16 8 V24" strokeDasharray="2 2" /></g>); break;
     case 'apart': body = (<g {...common}><path d="M8 6 V26 M16 6 V26 M24 6 V26" /><path d="M5 16 H27" opacity={0.4} /></g>); break;
@@ -51,8 +53,10 @@ const describe = (p: Pick<LogData, 'kind' | 'length' | 'radius' | 'notches'>): s
 /** Pieces laid out for the preview: lying across the view, one above another (a door stands). */
 const PreviewPieces: React.FC<{ pieces: PieceTemplate[] }> = ({ pieces }) => {
   const shown = pieces.slice(0, 8);
-  const gap = (p: PieceTemplate) => (isBoard(p.kind) ? 0.1 : p.radius * 2 + 0.08);
-  const total = shown.reduce((h, p) => h + gap(p), 0);
+  const gap = (p: PieceTemplate) => ruleOf(p.kind).furniture?.height ?? (isBoard(p.kind) ? 0.1 : p.radius * 2 + 0.08);
+  // Furniture stands side by side, everything else lies one above another.
+  const standing = shown.filter((p) => ruleOf(p.kind).furniture), row = standing.length ? standing[0].length + 0.25 : 0;
+  const total = shown.reduce((h, p) => h + (standing.indexOf(p) > 0 ? 0 : gap(p)), 0);
   let y = total / 2;
   // Long pieces are scaled down to fit the frame (a 3 m log is wider than the view).
   const longest = shown.reduce((m, p) => Math.max(m, ruleOf(p.kind).upright ? p.length * 1.3 : p.length), 0);
@@ -60,12 +64,12 @@ const PreviewPieces: React.FC<{ pieces: PieceTemplate[] }> = ({ pieces }) => {
   return (
     <group rotation={[0.3, 0, 0]} scale={fit}>
       {shown.map((p, i) => {
-        const h = gap(p);
-        y -= h;
+        const h = gap(p), beside = standing.indexOf(p);
+        if (beside <= 0) y -= h;
         if (ruleOf(p.kind).upright) return <group key={i}><PieceMesh piece={p} seed={i + 1} /></group>;
         return (
-          // Boards lie face up, tilted toward the viewer so their faces show.
-          <group key={i} position={[0, y + h / 2, 0]} rotation={[isBoard(p.kind) ? -1.1 : 0, 0, Math.PI / 2]}>
+          // Furniture stands; boards lie face up, tilted toward the viewer so their faces show.
+          <group key={i} position={[beside < 0 ? 0 : (beside - (standing.length - 1) / 2) * row, y + h / 2, 0]} rotation={[ruleOf(p.kind).furniture ? -1.45 : isBoard(p.kind) ? -1.1 : 0, 0, Math.PI / 2]}>
             <PieceMesh piece={p} seed={i + 1} />
           </group>
         );
@@ -163,6 +167,8 @@ export const CarpentryInterface: React.FC = () => {
     });
     store.removeLog(piece.id);
     if (made.length) store.addLogs(made);
+    // Furniture goes straight into the arms, as much of it as they hold: it would only tumble off the bench.
+    for (const m of made) if (ruleOf(m.kind).furniture) store.pickUp(m.id);
     const mats = useMaterialsStore.getState();
     for (const [k, v] of Object.entries(result.materials) as [keyof typeof result.materials, number][]) {
       if (v < 0) mats.spend(k, -v); else if (v > 0) mats.add(k, v);

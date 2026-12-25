@@ -53,7 +53,7 @@ const benchHint = (id: string) => {
     else if (!all.some((o) => o.id !== id && o.kind === 'plank' && isUpright(frameOf(o)) && Math.hypot(o.position[0] - p.x, o.position[2] - p.z) < 1.8)) {
       note('A bench leg. Set a second standing plank beside it');
     }
-  } else if (piece.kind === 'bed') note('A bed. Lie down on it with a right click once the sun is low');
+  } else if (ruleOf(piece.kind).hint) note(ruleOf(piece.kind).hint!);
   else if ((piece.kind ?? 'log') === 'log' && !isUpright(f) && piece.length <= SAWHORSE_MAX_LENGTH && logPairNear(all, p, 3.1)) {
     note('Two sawhorses. Lay a plank flat across them for a bench');
   }

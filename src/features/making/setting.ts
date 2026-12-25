@@ -56,6 +56,12 @@ export const noFireflies = (p: THREE.Vector3): string | null => {
   return COLD.has(BiomeManager.getBiomeAt(p.x, p.z)) && healedLand.at(p.x, p.z) < 0.3 ? 'No firefly lives in this land. Hang the cage where there is grass' : null;
 };
 
+/** Wood or stone nearer along a look than `reach`: a wall, a table, a trunk. */
+export const woodAhead = (world: World, rapier: Rapier, eye: THREE.Vector3, look: THREE.Vector3, reach: number): { point: THREE.Vector3; normal: THREE.Vector3 } | null => {
+  const hit = world.castRayAndGetNormal(new rapier.Ray(eye, look), reach, true, undefined, undefined, undefined, undefined, (c) => typeOf(c) !== 'terrain' && FIXED.has(typeOf(c)));
+  return hit && { point: eye.clone().addScaledVector(look, hit.timeOfImpact), normal: new THREE.Vector3(hit.normal.x, hit.normal.y, hit.normal.z) };
+};
+
 const typeOf = (c: { parent: () => { userData?: unknown } | null }): string => (c.parent()?.userData as { type?: string } | undefined)?.type ?? '';
 
 /** The thing in the hand is set where the player looks. A word is given where it cannot be. */
@@ -87,7 +93,7 @@ export const stillHeld = (e: EntityData, world: World, rapier: Rapier): boolean 
   if (!e.held || !e.rotation) return true;
   const from = e.position.clone(), way = new THREE.Vector3(0, -1, 0);
   let reach = 0.6;
-  if (e.type === ItemType.PITCH) { from.addScaledVector(UP.clone().applyQuaternion(e.rotation), 0.15); if (e.held === 'side') way.set(0, -1, 0).applyQuaternion(e.rotation); }
+  if (e.type === ItemType.PITCH || e.type === ItemType.TORCH) { from.addScaledVector(UP.clone().applyQuaternion(e.rotation), 0.15); if (e.held === 'side') way.set(0, -1, 0).applyQuaternion(e.rotation); }
   else if (e.held === 'under') { from.y += HOOK - 0.12; way.y = 1; reach = 0.4; }
   else if (e.held === 'side') { from.y += HOOK; way.set(0, 0, -1).applyQuaternion(e.rotation); reach = WALL_ROOM + 0.3; }
   else from.y += 0.25;

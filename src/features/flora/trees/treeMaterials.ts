@@ -339,7 +339,7 @@ const WOOD_FRAGMENT = /* glsl */ `
         csm_AO = 1.0 - mix(0.25, 1.0, vHeart.y);
         // Each root's light climbs its own strand, and stays in the furrows it has passed.
         float given = litOf(floor(vHeart.x + 0.5)), front = given * (uReach + 6.0) - 3.0;
-        float passed = smoothstep(0.0, 2.5, front - vHeart.z), crest = exp(-pow((vHeart.z - front) / 1.6, 2.0)) * step(0.001, given) * (1.0 - step(0.999, given));
+        float passed = smoothstep(0.0, 2.5, front - vHeart.z), past = (vHeart.z - front) / 1.6, crest = exp(-past * past) * step(0.001, given) * (1.0 - step(0.999, given));
         // Threads that run along the wood and join, deep in the bark.
         float along = abs(texture(uNoiseTexture, vec3(buv * vec2(1.9, 0.42), vHeart.x * 0.37)).r - 0.5);
         float strand = smoothstep(0.44, 0.60, texture(uNoiseTexture, vec3(buv * vec2(0.31, 0.11) + 3.7, vHeart.x * 0.61)).r);

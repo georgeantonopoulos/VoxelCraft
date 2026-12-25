@@ -65,6 +65,13 @@ let current: readonly string[] | 'all' = [];
 /** Everything of the player's that stands in a world, as it was last saved. */
 export const leftIn = (type: string, seed: number): Spot[] => spotsOf(type, seed, read);
 
+/** Chunks of a world the player has dug or built rock in. */
+export const dugIn = async (type: string, seed: number): Promise<[number, number][]> => {
+  const { worldDB } = await import('./WorldDB'), prefix = `${makeWorldKey(seed, type)}|`;
+  const ids = await worldDB.modifications.where('chunkId').startsWith(prefix).uniqueKeys();
+  return ids.map((id) => String(id).slice(prefix.length).split(',').map(Number) as [number, number]).filter((c) => c.length === 2 && c.every(Number.isFinite));
+};
+
 /** For the workers: what this world was decided to be. */
 export const shutHere = (): readonly string[] | 'all' => current;
 const use = (ids: readonly string[] | 'all'): void => { current = ids; shutMouths(ids); };
