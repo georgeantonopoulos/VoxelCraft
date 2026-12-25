@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { createLargeRockGeometry } from '@core/items/ItemGeometry';
+import { buildRockGeometry } from '@core/items/ItemGeometry';
 import { hash01 } from '@core/math/noise';
 import { STANDING_STONE_SHADER } from '@core/graphics/GroundItemShaders';
 import { stoneUniforms } from '@core/graphics/scans';
@@ -42,7 +42,7 @@ export function crackMany(): { root: THREE.Group; show: (all: CrackStone[]) => v
     uniforms: stoneUniforms({ color: '#5f5c54', zoom: 1.1, moss: 0.35 }),
   });
   const dark = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 14, 8), new THREE.MeshStandardMaterial({ color: new THREE.Color(0, 0, 0), roughness: 1, metalness: 1 }), 16);
-  const stones = new THREE.InstancedMesh(createLargeRockGeometry(1, false), stoneMaterial, MOST), root = new THREE.Group();
+  const stones = new THREE.InstancedMesh(buildRockGeometry(1, 12, 4, 0.72), stoneMaterial, MOST), root = new THREE.Group();
   for (const m of [dark, stones]) { m.count = 0; m.visible = false; m.frustumCulled = false; m.receiveShadow = true; m.userData.cost = 'bat cracks'; root.add(m); }
   stones.castShadow = true;
   return {
@@ -54,6 +54,6 @@ export function crackMany(): { root: THREE.Group; show: (all: CrackStone[]) => v
         mesh.instanceMatrix.needsUpdate = true;
       }
     },
-    dispose: () => { stoneMaterial.dispose(); (dark.material as THREE.Material).dispose(); dark.geometry.dispose(); dark.dispose(); stones.dispose(); },
+    dispose: () => { stoneMaterial.dispose(); (dark.material as THREE.Material).dispose(); dark.geometry.dispose(); dark.dispose(); stones.geometry.dispose(); stones.dispose(); },
   };
 }
