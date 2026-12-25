@@ -1,8 +1,9 @@
 import { GEN_VERSION } from '@/constants';
 import { Quaternion, Vector3 } from 'three';
 import { ItemType, type ActivePhysicsItem } from '@/types';
+import { isSet, type SetItem } from '@features/making/makings';
 import { usePhysicsItemStore } from './PhysicsItemStore';
-import { useWorldStore } from './WorldStore';
+import { useWorldStore, type EntityData } from './WorldStore';
 import { physicsItemBodies } from './physicsItemBodies';
 
 /**
@@ -13,7 +14,7 @@ import { physicsItemBodies } from './physicsItemBodies';
  */
 const PREFIX = 'vc-objects-v1-';
 
-interface SavedEntity { id: string; type: ItemType.TORCH | ItemType.FLORA; p: [number, number, number]; q?: [number, number, number, number] }
+interface SavedEntity { id: string; type: ItemType.TORCH | ItemType.FLORA | SetItem; p: [number, number, number]; q?: [number, number, number, number]; held?: EntityData['held'] }
 /** `gen`: the land they stand on (see resettle.ts). */
 export interface SavedWorldObjects { gen?: number; items: ActivePhysicsItem[]; entities: SavedEntity[] }
 
@@ -35,9 +36,9 @@ const snapshot = (): SavedWorldObjects => {
     .filter((it) => it.position[1] > -50);
   const entities: SavedEntity[] = [];
   for (const e of useWorldStore.getState().entities.values()) {
-    if (e.type === ItemType.TORCH) {
+    if (e.type === ItemType.TORCH || isSet(e.type)) {
       const q = e.rotation;
-      entities.push({ id: e.id, type: ItemType.TORCH, p: [e.position.x, e.position.y, e.position.z], q: q ? [q.x, q.y, q.z, q.w] : undefined });
+      entities.push({ id: e.id, type: e.type, p: [e.position.x, e.position.y, e.position.z], q: q ? [q.x, q.y, q.z, q.w] : undefined, held: e.held });
     } else if (e.type === ItemType.FLORA) {
       // Planted flora is a physics body: save where it settled.
       let p: [number, number, number] = [e.position.x, e.position.y, e.position.z];
@@ -78,8 +79,8 @@ export const bindWorldObjects = (type: string, seed: number): (() => void) => {
       }
       for (const e of saved.entities ?? []) {
         if (world.entities.has(e.id)) continue;
-        if (e.type === ItemType.TORCH) {
-          world.addEntity({ id: e.id, type: ItemType.TORCH, position: new Vector3(...e.p), rotation: e.q ? new Quaternion(...e.q) : undefined });
+        if (e.type === ItemType.TORCH || isSet(e.type)) {
+          world.addEntity({ id: e.id, type: e.type, position: new Vector3(...e.p), rotation: e.q ? new Quaternion(...e.q) : undefined, held: e.held });
         } else if (e.type === ItemType.FLORA) {
           world.addEntity({ id: e.id, type: ItemType.FLORA, position: new Vector3(e.p[0], e.p[1] + 0.2, e.p[2]), bodyRef: { current: null } });
         }
@@ -102,6 +103,7 @@ export const bindWorldObjects = (type: string, seed: number): (() => void) => {
   const unsubWorld = useWorldStore.subscribe((s, prev) => { if (s.entities !== prev.entities) soon(); });
   const timer = window.setInterval(save, 8000);
   window.addEventListener('beforeunload', save);
+  window.addEventListener('pagehide', save); // a phone says only this
   // Leaving the world: save now, then ignore the store resets that follow.
   const flush = () => { save(); closed = true; };
   flushCurrent = flush;
@@ -110,6 +112,7 @@ export const bindWorldObjects = (type: string, seed: number): (() => void) => {
     if (pending) clearTimeout(pending);
     window.clearInterval(timer);
     window.removeEventListener('beforeunload', save);
+    window.removeEventListener('pagehide', save);
     if (flushCurrent === flush) flushCurrent = null;
     save();
   };

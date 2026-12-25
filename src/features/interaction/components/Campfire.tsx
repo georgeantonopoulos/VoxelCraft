@@ -57,12 +57,16 @@ const COAL_SHADER = {
       float grain = texture(uNoiseTexture, vAt * 21.0).r;
       float broad = texture(uNoiseTexture, vAt * 5.0 + vec3(0.0, uTime * 0.05, 0.0)).g;
       float up = normalize(vUp).y;
-      float ash = smoothstep(0.25, 0.8, up + (grain - 0.5) * 1.1);
-      csm_DiffuseColor = vec4(mix(vec3(0.012, 0.010, 0.009), vec3(0.17, 0.16, 0.15) * mix(0.6, 1.2, grain), ash), 1.0);
+      // Ash lies in drifts between black char, and is itself full of crumbs.
+      float crumbs = texture(uNoiseTexture, vAt * 47.0 + 0.37).b, drift = texture(uNoiseTexture, vAt * 3.7 + 0.61).r;
+      float ash = smoothstep(0.35, 0.95, up + (grain - 0.5) * 1.3 + (drift - 0.5) * 1.7 + (crumbs - 0.5) * 0.8 - 0.22);
+      csm_DiffuseColor = vec4(mix(vec3(0.011, 0.010, 0.008), vec3(0.082, 0.082, 0.070) * mix(0.45, 1.35, crumbs), ash), 1.0);
       csm_Roughness = 0.95;
       float low = 1.0 - smoothstep(-0.1, 0.75, up + (grain - 0.5) * 0.7);
       float heat = vHeat * low * smoothstep(0.30, 0.62, broad + vHeat * 0.18) * uBreath;
-      csm_Emissive = mix(vec3(0.9, 0.07, 0.008), vec3(1.0, 0.34, 0.05), heat) * heat * 2.6;
+      // What glows has burnt its ash away: pale ash lit through red looked like salmon.
+      csm_DiffuseColor.rgb *= 1.0 - 0.85 * smoothstep(0.02, 0.3, heat) - 0.35 * step(0.001, vHeat) * (1.0 - smoothstep(0.02, 0.3, heat));
+      csm_Emissive = mix(vec3(0.95, 0.10, 0.004), vec3(1.0, 0.36, 0.03), heat) * heat * 1.7;
     }
   `,
 };
@@ -107,7 +111,7 @@ const looks = (() => {
     coals: coalBed(),
     coal: litMaterial({ ...base, vertexShader: COAL_SHADER.vertex, fragmentShader: COAL_SHADER.fragment, uniforms: { uNoiseTexture: { value: getNoiseTexture() }, uTime: sharedUniforms.uTime, uBreath: { value: 1 } } }) as never,
     // Sooty: darker than stones in the field.
-    stones: [3.7, 21.4, 48.9].map((seed, i) => litMaterial({ ...base, vertexShader: ROCK_SHADER.vertex, fragmentShader: ROCK_SHADER.fragment, uniforms: stoneUniforms({ color: ['#6d665c', '#5e564c', '#736b62'][i], seed, zoom: 0.8 }) })),
+    stones: [3.7, 21.4, 48.9].map((seed, i) => litMaterial({ ...base, vertexShader: ROCK_SHADER.vertex, fragmentShader: ROCK_SHADER.fragment, uniforms: stoneUniforms({ color: ['#565448', '#48463b', '#5c594c'][i], seed, zoom: 0.8 }) })),
     branches: [1.3, 8.6].map((seed) => litMaterial({ ...base, vertexShader: STICK_SHADER.vertex, fragmentShader: STICK_SHADER.fragment, uniforms: woodUniforms({ skin: 'oak', color: '#54432f', seed, spin: true, zoom: 0.32, burnt: [-0.16, 0.12, 0.9] }) })),
   });
 })();
@@ -175,12 +179,12 @@ const SMOKE_FRAG = /* glsl */ `
 
 /** The tall one where the branches meet, small ones licking around their feet. */
 const FLAMES: { at: [number, number, number]; width: number; height: number }[] = [
-  { at: [0, 0.1, 0], width: 0.42, height: 0.82 },
-  { at: [0.07, 0.08, 0.05], width: 0.3, height: 0.55 },
-  { at: [-0.09, 0.08, -0.03], width: 0.28, height: 0.48 },
-  { at: [0.02, 0.06, 0.15], width: 0.2, height: 0.3 },
-  { at: [-0.15, 0.06, 0.09], width: 0.17, height: 0.26 },
-  { at: [0.16, 0.06, -0.08], width: 0.17, height: 0.28 },
+  { at: [0, 0.1, 0], width: 0.62, height: 1.18 },
+  { at: [0.10, 0.07, 0.07], width: 0.44, height: 0.80 },
+  { at: [-0.12, 0.07, -0.05], width: 0.42, height: 0.70 },
+  { at: [0.03, 0.05, 0.19], width: 0.32, height: 0.44 },
+  { at: [-0.19, 0.05, 0.12], width: 0.28, height: 0.38 },
+  { at: [0.21, 0.05, -0.10], width: 0.28, height: 0.40 },
 ];
 
 /** `id`: the fire's own, for what is laid in it. */

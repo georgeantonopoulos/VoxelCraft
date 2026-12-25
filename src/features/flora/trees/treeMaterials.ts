@@ -94,16 +94,26 @@ const TREE_MOTION_GLSL = /* glsl */ `
  * before your eyes, with a little turquoise light left in it.
  */
 const LUMINA_GLSL = /* glsl */ `
-  uniform float uGrowth;   // 0 .. 1
-  uniform float uHeight;
-  // Each part comes once the tree has got there: trunk, limbs, twigs. It reaches out from where it begins and fills out as it goes.
-  float grownPart(float depth, float y) { float start = depth * 0.55 + clamp(y / uHeight, 0.0, 1.0) * 0.2; return smoothstep(start, start + 0.22, uGrowth); }
-  vec3 grownWood(vec3 p, float depth, vec3 axis, vec3 origin) {
-    vec3 a = normalize(axis), rel = (p - origin) * grownPart(depth, p.y), along = a * dot(rel, a);
-    return origin + along + (rel - along) * mix(0.6, 1.0, smoothstep(0.0, 0.9, uGrowth));
+  uniform float uGrowth;     // 0 .. 1
+  uniform float uGrowthLast; // a frame ago
+  uniform float uReach;      // the farthest twig from the root, metres along the wood
+  attribute vec4 aBorn;      // the middle of its bough (a leaf: where it leaves the twig); how far along the wood
+  // The way a tree does grow: the sap climbs from the root along the wood, every bough gets longer at
+  // its tip and thicker behind it, and all the while the whole of it gets bigger. So at any moment
+  // it is a whole, smaller tree, and nothing ever hangs in the air.
+  float sap(float growth) { return growth * uReach * 1.28; }
+  float grownSize(float growth) { return mix(0.30, 1.0, growth * (2.0 - growth)); }
+  // 0 where the sap has just got to, 1 when it is as thick as it will be.
+  float woodAge(float growth) { return clamp((sap(growth) - aBorn.w) / (uReach * 1.28 - aBorn.w), 0.0, 1.0); }
+  vec3 grownWood(vec3 p, vec3 before, float growth) {
+    vec3 way = aBorn.xyz - before;
+    float len = length(way);
+    float there = len < 1e-4 ? 1.0 : clamp((sap(growth) - aBorn.w + len) / len, 0.0, 1.0);
+    return (before + way * there + (p - aBorn.xyz) * pow(woodAge(growth), 0.5)) * grownSize(growth);
   }
-  // Leaves open from the inside of the crown outward.
-  float leafOpen(float rand) { float start = 0.55 + rand * 0.3; return smoothstep(start, start + 0.15, uGrowth); }
+  // A spray opens once the sap has passed its place by a little.
+  float leafOpen(float rand, float growth) { return smoothstep(0.0, 1.0, (sap(growth) - aBorn.w - rand * 0.05 * uReach) / (uReach * 0.20)); }
+  vec3 grownLeaf(vec3 p, float rand, float growth) { return (aBorn.xyz + (p - aBorn.xyz) * leafOpen(rand, growth)) * grownSize(growth); }
 `;
 const LUMINA_LIGHT = 'vec3(0.123, 0.791, 0.687)'; // #62e6d8
 
@@ -180,17 +190,18 @@ const WOOD_VERTEX = /* glsl */ `
     #endif
     vWoodNormal = normalize(toWorld * normal);
     vTurn = toWorld[0].xz / max(length(toWorld[0].xz), 1e-4);
-    vec3 here = position;
+    vec3 here = position, was = position;
     #if defined(CACTUS_SKIN) && defined(SHADOW_PASS)
       // The comb of spines is cut out of a strip by the picture only: in a shadow it would be a wall.
       if (uv.x > ${CACTUS_SPINES}.5 && uv.x < ${CACTUS_FLESH}.0) here -= normal * ${(SPINE_LENGTH + 0.002).toFixed(3)};
     #endif
     #ifdef LUMINA
-      here = grownWood(position, aBranchDepth, aBranchAxis, aBranchOrigin);
-      vNewWood = 1.0 - grownPart(aBranchDepth, position.y);
+      here = grownWood(position, aBranchOrigin, uGrowth);
+      was = grownWood(position, aBranchOrigin, uGrowthLast);
+      vNewWood = (1.0 - smoothstep(0.0, 0.16 * uReach, sap(uGrowth) - aBorn.w)) * (1.0 - smoothstep(0.93, 1.0, uGrowth));
     #endif
     csm_Position = treeSway(here, aBranchDepth * aBranchDepth, 0.0, uTime);
-    csm_LocalLast = treeSwayLast(here, aBranchDepth * aBranchDepth, 0.0);
+    csm_LocalLast = treeSwayLast(was, aBranchDepth * aBranchDepth, 0.0);
     #if defined(USE_INSTANCING) && !defined(LUMINA)
       vTreeDist = distance(airEye.xz, (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xz);
       if (vTreeDist > airEye.w + ${TREE_SWAP_BAND}.0) csm_Position = vec3(0.0, -9999.0, 0.0);
@@ -299,7 +310,9 @@ const WOOD_FRAGMENT = /* glsl */ `
         float thread = abs(texture(uNoiseTexture, vPos * vec3(1.7, 0.45, 1.7) + 11.0).r - 0.5);
         float vein = (1.0 - smoothstep(0.004, 0.022, thread)) * (1.0 - smoothstep(0.03, 0.10, lum)) * smoothstep(0.42, 0.58, broad);
         float breath = 0.6 + 0.4 * sin(uTime * 0.7 + vPos.y * 1.1);
-        csm_Emissive = ${LUMINA_LIGHT} * vein * (0.55 * breath + 1.6 * max(vNewWood, 1.0 - smoothstep(0.8, 1.0, uGrowth)));
+        csm_Emissive = ${LUMINA_LIGHT} * vein * (0.55 * breath + 1.6 * (1.0 - smoothstep(0.8, 1.0, uGrowth)));
+        // The youngest wood is full of it: a light that climbs, runs out along every bough and goes out at the twigs.
+        csm_Emissive += ${LUMINA_LIGHT} * vNewWood * vNewWood * (0.06 + 0.85 * smoothstep(0.02, 0.14, lum));
       #endif
     #endif
   }
@@ -319,7 +332,7 @@ const motionUniforms = (): Uniforms => ({
 interface WoodOptions { moss?: number; around?: number; fade?: number; lumina?: LuminaUniforms }
 
 /** Shared by the wood and leaves of one woken tree. */
-export interface LuminaUniforms { uGrowth: THREE.IUniform<number>; uHeight: THREE.IUniform<number> }
+export interface LuminaUniforms { uGrowth: THREE.IUniform<number>; uGrowthLast: THREE.IUniform<number>; uReach: THREE.IUniform<number> }
 const glsl = (text: string, lumina?: LuminaUniforms): string => (lumina ? '#define LUMINA\n' : '') + text;
 
 function createWood(type: number, { moss = 1, around = 0, fade = 0, lumina }: WoodOptions): THREE.Material {
@@ -360,13 +373,19 @@ const LEAF_VERTEX = /* glsl */ `
   ${TREE_MOTION_GLSL}
   #ifdef LUMINA
     varying float vOpen;
+    varying float vFresh;
     varying vec3 vPos;
     ${LUMINA_GLSL}
   #endif
   void main() {
+    vec3 here = position, was = position;
     #ifdef LUMINA
-      vOpen = leafOpen(aLeafRand);
+      vOpen = leafOpen(aLeafRand, uGrowth);
+      vFresh = 1.0 - smoothstep(0.10, 0.30, uGrowth * 1.28 - aBorn.w / uReach);
+      vFresh = max(vFresh, 0.35 * (1.0 - vOpen)) * (1.0 - smoothstep(0.90, 1.0, uGrowth));
       vPos = position;
+      here = grownLeaf(position, aLeafRand, uGrowth);
+      was = grownLeaf(position, aLeafRand, uGrowthLast);
     #endif
     vLeafUv = uv;
     vLeafRand = aLeafRand;
@@ -383,8 +402,8 @@ const LEAF_VERTEX = /* glsl */ `
       vTreeDist = 0.0;
     #endif
     vCrownNormal = normalize(mat3(toWorld) * normal);
-    csm_Position = treeSway(position, 1.0, 1.0, uTime);
-    csm_LocalLast = treeSwayLast(position, 1.0, 1.0);
+    csm_Position = treeSway(here, 1.0, 1.0, uTime);
+    csm_LocalLast = treeSwayLast(was, 1.0, 1.0);
     if (vTreeDist > airEye.w + ${TREE_SWAP_BAND}.0) csm_Position = vec3(0.0, -9999.0, 0.0);
   }
 `;
@@ -405,15 +424,15 @@ const LEAF_FRAGMENT = /* glsl */ `
   #define LEAF_TRANSMIT (diffuseColor.rgb * vec3(1.5, 1.55, 0.45) * mix(0.45, 1.15, vLeafAo))
   #ifdef LUMINA
     varying float vOpen;
+    varying float vFresh;
     varying vec3 vPos;
-    uniform float uGrowth;
     uniform float uTime;
     uniform highp sampler3D uNoiseTexture;
   #endif
   void main() {
     if (swapNoise() < treeSwap(vTreeDist)) discard;
     #ifdef LUMINA
-      if (vOpen < 0.02 || fract(vLeafRand * 13.7) > vOpen) discard;
+      if (vOpen < 0.02) discard;
     #endif
     // With the face among the leaves they part: one card would fill the view. Quickly, both here and
     // below: half faded they hang before the sky as a screen of dots.
@@ -438,10 +457,10 @@ const LEAF_FRAGMENT = /* glsl */ `
     csm_FragNormal = normalize((viewMatrix * vec4(vCrownNormal, 0.0)).xyz);
     #ifdef LUMINA
       // Fresh leaves come out lit and turn green; a few single ones, here and there, keep their light.
-      float fresh = 1.0 - smoothstep(0.86, 1.0, uGrowth);
       float lit = smoothstep(0.70, 0.76, texture(uNoiseTexture, vPos * 0.9 + vLeafRand).g) * step(0.55, fract(vLeafRand * 7.31));
-      float glow = max(fresh * 0.55, lit * (0.75 + 0.25 * sin(uTime * 0.9 + vLeafRand * 20.0)));
+      float glow = max(vFresh * 0.42, lit * (0.75 + 0.25 * sin(uTime * 0.9 + vLeafRand * 20.0)));
       float shape = smoothstep(0.02, 0.25, dot(leaf.rgb, vec3(0.33))); // its veins and shadows stay
+      col = mix(col, col * vec3(1.5, 1.45, 0.8), vFresh); // young leaves are pale and yellowish
       csm_DiffuseColor.rgb = mix(col, ${LUMINA_LIGHT} * mix(0.25, 0.6, shape), glow * 0.6);
       csm_Emissive = ${LUMINA_LIGHT} * glow * mix(0.18, 0.75, shape);
     #endif
@@ -453,29 +472,23 @@ const LEAF_DEPTH_VERTEX = /* glsl */ `
   ${TREE_MOTION_GLSL}
   #ifdef LUMINA
     attribute float aLeafRand;
-    varying float vShut;
     ${LUMINA_GLSL}
   #endif
   void main() {
     vLeafUv = uv;
+    vec3 here = position;
     #ifdef LUMINA
-      vShut = step(leafOpen(aLeafRand), fract(aLeafRand * 13.7));
+      here = grownLeaf(position, aLeafRand, uGrowth);
     #endif
-    csm_Position = treeSway(position, 1.0, 1.0, uTime);
+    csm_Position = treeSway(here, 1.0, 1.0, uTime);
   }
 `;
 
 const LEAF_DEPTH_FRAGMENT = /* glsl */ `
   uniform sampler2D uLeafMap;
   varying vec2 vLeafUv;
-  #ifdef LUMINA
-    varying float vShut;
-  #endif
   void main() {
     if (texture(uLeafMap, vLeafUv).a < 0.42) discard;
-    #ifdef LUMINA
-      if (vShut > 0.5) discard;
-    #endif
   }
 `;
 

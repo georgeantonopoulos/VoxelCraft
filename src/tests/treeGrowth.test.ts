@@ -55,3 +55,21 @@ describe('tree growth', () => {
     }
   });
 });
+
+describe('the oak of a woken hollow', () => {
+  it('knows of every point how far along the wood it is from the root, so it grows without gaps', () => {
+    for (let variant = 0; variant < 4; variant++) {
+      const { wood, leaves } = growTree(TreeType.OAK, variant, 'high');
+      const born = wood.born!, reach = Math.max(...Array.from({ length: born.length / 4 }, (_, i) => born[i * 4 + 3]));
+      expect(born.length / 4).toBe(wood.positions.length / 3);
+      expect(leaves.born!.length / 4).toBe(leaves.positions.length / 3);
+      for (let i = 0; i < born.length; i += 4) {
+        const [x, y, z, s] = born.subarray(i, i + 4);
+        if (y < 0) continue; // the roots are there from the start
+        // Along the wood is never shorter than straight through the air.
+        expect(s).toBeGreaterThanOrEqual(Math.hypot(x, y + 0.4, z) - 0.5);
+      }
+      for (let i = 3; i < leaves.born!.length; i += 4) expect(leaves.born![i]).toBeLessThanOrEqual(reach + 1e-3);
+    }
+  });
+});

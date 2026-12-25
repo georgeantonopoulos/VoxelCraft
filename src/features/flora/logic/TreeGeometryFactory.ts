@@ -38,6 +38,18 @@ export class TreeGeometryFactory {
         return made;
     }
 
+    private static growing = new Map<number, { wood: THREE.BufferGeometry; leaves: THREE.BufferGeometry; reach: number }>();
+
+    /** The oak of a woken hollow: knows of every point how far from the root it is. `reach`: the farthest, in metres. */
+    static getGrowingOak(variant: number): { wood: THREE.BufferGeometry; leaves: THREE.BufferGeometry; reach: number } {
+        let made = this.growing.get(variant);
+        if (!made) {
+            const { wood, leaves, reach } = this.generateTree(TreeType.OAK, variant, false, undefined, true);
+            this.growing.set(variant, made = { wood, leaves, reach });
+        }
+        return made;
+    }
+
     /** Places to sit in a tree that has been drawn (both levels of detail grow the same boughs). */
     static perches(type: TreeType, variant: number): Float32Array | undefined {
         return Object.values(this.cache[type]?.[variant] ?? {})[0]?.perches;
@@ -71,7 +83,7 @@ export class TreeGeometryFactory {
         leaves.setAttribute('aLeafRand', new THREE.BufferAttribute(arr, 1));
     }
 
-    private static generateTree(type: TreeType, variant: number, simplified = false, stage?: YoungStage) {
+    private static generateTree(type: TreeType, variant: number, simplified = false, stage?: YoungStage, growing = false) {
         // Geometry comes from the growth model (flora/trees/treeGrowth.ts).
         const data = growTree(type, variant, simplified ? 'low' : 'high', stage);
 
@@ -82,6 +94,7 @@ export class TreeGeometryFactory {
         wood.setAttribute('aBranchDepth', new THREE.BufferAttribute(data.wood.depth, 1));
         wood.setAttribute('aBranchAxis', new THREE.BufferAttribute(data.wood.axis, 3));
         wood.setAttribute('aBranchOrigin', new THREE.BufferAttribute(data.wood.origin, 3));
+        if (growing) wood.setAttribute('aBorn', new THREE.BufferAttribute(data.wood.born!, 4));
         wood.setIndex(new THREE.BufferAttribute(data.wood.indices, 1));
         wood.computeBoundingSphere();
 
@@ -92,11 +105,15 @@ export class TreeGeometryFactory {
             leaves.setAttribute('uv', new THREE.BufferAttribute(data.leaves.uvs, 2));
             leaves.setAttribute('aLeafRand', new THREE.BufferAttribute(data.leaves.rand, 1));
             leaves.setAttribute('aLeafAo', new THREE.BufferAttribute(data.leaves.ao, 1));
+            if (growing) leaves.setAttribute('aBorn', new THREE.BufferAttribute(data.leaves.born!, 4));
             leaves.setIndex(new THREE.BufferAttribute(data.leaves.indices, 1));
             leaves.computeBoundingSphere();
         }
 
-        return { wood: packAttributes(wood), leaves: packAttributes(leaves), collisionData: data.collision, perches: data.perches };
+        let reach = 0;
+        const born = data.wood.born ?? [];
+        for (let i = 3; i < born.length; i += 4) reach = Math.max(reach, born[i]);
+        return { reach, wood: packAttributes(wood), leaves: packAttributes(leaves), collisionData: data.collision, perches: data.perches };
     }
 }
 

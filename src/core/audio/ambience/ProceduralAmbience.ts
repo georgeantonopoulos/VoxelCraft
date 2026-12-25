@@ -18,7 +18,8 @@
  * Everything passes a master low-pass that closes when the camera is underwater.
  */
 
-import { playHowl, type Howl } from './AnimalVoices';
+import { playBats, playHowl, type AnimalVoice, type BatsHeard, type Howl } from './AnimalVoices';
+import { playChime, playWhistle, type ChimeStroke } from './MadeSounds';
 import { GroveMusic, type MusicCue } from './GroveMusic';
 import { playWaterSound, type WaterSoundKind } from './WaterSounds';
 
@@ -368,6 +369,26 @@ export class ProceduralAmbience {
     playHowl({ ctx, out: this.muffle, reverb: this.reverbSend, noise: this.stepNoise, rand: this.rand }, h);
   }
 
+  private voice(): AnimalVoice | null {
+    const ctx = this.ctx;
+    return !ctx || ctx.state !== 'running' || !this.stepNoise ? null : { ctx, out: this.muffle, reverb: this.reverbSend, noise: this.stepNoise, rand: this.rand };
+  }
+  /** One shell knocks on another, where the chime hangs. */
+  chime(s: ChimeStroke): void { const v = this.voice(); if (v) playChime(v, s); }
+  /** The player blows the antler whistle. */
+  whistle(): void { const v = this.voice(); if (v) playWhistle(v); }
+  /** A bird (at night an owl) sings back after so many seconds, from the left (-1) or right (1). */
+  birdAnswers(pan: number, night: boolean, after: number, loudness: number): void {
+    const v = this.voice();
+    if (v) this.birdPhrase(night ? OWL : SPECIES[Math.floor(this.rand() * SPECIES.length)], v.ctx.currentTime + after, loudness, pan);
+  }
+  /** Wings and voices of bats, from where they are. */
+  bats(h: BatsHeard): void {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== 'running' || !this.stepNoise) return;
+    playBats({ ctx, out: this.muffle, reverb: this.reverbSend, noise: this.stepNoise, rand: this.rand }, h);
+  }
+
   /** Moves the listener to the camera (call every frame; cheap). */
   setListener(x: number, y: number, z: number, fx: number, fy: number, fz: number): void {
     const l = this.ctx?.listener;
@@ -562,10 +583,10 @@ export class ProceduralAmbience {
   }
 
   /** One bird phrase: a sequence of swept, optionally trilled sine notes. */
-  private birdPhrase(sp: Species, start: number, loudness: number): void {
+  private birdPhrase(sp: Species, start: number, loudness: number, from = this.rand() * 1.6 - 0.8): void {
     const ctx = this.ctx!;
     const pan = ctx.createStereoPanner();
-    pan.pan.value = this.rand() * 1.6 - 0.8;
+    pan.pan.value = from;
     const dist = 0.3 + this.rand() * 0.7; // farther birds are quieter and duller
     const tone = ctx.createBiquadFilter();
     tone.type = 'lowpass';
@@ -689,6 +710,11 @@ export class ProceduralAmbience {
       // Copper: lower than flint, and it rings on.
       touch(t + 0.03, 0.08, 'bandpass', 2150, 46, 0.5);
       touch(t + 0.035, 0.05, 'bandpass', 3480, 46, 0.34);
+    } else if (what === 'feather') {
+      touch(t + 0.05, 0.2, 'highpass', 3200, 0.5, 0.012);
+    } else if (what === 'shell') {
+      touch(t + 0.03, 0.09, 'bandpass', 2100, 30, 0.34);
+      touch(t + 0.05, 0.06, 'bandpass', 3620, 34, 0.2);
     } else if (what !== 'flora') {
       // Wood.
       touch(t + 0.03, 0.06, 'bandpass', 780, 12, 0.24);

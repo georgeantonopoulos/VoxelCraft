@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { getMeadowMap } from '@features/terrain/logic/meadowMap';
 import { swardWear } from '@features/terrain/logic/swardWear';
 import { woodShade } from '@features/terrain/logic/woodShade';
+import { beachMap } from '@features/terrain/logic/beachMap';
 import { groundAtlas } from '@features/terrain/logic/groundAtlas';
 import React, { useMemo } from 'react';
 import { useFrame } from '@react-three/fiber';
@@ -50,6 +51,7 @@ const getSharedTerrainMaterial = () => {
     uMeadowMap: { value: getMeadowMap() },
     uWear: { value: swardWear.texture },
     uShade: { value: woodShade.texture },
+    uBeach: { value: beachMap.texture },
     uColorStone: { value: new THREE.Color('#888c8d') },
     uColorGrass: { value: new THREE.Color('#41a024') },
     uColorDirt: { value: new THREE.Color('#755339') },

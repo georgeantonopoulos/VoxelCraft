@@ -3,6 +3,7 @@ import { Quaternion, Vector3 } from 'three';
 import React from 'react';
 import { getChunkKeyFromPos, getNeighborKeys } from '@utils/spatial';
 import { ItemType } from '@/types';
+import type { SetItem } from '@features/making/makings';
 
 export interface FloraHotspot {
   x: number;
@@ -31,7 +32,8 @@ const packHotspots = (
   return out;
 };
 
-export type EntityType = ItemType.FLORA | ItemType.TORCH | ItemType.FIRE | 'TREE_STUMP' | 'BEE' | 'GROWN_TREE';
+/** `PITCH`, `MARKER`, `CHIME`, `LANTERN`: made of finds, set or hung in the world (features/making). */
+export type EntityType = ItemType.FLORA | ItemType.TORCH | ItemType.FIRE | SetItem | 'TREE_STUMP' | 'BEE' | 'GROWN_TREE';
 
 export interface EntityData {
   id: string;
@@ -43,6 +45,8 @@ export interface EntityData {
   // Storing the ref here allows systems to access physics bodies
   // without needing to pass props down through React.
   bodyRef?: React.RefObject<any>;
+  /** Made things that are set or hung: from below a beam, on the side of a wall or trunk, or on the ground. */
+  held?: 'under' | 'side' | 'ground';
   // For GROWN_TREE: when the tree finished growing 
   grownAt?: number;
 }
@@ -405,3 +409,5 @@ export const useWorldStore = create<WorldState>((set, get) => ({
     return trees;
   },
 }));
+
+if (typeof window !== 'undefined') (window as unknown as { __worldStore?: typeof useWorldStore }).__worldStore = useWorldStore;

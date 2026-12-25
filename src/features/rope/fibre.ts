@@ -1,3 +1,5 @@
+import { CHUNK_SIZE_XZ } from '@/constants';
+import { bleed } from '@features/making/resin';
 import * as THREE from 'three';
 import { TreeType } from '@features/terrain/logic/VegetationConfig';
 import { chunkDataManager } from '@core/terrain/ChunkDataManager';
@@ -49,7 +51,12 @@ export const cutGrass = (at: THREE.Vector3): boolean => {
 export const stripBark = (tree: { chunkKey?: string; treeIndex?: number }, at: THREE.Vector3): boolean => {
   const all = tree.chunkKey ? chunkDataManager.getChunk(tree.chunkKey)?.treePositions : undefined, i = tree.treeIndex ?? -1;
   if (!all || i < 0 || i + 3 >= all.length || all[i + 3] === TreeType.CACTUS) return false;
+  const [cx, cz] = tree.chunkKey!.split(',').map(Number);
   // By its place: the numbers move up when a tree is felled.
+  if (bleed(all[i + 3], cx * CHUNK_SIZE_XZ + all[i], cz * CHUNK_SIZE_XZ + all[i + 2], at)) {
+    window.dispatchEvent(new CustomEvent('vc-audio-play', { detail: { soundId: 'wood_hit', options: { pitch: 1.5, volume: 0.4 } } }));
+    return true;
+  }
   const key = `${tree.chunkKey} ${all[i].toFixed(1)} ${all[i + 2].toFixed(1)}`, taken = stripped.get(key) ?? 0;
   window.dispatchEvent(new CustomEvent('vc-audio-play', { detail: { soundId: 'wood_hit', options: { pitch: 1.5, volume: 0.4 } } }));
   if (taken >= PER_TREE) {

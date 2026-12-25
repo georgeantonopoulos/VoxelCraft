@@ -16,6 +16,8 @@ import { getNoiseTexture } from '@core/memory/sharedResources';
 import { ItemType, CustomTool } from '@/types';
 import { STICK_SLOTS, slotTurn } from '../../crafting/CraftingData';
 import { TorchModel } from './TorchModel';
+import { isMade } from '@features/making/makings';
+import { MadeMesh } from '@features/making/MadeMeshes';
 import {
     createStickGeometry,
     createGroundStickGeometry,
@@ -409,7 +411,7 @@ export const UniversalTool: React.FC<UniversalToolProps> = ({ item, isThumbnail 
                     </group>
                 );
             default:
-                return null;
+                return isMade(type) ? <MadeMesh item={type} /> : null;
         }
     }
 

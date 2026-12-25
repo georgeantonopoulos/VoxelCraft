@@ -1,6 +1,7 @@
 import { DRAW_ORDER } from '@core/render/drawOrder';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
+import { shutHere } from '@/state/openMouths';
 import { useFrame, useThree } from '@react-three/fiber';
 import { litMaterial } from '@core/render/materials';
 import { WATER_LEVEL } from '@/constants';
@@ -113,7 +114,7 @@ export const FarLand: React.FC<{ seed?: number; worldType: WorldType }> = ({ see
     if (!treeMaterial) return;
     const worker = new Worker(new URL('../workers/farLand.worker.ts', import.meta.url), { type: 'module' });
     work.worker = worker;
-    worker.postMessage({ type: 'CONFIGURE', payload: { seed, worldType } });
+    worker.postMessage({ type: 'CONFIGURE', payload: { seed, worldType, shut: shutHere() } });
     worker.onmessage = (e: MessageEvent<FarLandReply>) => {
       const { request, tile, error } = e.data;
       work.inFlight--;

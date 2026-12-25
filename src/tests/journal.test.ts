@@ -1,6 +1,6 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { ANIMAL_PAGES, FLOWER_PAGES, PLACE_PAGES, inView, journal, newsOf, pagesIn, PAGES } from '@features/grove/journal';
+import { ANIMAL_PAGES, CAVE_PAGES, FLOWER_PAGES, PLACE_PAGES, inView, journal, newsOf, pagesIn, PAGES } from '@features/grove/journal';
 import { FLOWER_IDS } from '@features/flora/flowers/flowerKinds';
 import { type Group, makeAgent, updateFish } from '@features/creatures/wildlife/wildlifeSim';
 
@@ -25,6 +25,14 @@ describe('field notes', () => {
     const asked = [...table.slice(0, table.indexOf('PLACE_PAGES')).matchAll(/inState\(('[^)]*)\)/g)].flatMap((m) => m[1].match(/\w+/g) ?? []);
     expect(asked.length).toBeGreaterThan(8);
     for (const state of asked) expect(new RegExp(`(state|mode) = [^;]*'${state}'`).test(sim), state).toBe(true);
+  });
+
+  it('asks only for what bats and glow-worms really do', () => {
+    const bats = readFileSync('src/features/caves/bats.ts', 'utf8') + readFileSync('src/features/caves/CaveLife.tsx', 'utf8');
+    for (const page of Object.values(CAVE_PAGES)) for (const d of page.deeds) {
+      expect(bats, d.id).toContain(`'${d.id}'`);
+      expect(d.when({ state: d.id, agent: animal() })).toBe(true);
+    }
   });
 
   it('notes the meeting first, then each deed once', () => {

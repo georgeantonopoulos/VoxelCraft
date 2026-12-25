@@ -1,3 +1,4 @@
+import { MADE, isMade, isTorch } from '@features/making/makings';
 import React, { useEffect, useLayoutEffect, useRef, useMemo, useState } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import { useControls, button } from 'leva';
@@ -5,6 +6,9 @@ import * as THREE from 'three';
 import { useInventoryStore } from '@state/InventoryStore';
 import { TorchTool } from './TorchTool';
 import { RIGHT_HAND_HELD_ITEM_POSES, PICKAXE_POSE, TORCH_POSE } from '@features/interaction/logic/HeldItemPoses';
+
+/** What hangs (chime, cage) hangs straight down in the view too: its turn undoes the pickaxe's, which every pose is added to. */
+const HANGING_POSE = { xOffset: -0.27, y: -0.235, z: -0.72, scale: 0.66, rot: { x: 0.12 - PICKAXE_POSE.rot.x, y: 0.5 - PICKAXE_POSE.rot.y, z: -0.03 - PICKAXE_POSE.rot.z } };
 import { ItemType } from '@/types';
 import { UniversalTool } from './UniversalTool';
 import { hand } from '../logic/pickup';
@@ -83,7 +87,7 @@ export const FirstPersonTools: React.FC = () => {
     // one out of view, swaps it there, and raises the new one (it used to pop
     // from one model to the next in place).
     const onRope = useRopeHands((s) => s.hands !== 'none');
-    const wantedRight = (selectedItem && selectedItem !== ItemType.TORCH && !carriedLog && !onRope) ? selectedItem : null;
+    const wantedRight = (selectedItem && !isTorch(selectedItem) && !carriedLog && !onRope) ? selectedItem : null;
     const [shownRight, setShownRight] = useState<typeof wantedRight>(wantedRight);
     const swapPending = useRef(false);
     const shownTool = typeof shownRight === 'string' && customTools[shownRight] ? customTools[shownRight] : null;
@@ -481,7 +485,7 @@ export const FirstPersonTools: React.FC = () => {
         positionZ += impactKick.current * 0.06;
         rotationX += impactKick.current * 0.10;
 
-        const leftHandShown = selectedItem === 'torch' && !carriedLog;
+        const leftHandShown = isTorch(selectedItem) && !carriedLog;
         torchProgress.current = THREE.MathUtils.lerp(torchProgress.current, leftHandShown ? 1 : 0, (leftHandShown ? 2.2 : 2.8) * delta);
         if (torchRef.current) {
             const ease = torchProgress.current * torchProgress.current * (3 - 2 * torchProgress.current);
@@ -552,7 +556,7 @@ export const FirstPersonTools: React.FC = () => {
                     : (shownTool
                         ? (RIGHT_HAND_HELD_ITEM_POSES[shownTool.baseType] ?? RIGHT_HAND_HELD_ITEM_POSES.stick)
                         // A rope in its coil is held like a stone, a blade like a flint.
-                        : RIGHT_HAND_HELD_ITEM_POSES[shownRight === ItemType.ROPE ? ItemType.STONE : shownRight === ItemType.BLADE ? ItemType.SHARD : shownRight as ItemType]))
+                        : isMade(shownRight) && MADE[shownRight].use === 'hang' ? HANGING_POSE : RIGHT_HAND_HELD_ITEM_POSES[isMade(shownRight) ? MADE[shownRight].heldLike : shownRight === ItemType.ROPE ? ItemType.STONE : shownRight === ItemType.BLADE ? ItemType.SHARD : shownRight as ItemType]))
                 : null;
             if (pose) {
                 const animOffsetY = positionY - (debugPos.current.y + swayY);
@@ -573,7 +577,7 @@ export const FirstPersonTools: React.FC = () => {
                 // Long items turn about the hand near the butt of the handle;
                 // stones and flakes about their centre.
                 const heldItem = shownTool ? shownTool.baseType : shownRight;
-                const long = heldItem === ItemType.STICK || heldItem === ItemType.PICKAXE || heldItem === ItemType.AXE;
+                const long = heldItem === ItemType.STICK || heldItem === ItemType.PICKAXE || heldItem === ItemType.AXE || (isMade(heldItem) && MADE[heldItem].heldLike === ItemType.STICK);
                 sw.grip.set(0, long ? -0.3 : 0, 0).multiplyScalar(pose.scale);
                 sw.gripCam.copy(sw.grip).applyQuaternion(sw.qPose).add(rightItemPosTemp.current);
                 sw.back.copy(sw.grip).negate().applyQuaternion(sw.qFinal);
@@ -633,10 +637,10 @@ export const FirstPersonTools: React.FC = () => {
                 decay={2}
             />
             <group ref={torchRef}>
-                <TorchTool active={selectedItem === ItemType.TORCH} />
+                <TorchTool active={isTorch(selectedItem)} pitch={selectedItem === ItemType.PITCH} />
             </group>
             {/* Fire sound for held torch - conditionally rendered so mount/unmount controls playback */}
-            {selectedItem === ItemType.TORCH && <TorchSound />}
+            {isTorch(selectedItem) && <TorchSound />}
             <group ref={loadRef} position={LOAD_HOLD}>
                 {carriedLog && (
                     <group rotation={[0.1, 0.12, Math.PI / 2 - 0.08]}>

@@ -3,7 +3,6 @@ import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
 import { RigidBody, CylinderCollider } from '@react-three/rapier';
 import { TreeGeometryFactory } from '@features/flora/logic/TreeGeometryFactory';
-import { TreeType } from '@features/terrain/logic/VegetationConfig';
 import { createLuminaTreeMaterials } from '@features/flora/trees/treeMaterials';
 import { DRAW_ORDER } from '@core/render/drawOrder';
 import { PooledPointLight, type VirtualPointLight } from '@core/graphics/PointLightPool';
@@ -12,12 +11,15 @@ import { PooledPointLight, type VirtualPointLight } from '@core/graphics/PointLi
  * LuminaTree: the tree a restored Root Hollow grows.
  *
  * An oak of the forest (same geometry, bark and leaves), a little grander, grown
- * in front of the player: trunk first, then limbs, then twigs, then leaves that
- * open lit and turn green. A few keep their light, and thin threads of it stay
- * in the bark (`LUMINA` in treeMaterials).
+ * in front of the player: a shoot that climbs, branches, thickens and comes into
+ * leaf from the inside out, a whole tree at every moment. Light runs ahead of
+ * the wood and goes out at the twigs; leaves open lit and turn green. A few keep
+ * their light, and thin threads of it stay in the bark (`LUMINA` in treeMaterials).
  */
 
-const GROW_SECONDS = 12;
+const GROW_SECONDS = 22;
+/** The shoot already stands inside the stump when the light goes down into it. */
+const HIDDEN = 0.14;
 const TREE_SCALE = 1.4;
 const ONE = new THREE.Matrix4();
 const place = (mesh: THREE.InstancedMesh | null) => { mesh?.setMatrixAt(0, ONE); };
@@ -29,7 +31,7 @@ export const LuminaTree: React.FC<{
   userData?: Record<string, unknown>;
 }> = ({ seed, grown = false, userData }) => {
   const variant = Math.abs(Math.floor(seed)) % 4;
-  const geo = useMemo(() => TreeGeometryFactory.getTreeGeometry(TreeType.OAK, variant, false), [variant]);
+  const geo = useMemo(() => TreeGeometryFactory.getGrowingOak(variant), [variant]);
   const height = useMemo(() => {
     const g = geo.wood;
     if (!g.boundingBox) g.computeBoundingBox();
@@ -38,14 +40,15 @@ export const LuminaTree: React.FC<{
 
   const growth = useRef(grown ? 1 : 0);
   const lightRef = useRef<VirtualPointLight>(null);
-  const uniforms = useMemo(() => ({ uGrowth: { value: growth.current }, uHeight: { value: height } }), [height]);
+  const uniforms = useMemo(() => ({ uGrowth: { value: growth.current }, uGrowthLast: { value: growth.current }, uReach: { value: geo.reach } }), [geo]);
   const mats = useMemo(() => createLuminaTreeMaterials(uniforms), [uniforms]);
   useEffect(() => () => { mats.wood.dispose(); mats.leaves.dispose(); }, [mats]);
 
   useFrame((_s, delta) => {
-    growth.current = Math.min(1, growth.current + delta / GROW_SECONDS);
-    // Ease out: fast start, gentle settle.
-    const g = 1 - Math.pow(1 - growth.current, 2.2);
+    growth.current = Math.min(1, growth.current + Math.min(delta, 0.1) / GROW_SECONDS);
+    // It sets off slowly, and settles slowly.
+    const u = growth.current, g = HIDDEN + (1 - HIDDEN) * THREE.MathUtils.lerp(u, u * u * (3 - 2 * u), 0.55);
+    uniforms.uGrowthLast.value = uniforms.uGrowth.value;
     uniforms.uGrowth.value = g;
     if (lightRef.current) lightRef.current.intensity = 0.3 + 0.9 * g * (1 - 0.5 * g);
   });

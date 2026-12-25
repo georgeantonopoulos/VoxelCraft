@@ -25,7 +25,8 @@ import { ISO_LEVEL } from '@/constants';
 
 const GOLDEN_PATH = resolve(__dirname, '__golden__/terrain.json');
 const SEED = 1337;
-const CHUNKS: Array<[number, number]> = [[0, 0], [5, -3], [-12, 40]];
+/** The last one has a cave mouth. */
+const CHUNKS: Array<[number, number]> = [[0, 0], [5, -3], [-12, 40], [14, 5]];
 
 const fnv = (h: number, v: number): number => Math.imul(h ^ (v & 0xff), 16777619) >>> 0;
 const hashInts = (h: number, v: number): number => {

@@ -31,7 +31,8 @@ export interface RemeshRequest {
     cx: number;
     cz: number;
     version?: number;
-    floraPositions?: Float32Array;
+    /** Glowing plants in reach, the neighbours' too (`lampsInReach`). */
+    lamps?: Float32Array;
     /** Only materials/wetness changed (simulation, humidity): keep the collider. */
     materialOnly?: boolean;
 }
@@ -326,7 +327,7 @@ export function buildGeneratedChunk(
     cz: number,
     modifications: ChunkModification[]
 ): PipelineResult {
-    const { density, material, metadata, floraPositions, treePositions, stickPositions, rockPositions, largeRockPositions, rootHollowPositions, fireflyPositions } = TerrainService.generateChunk(cx, cz, modifications);
+    const { density, material, metadata, mouths, floraPositions, treePositions, stickPositions, rockPositions, largeRockPositions, rootHollowPositions, fireflyPositions } = TerrainService.generateChunk(cx, cz, modifications);
     let isEmpty = true;
     for (let i = 0; i < density.length; i++) { if (density[i] > ISO_LEVEL) { isEmpty = false; break; } }
     if (isEmpty) {
@@ -337,7 +338,7 @@ export function buildGeneratedChunk(
         const emptySkyLight = getSkyLightConfig(0.5);
         const emptyLightGrid = generateLightGrid(density, emptyLuminaLights, emptySkyLight);
         const emptyResponse = {
-            key: `${cx},${cz}`, cx, cz, density, material, terrainVersion: 0, visualVersion: 0, metadata,
+            key: `${cx},${cz}`, cx, cz, density, material, terrainVersion: 0, visualVersion: 0, metadata, mouths,
             floraPositions, treePositions, treeInstanceBatches: treeInstanceData.treeInstanceBatches, stickPositions, rockPositions, drySticks: stickData.drySticks, jungleSticks: stickData.jungleSticks,
             rockDataBuckets: rockData.rockDataBuckets, largeRockPositions, rootHollowPositions, fireflyPositions, floraHotspots: buildFloraHotspotsPacked(floraPositions),
             stickHotspots: stickData.stickHotspots, rockHotspots: rockData.rockHotspots, vegetationData: {}, meshPositions: new Float32Array(0), meshIndices: new Uint32Array(0),
@@ -420,7 +421,7 @@ export function buildGeneratedChunk(
     // Generate mesh with light grid for per-vertex GI baking and humidity
     const mesh = generateMesh(
         density, material, metadata.wetness, metadata.mossiness, lightGrid,
-        cx * CHUNK_SIZE_XZ, cz * CHUNK_SIZE_XZ
+        cx * CHUNK_SIZE_XZ, cz * CHUNK_SIZE_XZ, false, luminaLights
     ) as MeshData;
 
     // Generate procedural grass textures (GPU-friendly replacement for vegetationData)
@@ -453,16 +454,16 @@ export function buildGeneratedChunk(
 
 /** REMESH after an edit: relight and remesh the given voxels. */
 export function buildRemeshedChunk(request: RemeshRequest): PipelineResult {
-    const { density, material, wetness, mossiness, key, cx, cz, version, floraPositions, materialOnly = false } = request;
+    const { density, material, wetness, mossiness, key, cx, cz, version, lamps, materialOnly = false } = request;
 
     // Rebuild the GI light grid: digging opens caves to the sky, so reusing the
     // old per-vertex light (whose length no longer matches) broke dug chunks.
-    const remeshLights = extractLuminaLights(floraPositions ?? new Float32Array(0), cx * CHUNK_SIZE_XZ, cz * CHUNK_SIZE_XZ);
+    const remeshLights = extractLuminaLights(lamps ?? new Float32Array(0), cx * CHUNK_SIZE_XZ, cz * CHUNK_SIZE_XZ);
     const remeshLightGrid = generateLightGrid(density, remeshLights, getSkyLightConfig(0.5));
 
     const mesh = generateMesh(
         density, material, wetness, mossiness, remeshLightGrid,
-        cx * CHUNK_SIZE_XZ, cz * CHUNK_SIZE_XZ, materialOnly
+        cx * CHUNK_SIZE_XZ, cz * CHUNK_SIZE_XZ, materialOnly, remeshLights
     ) as MeshData;
     const response: Record<string, unknown> = {
         key, cx, cz, version, materialOnly, meshLightColors: mesh.lightColors, meshPositions: mesh.positions, meshIndices: mesh.indices, meshMatWeightsA: mesh.matWeightsA, meshMatWeightsB: mesh.matWeightsB, meshMatWeightsC: mesh.matWeightsC, meshMatWeightsD: mesh.matWeightsD, meshNormals: mesh.normals, meshWetness: mesh.wetness, meshMossiness: mesh.mossiness, meshCavity: mesh.cavity, meshBaseHumidity: mesh.baseHumidity, meshWaterPositions: mesh.waterPositions, meshWaterIndices: mesh.waterIndices, meshWaterNormals: mesh.waterNormals, meshWaterShoreMask: mesh.waterShoreMask

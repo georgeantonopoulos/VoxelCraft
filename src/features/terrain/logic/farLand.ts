@@ -4,6 +4,8 @@ import { TREE_VARIANTS, treeRotationY, treeVariant } from '@features/flora/logic
 import { BiomeManager, type BiomeType } from './BiomeManager';
 import { BIOME_IDS } from './biomeIds';
 import { TINT } from './tint';
+import { beachTint } from './beaches';
+import { inTheWayOf, mouthsAt } from './caveMouths';
 import { TerrainService } from './terrainService';
 import { columnInfo } from './terrainShape';
 import { MAX_TREES_PER_CHUNK, TREE_CELL, rollTreeCell, treeRank, treeScale, treeSink, treeSlopeLimit, treeVariety } from './treePlacement';
@@ -57,6 +59,7 @@ export function farTreesOfChunk(cx: number, cz: number, out: number[]): void {
       const gx = Math.floor(wx), gz = Math.floor(wz);
       const y = TerrainService.getHeightAt(gx, gz);
       if (y <= WATER_LEVEL + 0.5) continue;
+      if (mouthsAt(wx, wz).some((m) => inTheWayOf(m, wx, wz, y))) continue;
       if (BiomeManager.getSacredGroveInfo(wx, wz).inGrove) continue;
       const sx = columnInfo(gx + 1, gz).height - columnInfo(gx - 1, gz).height;
       const sz = columnInfo(gx, gz + 1).height - columnInfo(gx, gz - 1).height;
@@ -134,7 +137,7 @@ export function buildFarTile(tx: number, tz: number, step: number, withTrees: bo
       const c = climates[w];
       const land = BiomeManager.getBiomeFromMetrics(c.temp, c.humid, c.continent, c.erosion, h + 0.5); // the column height, as the generator reads it
       const material = barren[w] ? MaterialType.DIRT : BiomeManager.getGroundCover(land, c.temp, Math.hypot(dx, dz) * (1 + step * 0.02), 0);
-      const base = TINT[material] ?? ROCK;
+      const base = material === MaterialType.SAND ? beachTint(TINT[material]!, ox + i * step, h, oz + j * step) : TINT[material] ?? ROCK;
       // Coarse steps flatten cliffs, so rock starts earlier than up close.
       const rock = Math.min(1, Math.max(0, (Math.hypot(dx, dz) - 0.7) / 0.45));
       const turf = material === MaterialType.GRASS || material === MaterialType.JUNGLE_GRASS ? 1 - rock : 0;

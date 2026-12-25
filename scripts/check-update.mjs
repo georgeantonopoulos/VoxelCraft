@@ -2,6 +2,7 @@
 /**
  * Someone is playing when a new version goes up: they play on in the old page, reload, and continue. Everything they had must be there.
  *   node scripts/check-update.mjs <built game now live> <new built game> <out dir>
+ *   AT=-393.8,25,-288.1 SHUT=-3,-2  play there instead of at the start; that cave mouth must stay shut, others not
  */
 import { chromium } from 'playwright-core';
 import http from 'node:http';
@@ -43,6 +44,7 @@ const have = () => p.evaluate(() => {
 });
 await p.goto(url, { waitUntil: 'load' });
 await p.evaluate(() => localStorage.setItem('vc-worlds-v1', JSON.stringify([{ type: 'DEFAULT', seed: 1337, name: 'Fernhollow', lastPlayed: Date.now(), createdAt: 1 }])));
+if (process.env.AT) await p.evaluate(([x, y, z]) => localStorage.setItem('vc-place-v1-1337:DEFAULT', JSON.stringify({ x, y, z, yaw: 0, gen: 16 })), process.env.AT.split(',').map(Number));
 await p.reload({ waitUntil: 'load' });
 await enter();
 await p.evaluate(() => {
@@ -65,7 +67,8 @@ const after = await have();
 await p.screenshot({ path: `${out}/3-after.png` });
 let voxels = 0, wrong = 0;
 for (const [k, list] of Object.entries(before.land)) { const now = await p.evaluate(({ k, ids }) => { const c = window.__chunkDataManager.getChunk(k); return c ? ids.map((v) => [+c.density[v].toFixed(3), c.material[v]]) : null; }, { k, ids: list.map((v) => v[0]) }); list.forEach((v, i) => { voxels++; if (!now || Math.abs(now[i][0] - v[1]) > 0.002) wrong++; }); }
-const result = { build: await p.evaluate(() => document.querySelector('script[src*=index-]')?.src.split('/').pop()), voxels, wrong, slots: [JSON.stringify(before.slots) === JSON.stringify(after.slots), before.slots], logs: [before.logs, after.logs], moved: +Math.hypot(...before.at.map((v, i) => v - after.at[i])).toFixed(2), missingWhilePlayingOn: lateMissing, errors };
+const shut = await p.evaluate(() => JSON.parse(localStorage.getItem('vc-mouths-v1-1337:DEFAULT') ?? 'null')?.shut ?? null);
+const result = { played: before.at.map(Math.round), shut, build: await p.evaluate(() => document.querySelector('script[src*=index-]')?.src.split('/').pop()), voxels, wrong, slots: [JSON.stringify(before.slots) === JSON.stringify(after.slots), before.slots], logs: [before.logs, after.logs], moved: +Math.hypot(...before.at.map((v, i) => v - after.at[i])).toFixed(2), missingWhilePlayingOn: lateMissing, errors };
 console.log(JSON.stringify(result, null, 1));
 await b.close(); server.close();
-process.exitCode = !voxels || wrong || !result.slots[0] || before.logs !== after.logs || result.moved > 1.5 || lateMissing.length ? 1 : 0;
+process.exitCode = !voxels || wrong || !result.slots[0] || before.logs !== after.logs || result.moved > 1.5 || lateMissing.length || (process.env.SHUT && JSON.stringify(shut) !== JSON.stringify([process.env.SHUT])) ? 1 : 0;

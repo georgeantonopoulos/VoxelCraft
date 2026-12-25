@@ -1,7 +1,10 @@
+import { mouthsNear } from '@features/terrain/logic/caveMouths';
+import { tunnelAt } from '@features/terrain/logic/terrainService';
 import { useCommandStore } from '@/state/CommandStore';
 import * as THREE from 'three';
 import { BiomeManager, WorldType } from '@features/terrain/logic/BiomeManager';
 import { TerrainService } from '@features/terrain/logic/terrainService';
+import { beachAt } from '@features/terrain/logic/beaches';
 import { columnInfo } from '@features/terrain/logic/terrainShape';
 import { TreeType } from '@features/terrain/logic/VegetationConfig';
 import { rollTreeCell, TREE_CELL } from '@features/terrain/logic/treePlacement';
@@ -13,6 +16,8 @@ import { CHUNK_SIZE_XZ, WATER_LEVEL } from '@/constants';
 import { useLogStore, type LogData } from '@/state/LogStore';
 import { usePhysicsItemStore } from '@/state/PhysicsItemStore';
 import { ItemType } from '@/types';
+import { useWorldStore } from '@/state/WorldStore';
+import { HOOK, type ForageKind } from '@features/making/makings';
 import { lyingQuat, uprightQuat } from '@features/building/logic/pieceFrame';
 import type { WeatherPhase } from '@/state/WeatherStore';
 import type { VcTestApi } from './TestHarness';
@@ -83,11 +88,11 @@ export const openViewYaw = (x: number, z: number): number => {
 const DIRS = Array.from({ length: 16 }, (_, i) => (i / 16) * Math.PI * 2);
 
 /** Dry land a little above the water line with open water ahead. */
-const shoreSpot = (riverOnly: boolean): SpawnSpot | null =>
+const shoreSpot = (riverOnly: boolean, fits?: (x: number, z: number) => boolean): SpawnSpot | null =>
   searchOut(riverOnly ? 1200 : 3600, riverOnly ? 6 : 12, (x, z) => {
     if (!riverOnly && BiomeManager.getClimate(x, z).continent > 0.2) return null; // inland: only rivers here
     const h = TerrainService.getHeightAt(x, z);
-    if (h < WATER_LEVEL + 0.6 || h > WATER_LEVEL + 3) return null;
+    if (h < WATER_LEVEL + 0.6 || h > WATER_LEVEL + 3 || (fits && !fits(x, z))) return null;
     for (const a of DIRS) {
       const dx = Math.cos(a), dz = Math.sin(a);
       const wx = x + dx * 12, wz = z + dz * 12;
@@ -271,6 +276,10 @@ export const SCENARIOS: Record<string, Scenario> = {
     description: 'On a low shore looking out over open water.',
     spawn: () => shoreSpot(false),
   },
+  pebbles: {
+    description: 'On a pebble beach by open water. `__beach.at(x, z)` says what kind a beach is.',
+    spawn: () => shoreSpot(false, (x, z) => { const b = beachAt(x, z); return b.pebble > 0.9 && b.sea > 0.9; }),
+  },
   river: {
     description: 'On a river bank looking across the water (current, ripples).',
     spawn: () => shoreSpot(true),
@@ -407,6 +416,18 @@ export const SCENARIOS: Record<string, Scenario> = {
       return null;
     }),
   },
+  mouth: {
+    description: 'Before the nearest cave mouth, looking in (&which=1 for the next one; window.__mouth says which it is).',
+    spawn: () => {
+      const n = Number(new URLSearchParams(window.location.search).get('which') ?? 0);
+      const m = mouthsNear(-900, -900, 900, 900, tunnelAt).sort((p, q) => Math.hypot(p.x, p.z) - Math.hypot(q.x, q.z))[n];
+      if (!m) return null;
+      (window as unknown as { __mouth?: typeof m }).__mouth = m;
+      const x = m.x - m.inX * 11, z = m.z - m.inZ * 11;
+      return { x, z, yaw: yawToward(x, z, m.x, m.z), pitch: 0.04 };
+    },
+    time: 11,
+  },
   headland: {
     description: 'On the coast, looking across the water at a cliff.',
     spawn: () => searchOut(3000, 12, (x, z) => {
@@ -453,10 +474,67 @@ export const SCENARIOS: Record<string, Scenario> = {
       await t.settle();
     },
   },
+  bats: {
+    description: 'Under the nearest roost of bats by day, a torch in the pack (`__roost(\'crack\')` goes up to where they come out).',
+    give: ['torch:3'],
+    time: 14,
+    setup: async (t) => {
+      interface Roost { colony: { x: number; y: number; z: number; crack: number; way: { x: number; y: number; z: number }[] } | null }
+      const life = (window as unknown as { __caves: { known: Map<string, Roost> } }).__caves;
+      const p = t.player(), nearest = () => [...life.known.values()].flatMap((k) => (k.colony ? [k.colony] : [])).sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z))[0];
+      // The first cave with bats is found some seconds after the land is there.
+      for (let i = 0; i < 60 && !nearest(); i++) await t.wait(250);
+      const c = nearest();
+      if (!c) throw new Error('no bats near the start');
+      const go = async (where: 'roost' | 'crack' = 'roost') => {
+        if (where === 'crack') {
+          const at = c.way[c.crack >= 0 ? c.crack : c.way.length - 1];
+          await t.goto(at.x + 1.8, at.z + 3.4);
+          t.lookAt(at.x, at.y + 0.3, at.z);
+          return;
+        }
+        // On the floor under them, a step to the side.
+        for (const r of [1.6, 1.1, 0.5]) for (let k = 0; k < 12; k++) {
+          const x = c.x + Math.cos(k * 0.5236) * r, z = c.z + Math.sin(k * 0.5236) * r;
+          let y = c.y - 0.8;
+          if (terrainRuntime.isSolidAtWorld(x, y, z) !== false) continue;
+          while (y > c.y - 14 && terrainRuntime.isSolidAtWorld(x, y, z) === false) y -= 0.1;
+          t.teleport(x, y + 1.1, z);
+          await t.settle();
+          t.lookAt(c.x, c.y, c.z);
+          return;
+        }
+      };
+      (window as unknown as { __roost: typeof go }).__roost = go;
+      await go();
+    },
+  },
   night: {
     description: 'The usual spawn at night with a torch.',
     time: 23,
     give: ['torch:3'],
+  },
+  making: {
+    description: 'What is made of finds: a chime and a firefly cage under a beam, a way marker, a torch coated with resin; finds before them (more with __forage.lay)',
+    time: 16,
+    spawn: () => searchOut(400, 6, (x, z) => (BiomeManager.getBiomeAt(x, z) === 'THE_GROVE' || BiomeManager.getBiomeAt(x, z) === 'PLAINS') && TerrainService.getHeightAt(x, z) > WATER_LEVEL + 2
+      && DIRS.every((a) => Math.abs(TerrainService.getHeightAt(x + Math.cos(a) * 3, z + Math.sin(a) * 3) - TerrainService.getHeightAt(x, z)) < 0.35) && sees(x, z, x, z - 5) ? { x, z, yaw: 0, pitch: -0.12 } : null),
+    setup: async (t) => {
+      const p = t.player(), at = (dx: number, dz: number): [number, number, number] => [p.x + dx, t.groundAt(p.x + dx, p.z + dz), p.z + dz];
+      const ground = Math.max(at(-1.1, -3)[1], at(1.1, -3)[1]), up = uprightQuat(new THREE.Vector3(1, 0, 0)), bark = '#5b4a38';
+      const post = (id: string, dx: number): LogData => ({ id, kind: 'post', state: 'placed', length: 2.4, radius: 0.12, bark, position: [p.x + dx, ground + 1.1, p.z - 3], rotation: [up.x, up.y, up.z, up.w] });
+      const beam = lyingQuat(new THREE.Vector3(1, 0, 0));
+      useLogStore.getState().addLogs([post('mk-a', -1.1), post('mk-b', 1.1), { id: 'mk-beam', kind: 'log', state: 'placed', length: 2.9, radius: 0.13, bark, position: [p.x, ground + 2.43, p.z - 3], rotation: [beam.x, beam.y, beam.z, beam.w] }]);
+      const world = useWorldStore.getState(), turn = new THREE.Quaternion(), low = ground + 2.3 - HOOK;
+      world.addEntity({ id: 'mk-chime', type: ItemType.CHIME, position: new THREE.Vector3(p.x - 0.45, low, p.z - 3), rotation: turn.clone(), held: 'under' });
+      world.addEntity({ id: 'mk-cage', type: ItemType.LANTERN, position: new THREE.Vector3(p.x + 0.4, low, p.z - 3), rotation: turn.clone(), held: 'under' });
+      world.addEntity({ id: 'mk-marker', type: ItemType.MARKER, position: new THREE.Vector3(...at(-1.9, -2.6)), rotation: turn.clone(), held: 'ground' });
+      world.addEntity({ id: 'mk-pitch', type: ItemType.PITCH, position: new THREE.Vector3(...at(1.9, -2.7)), rotation: turn.clone(), held: 'ground' });
+      const { __forage } = window as unknown as { __forage?: { lay: (kind: ForageKind, x: number, z: number, turn?: number, over?: boolean) => void } };
+      __forage?.lay('feather', p.x - 0.5, p.z - 1.7, 0.5); __forage?.lay('antler', p.x + 0.35, p.z - 2.0, 0.4);
+      __forage?.lay('shell', p.x - 0.1, p.z - 1.5, 1.2); __forage?.lay('shell', p.x + 0.08, p.z - 1.42, 2.6, true);
+      await t.wait(1500);
+    },
   },
   fire: {
     description: 'A campfire two steps ahead at dusk, a torch in hand.',

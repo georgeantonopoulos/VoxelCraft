@@ -22,7 +22,8 @@
  */
 
 import type { PackMind } from './pack';
-import { NEEDS, newNeeds, nextPlace, seekWater, wantsCover, wariness, type Needs } from './needs';
+import { CALLED, enough, hearing, towards } from './called';
+import { NEEDS, dryWay, newNeeds, nextPlace, seekWater, wantsCover, wariness, type Needs } from './needs';
 
 export interface WildlifeWorld {
   /** Ground height (m) at a column. */
@@ -117,6 +118,10 @@ export interface Group {
   pack?: PackMind;
   /** Has just taken fright (read and cleared by `spreadAlarm`). */
   alarm?: boolean;
+  /** A whistle was heard from here; they are coming to look, for so many seconds more (`called.ts`). */
+  called?: { x: number; z: number; left: number };
+  /** Seconds until they mind the whistle again. */
+  tired?: number;
   /** Birds: someone else's fright reached them. */
   startled?: boolean;
 }
@@ -217,13 +222,22 @@ export function updateBirds(g: Group, dt: number, player: PlayerInfo, world: Wil
   for (const a of m) { cx += a.x; cy += a.y; cz += a.z; }
   cx /= m.length; cy /= m.length; cz /= m.length;
   const pd = Math.hypot(player.x - cx, player.z - cz);
+  hearing(g, dt);
+  if (g.called && Math.hypot(g.called.x - cx, g.called.z - cz) > 18) {
+    // Up from where they sit, and over there.
+    if (g.state === 'ground') g.timer = 0;
+    else if (g.state === 'fly' && Math.hypot(g.tx - g.called.x, g.tz - g.called.z) > 16) g.timer = 0;
+  }
 
   if (g.state === 'fly') {
     // Wander: new goal every few seconds, sometimes come down to sit and feed.
     if (g.timer <= 0) {
       const a = rand() * Math.PI * 2, r = 25 + rand() * 40, haven = world.haven?.(cx, cz, NEEDS.havenReach);
       g.tx = cx + Math.cos(a) * r; g.tz = cz + Math.sin(a) * r;
-      if (haven && Math.hypot(haven.x - player.x, haven.z - player.z) < NEEDS.flockKeeps && rand() < 0.6) {
+      if (g.called) {
+        const d = 8 + rand() * 6;
+        g.tx = g.called.x + Math.cos(a) * d; g.tz = g.called.z + Math.sin(a) * d;
+      } else if (haven && Math.hypot(haven.x - player.x, haven.z - player.z) < NEEDS.flockKeeps && rand() < 0.6) {
         // Healed land has the best seeds.
         const d = haven.reach * Math.sqrt(rand()) * 0.9;
         g.tx = haven.x + Math.cos(a) * d; g.tz = haven.z + Math.sin(a) * d;
@@ -233,14 +247,14 @@ export function updateBirds(g: Group, dt: number, player: PlayerInfo, world: Wil
         g.tx = player.x + Math.cos(b) * d; g.tz = player.z + Math.sin(b) * d;
       }
       g.ty = world.groundAt(g.tx, g.tz) + T.altitude[0] + rand() * (T.altitude[1] - T.altitude[0]);
-      g.timer = 6 + rand() * 8;
-      if (rand() < (wantsCover(world) ? 0.95 : 0.5) && Math.hypot(player.x - g.tx, player.z - g.tz) > T.scatterHigh + 3 && world.waterAt(g.tx, g.tz) === null && chooseSpots(g, world, rand)
+      g.timer = g.called ? 2.5 + rand() * 2 : 6 + rand() * 8;
+      if (rand() < (g.called ? 1 : wantsCover(world) ? 0.95 : 0.5) && Math.hypot(player.x - g.tx, player.z - g.tz) > T.scatterHigh + 3 && world.waterAt(g.tx, g.tz) === null && chooseSpots(g, world, rand)
         && m.every((b) => Math.hypot(player.x - b.spot!.x, player.z - b.spot!.z) > (b.spot!.high ? T.scatterHigh : T.scatter) + 1)) {
         g.state = 'landing'; g.timer = 25; g.ty = world.groundAt(g.tx, g.tz);
       }
     }
   } else if (g.state === 'landing') {
-    if (m.every((a) => a.sat)) { g.state = 'ground'; g.timer = 14 + rand() * 26; }
+    if (m.every((a) => a.sat)) { g.state = 'ground'; g.timer = 14 + rand() * 26; if (g.called) enough(g); }
     else if (g.timer <= 0) { g.state = 'fly'; g.timer = 0; }
   } else if (g.state === 'takeoff' && g.timer <= 0) {
     g.state = 'fly'; g.timer = 0;
@@ -353,7 +367,9 @@ export function updateDeer(g: Group, dt: number, player: PlayerInfo, world: Wild
   const pd = Math.hypot(player.x - cx, player.z - cz);
 
   const needs = g.needs ??= newNeeds(rand);
-  const wary = wariness(cx, cz, player, world), alertDist = T.alertDist * wary, fleeDist = T.fleeDist * wary;
+  hearing(g, dt);
+  const curious = g.called && (player.speed ?? 0) <= CALLED.quiet ? CALLED.trust : 1;
+  const wary = wariness(cx, cz, player, world) * curious, alertDist = T.alertDist * wary, fleeDist = T.fleeDist * wary;
   needs.thirst = g.state === 'drink' ? Math.max(0, needs.thirst - dt / 12) : Math.min(1, needs.thirst + dt / NEEDS.thirstEvery);
 
   if (g.state === 'graze' && needs.thirst > NEEDS.thirsty) seekWater(needs, cx, cz, world, rand);
@@ -363,12 +379,20 @@ export function updateDeer(g: Group, dt: number, player: PlayerInfo, world: Wild
 
   // Herd decisions.
   if (g.state !== 'flee' && pd < fleeDist) {
+    if (g.called) enough(g);
     takeFlight(g, player, rand);
   } else if (g.state === 'flee') {
     if (g.timer <= 0 && pd > T.calmDist) { g.state = 'alert'; g.timer = 3; }
     else if (g.timer <= 0 && pd < alertDist) takeFlight(g, player, rand); // still after them
   } else if (pd < alertDist && g.state !== 'alert') {
     g.state = 'alert'; g.timer = 4 + rand() * 4;
+  } else if (g.state === 'alert' && g.timer <= 0 && g.called) {
+    const to = towards(g, cx, cz);
+    if (to && dryWay(cx, cz, to.x, to.z, world)) { g.state = 'walk'; g.tx = to.x; g.tz = to.z; g.timer = CALLED.comes; }
+    // They have come, or cannot: a long look, and it is over.
+    else { g.timer = 9 + rand() * 5; enough(g); }
+  } else if (g.state === 'walk' && g.called && Math.hypot(g.tx - cx, g.tz - cz) < 3) {
+    g.state = 'alert'; g.timer = 0.1;
   } else if (g.state === 'alert' && g.timer <= 0) {
     g.state = pd < alertDist ? 'walk' : 'graze';
     g.timer = 5;

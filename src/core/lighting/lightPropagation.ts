@@ -41,6 +41,9 @@ export interface LightSource {
   radius: number; // Falloff radius in voxels
 }
 
+/** How far the glow of a Lumina plant reaches (m). */
+export const LUMINA_REACH = 12;
+
 /** Haze light rising under floating islands, relative to the sky from above. */
 const HAZE_FROM_BELOW = 0.55;
 
@@ -204,9 +207,7 @@ export function generateLightGrid(
     const cellY = Math.floor((light.y - MESH_Y_OFFSET) / LIGHT_CELL_SIZE);
     const cellZ = Math.floor(light.z / LIGHT_CELL_SIZE);
 
-    if (!inBounds(cellX, cellY, cellZ)) continue;
-
-    // Add light to surrounding cells based on radius
+    // Add light (a plant just over the border shines in too) to surrounding cells based on radius
     const cellRadius = Math.ceil(light.radius / LIGHT_CELL_SIZE);
 
     for (let dz = -cellRadius; dz <= cellRadius; dz++) {
@@ -344,7 +345,7 @@ export function extractLuminaLights(
       g: 0.9,
       b: 1.0,
       intensity: 0.8,
-      radius: 12
+      radius: LUMINA_REACH
     });
   }
 
@@ -381,6 +382,9 @@ export function getSkyLightConfig(sunNormalizedHeight: number): SkyLightConfig {
     return { r: 1.0, g: 0.95, b: 0.9, intensity: 0.8 };
   }
 }
+
+/** What the walls of a cave throw back of a lamp's light. */
+const LAMP_SPREAD = 1.6;
 
 /** Light at a place in the chunk: x and z in metres from its corner, y in voxels above its bottom. RGB, 0 to 1. */
 export type LightSampler = (x: number, y: number, z: number) => [number, number, number];
@@ -421,25 +425,20 @@ function lightSheet(density: Float32Array, at: { x: number; z: number }[], sky: 
  * Reads the light grid smoothly, and so that two chunks agree where they meet. A chunk knows nothing of the sky over
  * its neighbour: a pit across a border was bright on one side and black on the other, with a straight line between,
  * like a hole in the wall. On the border itself the light therefore comes only from the columns that stand on it,
- * which both chunks hold; within half a cell it passes over into the chunk's own. Lamps (glowing plants) are added to it
- * as this chunk has them: it does not know its neighbour's, so their light may still differ a little across a border.
+ * which both chunks hold; within half a cell it passes over into the chunk's own. `lamps` (glowing plants, those of the
+ * neighbours too: `lampsInReach`) are not read from the grid but worked out at the very place, the same from both sides.
  */
-export function lightSampler(grid: Uint8Array, density: Float32Array, sky: SkyLightConfig): LightSampler {
+export function lightSampler(grid: Uint8Array, density: Float32Array, sky: SkyLightConfig, lamps: readonly LightSource[] = []): LightSampler {
   const N = LIGHT_GRID_SIZE_XZ, Y = LIGHT_GRID_SIZE_Y, C = LIGHT_CELL_SIZE, size = N * C, M = N + 2;
   // Knots along x and z: the border, the middles of the cells, the other border.
   const middles = Array.from({ length: N }, (_, i) => i * C + C / 2);
   const own = [sky.r, sky.g, sky.b], out = new Float32Array(M * Y * M * 3);
   // How much a knot has a say: what lies in solid ground says little, or every wall would be darkened by the rock behind it.
   const say = new Float32Array(M * Y * M);
-  // Sky light is never greener than red; lamps are. Without lamps there is nothing to add.
-  let lamps = false;
-  for (let i = 0; i < grid.length && !lamps; i += 4) lamps = grid[i + 1] > grid[i];
-  const skyOnly = lamps ? generateLightGrid(density, [], sky) : null;
-  const inner = (i: number) => Math.max(0, Math.min(N - 1, i - 1));
+  if (lamps.length) grid = generateLightGrid(density, [], sky); // the sky's share alone
   const put = (i: number, y: number, k: number, v: number, occ: number) => {
     say[i + y * M + k * M * Y] = 1.02 - occ;
-    const cell = (inner(i) + y * N + inner(k) * N * Y) * 4;
-    for (let c = 0; c < 3; c++) { const l = v * own[c], lamp = skyOnly ? Math.max(0, grid[cell + c] - skyOnly[cell + c]) / 255 : 0; out[(i + y * M + k * M * Y) * 3 + c] = Math.min(1, (l / (1 + l)) * 2 + lamp); }
+    for (let c = 0; c < 3; c++) { const l = v * own[c]; out[(i + y * M + k * M * Y) * 3 + c] = Math.min(1, (l / (1 + l)) * 2); }
   };
   for (let k = 0; k < N; k++) for (let y = 0; y < Y; y++) for (let i = 0; i < N; i++) {
     const o = i + 1 + y * M + (k + 1) * M * Y;
@@ -473,6 +472,15 @@ export function lightSampler(grid: Uint8Array, density: Float32Array, sky: SkyLi
       all += w;
       for (let c = 0; c < 3; c++) rgb[c] += out[at * 3 + c] * w;
     }
-    return [rgb[0] / all, rgb[1] / all, rgb[2] / all];
+    rgb[0] /= all; rgb[1] /= all; rgb[2] /= all;
+    const glow = [0, 0, 0];
+    for (const l of lamps) {
+      const dx = l.x - x, dy = l.y - MESH_Y_OFFSET - y, dz = l.z - z, d2 = dx * dx + dy * dy + dz * dz;
+      if (d2 >= l.radius * l.radius) continue;
+      const near = (1 - Math.sqrt(d2) / l.radius) ** 2 * l.intensity * LAMP_SPREAD;
+      glow[0] += l.r * near; glow[1] += l.g * near; glow[2] += l.b * near;
+    }
+    for (let c = 0; c < 3; c++) if (glow[c] > 0) rgb[c] = Math.min(1, rgb[c] + (glow[c] / (1 + glow[c])) * 2);
+    return rgb;
   };
 }

@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { useHudPresence } from '@state/HudPresenceStore';
 import { useGroveStore } from '@state/GroveStore';
 import { useInventoryStore } from '@state/InventoryStore';
+import { useMaterialsStore } from '@state/MaterialsStore';
 import { isPointerCaptured } from '@core/input/pointerCapture';
 
 /** Wakes the quiet HUD when something worth seeing happens. Renders nothing. */
@@ -19,6 +20,7 @@ export const HudPresenceDirector: React.FC<{ mouseMode: boolean }> = ({ mouseMod
     const unInv = useInventoryStore.subscribe((s, prev) => {
       if (s.selectedSlotIndex !== prev.selectedSlotIndex || s.inventorySlots !== prev.inventorySlots) wake(3500);
     });
+    const unPouch = useMaterialsStore.subscribe(() => wake(5000));
     const onPickup = () => wake(4000);
     const onKeyDown = (e: KeyboardEvent) => {
       // While paused, Tab walks the menus.
@@ -41,6 +43,7 @@ export const HudPresenceDirector: React.FC<{ mouseMode: boolean }> = ({ mouseMod
     return () => {
       unGrove();
       unInv();
+      unPouch();
       window.removeEventListener('vc-item-picked-up', onPickup);
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);

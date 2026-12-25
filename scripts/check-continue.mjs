@@ -7,8 +7,8 @@ for (const [x, z] of [[20, 20], [60, 16], [200, 150], [-300, 90], [587, -72]]) {
   const c = await b.newContext({ viewport: { width: 1000, height: 640 } }); const p = await c.newPage();
   await p.goto(process.env.URL, { waitUntil: 'load' });
   await p.evaluate(({ x, z, gen }) => { localStorage.setItem('vc-worlds-v1', JSON.stringify([{ type: 'DEFAULT', seed: 1337, name: 'Fernhollow', lastPlayed: Date.now(), createdAt: 1 }])); localStorage.setItem('vc-place-v1-1337:DEFAULT', JSON.stringify({ x, y: 12, z, yaw: 0, gen })); }, { x, z, gen: Number(process.env.GEN) });
-  await p.reload({ waitUntil: 'load' }); await p.waitForTimeout(2500); await p.getByText('Continue').click();
-  const t = Date.now(); const ok = await p.waitForSelector('[data-ready]', { timeout: 30000 }).catch(() => null);
+  await p.reload({ waitUntil: 'load' }); await p.waitForTimeout(2500); const t = Date.now(); await p.getByText('Continue').click(); // from the click: entering blocks the page for a while
+  const ok = await p.waitForSelector('[data-ready]', { timeout: 30000 }).catch(() => null);
   if (!ok) process.exitCode = 1;
   console.log(`${x},${z}: ${ok ? `ready in ${((Date.now() - t) / 1000).toFixed(1)} s` : 'STUCK'}`); await c.close();
 }

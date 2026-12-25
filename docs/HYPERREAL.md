@@ -44,6 +44,18 @@ story game; the lore is short, fun and optional (`THE_KEEPERS_PATH.md` holds it)
 | I | Living world | Every creature and plant has needs, affects others, and is something the player can notice or use: food web, seeds, pollination, grazing, cover, water; weather and felling have consequences | begun: thirst, food, shelter, alarm; a fox that hunts; flowers that butterflies feed on and spread. grass that is eaten short and trodden into trails, and grows back; young trees from seed that birds and wind carry and deer bite back. Woods have a floor of their own: thin tufts, fallen leaves, moss, ferns, bluebells and anemones, and it turns back to meadow where trees are felled. Land heals around a woken hollow. Wolves in the cold; a pike, and weed that hides the small fish from it |
 | J | Physics | One step at a time, each tuned before the next: weight of carried and thrown things, rolling, floating, plants and branches that give way | trees fall, pickups have weight; things float, drift with the river or sink, and stones and tools have their own shape and weight, tumble when thrown and come to rest; a load swings in the arms, leaves give way, a rope holds a climber |
 
+## Cave mouths
+
+Done (`terrain/logic/caveMouths.ts`, tests `caveMouths.test.ts`, scene `mouth`, `&which=1` for the next one). Some 5 to 12 in
+1.5 x 1.5 km of three worlds: a dark arch where rock comes out of a slope, level ground before it, a passage of 8 to 40 m that
+comes out on the floor of a real tunnel. The test walks every one of them through the generated land: floor, headroom, no pits, no trees.
+
+- **No new GEN_VERSION**: land without a mouth is the same to the last voxel (golden test), so digs, builds and felled trees stay valid.
+  In a world begun earlier the mouths near anything of the player's stay shut for good (`state/openMouths.ts`).
+- What they need: a face that rises 6 m within 6 m by the real ground (with its bumps, not the smooth column), nothing in view on the
+  way up, 45 m of cave behind, a roof from 5 m in. Where another tunnel runs right under the passage its floor is laid in rock.
+- Left for later: a dark spot in the far land, broken blocks at the foot, a page in the field notes.
+
 ## WebGPU (8)
 
 - One set of shaders: the game's GLSL text, turned into TSL at load by `core/gpu/glsl.ts`. Never a second copy.

@@ -17,6 +17,7 @@ import { hand } from '@features/interaction/logic/pickup';
 import { amongLeaves, paceThroughLeaves } from '@features/flora/logic/foliage';
 import { underLoad } from '@features/interaction/logic/heldLoad';
 import { onLeaves } from '@features/terrain/logic/fallenLeaves';
+import { onPebbles } from '@features/terrain/logic/beaches';
 import { terrainRuntime } from '@features/terrain/logic/TerrainRuntime';
 import { addWaterRipple } from '@core/graphics/waterRipples';
 import { emitImpact } from '@features/interaction/components/ImpactFX';
@@ -38,8 +39,11 @@ const scratchCamDir = new THREE.Vector3();
 const scratchForward = new THREE.Vector3();
 const scratchSide = new THREE.Vector3();
 const scratchUp = new THREE.Vector3(0, 1, 0);
-/** What a foot comes down on: turf under trees is covered in dry leaves. */
-const withLeaves = <S,>(surface: S, x: number, feet: number, z: number): S | 'leaves' => (surface === 'grass' && onLeaves(x, feet, z) ? 'leaves' : surface);
+/** What a foot comes down on: turf under trees is covered in dry leaves, some beaches are of pebbles. */
+const withCover = <S,>(surface: S, x: number, feet: number, z: number): S | 'leaves' | 'stone' => {
+  if (surface === 'grass' && onLeaves(x, feet, z)) return 'leaves';
+  return surface === 'sand' && onPebbles(x, feet, z) ? 'stone' : surface;
+};
 /** Surface family for footstep sounds (null = nothing solid underfoot). */
 const footstepSurface = (m: MaterialType | null): 'grass' | 'dirt' | 'sand' | 'stone' | 'snow' | null => {
   switch (m) {
@@ -459,7 +463,7 @@ export const Player = ({ position = [16, 32, 16], yaw = null }: { position?: [nu
     scratchVelocity.copy(walker.velocity);
     if (walker.landed > 4 && !inWater) {
       const under = footstepSurface(terrainRuntime.getMaterialAtWorld(pos.x, pos.y - 1.2, pos.z));
-      if (under) window.dispatchEvent(new CustomEvent('vc-audio-footstep', { detail: { surface: withLeaves(under, pos.x, pos.y - (isCrouching.current ? CAPSULE_HALF_HEIGHT_CROUCHED : CAPSULE_HALF_HEIGHT_NORMAL) - CAPSULE_RADIUS, pos.z), loudness: Math.min(1, 0.5 + walker.landed * 0.05) } }));
+      if (under) window.dispatchEvent(new CustomEvent('vc-audio-footstep', { detail: { surface: withCover(under, pos.x, pos.y - (isCrouching.current ? CAPSULE_HALF_HEIGHT_CROUCHED : CAPSULE_HALF_HEIGHT_NORMAL) - CAPSULE_RADIUS, pos.z), loudness: Math.min(1, 0.5 + walker.landed * 0.05) } }));
     }
 
     // Footsteps: one per stride while walking on the ground or wading.
@@ -496,7 +500,7 @@ export const Player = ({ position = [16, 32, 16], yaw = null }: { position?: [nu
             // Wading: a splash, bubbles and the drag of the leg, heavier the deeper it is.
             window.dispatchEvent(new CustomEvent('vc-audio-water', { detail: { kind: 'wade', depth: THREE.MathUtils.clamp(waterAtFeet / 1.1, 0, 1), loudness: loudness * 1.2 } }));
           } else {
-            window.dispatchEvent(new CustomEvent('vc-audio-footstep', { detail: { surface: withLeaves(surface, pos.x, feetY, pos.z), loudness } }));
+            window.dispatchEvent(new CustomEvent('vc-audio-footstep', { detail: { surface: withCover(surface, pos.x, feetY, pos.z), loudness } }));
           }
         }
       }

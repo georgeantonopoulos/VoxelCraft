@@ -54,7 +54,7 @@ that is already running), `--out dir`, `--timeout seconds`.
 
 ## Scenarios (`src/testing/scenarios.ts`)
 
-meadow, forest, animals, shore, river, afloat, stones, cliff, valley, mountain, headland, desert, hollow, cave, night, rain, carpentry,
+meadow, forest, animals, shore, river, afloat, stones, cliff, valley, mountain, headland, desert, hollow, cave, bats, night, rain, carpentry,
 workbench, hut, sky. In `animals`, `__animals([{ who: 'stag' | 'doe' | 'hare' |
 'bird' | 'fish', ahead, right, up, turn, speed, state }])` stands others in view. Each
 one can set the world, seed, time, weather and starting items. It can also

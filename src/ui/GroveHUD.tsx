@@ -1,5 +1,8 @@
 import { useSettingsStore } from '@/state/SettingsStore';
-import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { ItemType } from '@/types';
+import { useWorldStore } from '@state/WorldStore';
+import { bearingTo } from '@features/grove/hollowSense';
 import { useGroveStore, GroveToast } from '@state/GroveStore';
 import { playerState, subscribeThrottled } from '@core/player/PlayerState';
 import { questAt, questProgress, RANKS, rankIndexFor, STRIDE_PER_RANK } from '@features/grove/questLine';
@@ -186,6 +189,11 @@ const LuminaCompass: React.FC = () => {
   const asked = useHudPresence((s) => !!s.holds.tab);
   const markerRef = useRef<HTMLDivElement>(null);
   const cardinalRefs = useRef<Array<HTMLSpanElement | null>>([]);
+  const entities = useWorldStore((s) => s.entities);
+  const ways = useMemo(() => [...entities.values()].filter((e) => e.type === ItemType.MARKER), [entities]);
+  const wayRefs = useRef<Array<HTMLDivElement | null>>([]);
+  /** The way marker looked towards (or any, when asked), and how far it is. */
+  const [way, setWay] = useState<number | null>(null);
   const compassRef = useRef(compass);
   compassRef.current = compass;
 
@@ -208,10 +216,19 @@ const LuminaCompass: React.FC = () => {
       CARDINALS.forEach(([, b], i) => place(cardinalRefs.current[i], b, false));
       const target = compassRef.current;
       if (target) place(markerRef.current, target.bearing, true);
+      let ahead: number | null = null, off = asked ? Math.PI : 0.13;
+      ways.forEach((w, i) => {
+        const bearing = bearingTo(playerState.x, playerState.z, w.position.x, w.position.z), turn = Math.abs(wrapAngle(bearing + playerState.rotation));
+        const far = Math.hypot(w.position.x - playerState.x, w.position.z - playerState.z);
+        place(wayRefs.current[i], bearing, true);
+        if (wayRefs.current[i] && far < 4) wayRefs.current[i]!.style.opacity = '0';
+        if (turn < off && far >= 4) { off = turn; ahead = Math.round(far); }
+      });
+      setWay(ahead);
     };
     update();
     return subscribeThrottled(update);
-  }, [compass]);
+  }, [compass, ways, asked]);
 
   const label = compass ? (compass.kind === 'hollow' ? 'Hollow oak' : 'Sacred grove') : '';
   const dist = compass
@@ -236,6 +253,16 @@ const LuminaCompass: React.FC = () => {
             {name}
           </span>
         ))}
+        {ways.map((w, i) => (
+          <div key={w.id} ref={(el) => { wayRefs.current[i] = el; }} className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2 transition-[left] duration-100">
+            {/* A feather. */}
+            <svg width="13" height="24" viewBox="0 0 13 24" aria-hidden="true" style={{ filter: 'drop-shadow(0 0 2px rgba(0,0,0,0.9))' }}>
+              <path d="M7 1 C12 5 12 13 7 19 L6.4 19 C1.4 14 2 6 7 1 Z" fill="#e0c9a0" />
+              <path d="M7 3 L6.5 23.5" stroke="#5d432a" strokeWidth="1.1" strokeLinecap="round" />
+              <path d="M9.9 8 L7.6 10 M9.6 12 L7.4 14 M3.6 9.5 L6.2 12" stroke="#7a5a39" strokeWidth="0.9" />
+            </svg>
+          </div>
+        ))}
         {compass && (
           <div ref={markerRef} className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2 transition-[left] duration-100">
             <div className="lumina-marker h-3.5 w-3.5" />
@@ -247,6 +274,7 @@ const LuminaCompass: React.FC = () => {
           {compass ? <>{label}, <span className="grove-num">{dist}</span></> : <span className="text-lichen/70">No sleeping oak near here</span>}
         </div>
       )}
+      {way !== null && <div className="grove-fade-in mt-0.5 font-display text-[15px]" style={{ color: '#e6d3ae' }}>Way marker, <span className="grove-num">{way < 1000 ? `${way} m` : `${(way / 1000).toFixed(1)} km`}</span></div>}
     </div>
   );
 };
@@ -333,6 +361,7 @@ const CONTROL_ROWS: Array<[string[], string]> = [
   [['Right click'], 'Throw a hook, pull it tight, let go'],
   [['Q'], 'Gather; lift or set down a log'],
   [['R'], 'Turn a carried log (or scroll)'],
+  [['M'], 'Your map'],
   [['J'], 'Building sketches'],
   [['N'], 'Field notes'],
   [['B'], 'Book of the Grove'],

@@ -1,13 +1,13 @@
 import React, { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
-import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { litMaterial } from '@core/render/materials';
 import { createBladeGeometry } from '@core/items/ItemGeometry';
 import { COPPER_SHADER } from '@core/graphics/GroundItemShaders';
 import { copperUniforms } from '@core/graphics/scans';
 import { useMaterialsStore } from '@/state/MaterialsStore';
 import { WORKS } from '../logic/smithing';
+import { nuggetGeometry } from '../logic/nuggetGeometry';
 import { smithing, smithingAt, tellItGlows, tellOfSmithing } from '../smithy';
 
 /**
@@ -15,20 +15,6 @@ import { smithing, smithingAt, tellItGlows, tellOfSmithing } from '../smithy';
  * soft orange glow, then beaten flat on the stone in front of the player.
  * Always there, too small to see until it is wanted, so its shader is ready.
  */
-
-/** A nugget: a ball with a few dents, one unit across the half. */
-const nugget = (seed: number): THREE.BufferGeometry => {
-  const g = new THREE.IcosahedronGeometry(1, 4);
-  g.deleteAttribute('uv'); g.deleteAttribute('normal');
-  const ball = mergeVertices(g), p = ball.attributes.position as THREE.BufferAttribute, v = new THREE.Vector3();
-  for (let i = 0; i < p.count; i++) {
-    v.fromBufferAttribute(p, i);
-    const k = 1 + 0.16 * Math.sin(v.x * 3.1 + seed) * Math.cos(v.z * 2.7 - seed) + 0.09 * Math.sin(v.y * 6.3 + v.x * 4.1 + seed * 2);
-    p.setXYZ(i, v.x * k, v.y * k, v.z * k);
-  }
-  ball.computeVertexNormals();
-  return ball;
-};
 
 const LUMP = new THREE.Vector3(0.05, 0.041, 0.044), STRAP = new THREE.Vector3(0.028, 0.0055, 0.085);
 /** After so many blows three nuggets are one piece. */
@@ -38,7 +24,7 @@ const PART = new THREE.Vector3(0.034, 0.0062, 0.088);
 const made = (() => {
   let it: { shapes: THREE.BufferGeometry[]; blade: THREE.BufferGeometry; metal: THREE.Material & { uniforms: Record<string, THREE.IUniform> } } | null = null;
   return () => (it ??= {
-    shapes: [nugget(1.3), nugget(4.1), nugget(2.6)],
+    shapes: [nuggetGeometry(1.3), nuggetGeometry(4.1), nuggetGeometry(2.6)],
     blade: createBladeGeometry(),
     metal: litMaterial({ baseMaterial: THREE.MeshStandardMaterial, vertexShader: COPPER_SHADER.vertex, fragmentShader: COPPER_SHADER.fragment, uniforms: copperUniforms() }) as never,
   });

@@ -1,7 +1,8 @@
-import React, { useMemo, useRef } from 'react';
+import React, { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { shaderMaterial } from '@core/render/materials';
 import { useFrame } from '@react-three/fiber';
+import { sharedUniforms } from '@core/graphics/SharedUniforms';
 
 const FLAME_VERT = /* glsl */ `
   attribute vec2 uv2; // its rhythm; how tall it is for its width
@@ -18,11 +19,14 @@ const FLAME_VERT = /* glsl */ `
   }
 `;
 
-// A flame is a sheet of hot soot torn by the air it drags up: rising noise eats
-// into a drop shape from the outside, more the higher it gets, until tongues
-// come loose. Dark at the root, where the gas has not caught yet.
+// A flame is a sheet of glowing soot, and as good as solid to the eye: what is
+// behind it does not show. Three tongues side by side climb, lean and shrink on
+// their own; rising noise tears at them, more the higher they get, until the
+// tips come loose. Edges are crisp. Thin and see-through only at the root,
+// where the gas has not caught yet.
 const FLAME_FRAG = /* glsl */ `
   uniform float uTime;
+  uniform float uDay;
   varying vec2 vUv;
   varying float vPhase;
   varying float vTall;
@@ -32,39 +36,61 @@ const FLAME_FRAG = /* glsl */ `
     f = f * f * (3.0 - 2.0 * f);
     return mix(mix(h(i), h(i + vec2(1.0, 0.0)), f.x), mix(h(i + vec2(0.0, 1.0)), h(i + vec2(1.0, 1.0)), f.x), f.y);
   }
-  float torn(vec2 p) { return n2(p) * 0.52 + n2(p * 2.03 + 7.7) * 0.28 + n2(p * 4.1 + 3.1) * 0.20; }
+  // Each finer layer is turned: lined up, the squares of the noise showed as a grid.
+  float torn(vec2 p) {
+    p = mat2(0.86, 0.51, -0.51, 0.86) * p;
+    vec2 b = mat2(0.62, 0.78, -0.78, 0.62) * p, c = mat2(0.24, -0.97, 0.97, 0.24) * p;
+    return n2(p) * 0.52 + n2(b * 2.03 + 7.7) * 0.30 + n2(c * 4.1 + 3.1) * 0.18;
+  }
+  // How far inside one tongue: its place across, its share of the height, its girth.
+  float tongue(vec2 q, float at, float tall, float girth, float beat, float t) {
+    float y = q.y / (tall * (0.80 + 0.28 * n2(vec2(t * 1.9, beat))));
+    float lean = (n2(vec2(t * 1.1, beat + 2.0)) - 0.5) * 0.30 * y + (n2(vec2(y * 2.0 - t * 2.6, beat + 5.0)) - 0.5) * 0.46 * y;
+    float wide = girth * pow(max(1.0 - y, 0.0), 0.72) * smoothstep(-0.14, 0.20, y);
+    // Past its tip there is nothing for the noise to bring back.
+    return wide - abs(q.x - at * (1.0 - 0.55 * y) - lean) - 1.4 * max(y - 0.72, 0.0);
+  }
   void main() {
     float t = uTime + vPhase;
-    float y = vUv.y;
-    // The whole sheet bends as it climbs; the root stays where it burns.
-    float bend = (n2(vec2(t * 1.3, vPhase)) - 0.5) * 0.34 * y + (n2(vec2(y * 2.2 - t * 2.4, vPhase + 4.0)) - 0.5) * 0.36 * y;
-    vec2 q = vec2((vUv.x - 0.5 - bend) * 2.0, y);
-    float air = torn(vec2(q.x * 2.1 + vPhase, y * 1.7 * vTall - t * 2.5));
-    float reach = 0.74 + 0.2 * n2(vec2(t * 2.1, vPhase + 9.0));
-    // Half width: full a little above the root, drawn out to a point.
-    float wide = 0.60 * pow(max(1.0 - y / reach, 0.0), 0.62) * smoothstep(-0.10, 0.16, y);
-    float inside = wide - abs(q.x) - (air - 0.36) * (0.30 + y * 1.35);
-    float body = smoothstep(0.0, 0.10, inside);
-    float hot = smoothstep(0.04, 0.40, inside + 0.14 * (1.0 - y)) * smoothstep(0.02, 0.22, y);
-    float root = mix(0.25, 1.0, smoothstep(0.0, 0.2, y));
-    // Deep orange skin, yellow body, pale heart.
-    vec3 col = mix(vec3(0.95, 0.12, 0.006), vec3(1.0, 0.32, 0.022), body);
-    col = mix(col, vec3(1.0, 0.44, 0.055), smoothstep(0.0, 0.6, hot));
-    col = mix(col, vec3(1.0, 0.60, 0.16), smoothstep(0.55, 1.0, hot));
-    float a = body * root * (1.0 - smoothstep(0.86, 1.0, y)) * (1.0 - smoothstep(0.86, 1.0, abs(vUv.x * 2.0 - 1.0)));
+    vec2 q = vec2((vUv.x - 0.5) * 2.0, vUv.y);
+    float inside = tongue(q, 0.04, 0.86, 0.33, vPhase, t);
+    inside = max(inside, tongue(q, -0.34, 0.62, 0.23, vPhase + 13.0, t * 1.13));
+    inside = max(inside, tongue(q, 0.40, 0.50, 0.20, vPhase + 27.0, t * 1.21));
+    float air = torn(vec2(q.x * 2.3 + vPhase, q.y * 2.1 * vTall - t * 2.7));
+    inside -= (air - 0.36) * (0.24 + q.y * 1.25);
+    float body = smoothstep(0.0, 0.055, inside);
+    float edge = (1.0 - smoothstep(0.90, 1.0, q.y)) * (1.0 - smoothstep(0.90, 1.0, abs(q.x)));
+    float root = smoothstep(-0.02, 0.17, q.y);
+    // Hottest low down and deep inside; the streaks are the noise it climbs through.
+    float streak = torn(vec2(q.x * 5.0 + vPhase * 1.7, q.y * 1.6 * vTall - t * 3.1));
+    float hot = clamp(inside * 2.6 + (0.42 - q.y) * 0.70 + (0.5 - streak) * 1.5 - (1.0 - root) * 0.45, 0.0, 1.0);
+    vec3 col = mix(vec3(0.80, 0.075, 0.004), vec3(1.0, 0.235, 0.014), smoothstep(0.0, 0.30, hot));
+    col = mix(col, vec3(1.0, 0.43, 0.045), smoothstep(0.22, 0.62, hot));
+    col = mix(col, vec3(1.0, 0.60, 0.13), smoothstep(0.60, 1.0, hot));
+    float a = body * edge * mix(0.60, 1.0, root);
     if (a < 0.01) discard;
-    gl_FragColor = vec4(col * a * (0.30 + 0.34 * hot) * mix(0.72, 1.18, air), a);
+    // It gives its own light and covers what is behind it.
+    gl_FragColor = vec4(col * a * mix(0.34, 2.1, hot * hot) * uDay, a * mix(0.88, 0.98, hot));
   }
 `;
+
+/** A flame's brightness at night, against 1 in the sun. */
+const DARK = 0.42;
 
 /** One shared material for every flame (time is set from the clock). */
 const flameMaterial = shaderMaterial({
   vertexShader: FLAME_VERT,
   fragmentShader: FLAME_FRAG,
-  uniforms: { uTime: { value: 0 } },
+  uniforms: { uTime: { value: 0 }, uDay: { value: 1 } },
   transparent: true,
   depthWrite: false,
-  blending: THREE.AdditiveBlending,
+  fleeting: true,
+  // The colour is added as it is, the background goes by the flame's own cover:
+  // only added, it vanished before sunlit grass.
+  blending: THREE.CustomBlending,
+  blendEquation: THREE.AddEquation,
+  blendSrc: THREE.OneFactor,
+  blendDst: THREE.OneMinusSrcAlphaFactor,
   toneMapped: false,
   side: THREE.DoubleSide,
 });
@@ -89,9 +115,13 @@ const basis = new THREE.Matrix4(), turn = new THREE.Quaternion(), holder = new T
 export const TorchFlame: React.FC<{ position: [number, number, number]; scale?: number; width?: number; height?: number; phase?: number }> = ({ position, scale = 1, width = 0.24, height = 0.36, phase = 0 }) => {
   const ref = useRef<THREE.Mesh>(null);
   const geometry = useMemo(() => flameCard(width, height, phase), [width, height, phase]);
+  useEffect(() => () => geometry.dispose(), [geometry]);
   const s = useMemo(() => ({ last: new THREE.Vector3(), trail: new THREE.Vector3(), primed: false }), []);
   useFrame((state, delta) => {
     flameMaterial.uniforms.uTime.value = state.clock.elapsedTime;
+    // The eye opens in the dark: the same flame there would burn out to white.
+    const air = sharedUniforms.uFogColor.value as THREE.Color;
+    flameMaterial.uniforms.uDay.value = THREE.MathUtils.lerp(DARK, 1, THREE.MathUtils.smoothstep(air.r * 0.2126 + air.g * 0.7152 + air.b * 0.0722, 0.02, 0.35));
     const m = ref.current;
     if (!m?.parent) return;
     m.getWorldPosition(now);

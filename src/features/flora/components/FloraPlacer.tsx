@@ -139,7 +139,16 @@ export const FloraPlacer: React.FC = () => {
             // Avoid stealing focus from UI inputs/debug panels.
             if (isTextInputTarget(e.target)) return;
             e.preventDefault();
-            emitDebug('RMB received');
+            place();
+        };
+        // The button on a touch screen: there is no mouse to hold there.
+        const handleTouch = (e: Event) => {
+            const d = (e as CustomEvent<{ button: number; pressed: boolean }>).detail;
+            if (d?.button === 2 && d.pressed) place();
+        };
+
+        const place = () => {
+            emitDebug('place');
 
             const state = useGameStore.getState();
             const selectedItem = state.inventorySlots[state.selectedSlotIndex];
@@ -239,10 +248,12 @@ export const FloraPlacer: React.FC = () => {
         const opts: AddEventListenerOptions = { capture: true };
         window.addEventListener('mousedown', handleDown, opts);
         document.addEventListener('mousedown', handleDown, opts);
+        window.addEventListener('vc-touch-action', handleTouch);
         emitDebug('mounted (mousedown listener active on window+document, capture=true)');
         return () => {
             window.removeEventListener('mousedown', handleDown, opts);
             document.removeEventListener('mousedown', handleDown, opts);
+            window.removeEventListener('vc-touch-action', handleTouch);
         };
     }, [camera, scene, raycaster, addEntity, debugMode]);
 

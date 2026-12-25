@@ -9,6 +9,7 @@ import { sceneBehind } from '@core/render/sceneBehind';
 import { skyUniforms } from '@core/render/skyRenderer';
 import { waterWaves } from '@core/render/waterWaves';
 import { computeRiverFlow, FLOW_GRID } from '@features/terrain/logic/waterFlow';
+import { beachMap } from '../logic/beachMap';
 import { groundAtlas } from '../logic/groundAtlas';
 import { WATER_FRAGMENT, WATER_VERTEX } from '../shaders/waterShader';
 
@@ -69,6 +70,8 @@ const createChunkWaterMaterial = (seabed: THREE.Texture | null, flow: THREE.Text
   uHasFlow: { value: flow ? 1 : 0 },
   uSeabed: { value: seabed ?? noMap() },
   uHasSeabed: { value: seabed ? 1 : 0 },
+  uBeach: { value: beachMap.texture },
+  uGround: { value: groundAtlas.texture },
 }, false);
 
 /** Water beyond the loaded chunks (FarLand). */

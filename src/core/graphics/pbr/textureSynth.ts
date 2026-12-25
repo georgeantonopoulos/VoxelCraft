@@ -16,7 +16,7 @@ export const PBR_TEXTURE_SIZE = 512;
  * Bump whenever synthesis output changes: generated layers are cached in
  * IndexedDB under this version (TerrainTextureArrays.ts).
  */
-export const PBR_SYNTH_VERSION = 9;
+export const PBR_SYNTH_VERSION = 10;
 export const PBR_LAYER_COUNT = 16;
 
 /** World size (metres) covered by one repeat of each layer's texture. */
@@ -26,7 +26,7 @@ export const PBR_TILE_METERS: readonly number[] = [
   4.5, // 2 stone
   2.5, // 3 dirt
   2.2, // 4 grass
-  3, // 5 sand
+  1.1, // 5 sand
   4, // 6 snow
   3, // 7 clay
   4, // 8 water (unused)
@@ -286,12 +286,64 @@ function sandPixel(u: number, v: number, out: Float32Array, seed: number, base: 
   out[4] = 0.88 + 0.08 * grain;
 }
 
+/** Grains of sand, and squares that may hold a bit of shell or stone, across one tile. */
+const GRAINS = 290, BITS = 11;
+/** The points of worley() worked out beforehand (x, y, id per cell): many small cells are asked about a million times. */
+function cellPoints(freq: number, seed: number, jitter: number): Float32Array {
+  const out = new Float32Array(freq * freq * 3);
+  for (let y = 0; y < freq; y++) for (let x = 0; x < freq; x++) {
+    out.set([0.5 + (hash2(x, y, seed) - 0.5) * jitter, 0.5 + (hash2(x, y, seed + 17) - 0.5) * jitter, hash2(x, y, seed + 29)], (y * freq + x) * 3);
+  }
+  return out;
+}
+/** worley() from such points; writes f1, f2 and id into W. */
+function cellsAt(points: Float32Array, u: number, v: number, freq: number): void {
+  const x = u * freq, y = v * freq, ix = Math.floor(x), iy = Math.floor(y);
+  let f1 = 9, f2 = 9, id = 0, bx = 0, by = 0;
+  for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) {
+    const o = (wrap(iy + j, freq) * freq + wrap(ix + i, freq)) * 3, dx = ix + i + points[o] - x, dy = iy + j + points[o + 1] - y, d = Math.sqrt(dx * dx + dy * dy);
+    if (d < f1) { f2 = f1; f1 = d; id = points[o + 2]; bx = dx; by = dy; } else if (d < f2) f2 = d;
+  }
+  W.f1 = f1; W.f2 = f2; W.id = id; W.cx = bx; W.cy = by;
+}
+
+/**
+ * Beach sand from a step away: nothing but grains, each of its own stone. Flat as
+ * the water left it; hollows, ripples, tide lines and the beach's own colour are
+ * the ground shader's. (The photo scan here before was of a packed, cracked
+ * crust, which read as clay.) A few bits of shell and dark stone lie on it.
+ */
+function beachSandPixel(u: number, v: number, out: Float32Array, seed: number, grains: Float32Array, bits: Float32Array) {
+  cellsAt(grains, u, v, GRAINS);
+  const id = W.id, own = hash2(Math.floor(id * 99991), 5, seed), dome = clamp01(1 - W.f1 * 1.35), gap = smooth(0.0, 0.28, W.f2 - W.f1);
+  // Quartz, honey, plain, rust, dark.
+  const tone: RGB = id > 0.90 ? [0.90, 0.87, 0.80] : id > 0.62 ? [0.74, 0.65, 0.51] : id > 0.20 ? [0.67, 0.60, 0.49] : id > 0.10 ? [0.61, 0.46, 0.34] : [0.34, 0.31, 0.29];
+  setRGB(out, tone, (0.90 + 0.22 * own) * mix(0.70, 1.06, gap * 0.6 + dome * 0.4));
+  // The finest dust between them evens the picture out.
+  const drift = fbm(u, v, 5, 3, seed + 5);
+  blendTo(out, [0.67, 0.60, 0.485], 0.30 + 0.12 * drift);
+  let h = 0.42 + 0.10 * dome * (0.6 + 0.8 * own) + 0.07 * drift, r = 0.93;
+  // Shell bits: thin pale chips, a few to the square metre, each lying its own way.
+  cellsAt(bits, u, v, BITS);
+  if (W.id > 0.80) {
+    const a = W.id * 131, ca = Math.cos(a), sa = Math.sin(a), size = 0.045 + 0.075 * hash2(Math.floor(W.id * 9973), 3, seed);
+    const x = (W.cx * ca - W.cy * sa) / size, y = (W.cx * sa + W.cy * ca) / (size * 0.6);
+    const d = Math.hypot(x, y) + 0.16 * Math.sin(3 * Math.atan2(y, x) + W.id * 40), chip = smooth(1.0, 0.82, d);
+    if (chip > 0) {
+      const pale = W.id > 0.875;
+      blendTo(out, pale ? (W.id > 0.95 ? [0.86, 0.70, 0.62] : [0.92, 0.89, 0.83]) : [0.33, 0.31, 0.30], chip * 0.92);
+      if (pale) mulRGB(out, 1 - 0.13 * chip * smooth(0.2, 0.9, Math.sin(d * 13) * 0.5 + 0.5)); // rings of growth
+      h = mix(h, 0.62 + 0.10 * (1 - d * d), chip); r = mix(r, pale ? 0.45 : 0.7, chip);
+    } else mulRGB(out, 1 - 0.22 * smooth(1.45, 1.0, d)); // it sits in the sand
+  }
+  out[3] = h; out[4] = r;
+}
+
 const PAL = {
   bedrock: hex('#2c2c30'), bedrockAlt: hex('#3b3a3c'),
   stone: hex('#8a8c8a'), stoneAlt: hex('#6f6b64'),
   dirt: hex('#6b4a32'), dirtDark: hex('#3e2a1c'),
   grassDark: hex('#2a4a1c'), grassLight: hex('#6a9444'), grassDry: hex('#9a9358'),
-  sand: hex('#dcc896'), sandShade: hex('#b59f72'),
   snow: hex('#f4f7fb'), snowShade: hex('#c9d6e8'),
   clay: hex('#a8795a'), clayDark: hex('#6e4a35'),
   moss: hex('#3f5530'), mossLight: hex('#62773f'),
@@ -344,8 +396,10 @@ export function synthesizeLayer(layer: number, size = PBR_TEXTURE_SIZE): LayerMa
       });
     case 4: // GRASS (ground cover under the blade layer)
       return synth(size, 3.5, 0.9, (u, v, o) => grassPixel(u, v, o, s, PAL.grassDark, PAL.grassLight, PAL.grassDry, 0));
-    case 5: // SAND
-      return synth(size, 2.5, 0.4, (u, v, o) => sandPixel(u, v, o, s, PAL.sand, PAL.sandShade));
+    case 5: { // SAND
+      const grains = cellPoints(GRAINS, s + 1, 0.95), bits = cellPoints(BITS, s + 13, 0.8);
+      return synth(size, 2.2, 0.5, (u, v, o) => beachSandPixel(u, v, o, s, grains, bits));
+    }
     case 6: // SNOW: wind-sculpted, blue in hollows
       return synth(size, 2, 0.5, (u, v, o) => {
         const drift = fbm(u * 1 + 0.3 * fbm(u, v, 2, 2, s), v, 3, 5, s + 1);

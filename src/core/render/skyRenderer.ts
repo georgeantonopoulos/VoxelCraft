@@ -2,6 +2,7 @@ import { gpuEngine } from '@core/gpu/gpu';
 import * as THREE from 'three';
 import { FULLSCREEN_VERTEX, shaderMaterial, type UniformMaterial } from './materials';
 import { ATMOSPHERE_GLSL, SUN_ILLUMINANCE } from './atmosphereModel';
+import { AURORA_FRAGMENT } from './auroraShader';
 
 /**
  * Draws the sky once into small maps, so the visible dome is a few texture
@@ -9,6 +10,7 @@ import { ATMOSPHERE_GLSL, SUN_ILLUMINANCE } from './atmosphereModel';
  *  - `skyLut`: clear air (sun and moon scattering), non-linear in elevation.
  *  - cloud maps: a ray-marched cloud layer over the upper hemisphere, rebuilt a
  *    strip per frame and cross-faded, so real volumetric clouds cost ~0.3 ms.
+ *  - `aurora`: the northern lights over the horizon, drawn only while there are any.
  *  - `environment`: the whole sky (plus lit ground) prefiltered for image based
  *    light. The texture object never changes, so no material recompiles.
  */
@@ -16,6 +18,7 @@ import { ATMOSPHERE_GLSL, SUN_ILLUMINANCE } from './atmosphereModel';
 const CLOUD_SIZE = 1024;
 const CLOUD_STRIPS = 96;
 const NOISE_SIZE = 64;
+const AURORA_STRIPS = 8;
 
 /** Lookups shared by the dome, the environment map and the water. */
 export const SKY_LOOKUP_GLSL = /* glsl */ `
@@ -23,10 +26,15 @@ export const SKY_LOOKUP_GLSL = /* glsl */ `
   uniform sampler2D uCloudA;
   uniform sampler2D uCloudB;
   uniform float uCloudMix;
+  uniform sampler2D uAurora;
+  uniform float uAuroraOn;
   vec3 skyClear(vec3 d) {
     float el = asin(clamp(d.y, -1.0, 1.0)) / 1.5707963;
     float az = (abs(d.x) + abs(d.z) < 1e-5 ? 0.0 : atan(d.z, d.x)) / 6.2831853 + 0.5;
-    return textureLod(uSkyLut, vec2(az, 0.5 + 0.5 * sign(el) * sqrt(abs(el))), 0.0).rgb;
+    float high = sqrt(abs(el));
+    vec3 c = textureLod(uSkyLut, vec2(az, 0.5 + 0.5 * sign(el) * high), 0.0).rgb;
+    if (uAuroraOn > 0.0 && el > 0.0) c += textureLod(uAurora, vec2(az, high), 0.0).rgb;
+    return c;
   }
   // rgb light from the clouds, a what shows through.
   vec4 skyClouds(vec3 d) {
@@ -230,6 +238,8 @@ const ENV_FRAGMENT = /* glsl */ `
     vec3 up = d; up.y = max(up.y, 0.01);
     vec4 cl = skyClouds(normalize(up));
     vec3 sky = skyClear(normalize(up)) * cl.a + cl.rgb;
+    // Eyes used to the dark see its light on the snow, and moonlight would drown it.
+    if (uAuroraOn > 0.0 && d.y > 0.0) sky += textureLod(uAurora, vec2(vUv.x, sqrt(vUv.y * 2.0 - 1.0)), 0.0).rgb * 0.8 * cl.a;
     gl_FragColor = vec4(mix(uGround, sky, smoothstep(-0.06, 0.02, d.y)), 1.0);
   }
 `;
@@ -265,12 +275,16 @@ export const skyUniforms = {
   uCloudA: { value: null as THREE.Texture | null },
   uCloudB: { value: null as THREE.Texture | null },
   uCloudMix: { value: 0 },
+  uAurora: { value: null as THREE.Texture | null },
+  uAuroraOn: { value: 0 },
 };
 
 export class SkyRenderer {
   readonly uniforms = skyUniforms;
   private readonly lut = halfFloatTarget(256, 192, THREE.RepeatWrapping);
   private readonly clouds = [halfFloatTarget(CLOUD_SIZE, CLOUD_SIZE), halfFloatTarget(CLOUD_SIZE, CLOUD_SIZE), halfFloatTarget(CLOUD_SIZE, CLOUD_SIZE)];
+  /** Fine across, for the upright rays; upwards they change slowly. */
+  private readonly aurora = halfFloatTarget(2048, 320, THREE.RepeatWrapping);
   private readonly equirect = halfFloatTarget(512, 256, THREE.RepeatWrapping);
   private readonly noise = new THREE.RenderTarget3D(NOISE_SIZE, NOISE_SIZE, NOISE_SIZE, { depthBuffer: false });
   private readonly pmrem: Pick<THREE.PMREMGenerator, 'fromEquirectangular' | 'dispose'>;
@@ -281,8 +295,10 @@ export class SkyRenderer {
   private readonly lutMat: UniformMaterial;
   private readonly cloudMat: UniformMaterial;
   private readonly envMat: UniformMaterial;
+  private readonly auroraMat: UniformMaterial;
   private building = 0;
   private strip = 0;
+  private auroraStrip = 0;
   private readonly wind = new THREE.Vector2(13, 5);
 
   constructor(private readonly renderer: THREE.WebGLRenderer) {
@@ -297,6 +313,7 @@ export class SkyRenderer {
       uAmbTop: { value: new THREE.Color() }, uAmbLow: { value: new THREE.Color() }, uCover: { value: 0.4 }, uRainy: { value: 0 }, uWind: { value: this.wind },
     });
     this.envMat = make(ENV_FRAGMENT, { ...this.uniforms, uGround: { value: new THREE.Color() } });
+    this.auroraMat = make(AURORA_FRAGMENT, { uPower: { value: 0 }, uReach: { value: 0 }, uShow: { value: 0 }, uNight: { value: 0 } });
     this.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.lutMat);
     this.quad.frustumCulled = false;
     this.scene.add(this.quad);
@@ -304,8 +321,11 @@ export class SkyRenderer {
     this.uniforms.uSkyLut.value = this.lut.texture;
     this.uniforms.uCloudA.value = this.clouds[0].texture;
     this.uniforms.uCloudB.value = this.clouds[1].texture;
+    this.uniforms.uAurora.value = this.aurora.texture;
+    this.uniforms.uAuroraOn.value = 0;
     this.building = 2;
     this.buildNoise();
+    this.pass(this.auroraMat, this.aurora); // once in the dark, so its shader is there when a show begins
   }
 
   private buildNoise(): void {
@@ -343,6 +363,24 @@ export class SkyRenderer {
     u.uMoonE.value = s.moonIlluminance;
     u.uMie.value = s.mie;
     this.pass(this.lutMat, this.lut);
+  }
+
+  /** The northern lights as they are now. `power` is light, not strength; at 0 nothing is drawn or read. */
+  updateAurora(power: number, reach: number, time: number, night: number): void {
+    const fresh = this.uniforms.uAuroraOn.value === 0;
+    this.uniforms.uAuroraOn.value = power > 0 ? 1 : 0;
+    if (power <= 0) return;
+    // One upright strip a frame: it moves so slowly that an eighth of a second between neighbours is not seen.
+    const wide = 2048 / AURORA_STRIPS;
+    this.auroraStrip = (this.auroraStrip + 1) % AURORA_STRIPS;
+    this.aurora.scissorTest = !fresh;
+    this.aurora.scissor.set(this.auroraStrip * wide, 0, wide, 320);
+    const u = this.auroraMat.uniforms;
+    u.uPower.value = power;
+    u.uReach.value = reach;
+    u.uShow.value = time;
+    u.uNight.value = night;
+    this.pass(this.auroraMat, this.aurora);
   }
 
   private setCloudState(s: SkyState): void {
@@ -398,8 +436,8 @@ export class SkyRenderer {
   }
 
   dispose(): void {
-    [this.lut, ...this.clouds, this.equirect, this.noise].forEach((t) => t.dispose());
-    [this.lutMat, this.cloudMat, this.envMat].forEach((m) => m.dispose());
+    [this.lut, ...this.clouds, this.aurora, this.equirect, this.noise].forEach((t) => t.dispose());
+    [this.lutMat, this.cloudMat, this.envMat, this.auroraMat].forEach((m) => m.dispose());
     this.envTarget?.dispose();
     this.pmrem.dispose();
     this.quad.geometry.dispose();

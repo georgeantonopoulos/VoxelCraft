@@ -29,6 +29,7 @@ import { TreeType } from './VegetationConfig';
 import { MAX_TREES_PER_CHUNK, TREE_CELL, rollTreeCell, treeRank, treeScale, treeSink, treeSlopeLimit, treeVariety } from './treePlacement';
 import { ChunkModification } from '@/state/WorldDB';
 import { SCOOP_RADIUS } from './digging';
+import { awayFrom, floorUnder, inTheWayOf, mouthsAt, mouthsNear, passageAt, type CaveAt, type CaveMouth } from './caveMouths';
 
 /** Within a few metres of a river's edge. */
 const isRiverBank = (x: number, z: number): boolean => {
@@ -106,6 +107,9 @@ const OVERHANG_BAND_BELOW = 24;
 const TREE_STRIDE = 5;
 
 
+/** The tunnels as `caveMouths` asks for them. */
+export const tunnelAt: CaveAt = (x, y, z, c) => caveSdfAt(x, y, z, c.temp, c.humid, c.erosion);
+
 export class TerrainService {
 
     /**
@@ -162,10 +166,17 @@ export class TerrainService {
         // ISO crossing of the same density (caves ignored) so creatures, fireflies
         // and spawns sit on the actual ground instead of floating or buried.
         const overhangMul = 6 * sacredGroveMod.overhangMultiplier;
-        const densityAt = (y: number) => h - y + noise3D(wx * 0.06, y * 0.08, wz * 0.06) * overhangMul * overhangFade(y, h);
+        // The ground before a cave mouth is cut down to its floor.
+        const mouths = mouthsAt(wx, wz);
+        const densityAt = (y: number) => {
+            const land = h + noise3D(wx * 0.06, y * 0.08, wz * 0.06) * overhangMul * overhangFade(y, h);
+            let d = land - y;
+            for (const m of mouths) d = Math.min(d, ISO_LEVEL + passageAt(m, wx, y, wz, land));
+            return d;
+        };
         const top = Math.ceil(h + OVERHANG_BAND_ABOVE);
         let prevD = densityAt(top);
-        for (let y = top - 1; y >= Math.floor(h - OVERHANG_BAND_ABOVE); y--) {
+        for (let y = top - 1; y >= Math.floor(h - OVERHANG_BAND_ABOVE - (mouths.length ? 6 : 0)); y--) {
             const d = densityAt(y);
             if (d > ISO_LEVEL && prevD <= ISO_LEVEL) {
                 return y + (d - ISO_LEVEL) / (d - prevD);
@@ -185,7 +196,8 @@ export class TerrainService {
         rockPositions: Float32Array,  // Stones (collectibles) on ground (surface/caves)
         largeRockPositions: Float32Array, // Large rocks (non-pickup) with collision
         rootHollowPositions: Float32Array,
-        fireflyPositions: Float32Array // Ambient fireflies (surface swarms)
+        fireflyPositions: Float32Array, // Ambient fireflies (surface swarms)
+        mouths: CaveMouth[] // Cave mouths that touch this chunk
     } {
         const sizeX = TOTAL_SIZE_XZ;
         const sizeY = TOTAL_SIZE_Y;
@@ -216,6 +228,7 @@ export class TerrainService {
 
         // Column surface heights on a grid one cell wider than the chunk, so every
         // column also knows its slope (steep ground exposes bare rock).
+        const mouths = mouthsNear(worldOffsetX - PAD, worldOffsetZ - PAD, worldOffsetX + CHUNK_SIZE_XZ + PAD, worldOffsetZ + CHUNK_SIZE_XZ + PAD, tunnelAt);
         const GRID = sizeX + 2;
         const gridInfo: ColumnInfo[] = new Array(GRID * GRID);
         for (let gz = 0; gz < GRID; gz++) {
@@ -282,6 +295,8 @@ export class TerrainService {
 
                     // Initialize overhang to avoid ReferenceError
                     let overhang = 0;
+                    // Metres to the wall of a cave mouth.
+                    let wall = Infinity;
 
                     if (isSkyIsland) {
                         // --- Sky Archipelago Logic ---
@@ -355,6 +370,11 @@ export class TerrainService {
                             }
                         }
 
+                        // Where caves open to the sky.
+                        for (const m of mouths) d = Math.max(d, ISO_LEVEL + Math.min(floorUnder(m, wx, wy, wz), surfaceHeight + overhang - wy));
+                        for (const m of mouths) wall = Math.min(wall, passageAt(m, wx, wy, wz, surfaceHeight + overhang));
+                        d = Math.min(d, ISO_LEVEL + wall);
+
                         // Bedrock
                         if (wy <= MESH_Y_OFFSET) d += 100.0;
                         else if (wy <= MESH_Y_OFFSET + 3) d += 20.0;
@@ -427,6 +447,12 @@ export class TerrainService {
 
                             if (wy <= MESH_Y_OFFSET + 4) {
                                 material[idx] = MaterialType.BEDROCK;
+                            } else if (wall < 2.4 + soilNoise * 1.4) {
+                                // A cave opens where rock comes out of the land.
+                                material[idx] = BiomeManager.getUndergroundMaterials(biome).primary;
+                            } else if (wall < 4 + soilNoise * 1.4 && (biomeMat === MaterialType.GRASS || biomeMat === MaterialType.JUNGLE_GRASS)) {
+                                // Trodden earth between it and the turf.
+                                material[idx] = MaterialType.DIRT;
                             } else if (depth > soilDepth) {
                                 // --- UNDERGROUND / CAVERN WALLS ---
                                 const { primary, secondary } = BiomeManager.getUndergroundMaterials(biome);
@@ -797,6 +823,7 @@ export class TerrainService {
 
                     // Constraints
                     if (wy <= WATER_LEVEL + 0.5) continue; // Further from water
+                    if (mouths.some((m) => inTheWayOf(m, wx, wz, wy))) continue;
 
                     if (normalY < treeSlopeLimit(biome)) continue;
 
@@ -1297,6 +1324,7 @@ export class TerrainService {
                 if (!top) continue;
                 if (top.worldY <= WATER_LEVEL + 0.15) continue;
                 if (Math.abs(top.worldY - centre.worldY) > 2.0) continue; // not across a ledge
+                if (mouths.some((m) => awayFrom(m, lx + worldOffsetX, lz + worldOffsetZ) < 4)) continue; // the floor of a cave mouth bends more than a column tells
                 rockCandidates.push(
                     lx,
                     top.worldY + 0.05,
@@ -1375,6 +1403,7 @@ export class TerrainService {
             density,
             material,
             metadata,
+            mouths,
             floraPositions: new Float32Array(floraCandidates),
             treePositions: new Float32Array(treeCandidates),
             stickPositions: new Float32Array(stickCandidates),

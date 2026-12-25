@@ -6,7 +6,7 @@ import { cutsFor, missingFor, applyCut, DOOR_HEIGHT } from '@features/building/l
 import { computePlacement, notchInset, LEG_SPACING, POST_SPACINGS, BENCH_HEIGHT, type SnapInput, type PlaceMode } from '@features/building/logic/buildSnap';
 import { isHeld, supportedSet, type GroundAt } from '@features/building/logic/support';
 import { lyingQuat, uprightQuat, frameOf } from '@features/building/logic/pieceFrame';
-import { copperFind, DRY_SPELL, Prospect, veinStrength } from '@features/building/logic/copperVeins';
+import { copperFind, DRY_SPELL, GREEN_BLOWS, Prospect, VEIN_SEEN, veinStrength } from '@features/building/logic/copperVeins';
 import { buildNotchedLogGeometry } from '@features/building/logic/pieceGeometry';
 import { initializeNoise } from '@core/math/noise';
 import { MaterialType } from '@/types';
@@ -301,6 +301,18 @@ describe('roof and door', () => {
 
 describe('copper', () => {
   beforeAll(() => initializeNoise(4242));
+
+  it('rock that wears the green gives a nugget within a few blows, however unlucky', () => {
+    let walls = 0;
+    for (let x = 0; x < 400; x += 1.7) {
+      if (veinStrength(x, -9, 21) <= VEIN_SEEN) continue;
+      walls++;
+      const p = new Prospect();
+      const finds = Array.from({ length: GREEN_BLOWS }, () => p.strike(x, -9, 21, MaterialType.STONE, 0, 0.99).find);
+      expect(finds).toContain('nugget');
+    }
+    expect(walls).toBeGreaterThan(5);
+  });
 
   it('is only in rock, and only a few metres down', () => {
     let hits = 0;

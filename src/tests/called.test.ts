@@ -1,0 +1,58 @@
+import { describe, expect, it } from 'vitest';
+import { CALLED, answerCall } from '@features/creatures/wildlife/called';
+import { makeAgent, updateBirds, updateDeer, type Group, type WildlifeWorld } from '@features/creatures/wildlife/wildlifeSim';
+
+const seeded = (seed: number) => () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+const flat: WildlifeWorld = { groundAt: () => 10, waterAt: () => null, habitat: () => 1, conditions: { daylight: 1, rain: 0 } };
+const group = (kind: 'bird' | 'deer' | 'wolf', x: number, z: number, rand: () => number, state: Group['state']): Group =>
+  ({ kind, state, timer: 5, tx: x, ty: 24, tz: z, members: [0, 1, 2].map((i) => makeAgent(x + i * 2, kind === 'bird' ? 24 : 10, z, 0, rand)) });
+const away = (g: Group) => Math.hypot(g.members[0].x, g.members[0].z);
+const still = { x: 0, y: 10, z: 0, speed: 0 };
+
+describe('the whistle', () => {
+  it('brings deer close enough to look, and no closer', () => {
+    for (let s = 1; s <= 5; s++) {
+      const rand = seeded(s * 77), herd = group('deer', 45, 5, rand, 'graze');
+      answerCall([herd], still, 1, 0, rand);
+      let nearest = 99, fled = false;
+      for (let i = 0; i < 60 * 50; i++) { updateDeer(herd, 1 / 60, still, flat, rand); nearest = Math.min(nearest, away(herd)); fled ||= herd.state === 'flee'; }
+      expect(nearest).toBeLessThan(21);
+      expect(nearest).toBeGreaterThan(9);
+      expect(fled).toBe(false);
+    }
+  });
+  it('they do not come running to someone who runs', () => {
+    const rand = seeded(9), herd = group('deer', 9, 0, rand, 'graze');
+    answerCall([herd], still, 1, 0, rand);
+    for (let i = 0; i < 30; i++) updateDeer(herd, 1 / 60, { ...still, speed: 6 }, flat, rand);
+    expect(herd.state).toBe('flee');
+  });
+  it('a flock comes over and sits near by', () => {
+    let came = 0;
+    for (let s = 1; s <= 5; s++) {
+      const rand = seeded(s * 131), flock = group('bird', 60, -30, rand, 'fly');
+      expect(answerCall([flock], still, 1, 0, rand).map((a) => a.who)).toEqual(['bird']);
+      let sat = 99;
+      for (let i = 0; i < 60 * 60; i++) { updateBirds(flock, 1 / 60, still, flat, rand); if (flock.state === 'ground') sat = Math.min(sat, away(flock)); }
+      if (sat < 24) came++;
+    }
+    expect(came).toBeGreaterThanOrEqual(4);
+  });
+  it('nobody comes twice in a row', () => {
+    const rand = seeded(3), herd = group('deer', 40, 0, rand, 'graze');
+    answerCall([herd], still, 1, 0, rand);
+    for (let i = 0; i < 60 * (CALLED.comes + 5); i++) updateDeer(herd, 1 / 60, still, flat, rand);
+    expect(herd.called).toBeUndefined();
+    herd.state = 'graze';
+    answerCall([herd], still, 1, 0, rand);
+    expect(herd.called).toBeUndefined();
+  });
+  it('at night the wolves answer, or an owl; in a dead land nobody', () => {
+    const rand = seeded(5), pack = group('wolf', 90, 0, rand, 'graze');
+    pack.pack = { song: 100 } as Group['pack'];
+    expect(answerCall([pack], still, 0, 1, rand)[0].who).toBe('wolves');
+    expect(pack.pack!.song).toBe(0);
+    expect(answerCall([], still, 0, 1, rand)[0].who).toBe('owl');
+    expect(answerCall([], still, 0, 0, rand)).toEqual([]);
+  });
+});

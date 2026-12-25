@@ -5,6 +5,7 @@ import { litMaterial } from '@core/render/materials';
 import { CORD_SHADER, STICK_SHADER } from '@core/graphics/GroundItemShaders';
 import { cordUniforms, woodUniforms } from '@core/graphics/scans';
 import { ITEM_COLORS, ITEM_DIMENSIONS, createStickGeometry } from '@core/items/ItemGeometry';
+import { forageGeometry, forageMaterial } from '@features/making/forageShapes';
 import { TorchFlame } from './TorchFlame';
 
 /**
@@ -69,13 +70,25 @@ const parts = (() => {
   });
 })();
 
-export const TorchModel: React.FC<{ length: number; flameScale?: number }> = ({ length, flameScale = 1 }) => {
+/** Resin smeared over the roll, run down and set. */
+const coat = (() => {
+  let made: THREE.BufferGeometry | null = null;
+  return () => (made ??= mergeGeometries(Array.from({ length: 9 }, (_, i) => {
+    const a = i * 2.4 + rough(i, 3), y = 0.02 + rough(i, 5) * 0.085, long = 0.6 + rough(i, 7) * 0.65;
+    const out = new THREE.Vector3(Math.cos(a), 0, Math.sin(a)), down = new THREE.Vector3(0, -1, 0);
+    const m = new THREE.Matrix4().makeBasis(down.clone().multiplyScalar(long), out.clone().multiplyScalar(0.55), new THREE.Vector3().crossVectors(down, out).multiplyScalar(0.62));
+    return forageGeometry('resin').clone().applyMatrix4(m.setPosition(out.x * 0.049, y, out.z * 0.049));
+  }))!);
+})();
+
+export const TorchModel: React.FC<{ length: number; flameScale?: number; /** Coated with resin: burns in the rain. */ pitch?: boolean }> = ({ length, flameScale = 1, pitch = false }) => {
   const p = parts();
   return (
     <group>
       <mesh geometry={createStickGeometry(false)} material={p.bark} position={[0, (length + 0.04) / 2, 0]} scale={[0.9, (length + 0.04) / ITEM_DIMENSIONS.stick.height, 0.9]} castShadow receiveShadow />
       <mesh geometry={p.head} material={p.rolled} position={[0, length - 0.02, 0]} castShadow receiveShadow />
       <mesh geometry={p.cords} material={p.fibre} position={[0, length - 0.02, 0]} castShadow receiveShadow />
+      {pitch && <mesh geometry={coat()} material={forageMaterial('resin')} position={[0, length - 0.02, 0]} castShadow receiveShadow />}
       <TorchFlame position={[0, length + TORCH_HEAD - 0.06, 0]} scale={flameScale} width={0.19} height={0.36} phase={3.1} />
       <TorchFlame position={[0.018, length + TORCH_HEAD - 0.07, 0.012]} scale={flameScale} width={0.13} height={0.2} phase={11.7} />
     </group>

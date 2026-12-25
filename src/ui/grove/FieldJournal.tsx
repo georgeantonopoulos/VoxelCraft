@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { isPointerCaptured } from '@core/input/pointerCapture';
 import { BiomeManager } from '@features/terrain/logic/BiomeManager';
-import { ANIMAL_PAGES, FIND_PAGES, FLOWER_PAGES, journal, landName, pagesIn, PAGES, PLACE_PAGES } from '@features/grove/journal';
+import { ANIMAL_PAGES, CAVE_PAGES, FIND_PAGES, FLOWER_PAGES, journal, landName, pagesIn, PAGES, PLACE_PAGES } from '@features/grove/journal';
 import { useSettingsStore } from '@/state/SettingsStore';
 import { useSketchbookStore } from '@/state/SketchbookStore';
 import { WornPage } from './WornPage';
@@ -67,7 +67,7 @@ export const FieldJournal: React.FC = () => {
   if (!open) return null;
   const close = () => useSketchbookStore.getState().setOpen(false);
   const p = PAGES[page], met = journal.met(page), all = pages();
-  const rows = [ANIMAL_PAGES, FLOWER_PAGES, { ...PLACE_PAGES, ...FIND_PAGES }].map((kind) => all.filter((id) => id in kind)).filter((ids) => ids.length > 0);
+  const rows = [ANIMAL_PAGES, FLOWER_PAGES, { ...CAVE_PAGES, ...PLACE_PAGES, ...FIND_PAGES }].map((kind) => all.filter((id) => id in kind)).filter((ids) => ids.length > 0);
   return (
     <WornPage label="Field notes" onClose={close}>
       <div className="flex items-baseline justify-between font-display text-[14px] italic">

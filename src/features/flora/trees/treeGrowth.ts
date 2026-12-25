@@ -22,10 +22,14 @@ export interface TreeMeshData {
   wood: {
     positions: Float32Array; normals: Float32Array; uvs: Float32Array; indices: Uint32Array;
     depth: Float32Array; axis: Float32Array; origin: Float32Array;
+    /** Per point: the middle of its bough, and how far that is from the root along the wood (`LuminaTree` grows by it). */
+    born?: Float32Array;
   };
   leaves: {
     positions: Float32Array; normals: Float32Array; uvs: Float32Array; indices: Uint32Array;
     rand: Float32Array; ao: Float32Array;
+    /** Per point: where its spray leaves the twig, and how far that is from the root. */
+    born?: Float32Array;
   };
   collision: Array<{ position: THREE.Vector3; quaternion: THREE.Quaternion; scale: THREE.Vector3 }>;
   /** Where a bird can sit: on top of boughs level and thick enough, xyz each. */
@@ -160,7 +164,8 @@ function mulberry32(seed: number) {
   };
 }
 
-interface Node { p: THREE.Vector3; r: number; }
+/** `s`: metres of wood between it and the root. */
+interface Node { p: THREE.Vector3; r: number; s: number; }
 interface Branch { nodes: Node[]; depth: number; length: number; }
 
 const findPerches = (branches: Branch[]): Float32Array => {
@@ -203,11 +208,11 @@ export function growTree(type: TreeType, variant = 0, lod: Lod = 'high', stage?:
   const tmp = new THREE.Vector3();
   const up = new THREE.Vector3(0, 1, 0);
 
-  const growBranch = (start: THREE.Vector3, dir: THREE.Vector3, length: number, radius: number, depth: number) => {
+  const growBranch = (start: THREE.Vector3, dir: THREE.Vector3, length: number, radius: number, depth: number, from = 0) => {
     const steps = Math.max(young ? 4 : 2, Math.round(length / (sp.step * (1 + depth * 0.6))));
     const segLen = length / steps;
     const d = dir.clone().normalize();
-    const nodes: Node[] = [{ p: start.clone(), r: radius }];
+    const nodes: Node[] = [{ p: start.clone(), r: radius, s: from }];
     const p = start.clone();
     // Palms lean and curve; cacti bend sharply upward after leaving the trunk.
     const lean = type === TreeType.PALM ? new THREE.Vector3(rr(-1, 1), 0, rr(-1, 1)).normalize().multiplyScalar(0.07) : null;
@@ -219,14 +224,14 @@ export function growTree(type: TreeType, variant = 0, lod: Lod = 'high', stage?:
       d.normalize();
       p.addScaledVector(d, segLen);
       const t = i / steps;
-      nodes.push({ p: p.clone(), r: Math.max(radius * (1 - (1 - sp.taper) * t), young ? 0.0018 : 0.012) });
+      nodes.push({ p: p.clone(), r: Math.max(radius * (1 - (1 - sp.taper) * t), young ? 0.0018 : 0.012), s: from + segLen * i });
     }
     if (type === TreeType.CACTUS) {
       // Stems end in a dome, not a cut.
       const end = nodes.pop()!, before = nodes[nodes.length - 1].p;
       const along = end.p.clone().sub(before), reach = Math.max(0.01, along.length());
       along.divideScalar(reach);
-      for (const a of [0, 0.35, 0.65, 0.88, 0.99]) nodes.push({ p: before.clone().addScaledVector(along, reach + a * end.r), r: end.r * Math.sqrt(1 - a * a) });
+      for (const a of [0, 0.35, 0.65, 0.88, 0.99]) nodes.push({ p: before.clone().addScaledVector(along, reach + a * end.r), r: end.r * Math.sqrt(1 - a * a), s: end.s });
     }
     const br: Branch = { nodes, depth, length };
     branches.push(br);
@@ -295,7 +300,7 @@ export function growTree(type: TreeType, variant = 0, lod: Lod = 'high', stage?:
         // side of the (low-poly) parent and showed as a flat plate.
         const r = Math.max(Math.min(node.r * sp.radiusRatio, node.r * 0.85), young ? 0.0022 : 0.015);
         const start = node.p.clone().addScaledVector(childDir, -node.r * 0.2);
-        const child = growBranch(start, childDir, len, r, parent.depth + 1);
+        const child = growBranch(start, childDir, len, r, parent.depth + 1, node.s);
         spawnChildren(child);
       }
     }
@@ -304,6 +309,7 @@ export function growTree(type: TreeType, variant = 0, lod: Lod = 'high', stage?:
 
   // --- Wood mesh -------------------------------------------------------------------
   const wood = new Buf(7); // depth(1) axis(3) origin(3)
+  const woodBorn: number[] = [], leavesBorn: number[] = [];
   const collision: TreeMeshData['collision'] = [];
   const maxDepth = Math.max(1, sp.depth);
   const BARK_TILE = 0.9; // metres per bark repeat; whole repeats around, so thin branches get finer bark
@@ -340,7 +346,7 @@ export function growTree(type: TreeType, variant = 0, lod: Lod = 'high', stage?:
       while (i < nodes.length - 1 && nodes[i].p.y < y) i++;
       const a = nodes[i - 1], b = nodes[i];
       const t = THREE.MathUtils.clamp((y - a.p.y) / Math.max(1e-4, b.p.y - a.p.y), 0, 1);
-      return { p: a.p.clone().lerp(b.p, t).setY(y), r: a.r + (b.r - a.r) * t };
+      return { p: a.p.clone().lerp(b.p, t).setY(y), r: a.r + (b.r - a.r) * t, s: a.s + (b.s - a.s) * t };
     };
     const lowRings = footRings(foot, low ? 3 : 8).map((h) => ({ ...at(h), foot: true }));
     const highRings = nodes.filter((n) => n.p.y > top + 0.2).map((n) => ({ ...n, foot: false }));
@@ -391,6 +397,7 @@ export function growTree(type: TreeType, variant = 0, lod: Lod = 'high', stage?:
         wood.extra[0].push(0);
         wood.extra[1].push(dirs[i].x); wood.extra[2].push(dirs[i].y); wood.extra[3].push(dirs[i].z);
         wood.extra[4].push(origin.x); wood.extra[5].push(origin.y); wood.extra[6].push(origin.z);
+        woodBorn.push(rings[i].p.x, rings[i].p.y, rings[i].p.z, rings[i].s);
       }
     }
     for (let i = 0; i < rings.length - 1; i++) for (let s = 0; s < sides; s++) {
@@ -405,6 +412,7 @@ export function growTree(type: TreeType, variant = 0, lod: Lod = 'high', stage?:
     wood.extra[0].push(0);
     wood.extra[1].push(dir.x); wood.extra[2].push(dir.y); wood.extra[3].push(dir.z);
     wood.extra[4].push(tip.p.x); wood.extra[5].push(tip.p.y); wood.extra[6].push(tip.p.z);
+    woodBorn.push(tip.p.x, tip.p.y, tip.p.z, tip.s);
     const last = base + (rings.length - 1) * ring;
     for (let s = 0; s < sides; s++) wood.idx.push(last + s, tipIdx, last + s + 1);
   }
@@ -448,6 +456,7 @@ export function growTree(type: TreeType, variant = 0, lod: Lod = 'high', stage?:
         wood.extra[0].push(depthN);
         wood.extra[1].push(dir.x); wood.extra[2].push(dir.y); wood.extra[3].push(dir.z);
         wood.extra[4].push(segStart.x); wood.extra[5].push(segStart.y); wood.extra[6].push(segStart.z);
+        woodBorn.push(n.p.x, n.p.y, n.p.z, n.s);
       }
     }
     const ring = sides + 1;
@@ -466,6 +475,7 @@ export function growTree(type: TreeType, variant = 0, lod: Lod = 'high', stage?:
     wood.extra[0].push(depthN);
     wood.extra[1].push(dir.x); wood.extra[2].push(dir.y); wood.extra[3].push(dir.z);
     wood.extra[4].push(tip.p.x); wood.extra[5].push(tip.p.y); wood.extra[6].push(tip.p.z);
+    woodBorn.push(tip.p.x, tip.p.y, tip.p.z, tip.s);
     const lastRing = base + (nodes.length - 1) * ring;
     for (let s = 0; s < sides; s++) wood.idx.push(lastRing + s, lastRing + s + 1, tipIdx);
   }
@@ -483,6 +493,7 @@ export function growTree(type: TreeType, variant = 0, lod: Lod = 'high', stage?:
     for (const n of br.nodes) reach = Math.max(reach, Math.hypot(n.p.x, (n.p.y - crownCenter.y) * sp.crownFlatten, n.p.z));
   }
 
+  const sprung = new THREE.Vector4(); // where the spray being added leaves its twig
   const addCard = (center: THREE.Vector3, normal: THREE.Vector3, tangent: THREE.Vector3, w: number, h: number, bend: number) => {
     const n = normal.clone().normalize();
     const t = tangent.clone().sub(n.clone().multiplyScalar(tangent.dot(n))).normalize();
@@ -513,6 +524,7 @@ export function growTree(type: TreeType, variant = 0, lod: Lod = 'high', stage?:
         leaves.uv.push(qu + u * 0.5, qv + v * 0.5);
         leaves.extra[0].push(r);
         leaves.extra[1].push(ao);
+        leavesBorn.push(sprung.x, sprung.y, sprung.z, sprung.w);
       }
     }
     for (let j = 0; j < seg; j++) {
@@ -551,7 +563,9 @@ export function growTree(type: TreeType, variant = 0, lod: Lod = 'high', stage?:
         acc += segLen * sp.leafDensity;
         while (acc >= 1) {
           acc -= 1;
-          const center = nodes[i - 1].p.clone().addScaledVector(seg, rand());
+          const share = rand();
+          const center = nodes[i - 1].p.clone().addScaledVector(seg, share);
+          sprung.set(center.x, center.y, center.z, nodes[i - 1].s + segLen * share);
           const scatter = sp.leafAlong ? 0.08 : 0.12;
           center.add(new THREE.Vector3(rr(-1, 1), rr(-0.6, 0.8), rr(-1, 1)).multiplyScalar(scatter));
           const dirN = seg.clone().normalize();
@@ -606,10 +620,11 @@ export function growTree(type: TreeType, variant = 0, lod: Lod = 'high', stage?:
       depth: f32(wood.extra[0]),
       axis: interleave3(wood.extra[1], wood.extra[2], wood.extra[3]),
       origin: interleave3(wood.extra[4], wood.extra[5], wood.extra[6]),
+      born: f32(woodBorn),
     },
     leaves: {
       positions: f32(leaves.pos), normals: f32(leaves.nrm), uvs: f32(leaves.uv), indices: new Uint32Array(leaves.idx),
-      rand: f32(leaves.extra[0]), ao: f32(leaves.extra[1]),
+      rand: f32(leaves.extra[0]), ao: f32(leaves.extra[1]), born: f32(leavesBorn),
     },
     collision,
     perches: findPerches(branches),

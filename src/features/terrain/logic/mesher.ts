@@ -1,5 +1,5 @@
 import { TOTAL_SIZE_XZ, TOTAL_SIZE_Y, CHUNK_SIZE_XZ, CHUNK_SIZE_Y, PAD, ISO_LEVEL, MESH_Y_OFFSET, SNAP_EPSILON, WATER_LEVEL } from '@/constants';
-import { getSkyLightConfig, lightSampler } from '@core/lighting/lightPropagation';
+import { getSkyLightConfig, lightSampler, type LightSource } from '@core/lighting/lightPropagation';
 
 /** Light on a mesh made without a light grid. */
 const NO_GRID = [0.35, 0.35, 0.35];
@@ -467,12 +467,14 @@ export function generateMesh(
   chunkWorldX: number = 0,
   chunkWorldZ: number = 0,
   /** Skip collider generation (material-only remesh: the shape is unchanged). */
-  skipCollider: boolean = false
+  skipCollider: boolean = false,
+  /** Glowing plants whose light reaches this chunk. */
+  lamps: readonly LightSource[] = [],
 ): MeshData {
   const wetData = wetness ?? new Uint8Array(SIZE_X * SIZE_Y * SIZE_Z);
   const mossData = mossiness ?? new Uint8Array(SIZE_X * SIZE_Y * SIZE_Z);
 
-  const light = lightGrid?.length ? lightSampler(lightGrid, density, getSkyLightConfig(0.5)) : null;
+  const light = lightGrid?.length ? lightSampler(lightGrid, density, getSkyLightConfig(0.5), lamps) : null;
 
   // The land's height by the metre, worked out once: many points ask for the same one.
   const tops = new Map<number, number>();

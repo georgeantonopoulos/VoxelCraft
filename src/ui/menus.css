@@ -146,11 +146,12 @@
 .work-actions { position: absolute; left: 0; right: 0; bottom: 142px; display: flex; align-items: center; justify-content: center; gap: calc(var(--menu) * 2); pointer-events: none; }
 .work-actions-between { left: 370px; right: 410px; bottom: 116px; flex-wrap: wrap; row-gap: 4px; }
 /* The tool lies slanting across the middle: its lower end is on the left. */
-.work-actions-beside { left: 47%; justify-content: flex-start; }
+.work-actions-beside { left: 43%; justify-content: flex-start; }
 .work-actions > * { pointer-events: auto; margin-top: 0; }
 .work-actions .carved-sign { width: max(220px, calc(var(--menu) * 38)); }
 .work-note .work-note-sign { width: 100%; margin-top: 10px; }
 .work-note .work-note-sign .carved-word { font-size: 21px; }
+.work-note-finds .work-note-sign { margin-top: 6px; }
 .work-actions .carved-word { font-size: max(20px, calc(var(--menu) * 4)); }
 
 @media (max-width: 1080px) {

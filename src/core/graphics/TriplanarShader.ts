@@ -3,6 +3,9 @@ import { SHADE_GLSL } from '@features/terrain/logic/woodShade';
 import { GROUND_ATLAS_GLSL } from '@features/terrain/logic/groundAtlas';
 import { MEADOW_TINT_GLSL } from '@features/terrain/shaders/meadowTint';
 import { BURN_GLSL } from './burns';
+import { BEACH_MAP_GLSL } from '@features/terrain/logic/beachMap';
+import { BEACH_TINT_GLSL } from '@features/terrain/logic/beaches';
+import { SWASH_GLSL } from '@features/terrain/shaders/swash';
 
 export const triplanarVertexShader = `
   attribute vec4 aMatWeightsA;
@@ -49,6 +52,11 @@ export const triplanarFragmentShader = `
   ${MEADOW_TINT_GLSL}
   ${WEAR_GLSL}
   ${SHADE_GLSL}
+  ${BEACH_MAP_GLSL}
+  ${BEACH_TINT_GLSL}
+  ${SWASH_GLSL}
+  uniform vec3 uSkyTop;
+  uniform vec3 uSkyBottom;
   uniform vec3 uColorStone;
   uniform vec3 uColorGrass;
   uniform vec3 uColorDirt;
@@ -224,14 +232,24 @@ export const triplanarFragmentShader = `
   // Copper where a vein comes out: a green crust in the hollows of the rock, threads of bare metal down the middle of it.
   void copperVein(vec3 p, float vein, inout vec3 col, inout float rough) {
     float broad = texture(uNoiseTexture, p * 0.31 + 0.17).g, fine = texture(uNoiseTexture, p * 2.7).r;
-    float crust = smoothstep(0.30, 0.62, vein * 0.75 + (broad - 0.5) * 0.9 + (fine - 0.5) * 0.45);
-    vec3 green = mix(vec3(0.022, 0.075, 0.055), vec3(0.075, 0.20, 0.155), smoothstep(0.3, 0.7, fine)) * mix(0.75, 1.2, broad);
-    col = mix(col, green * mix(0.8, 1.5, smoothstep(0.05, 0.3, dot(col, vec3(0.333)))), crust * 0.78);
-    // Lumps of metal in the heart of it, no lace: laid on blobs of noise, not on its lines.
-    float thread = smoothstep(0.60, 0.66, texture(uNoiseTexture, p * vec3(0.55, 1.3, 0.55) + 0.43).b + (fine - 0.5) * 0.12);
-    thread *= smoothstep(0.55, 0.9, vein + (broad - 0.5) * 0.6);
-    col = mix(col, vec3(0.50, 0.215, 0.105) * mix(0.55, 1.15, fine), thread * 0.9);
-    rough = mix(rough, 0.42, thread);
+    float grit = texture(uNoiseTexture, p * 9.1 + 0.31).g * 0.6 + texture(uNoiseTexture, p * 23.0 + 0.77).b * 0.4;
+    float rock = dot(col, vec3(0.333)), worn = smoothstep(0.03, 0.24, rock);
+    // The crust sits in the hollows of the rock and has flaked off what stands out.
+    float crust = smoothstep(0.34, 0.60, vein * 0.72 + (broad - 0.5) * 0.9 + (fine - 0.5) * 0.45 + (grit - 0.5) * 0.75 - (worn - 0.5) * 0.14);
+    vec3 green = mix(vec3(0.014, 0.062, 0.044), vec3(0.066, 0.165, 0.125), smoothstep(0.34, 0.66, fine * 0.5 + grit * 0.5)) * mix(0.75, 1.2, broad);
+    // Here and there it is pale and powdery.
+    green = mix(green, vec3(0.13, 0.215, 0.18), smoothstep(0.56, 0.72, grit) * 0.45);
+    col = mix(col, green * mix(0.7, 1.45, worn), crust * 0.8);
+    // Lumps of metal in the heart of it: jagged, brown with age in their hollows, bright on what sticks out.
+    float jag = (grit - 0.5) * 0.42 + (fine - 0.5) * 0.12;
+    float lump = texture(uNoiseTexture, p * vec3(1.15, 1.6, 1.15) + 0.43).b + jag;
+    float heart = smoothstep(0.55, 0.9, vein + (broad - 0.5) * 0.6);
+    float thread = smoothstep(0.618, 0.645, lump) * heart, edge = smoothstep(0.560, 0.618, lump) * heart * (1.0 - thread);
+    col *= 1.0 - 0.55 * edge; // it stands in a dark seam
+    float lit = smoothstep(0.64, 0.79, lump) * 0.55 + smoothstep(0.42, 0.66, grit) * 0.45;
+    vec3 metal = mix(vec3(0.030, 0.011, 0.007), vec3(0.205, 0.066, 0.030), lit) + vec3(0.30, 0.125, 0.06) * smoothstep(0.72, 0.98, lit);
+    col = mix(col, metal, thread * 0.94);
+    rough = mix(rough, mix(0.62, 0.34, lit), thread);
   }
 
   // Loose sand the wind can move.
@@ -258,6 +276,94 @@ export const triplanarFragmentShader = `
     // Coarse dark grains gather in the hollows.
     col *= 1.0 + (small.x - 0.5) * 0.26 * a + (big.x - 0.5) * 0.12 * b;
     ao *= 1.0 - (1.0 - small.x) * 0.22 * a;
+  }
+
+  // Pebbles, tiles shifted in patches so that no stone comes back at every step.
+  void pebbleBed(vec2 xz, float sc, out vec4 a, out vec4 b) {
+    vec2 uv = xz * sc, dx = dFdx(uv), dy = dFdy(uv);
+    float patches = surfNoise(xz * 0.31 + 5.0) * 9.0 + surfNoise(xz * 1.3) * 1.6;
+    float one = floor(patches), f = patches - one;
+    vec2 ua = uv + fract(sin(vec2(12.99, 78.23) * (one + 1.0)) * 43.7), ub = uv + fract(sin(vec2(12.99, 78.23) * (one + 2.0)) * 43.7);
+    // Two patches are read only where they meet; elsewhere one is enough.
+    if (f < 0.30 || f > 0.70) {
+      if (f > 0.5) ua = ub;
+      a = textureGrad(uPbrA, vec3(ua, 8.0), dx, dy);
+      b = textureGrad(uPbrB, vec3(ua, 8.0), dx, dy);
+    } else {
+      a = textureGrad(uPbrA, vec3(ua, 8.0), dx, dy);
+      vec4 a2 = textureGrad(uPbrA, vec3(ub, 8.0), dx, dy);
+      float k = smoothstep(0.40, 0.60, f + clamp((a2.w - a.w) * 0.6, -0.1, 0.1));
+      a = mix(a, a2, k);
+      b = mix(textureGrad(uPbrB, vec3(ua, 8.0), dx, dy), textureGrad(uPbrB, vec3(ub, 8.0), dx, dy), k);
+    }
+  }
+
+  // The beach: what kind of sand, pebbles, and where the waves have been. share: how much of the ground is sand.
+  // wetNow: how wet (0..1), shine: the film of water on it, foam: how much of it foam covers.
+  void beachGround(vec3 p, vec3 flatN, float dist, float share, inout vec3 col, inout vec3 n, inout float rough, inout float ao, out float wetNow, out float shine, out float foam) {
+    vec4 kind = beachAt(p.xz);
+    float h = p.y - uWaterLevel, sky = smoothstep(0.35, 0.7, DAYLIGHT);
+    // Soft hollows and swells a step across, the size of old footprints, worn down where the waves reach.
+    float near = 1.0 - smoothstep(25.0, 60.0, dist), high = smoothstep(0.12, 0.7, h);
+    float broad = surfNoise(p.xz * 0.9), wide = surfNoise(p.xz * 0.23 + 9.0);
+    if (near > 0.01) {
+      const float e = 0.12;
+      vec2 q = p.xz * 2.1 + broad * 0.6;
+      float here = surfNoise(q);
+      vec2 slope = vec2(surfNoise(q + vec2(e, 0.0)), surfNoise(q + vec2(0.0, e))) - here;
+      n = normalize(n - vec3(slope.x, 0.0, slope.y) * (1.1 * near * share * mix(0.22, 1.0, high)));
+      col *= 1.0 + (here - 0.5) * 0.10 * near * high * share;
+    }
+    vec3 tone = beachTone(kind.y, h);
+    // Fine sand is even, coarse sand shows every grain; dark grains gather in drifts.
+    float lum = dot(col, vec3(0.3333)) / 0.285;
+    vec3 even = vec3(0.373, 0.291, 0.190) * mix(1.0, lum, 0.45);
+    vec3 sandy = mix(even, col, clamp(0.25 + kind.z * 0.9, 0.0, 1.0)) * tone;
+    sandy *= mix(1.0, 0.86, smoothstep(0.55, 0.85, wide + (broad - 0.5) * 0.5) * (1.0 - kind.y * 0.6));
+    col = mix(col, sandy, share);
+
+    // Pebbles: small at the water, larger up the beach; where they thin out, the tallest still stand out of the sand.
+    float cover = kind.x * (1.0 - smoothstep(2.4, 4.4, h + (wide - 0.5) * 2.0)) * smoothstep(-5.0, -2.0, h);
+    cover = clamp(cover * 1.15 + (wide - 0.5) * 0.9 * smoothstep(0.03, 0.35, cover) * (1.0 - smoothstep(0.75, 1.0, cover)), 0.0, 1.1);
+    float stones = 0.0;
+    if (cover > 0.02) {
+      vec4 pa; vec4 pb;
+      float size = smoothstep(0.54, 0.76, clamp(h * 0.55, 0.0, 1.0) + (broad - 0.5) * 0.7);
+      if (size < 0.99) pebbleBed(p.xz, 0.72, pa, pb);
+      if (size > 0.01) {
+        vec4 pa2; vec4 pb2;
+        pebbleBed(p.xz + 3.7, 0.36, pa2, pb2);
+        float k = size < 0.99 ? smoothstep(0.35, 0.65, size + (pa2.w - pa.w) * 0.5) : 1.0;
+        pa = size < 0.99 ? mix(pa, pa2, k) : pa2; pb = size < 0.99 ? mix(pb, pb2, k) : pb2;
+      }
+      stones = smoothstep(0.0, 0.16, pa.w - (1.0 - cover)) * share;
+      vec2 t = pb.xy * 2.0 - 1.0;
+      vec3 pn = normalize(vec3(flatN.x + t.x * 1.25, flatN.y, flatN.z + t.y * 1.25));
+      vec3 pc = pa.rgb * mix(vec3(1.02, 1.04, 1.02), vec3(1.42, 1.24, 0.98), kind.y) * mix(0.5, 1.12, smoothstep(0.1, 0.6, pa.w));
+      col = mix(col, pc, stones);
+      n = normalize(mix(n, pn, stones));
+      rough = mix(rough, 0.72, stones);
+      ao = mix(ao, pb.w * mix(0.55, 1.0, smoothstep(0.05, 0.55, pa.w)), stones);
+    }
+
+    // The waves.
+    wetNow = 0.0; shine = 0.0; foam = 0.0;
+    if (h < 0.6) {
+      float ragged = (broad - 0.5) * 0.10 + (wide - 0.5) * 0.08;
+      float damp = 1.0 - mix(smoothstep(0.02, 0.08, h + ragged * 0.3), smoothstep(0.17, 0.25, h + ragged), kind.w);
+      wetNow = damp;
+      if (h > -0.08 && h < 0.34 && dist < 120.0) {
+        vec4 w = swashAt(p.xz, h, uTime, kind.w);
+        float dries = mix(1.0, 0.55, stones); // stones shed the water, it runs in between them
+        shine = w.z * dries * smoothstep(-0.05, 0.0, h);
+        wetNow = max(wetNow, w.z);
+        w.y *= foamSpread(p.xz, length(flatN.xz) / max(flatN.y, 0.2));
+        if (w.y > 0.01) foam = foamShows(w.y * dries, foamLace(p.xz + uTime * 0.013)) * smoothstep(-0.006, 0.002, h) * (1.0 - smoothstep(70.0, 120.0, dist));
+        n = normalize(mix(n, flatN, shine * 0.8 * (1.0 - stones * 0.6)));
+      }
+      col *= mix(1.0, 0.80, wetNow * share * sky);
+      wetNow *= share * sky; shine *= share * sky; foam *= share;
+    }
   }
 
   // Rock that carries copper (COPPER_ROCK in copperVeins.ts).
@@ -341,10 +447,11 @@ export const triplanarFragmentShader = `
       else w2 = max(w2, wi);
     }
     w0 = max(w0, 0.0); w1 = max(w1, 0.0);
-    // Only two layers are sampled. Measure the second against the third so it fades
-    // in/out continuously when the pair changes (no seams along triangle edges).
-    w1 = max(w1 - w2, 0.0);
     if (w0 < 0.001) { c0 = 2; w0 = 1.0; }
+    // Only two layers are sampled. Both are measured against the third: the second fades in and out as the
+    // pair changes, and where the first two swap places each has half. (With the second alone measured so, the
+    // stronger one kept more than half right up to the swap, and three kinds of ground met in hard, toothed edges.)
+    w0 = max(w0 - w2, 1e-4); w1 = max(w1 - w2, 0.0);
 
     // === TRIPLANAR PBR ===
     // Softer where the way it lies jumps from triangle to triangle, so the textures melt over the edges.
@@ -362,7 +469,7 @@ export const triplanarFragmentShader = `
     float sand = isSand(c0);
     float rock = isRock(c0);
     float kLayer1 = 0.0; // share of the second layer in the final blend (for anti-tiling)
-    if (w1 > 0.02 && !(distSq > 6400.0 && w1 < 0.25 * wSum)) {
+    if (w1 > 0.02 * wSum && !(distSq > 6400.0 && w1 < 0.25 * wSum)) {
       vec4 A1; vec3 N1; float r1; float ao1;
       samplePbrLayer(c1, P, N, lies, tw, A1, N1, r1, ao1);
       // Height blend: the taller texel wins near the boundary (stones poke out of
@@ -372,9 +479,12 @@ export const triplanarFragmentShader = `
       // single triangle, which otherwise shows as a saw-tooth edge.
       float jitter = (texture(uNoiseTexture, P * 0.07 + vec3(0.3, 0.1, 0.7)).g - 0.5) * 1.1
                    + (texture(uNoiseTexture, P * 0.45 + vec3(0.8, 0.4, 0.2)).b - 0.5) * 0.8;
+      // Rock into rock has no top to poke through: one goes over into the other by veins, stains and grains, not at an edge.
+      float grown = (isRock(c0) + (c0 == 15 ? 1.0 : 0.0)) * (isRock(c1) + (c1 == 15 ? 1.0 : 0.0));
+      if (grown > 0.5) jitter = jitter * 0.75 + (texture(uNoiseTexture, P * 1.9 + vec3(0.2, 0.6, 0.1)).r - 0.5) * 0.55 + (texture(uNoiseTexture, P * 7.3 + vec3(0.7, 0.2, 0.5)).g - 0.5) * 0.45;
       // The jitter must vanish where the second layer's weight does: at full
       // strength it could make that layer win outright right up to the
-      // w1 > 0.02 cutoff above, which follows the triangles and drew hard,
+      // cutoff above, which follows the triangles and drew hard,
       // jagged sand/grass lines. Fading it in keeps the boundary continuous
       // while the middle of the transition still follows the noise.
       float share1 = w1 / wSum;
@@ -385,7 +495,7 @@ export const triplanarFragmentShader = `
       if (c0 > c1) jitter = -jitter;
       float b0 = clamp(1.0 - share1 + jitter, 0.0, 1.0), b1 = 1.0 - b0;
       float h0 = A0.a + b0, h1 = A1.a + b1;
-      float top = max(h0, h1) - 0.3;
+      float top = max(h0, h1) - (grown > 0.5 ? 0.95 : 0.3);
       float k0 = max(h0 - top, 0.0), k1 = max(h1 - top, 0.0);
       // A tall texel in a barely-present layer must not pop in at the cutoff either.
       k1 *= smoothstep(0.02, 0.08, share1);
@@ -430,6 +540,10 @@ export const triplanarFragmentShader = `
     }
 
     // Above the reach of the waves.
+    // Sand by the water (channel 5 only: red sand is the desert's own).
+    float shoreSand = (c0 == 5 ? 1.0 - kLayer1 : 0.0) + (c1 == 5 ? kLayer1 : 0.0);
+    float beachWet = 0.0, beachShine = 0.0, beachFoam = 0.0;
+    if (shoreSand > 0.01) beachGround(P, N, sqrt(distSq), shoreSand, albedoH.rgb, Nm, rough, ao, beachWet, beachShine, beachFoam);
     float dune = sand * smoothstep(1.5, 5.0, P.y - uWaterLevel) * smoothstep(0.35, 0.7, DAYLIGHT);
     if (dune > 0.01 && distSq < 4900.0) sandRipples(P, N.y, dune, Nm, albedoH.rgb, ao);
 
@@ -470,7 +584,7 @@ export const triplanarFragmentShader = `
 
     vec3 accColor = albedoH.rgb;
     float accRoughness = mix(rough, 1.0, turfUp); // thatch has no shine
-    float accEmission = (c0 == 14 ? w0 : 0.0) + (c1 == 14 ? w1 : 0.0);
+    float accEmission = ((c0 == 14 ? w0 : 0.0) + (c1 == 14 ? w1 : 0.0)) / wSum;
     int dominantChannel = c0;
     // Glow stone emits only from its bright veins, not the dark host rock.
     vec3 glow = accEmission * 2.0 * accColor * smoothstep(0.3, 0.6, max(accColor.r, max(accColor.g, accColor.b)));
@@ -505,11 +619,15 @@ export const triplanarFragmentShader = `
     // Where no daylight comes the rock is damp in wide patches, most of all underfoot.
     float caveDamp = smoothstep(0.42, 0.62, texture(uNoiseTexture, P * vec3(0.11, 0.05, 0.11) + 0.63).r) * mix(0.45, 0.85, smoothstep(0.2, 0.8, N.y))
                    * (1.0 - smoothstep(0.05, 0.25, DAYLIGHT)) * max(rock, clamp(vWa.w + vWb.w, 0.0, 1.0)); // rock, dirt and clay: sand lets it through
-    float combinedWetness = max(max(max(vSoil.x, humidityWetness), rainWetness), caveDamp);
+    // The damp of the air is not what wets a beach: the waves are.
+    float seaDamp = 1.0 - shoreSand * (1.0 - smoothstep(6.0, 10.0, P.y - uWaterLevel)) * smoothstep(0.1, 0.4, DAYLIGHT);
+    humidityWetness *= seaDamp;
+    float combinedWetness = max(max(max(vSoil.x * seaDamp, humidityWetness), rainWetness), max(caveDamp, beachWet * 0.95));
     // Water pools in low texels: wet darkening follows the height map.
     float wetMask = combinedWetness * mix(1.0, 1.4 - albedoH.a, 0.6);
     if (uWetnessEnabled > 0.5) col = mix(col, col * 0.5, clamp(wetMask, 0.0, 1.0) * 0.9);
     col *= (1.0 + macro * 0.06); accRoughness += macro * 0.05;
+    col = mix(col, vec3(0.80, 0.82, 0.82), beachFoam);
 
 
     float cav = clamp(vSoil.z, 0.0, 1.0) * clamp(uCavityStrength, 0.0, 2.0);
@@ -551,11 +669,18 @@ export const triplanarFragmentShader = `
     csm_Emissive = glow + keeperGlow + giLamp;
     // Apply combined wetness (simulation + humidity) to roughness - wet surfaces are shinier
     if (uWetnessEnabled > 0.5) {
-      float roughnessWetness = max(max(vSoil.x, totalHumidity * wettabilityFactor * 0.7), uRain * 0.7 * wettabilityFactor * smoothstep(0.35, 0.8, DAYLIGHT));
+      float roughnessWetness = max(max(vSoil.x * seaDamp, humidityWetness), uRain * 0.7 * wettabilityFactor * smoothstep(0.35, 0.8, DAYLIGHT));
       roughnessWetness = max(roughnessWetness, caveDamp);
       // Damp soil, not a mirror: at 0.2 wet ground below sea level caught the
       // sun as a white glare patch.
-      accRoughness = mix(accRoughness, 0.45, roughnessWetness * 0.8);
+      accRoughness = mix(accRoughness, 0.45, max(roughnessWetness, beachWet * 0.7) * 0.8);
+      accRoughness = mix(mix(accRoughness, 0.22, beachShine * 0.85), 0.95, beachFoam);
+    }
+    if (beachShine > 0.01) {
+      // The film mirrors the sky, most of all along the beach toward the light.
+      vec3 toEye = normalize(cameraPosition - P), away = reflect(-toEye, N);
+      float glance = 0.02 + 0.98 * pow(1.0 - clamp(dot(toEye, N), 0.0, 1.0), 5.0);
+      csm_Emissive += mix(uSkyBottom, uSkyTop, smoothstep(0.0, 0.55, away.y)) * (airSun.w * glance * beachShine * (1.0 - beachFoam) * 0.85 * ao);
     }
     accRoughness = max(accRoughness, clamp(uRoughnessMin, 0.0, 1.0));
     csm_Roughness = accRoughness;
