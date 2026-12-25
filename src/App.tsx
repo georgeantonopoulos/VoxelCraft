@@ -40,6 +40,7 @@ import { CommandLine } from '@/ui/CommandLine';
 import { useCraftingStore } from '@state/CraftingStore';
 
 // Environment Features (Refactored)
+import { SkyKeeper } from '@features/environment/components/SkyKeeper';
 import { AtmosphereManager } from '@features/environment/components/AtmosphereManager';
 import { GrovePicture } from '@features/environment/components/GrovePicture';
 import { PerformanceMonitor } from '@features/environment/components/PerformanceMonitor';
@@ -700,6 +701,7 @@ const App: React.FC = () => {
           <SpatialAudioListener />
           <PerformanceMonitor visible={debugMode} />
 
+          {worldType && <SkyKeeper key={`${worldSeed}:${worldType}`} type={worldType} seed={worldSeed} playing={gameStarted} speed={orbitConfig.speed} />}
           <AtmosphereManager
             sunDirection={sunDirection}
             sunIntensityMul={sunIntensityMul}
