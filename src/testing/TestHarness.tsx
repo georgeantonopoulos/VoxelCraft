@@ -163,7 +163,9 @@ async function measureCost(frames = 40, tries?: CostTries): Promise<Record<strin
   out['without shadow casters'] = await run();
   casters.forEach((m) => { m.castShadow = true; });
   for (const [key, list] of groups) {
-    list.forEach((m) => { m.visible = false; });
+    // By their layers: crowds set `visible` themselves before every picture.
+    const masks = list.map((m) => m.layers.mask);
+    list.forEach((m) => m.layers.disableAll());
     const tris = list.reduce((sum, o) => {
       const m = o as THREE.InstancedMesh;
       const g = m.geometry as THREE.InstancedBufferGeometry;
@@ -171,7 +173,7 @@ async function measureCost(frames = 40, tries?: CostTries): Promise<Record<strin
       return sum + n * (m.isInstancedMesh ? m.count : g.isInstancedBufferGeometry ? Math.min(g.instanceCount, 1e6) : 1);
     }, 0);
     out[`without ${key} (${list.length} meshes, ${Math.round(tris / 1000)}k triangles in the scene)`] = await run();
-    list.forEach((m) => { m.visible = true; });
+    list.forEach((m, i) => { m.layers.mask = masks[i]; });
   }
   root.setDpr(0.5);
   await new Promise((r) => setTimeout(r, 300));
