@@ -17,7 +17,7 @@ import { youngKey } from '@features/flora/trees/youngTrees';
 export const mouthsKey = (type: string, seed: number): string => `vc-mouths-v1-${seed}:${type}`;
 
 export interface Spot { x: number; z: number }
-/** How near (m) anything of the player's keeps a mouth shut; changed ground counts by its whole chunk. */
+/** How near (m) anything of the player's keeps a mouth shut; ground that was dug or picked over counts by its whole chunk. */
 const NEAR = 14, NEAR_CHUNK = 7;
 
 type Numbers = readonly number[];
@@ -41,7 +41,7 @@ export function spotsOf(type: string, seed: number, read: (key: string) => unkno
   ];
 }
 
-/** Which mouths must stay shut: near a spot, or near a chunk whose ground was changed. */
+/** Which mouths must stay shut: near a spot, or near a chunk where something was dug or picked up. */
 export function mouthsInTheWay(spots: readonly Spot[], chunks: readonly [number, number][], mouthsIn: (x0: number, z0: number, x1: number, z1: number) => readonly CaveMouth[]): string[] {
   const shut = new Set<string>();
   for (const { x, z } of spots) for (const m of mouthsIn(x - NEAR, z - NEAR, x + NEAR, z + NEAR)) if (awayFrom(m, x, z) < NEAR) shut.add(m.id);
@@ -80,8 +80,9 @@ export async function openMouths(type: string, seed: number, caveAt: CaveAt): Pr
   try {
     const { worldDB } = await import('./WorldDB');
     const prefix = `${makeWorldKey(seed, type)}|`;
-    const ids = await worldDB.modifications.where('chunkId').startsWith(prefix).uniqueKeys();
-    const chunks = ids.map((id) => String(id).slice(prefix.length).split(',').map(Number) as [number, number]).filter((c) => c.length === 2 && c.every(Number.isFinite));
+    // What was picked up is known by its place in the chunk's lists, and a mouth changes those.
+    const [dug, picked] = await Promise.all([worldDB.modifications, worldDB.groundPickups].map((t) => t.where('chunkId').startsWith(prefix).uniqueKeys()));
+    const chunks = [...new Set([...dug, ...picked])].map((id) => String(id).slice(prefix.length).split(',').map(Number) as [number, number]).filter((c) => c.length === 2 && c.every(Number.isFinite));
     shutMouths([]); // to see them all
     const shut = mouthsInTheWay(spotsOf(type, seed, read), chunks, (x0, z0, x1, z1) => mouthsNear(x0, z0, x1, z1, caveAt));
     window.localStorage.setItem(mouthsKey(type, seed), JSON.stringify({ shut }));
