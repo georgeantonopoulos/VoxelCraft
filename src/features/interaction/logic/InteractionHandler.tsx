@@ -22,6 +22,7 @@ import { useLogStore } from '@/state/LogStore';
 import { tryUseBuildPiece } from '@features/building/useBuildPiece';
 import { isHook } from '@features/rope/rope';
 import { ropes } from '@features/rope/ropes';
+import { ladders } from '@features/rope/ladders';
 import { cutGrass, stripBark } from '@features/rope/fibre';
 import { beatCopper, layCopper, smithing } from '@features/building/smithy';
 
@@ -433,6 +434,7 @@ export const InteractionHandler: React.FC<InteractionHandlerProps> = () => {
         // BUILD with pickaxe or digging tools
         if (isSet(selectedItem)) { setInPlace(selectedItem, world, rapier, camera.position.clone(), look); return; }
         if (selectedItem === ItemType.WHISTLE) { blowWhistle(); return; }
+        if (selectedItem === ItemType.LADDER) { ladders.letDown(camera.position, look); return; }
         if (pickaxeSelected || capabilities.canDig) {
           setInteractionAction('BUILD');
           return;

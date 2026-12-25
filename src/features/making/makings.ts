@@ -26,8 +26,8 @@ export const FORAGE = {
 export type ForageKind = keyof typeof FORAGE;
 export const FORAGE_KINDS = Object.keys(FORAGE) as ForageKind[];
 
-/** How a made thing is used: set on the ground, hung from something, burnt like a torch, or used in the hand (blown, dug with). */
-export type MadeUse = 'stand' | 'hang' | 'burn' | 'blow' | 'dig';
+/** How a made thing is used: set on the ground, hung from something, burnt like a torch, let down from an edge, or used in the hand (blown, dug with). */
+export type MadeUse = 'stand' | 'hang' | 'burn' | 'blow' | 'dig' | 'let';
 
 interface Made {
   name: string;
@@ -51,6 +51,7 @@ export const MADE = {
   [ItemType.WHISTLE]: { name: 'Antler whistle', color: '#d0b48b', use: 'blow', heldLike: ItemType.SHARD, weight: 0.15, water: 0.95, body: [0.02, 0.06, 0.02] },
   [ItemType.LANTERN]: { name: 'Firefly cage', color: '#cfe07a', use: 'hang', heldLike: ItemType.STONE, weight: 0.3, water: 0.5, body: [0.1, 0.13, 0.1] },
   [ItemType.SHOVEL]: { name: 'Shovel', color: '#b08d5f', use: 'dig', heldLike: ItemType.STICK, weight: 0.6, water: 0.6, body: [0.09, 0.47, 0.03] },
+  [ItemType.LADDER]: { name: 'Rope ladder', color: '#b59a6c', use: 'let', heldLike: ItemType.STONE, weight: 0.85, water: 0.7, body: [0.2, 0.09, 0.09] },
 } as const satisfies Partial<Record<ItemType, Made>>;
 export type MadeItem = keyof typeof MADE;
 export const MADE_ITEMS = Object.keys(MADE) as MadeItem[];
@@ -59,8 +60,8 @@ export const HOOK = 0.2, WALL_ROOM = 0.17, CAGE_FOOT = 0.108;
 export const isMade = (item: unknown): item is MadeItem => typeof item === 'string' && Object.hasOwn(MADE, item);
 
 /** Those that stand or hang in the world once used; each is an entity of the `WorldStore`, saved with the torches. */
-export type SetItem = Exclude<MadeItem, ItemType.WHISTLE | ItemType.SHOVEL>;
-export const isSet = (item: unknown): item is SetItem => isMade(item) && MADE[item].use !== 'blow' && MADE[item].use !== 'dig';
+export type SetItem = Exclude<MadeItem, ItemType.WHISTLE | ItemType.SHOVEL | ItemType.LADDER>;
+export const isSet = (item: unknown): item is SetItem => isMade(item) && ['stand', 'hang', 'burn'].includes(MADE[item].use);
 
 /** Their numbers in the pack: `pitchCount`, `markerCount` ... */
 export type MadeKey = `${MadeItem}Count`;
@@ -76,7 +77,7 @@ export interface Making {
   /** From the pouch; the first is what gives the idea: with none of it, it is not spoken of. */
   of: Partial<Record<MaterialId, number>>;
   /** From the pack. */
-  from?: { item: ItemType; n: number };
+  from?: readonly { item: ItemType; n: number }[];
   /** A cutting edge has to be at hand; it is kept. */
   carved?: boolean;
   /** Why one would want it. */
@@ -87,15 +88,17 @@ export interface Making {
 
 export const MAKINGS: readonly Making[] = [
   { gives: ItemType.ROPE, sign: 'Twist a rope', of: { fibre: ROPE.fibre }, does: 'With a flint, it climbs cliffs' },
-  { gives: ItemType.SHOVEL, sign: 'Carve a shovel', of: { fibre: 2 }, from: { item: ItemType.STICK, n: 2 }, carved: true,
+  { gives: ItemType.SHOVEL, sign: 'Carve a shovel', of: { fibre: 2 }, from: [{ item: ItemType.STICK, n: 2 }], carved: true,
     does: 'Digs earth, sand and snow twice as fast as a pickaxe', next: 'It digs earth, sand and snow. Rock needs a pickaxe. {use} puts earth back' },
-  { gives: ItemType.LANTERN, sign: 'Weave a firefly cage', of: { fibre: 3 }, from: { item: ItemType.STICK, n: 1 },
+  { gives: ItemType.LADDER, sign: 'Tie a rope ladder', of: { fibre: 2 }, from: [{ item: ItemType.ROPE, n: 2 }, { item: ItemType.STICK, n: 4 }],
+    does: 'Hangs from an edge, to walk up and down', next: 'Stand at an edge and look over it. {use} lets the ladder down' },
+  { gives: ItemType.LANTERN, sign: 'Weave a firefly cage', of: { fibre: 3 }, from: [{ item: ItemType.STICK, n: 1 }],
     does: 'Fireflies light it by night', next: '{use} hangs the cage from a beam or a trunk, or sets it down' },
-  { gives: ItemType.PITCH, sign: 'Make a pitch torch', of: { resin: 2 }, from: { item: ItemType.TORCH, n: 1 },
+  { gives: ItemType.PITCH, sign: 'Make a pitch torch', of: { resin: 2 }, from: [{ item: ItemType.TORCH, n: 1 }],
     does: 'Rain does not put it out', next: 'This torch burns on in the rain. {use} sets it in the ground or on a wall' },
-  { gives: ItemType.MARKER, sign: 'Tie a way marker', of: { feather: 3, fibre: 1 }, from: { item: ItemType.STICK, n: 1 },
+  { gives: ItemType.MARKER, sign: 'Tie a way marker', of: { feather: 3, fibre: 1 }, from: [{ item: ItemType.STICK, n: 1 }],
     does: 'The compass leads back to it', next: '{use} plants it. The compass will show the way back to it' },
-  { gives: ItemType.CHIME, sign: 'String a shell chime', of: { shell: 4, fibre: 1 }, from: { item: ItemType.STICK, n: 1 },
+  { gives: ItemType.CHIME, sign: 'String a shell chime', of: { shell: 4, fibre: 1 }, from: [{ item: ItemType.STICK, n: 1 }],
     does: 'It sounds with the wind, and louder before rain', next: '{use} hangs it from a beam, a wall or a trunk' },
   { gives: ItemType.WHISTLE, sign: 'Carve a whistle', of: { antler: 1 }, carved: true,
     does: 'Animals answer, or come near', next: '{use} blows it. Then stand still and wait' },
@@ -107,6 +110,9 @@ export interface AtHand { pouch: (id: MaterialId) => number; pack: (item: ItemTy
 const PLURAL: Partial<Record<MaterialId, string>> = { fibre: 'fibre', resin: 'resin', feather: 'feathers', shell: 'shells', antler: 'antlers', copper: 'copper', hinges: 'hinges' };
 export const amountOf = (id: MaterialId, n: number): string => `${n} ${n === 1 ? id : PLURAL[id] ?? id}`;
 
+/** "a stick", "2 ropes". */
+export const someOf = (item: ItemType, n: number): string => (n === 1 ? `a ${item}` : `${n} ${item}s`);
+
 /** "a rope", "an antler whistle". */
 export const oneOf = (name: string): string => `${/^[aeiou]/i.test(name) ? 'an' : 'a'} ${name}`;
 
@@ -117,7 +123,7 @@ export const comesToMind = (m: Making, at: AtHand): boolean => at.pouch(Object.k
 export const missing = (m: Making, at: AtHand): string[] => {
   const out: string[] = [];
   for (const [id, n] of Object.entries(m.of) as [MaterialId, number][]) if (at.pouch(id) < n) out.push(`${amountOf(id, n - at.pouch(id))} more`);
-  if (m.from && at.pack(m.from.item) < m.from.n) out.push(m.from.n === 1 ? `a ${m.from.item}` : `${m.from.n} ${m.from.item}s`);
+  for (const { item, n } of m.from ?? []) if (at.pack(item) < n) out.push(someOf(item, n));
   if (m.carved && !at.edge) out.push('a flint to carve with');
   return out;
 };

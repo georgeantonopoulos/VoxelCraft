@@ -2,7 +2,7 @@ import React, { useEffect } from 'react';
 import { WornPage } from './WornPage';
 import { MADE_PICTURES } from './ItemPicture';
 import type { MaterialId } from '@/state/MaterialsStore';
-import { FORAGE, FORAGE_KINDS, MADE, MAKINGS, amountOf, isMade, type ForageKind, type MadeItem } from '@features/making/makings';
+import { FORAGE, FORAGE_KINDS, MADE, MAKINGS, amountOf, isMade, someOf, type ForageKind, type MadeItem } from '@features/making/makings';
 import { useSketchbookStore } from '@/state/SketchbookStore';
 import { isPointerCaptured } from '@core/input/pointerCapture';
 import { useSettingsStore } from '@/state/SettingsStore';
@@ -231,7 +231,7 @@ PAGES.push({
       {MAKINGS.filter((m) => isMade(m.gives)).map((m) => (
         <div key={m.gives} className="flex items-center gap-2.5">
           <Pic of={m.gives as MadeItem} />
-          <span><b className="font-semibold">{MADE[m.gives as MadeItem].name}</b>, of {[...(m.from ? [m.from.n === 1 ? `a ${m.from.item}` : `${m.from.n} ${m.from.item}s`] : []), ...Object.entries(m.of).map(([id, n]) => amountOf(id as MaterialId, n ?? 0)), ...(m.carved ? ['a flint to carve it'] : [])].join(' and ')}. {m.does}.</span>
+          <span><b className="font-semibold">{MADE[m.gives as MadeItem].name}</b>, of {[...(m.from ?? []).map(({ item, n }) => someOf(item, n)), ...Object.entries(m.of).map(([id, n]) => amountOf(id as MaterialId, n ?? 0)), ...(m.carved ? ['a flint to carve it'] : [])].join(' and ')}. {m.does}.</span>
         </div>
       ))}
     </div>

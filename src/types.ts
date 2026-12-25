@@ -193,7 +193,9 @@ export enum ItemType {
   WHISTLE = 'whistle',
   LANTERN = 'lantern',
   /** Digs earth, sand and snow; rock is for the pickaxe. */
-  SHOVEL = 'shovel'
+  SHOVEL = 'shovel',
+  /** A rope ladder, to hang from an edge. */
+  LADDER = 'ladder'
 }
 
 export interface ActivePhysicsItem {

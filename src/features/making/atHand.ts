@@ -53,7 +53,7 @@ export const make = (m: Making): boolean => {
   const pouch = useMaterialsStore.getState();
   for (const [id, n] of Object.entries(m.of)) pouch.spend(id as ForageKind, n ?? 0);
   const pack = useInventoryStore.getState();
-  if (m.from) pack.removeItem(m.from.item, m.from.n);
+  for (const { item, n } of m.from ?? []) pack.removeItem(item, n);
   pack.addItem(m.gives, 1);
   const after = useInventoryStore.getState(), slot = after.inventorySlots.findIndex((s) => s === m.gives);
   if (slot !== -1) after.setSelectedSlotIndex(slot);

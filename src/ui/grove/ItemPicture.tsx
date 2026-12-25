@@ -26,6 +26,7 @@ import chime from '@assets/items/chime.webp';
 import whistle from '@assets/items/whistle.webp';
 import lantern from '@assets/items/lantern.webp';
 import shovel from '@assets/items/shovel.webp';
+import ladder from '@assets/items/ladder.webp';
 import resin from '@assets/items/resin.webp';
 import feather from '@assets/items/feather.webp';
 import shell from '@assets/items/shell.webp';
@@ -55,7 +56,7 @@ const pictureOf = (tool: CustomTool): string => {
 };
 
 /** What is made of finds, and the finds themselves (they show in the sketchbook, not in the hotbar). */
-export const MADE_PICTURES: Record<MadeItem | ForageKind, string> = { pitch, marker, chime, whistle, lantern, shovel, resin, feather, shell, antler };
+export const MADE_PICTURES: Record<MadeItem | ForageKind, string> = { pitch, marker, chime, whistle, lantern, shovel, ladder, resin, feather, shell, antler };
 
 const PLAIN: Partial<Record<string, string>> = {
   ...MADE_PICTURES,

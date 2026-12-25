@@ -9,6 +9,7 @@ import { ITEM_COLORS, ITEM_DIMENSIONS, createStickGeometry } from '@core/items/I
 import { TorchModel } from '@features/interaction/components/TorchModel';
 import { ItemType } from '@/types';
 import { forageGeometry, forageMaterial, limb, whistleGeometry } from './forageShapes';
+import { rolledShape } from '@features/rope/ladderShapes';
 import { HOOK, type ForageKind, type MadeItem } from './makings';
 import { WIND_WAY, stirAt } from './wind';
 
@@ -27,7 +28,7 @@ const cordOf = (points: THREE.Vector3[], r: number, round = 6): THREE.BufferGeom
   const curve = new THREE.CatmullRomCurve3(points), long = curve.getLength();
   return limb(points, () => r, Math.max(3, Math.round(long * 150)), round, 0, long);
 };
-const cordMaterial = once(() => litMaterial({ baseMaterial: THREE.MeshStandardMaterial, vertexShader: CORD_SHADER.vertex, fragmentShader: CORD_SHADER.fragment, uniforms: cordUniforms(ITEM_COLORS.rope, TWISTS), metalness: 0 }));
+export const cordMaterial = once(() => litMaterial({ baseMaterial: THREE.MeshStandardMaterial, vertexShader: CORD_SHADER.vertex, fragmentShader: CORD_SHADER.fragment, uniforms: cordUniforms(ITEM_COLORS.rope, TWISTS), metalness: 0 }));
 const barkMaterial = once(() => litMaterial({ baseMaterial: THREE.MeshStandardMaterial, vertexShader: STICK_SHADER.vertex, fragmentShader: STICK_SHADER.fragment, uniforms: woodUniforms({ skin: 'oak', color: '#8d7a62', seed: 7.3, spin: true, zoom: 0.32 }), metalness: 0 }));
 const Cord: React.FC<{ geometry: THREE.BufferGeometry }> = ({ geometry }) => <mesh geometry={geometry} material={cordMaterial()} castShadow receiveShadow />;
 /** A stick with its bark on, along Y. */
@@ -195,6 +196,18 @@ export const ShovelMesh: React.FC = () => (
   </group>
 );
 
+// --- The rope ladder ---------------------------------------------------------
+
+const rolled = once(rolledShape);
+/** Not turned about its own length: all rungs are one piece to it. */
+export const rungMaterial = once(() => litMaterial({ baseMaterial: THREE.MeshStandardMaterial, vertexShader: STICK_SHADER.vertex, fragmentShader: STICK_SHADER.fragment, uniforms: woodUniforms({ skin: 'oak', color: '#8d7a62', seed: 3.1, zoom: 0.32 }), metalness: 0 }));
+export const LadderMesh: React.FC = () => (
+  <group rotation={[0, 0, Math.PI / 2]}>
+    <mesh geometry={rolled().wood} material={rungMaterial()} castShadow receiveShadow />
+    <Cord geometry={rolled().cord} />
+  </group>
+);
+
 /** One mesh for every made thing: a new one will not compile without its entry here. */
 export const MADE_MESHES: Record<MadeItem, React.FC> = {
   [ItemType.PITCH]: () => <group position={[0, -0.35, 0]}><TorchModel length={0.6} pitch /></group>,
@@ -203,6 +216,7 @@ export const MADE_MESHES: Record<MadeItem, React.FC> = {
   [ItemType.WHISTLE]: WhistleMesh,
   [ItemType.LANTERN]: CageMesh,
   [ItemType.SHOVEL]: ShovelMesh,
+  [ItemType.LADDER]: LadderMesh,
 };
 
 export const MadeMesh: React.FC<{ item: MadeItem }> = ({ item }) => {

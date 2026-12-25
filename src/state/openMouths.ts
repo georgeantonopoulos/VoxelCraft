@@ -6,6 +6,7 @@ import { logsKey } from './resettle';
 import { worldObjectsKey } from './worldObjectsPersistence';
 import { makeWorldKey } from './worldKey';
 import { ropesKey } from '@features/rope/ropes';
+import { laddersKey } from '@features/rope/ladders';
 import { youngKey } from '@features/flora/trees/youngTrees';
 
 /**
@@ -36,6 +37,7 @@ export function spotsOf(type: string, seed: number, read: (key: string) => unkno
     ...list(objects?.entities).flatMap((e) => spot((e as { p?: unknown }).p)),
     ...list(felled?.trees).flatMap((t) => { const f = t as { at?: unknown; p?: unknown }; return [...spot(f.at), ...spot(f.p)]; }),
     ...list(read(ropesKey(seed, type))).flatMap((r) => { const h = r as { at?: unknown; foot?: unknown }; return [...spot(h.at), ...spot(h.foot)]; }),
+    ...list(read(laddersKey(seed, type))).flatMap((l) => spot((l as { peg?: unknown }).peg)),
     ...list(read(youngKey(seed, type))).flatMap((t) => ofPoint(t as Spot)),
     ...ofPoint(read(placeKey(type, seed)) as Spot | null),
   ];
