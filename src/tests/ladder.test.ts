@@ -21,11 +21,11 @@ const moverIn = (l: ReturnType<typeof land>, w: Walker): Mover => (dx, dy, dz) =
   }
   return { x: p.x - w.at.x, y: p.y - w.at.y, z: p.z - w.at.z, grounded };
 };
-const hung = (l: ReturnType<typeof land>, from = v(-1, 8)): Hanging => { const edge = edgeAhead(l, from, 1, 0)!; return { edge, line: hangs(l, edge).line }; };
+const hung = (l: ReturnType<typeof land>, from = v(-1, 8)): Hanging => { const edge = edgeAhead(l, from, 1, 0)!; return { edge, ...hangs(l, edge) }; };
 /** `x`: the way walked, -1 towards the rock. */
-const run = (seconds: number, w: Walker, c: LadderClimber, l: ReturnType<typeof land>, h: Hanging, x: number, seen?: () => void) => {
+const run = (seconds: number, w: Walker, c: LadderClimber, l: ReturnType<typeof land>, h: Hanging, x: number, seen?: () => void, z = 0) => {
   const move = moverIn(l, w);
-  for (let t = 0; t < seconds; t += 1 / 60) { w.step(1 / 60, c.wish(1 / 60, w.at, w.velocity.y > 0.5 && !c.on, w.grounded, false, { x, z: 0, speed: 4, jump: false }, [h]), move); seen?.(); }
+  for (let t = 0; t < seconds; t += 1 / 60) { w.step(1 / 60, c.wish(1 / 60, w.at, w.velocity.y > 0.5 && !c.on, w.grounded, false, false, { x, z, speed: 4, jump: false }, [h]), move); seen?.(); }
 };
 
 describe('where a ladder hangs', () => {
@@ -96,7 +96,7 @@ describe('somebody on it', () => {
     run(2, w, c, l, h, 0);
     expect(c.on).not.toBeNull();
     expect(Math.abs(w.at.y - 4)).toBeLessThan(0.7);
-    const wish = c.wish(1 / 60, w.at, false, false, true, { x: 0, z: 0, speed: 0, jump: true }, [h]);
+    const wish = c.wish(1 / 60, w.at, false, false, false, true, { x: 0, z: 0, speed: 0, jump: true }, [h]);
     expect(wish.kick!.x).toBeGreaterThan(1);
     expect(c.on).toBeNull();
     run(0.3, w, c, l, h, 0);
@@ -125,6 +125,42 @@ describe('somebody on it', () => {
     w.place(1.9, 0.8, 0);
     run(10, w, c, l, h, -1);
     expect(w.at.y).toBeGreaterThan(8.6);
+  });
+
+  it('walks away once down, without a jump, and steps off sideways too', () => {
+    const steep = land(cliff), leaning = land((x) => 9 - 9 * THREE.MathUtils.smoothstep(x, 0, 5));
+    for (const [l, top] of [[steep, 8], [leaning, 9]] as const) {
+      const h = hung(l, v(-1, top)), w = new Walker(7), c = new LadderClimber();
+      w.place(-1.5, top + 0.8, 0);
+      run(10, w, c, l, h, 1);
+      expect(c.on).toBeNull();
+      expect(w.at.x).toBeGreaterThan(8);
+    }
+    const h = hung(steep), w = new Walker(7), c = new LadderClimber();
+    w.place(1.2, 0.8, 0);
+    run(0.6, w, c, steep, h, -1);
+    expect(c.on).not.toBeNull();
+    run(2, w, c, steep, h, 0, undefined, 1);
+    expect(c.on === null || w.at.y > 1.6).toBe(true);
+  });
+
+  it('does not hold who walks along a ledge it passes, or along a rounded edge', () => {
+    const ledge = land((x) => (x < 0 ? 8 : x < 0.6 ? 4 : 0)), h = hung(ledge), w = new Walker(7), c = new LadderClimber();
+    w.place(0.36, 4.8, -2);
+    run(1, w, c, ledge, h, 0, () => expect(c.on).toBeNull(), 1);
+    const round = land((x) => (x < 0 ? 8 : x < 1.5 ? 8 - 1.5 + Math.sqrt(2.25 - x * x) : 0)), r = hung(round), y = (x: number) => 6.5 + Math.sqrt(2.25 - x * x), p = new Walker(7), d = new LadderClimber();
+    p.place(0.8, y(0.8) + 0.95, -2);
+    run(0.9, p, d, round, r, 0, () => { if (p.grounded) expect(d.on).toBeNull(); }, 1);
+  });
+
+  it('is taken hold of out of water, and let go into it', () => {
+    const l = land(cliff), h = hung(l), c = new LadderClimber(), walk = (x: number) => ({ x, z: 0, speed: 2, jump: false });
+    c.wish(1 / 60, v(0.8, 1), false, false, true, false, walk(-1), [h]);
+    expect(c.on).not.toBeNull();
+    c.wish(1 / 60, v(0.8, 1), false, false, true, false, walk(1), [h]);
+    expect(c.on).toBeNull();
+    c.wish(1, v(0.8, 3), false, false, true, false, walk(1), [h]);
+    expect(c.on).toBeNull();
   });
 
   it('leaves alone who walks by', () => {

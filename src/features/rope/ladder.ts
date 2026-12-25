@@ -107,7 +107,7 @@ export const hangs = (land: Solid, edge: Edge): { line: Rung[]; grounded: boolea
 };
 
 /** A ladder that hangs, for whoever climbs. */
-export interface Hanging { edge: Edge; line: readonly Rung[] }
+export interface Hanging { edge: Edge; line: readonly Rung[]; /** Its foot reaches the ground. */ grounded: boolean }
 
 /** Where on a ladder a body is: its place in the line beside the middle of the body, how far before it, and how far to its side. */
 export const beside = ({ edge, line }: Hanging, at: THREE.Vector3): { rung: Rung; before: number; lean: number; side: number } | null => {
@@ -130,22 +130,27 @@ export class LadderClimber {
   gone = 0;
   private aloft = 0;
   private refused = 0;
+  /** How long the way down has been barred, and where the body was. */
+  private barred = 0;
+  private lastY = 0;
 
-  letGo(): void { this.on = null; this.gone = 0; }
+  letGo(): void { this.on = null; this.gone = this.barred = 0; }
+  private take(h: Hanging, y: number): void { this.letGo(); this.on = h; this.lastY = y; }
 
-  /** The wish for this frame: `walk` is what it would be without a ladder. */
-  wish(dt: number, at: THREE.Vector3, rising: boolean, grounded: boolean, leap: boolean, walk: Wish, near: readonly Hanging[]): Wish {
-    this.aloft = grounded ? 0 : this.aloft + dt;
+  /** The wish for this frame: `walk` is what it would be without a ladder. `wet`: in water, where one floats and does not fall. */
+  wish(dt: number, at: THREE.Vector3, rising: boolean, grounded: boolean, wet: boolean, leap: boolean, walk: Wish, near: readonly Hanging[]): Wish {
+    this.aloft = grounded || wet ? 0 : this.aloft + dt;
     this.refused = Math.max(0, this.refused - dt);
-    const push = (h: Hanging) => -(walk.x * h.edge.x + walk.z * h.edge.z);
+    const push = (h: Hanging) => -(walk.x * h.edge.x + walk.z * h.edge.z), across = (h: Hanging) => Math.abs(walk.z * h.edge.x - walk.x * h.edge.z);
     if (!this.on && !this.refused && !rising) {
       for (const h of near) {
         const b = beside(h, at);
         if (!b || Math.abs(b.side) > 0.6 || b.before < -0.5 || b.before > 1.15) continue;
-        // On the face, wherever the feet are. At its foot only by walking at it; off the ground always.
-        const feet = at.y - LEG, above = feet > h.line[h.line.length - 1].y + NEAR_FOOT;
-        if (above && feet < h.line[0].y - 0.35) { this.on = h; this.gone = 0; break; }
-        if (grounded ? push(h) > 0.4 && b.before < 0.75 && h.line[0].y > at.y + 0.5 : above && this.aloft > 0.03 && b.before > 0) { this.on = h; this.gone = 0; break; }
+        const feet = at.y - LEG, above = feet > h.line[h.line.length - 1].y + NEAR_FOOT, to = push(h), meant = Math.abs(to) > 0.4 && Math.abs(to) > across(h);
+        // Off the ground always (a moment: on rough ground the feet are off it now and then). With ground underfoot only who means it: at the rock, or from a ledge or a rounded edge further down; never who walks by.
+        const taken = !grounded && !wet ? above && this.aloft > 0.06 && (feet < h.line[0].y - 0.35 || b.before > 0)
+          : meant && (to > 0 ? b.before < 0.75 && h.line[0].y > at.y + 0.5 : !wet && above && feet < h.line[0].y - 0.35);
+        if (taken) { this.take(h, at.y); break; }
       }
     }
     const h = this.on;
@@ -157,20 +162,27 @@ export class LadderClimber {
       this.refused = 0.7;
       return { ...walk, jump: false, kick: { x: edge.x * 2.2, y: 2.6, z: edge.z * 2.2 } };
     }
-    // Down on the ground again, and off.
-    if (grounded && on < 0.1 && at.y - LEG < line[line.length - 1].y + NEAR_FOOT) { this.letGo(); return walk; }
+    // Down again, and off: at its foot, in water, or where something stands in the way (on a ladder nobody counts as standing).
+    const foot = at.y - LEG - line[line.length - 1].y, need = BEFORE + b.lean - b.before, x = edge.x * need + edge.z * b.side, z = edge.z * need - edge.x * b.side, far = Math.hypot(x, z);
+    const down = on < -0.1;
+    this.barred = down && this.lastY - at.y < LADDER.down * -on * dt * 0.25 ? this.barred + dt : 0;
+    this.lastY = at.y;
+    if ((down && (wet || (h.grounded && foot < 0.1) || this.barred > (far < 0.2 ? 0.25 : 0.8))) || (foot < NEAR_FOOT && across(h) > Math.max(0.4, Math.abs(on)))) {
+      this.letGo();
+      this.refused = 0.4;
+      return walk;
+    }
     // Feet over the edge: a step on, and one stands.
     const lip = line.find((p) => p.out >= edge.lip - 0.02)!, over = at.y - LEG - lip.y;
-    if (over > -0.4 && b.before < (grounded ? 0.1 : -0.4)) { this.letGo(); return walk; }
+    if (over > -0.4 && b.before < -0.4) { this.letGo(); return walk; }
     if (on > 0.1 && over > 0.06) {
       return { x: -edge.x, z: -edge.z, speed: 2.2, jump: false, lift: over > 0.3 ? -0.4 : 0.15, steep: true };
     }
     const lift = on > 0.1 ? LADDER.up * on : on < -0.1 ? LADDER.down * on : 0;
     this.gone += Math.abs(lift) * dt;
     // The last rung: no further.
-    const lowest = at.y - LEG < line[line.length - 1].y + 0.1 && lift < 0;
+    const lowest = foot < 0.1 && lift < 0;
     // Before the rungs, and in the middle of them.
-    const need = BEFORE + b.lean - b.before, x = edge.x * need + edge.z * b.side, z = edge.z * need - edge.x * b.side, far = Math.hypot(x, z);
     return { x: far > 1e-4 ? x / far : 0, z: far > 1e-4 ? z / far : 0, speed: Math.min(2.4, far * 7), jump: false, lift: lowest ? 0 : lift, steep: true };
   }
 }

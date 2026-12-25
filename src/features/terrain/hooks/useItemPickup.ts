@@ -345,8 +345,6 @@ export function useItemPickup({
       // A rope or its hook: looked at more nearly than anything else in reach, or simply still in the hands.
       const rope = ropes.forTaking(origin, dir), others = Math.min(tPhysics, tTorch, tPlaced, tLumina, tGround);
       if (rope && (rope.off < 0.12 || rope.t <= others)) { ropes.takeBack(rope.rope); return; }
-      const ladder = ladders.aimed(origin, dir);
-      if (ladder && (ladder.off < 0.12 || ladder.t <= others)) { ladders.takeUp(ladder.ladder); return; }
 
       const ahead = findAhead(origin, dir, maxDist), forage = forageAhead(origin, dir, maxDist);
       /** Neither earth nor stone nor a build between the eye and it. */
@@ -355,6 +353,9 @@ export function useItemPickup({
         return !world.castRay(new rapier.Ray(origin, way.normalize()), Math.max(0, far - 0.12), true, undefined, undefined, undefined, undefined,
           (c) => BEFORE_IT.has((c.parent()?.userData as { type?: string } | undefined)?.type ?? ''));
       };
+      // A ladder is long and lies behind much that is looked at: only where nothing else is meant.
+      const ladder = ladders.aimed(origin, dir), rest = Math.min(others, ahead?.t ?? Infinity, forage?.t ?? Infinity);
+      if (ladder && ladder.t <= rest && (ladder.off < 0.12 || rest === Infinity) && open(ladder.at)) { ladders.takeUp(ladder.ladder); return; }
       // Looked straight at, it goes before a stick that only lies nearer.
       if (ahead && (ahead.off < 0.1 || ahead.t <= Math.min(tPhysics, tTorch, tPlaced, tLumina, tGround)) && open(ahead.find.at.position)) {
         const { spot, kind, at } = ahead.find;

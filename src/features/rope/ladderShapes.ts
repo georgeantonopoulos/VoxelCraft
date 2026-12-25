@@ -26,8 +26,8 @@ const rungAt = (x: number, z: number, seed: number, long: number = LADDER.wide):
 const knot = (x: number, y: number, z: number): THREE.BufferGeometry => limb(Array.from({ length: 13 }, (_, i) => {
   const a = (i / 6) * Math.PI * 2;
   return v(x + Math.cos(a) * (THICK + CORD * 0.7), y + (i / 12 - 0.5) * CORD * 3.4, z + Math.sin(a) * (THICK + CORD * 0.7));
-}), () => CORD * 0.8, 18, 5, 0, 0.2);
-const cord = (points: THREE.Vector3[], long: number): THREE.BufferGeometry => limb(points, () => CORD, Math.max(4, Math.round(long * 14)), 6, 0, long);
+}), () => CORD * 0.8, 12, 4, 0, 0.2);
+const cord = (points: THREE.Vector3[], long: number): THREE.BufferGeometry => limb(points, () => CORD, Math.max(4, Math.round(long * 10)), 5, 0, long);
 
 export interface LadderShape { wood: THREE.BufferGeometry; cord: THREE.BufferGeometry }
 

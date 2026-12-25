@@ -474,10 +474,11 @@ export const Player = ({ position = [16, 32, 16], yaw = null }: { position?: [nu
     if (spawnSettled) {
       const walk = { x: scratchMoveDir.x, z: scratchMoveDir.z, speed: baseSpeed * drag, jump: leap, lift, heft };
       const { climber } = ropes;
+      if (climber.line || isFlying) ladders.climber.letGo();
       // A rope in the hands: it takes the weight wherever the ground does not.
       const wish = climber.line && ropes.around && !isFlying ? climber.wish(dt, walker.at, walker.grounded || inWater, {
         on: -move.z, side: move.x, leap, sideX: -scratchSide.x, sideZ: -scratchSide.z, aheadX: scratchForward.x, aheadZ: scratchForward.z,
-      }, walk, ropes.around) : isFlying || inWater ? (ladders.climber.letGo(), walk) : ladders.climber.wish(dt, walker.at, walker.velocity.y > 0.5, walker.grounded, leap, walk, ladders.near(walker.at));
+      }, walk, ropes.around) : isFlying ? walk : ladders.climber.wish(dt, walker.at, walker.velocity.y > 0.5, walker.grounded, inWater, leap, walk, ladders.near(walker.at));
       // A moment longer than it hangs: on ledges it is on and off the rock in turns. Not for the walk after it: the view would trail behind.
       sinceHung.current = climber.line && (climber.hanging || (wish as Wish).steep) || ladders.climber.on ? 0 : sinceHung.current + dt;
       const climbing = 1 - THREE.MathUtils.smoothstep(sinceHung.current, 0.3, 1.1);

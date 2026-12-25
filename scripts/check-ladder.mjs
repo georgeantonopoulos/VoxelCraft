@@ -76,8 +76,12 @@ if (wants('climb') || wants('save')) {
         if (process.env.TRACE && i % 6 === 0) console.log('   ', JSON.stringify(p), await run('return JSON.stringify({ on: !!__ladders.climber.on });'));
         if (p.y - 0.8 < hung.foot + 0.5) break;
       }
-      await page.keyboard.up('KeyW');
       const low = await at();
+      // On foot again and away, with the same key and no jump.
+      await page.waitForTimeout(1800);
+      const off = await at(), held = await run('return !!__ladders.climber.on;');
+      await page.keyboard.up('KeyW');
+      check('at its foot one simply walks away', !held && Math.hypot(off.x - low.x, off.z - low.z) > 2, `${Math.hypot(off.x - low.x, off.z - low.z).toFixed(1)} m away`);
       check('off the edge one is on it, and comes down', on && top.y - low.y > 3, `${(top.y - low.y).toFixed(1)} m, no faster than ${fastest.toFixed(1)} m/s, ${rate} frames a second`);
       check('not a fall', fastest < 5.5);
       await page.waitForTimeout(600);
