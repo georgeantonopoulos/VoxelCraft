@@ -34,6 +34,11 @@ for (const world of worlds) {
     await p.waitForFunction(() => window.__vcDebug?.player?.(), null, { timeout: 30000 }); await p.waitForTimeout(3000);
   }
   const held = await p.evaluate(() => { const s = window.__inventoryStore.getState(), n = s.inventorySlots.findIndex((x) => String(x).startsWith('tool_') || String(x).includes('pick')); s.setSelectedSlotIndex(n); return s.inventorySlots[n]; });
+  // Hovering before the rock: standing, one fell or was let out of a tight place between the look and the blow, and struck something else.
+  await p.keyboard.press('/'); await p.waitForTimeout(300); await p.keyboard.type('/fly'.slice((await p.evaluate(() => document.activeElement?.value ?? '')).length)); await p.keyboard.press('Enter'); await p.waitForTimeout(400);
+  /** Every blow that broke ground, from the game's own diary. */
+  const digs = () => p.evaluate(() => (window.__log?.lines ?? []).filter((l) => l.what === 'dig'));
+  if (!await p.evaluate(() => Array.isArray(window.__log?.lines))) { faults++; console.log('no diary to judge by'); }
   const only = process.env.AT?.split(',').map(Number);
   const spots = await p.evaluate(({ most, only }) => {
     const found = [];
@@ -48,11 +53,12 @@ for (const world of worlds) {
     for (let k = 0; k < found.length && kept.length < most * 4; k++) { const f = found[(k * 7919) % found.length]; if (kept.every((g) => Math.hypot(g.x - f.x, g.y - f.y, g.z - f.z) > 3)) kept.push(f); }
     return { all: found.length, kept };
   }, { most: SPOTS, only });
-  let tried = 0, gave = 0, blows = 0;
+  let tried = 0, gave = 0, blows = 0, missed = 0;
   const bad = [];
   for (const s of spots.kept) {
     if (tried >= SPOTS) break;
     const before = await p.evaluate(() => window.__materials.getState().mined);
+    const last = (await digs()).at(-1)?.s ?? -1;
     let n = 0, got = false, hit = false;
     for (; n < BLOWS && !got; n++) {
       const ok = await p.evaluate(async (s) => {
@@ -76,7 +82,10 @@ for (const world of worlds) {
     }
     // The last blow may still be on its way when the machine is busy; and a picture of rock at rest is wanted, not of a blow half shown.
     if (hit && !got) { await p.waitForTimeout(2000); got = await p.evaluate((m) => window.__materials.getState().mined > m, before); }
-    if (!hit) continue; // no room to stand before it
+    if (!hit && !n) continue; // no room to stand before it
+    // Only what struck the green one looked at says anything about it. Struck there and not green is the game's fault as well.
+    const struck = (await digs()).filter((l) => l.s > last && Math.hypot(l.at[0] - s.x, l.at[1] - s.y, l.at[2] - s.z) < 0.9);
+    if (!got && struck.length < 3) { missed++; continue; }
     tried++; blows += n;
     if (got) gave++; else {
       bad.push({ at: [s.x, s.y, s.z].map((v) => +v.toFixed(1)), green: +s.v.toFixed(2) });
@@ -89,6 +98,8 @@ for (const world of worlds) {
   const saved = await p.evaluate((seed) => JSON.parse(localStorage.getItem(`vc-materials-v1-${seed}`) ?? 'null'), seed);
   console.log(`${world}, ${held}: ${spots.all} green points; ${gave} of ${tried} places gave copper, ${tried ? (blows / tried).toFixed(1) : '-'} blows each; pouch ${kept.copper}, saved ${saved?.copper}`);
   if (bad.length) console.log('  nothing at', JSON.stringify(bad.map((x) => x.at)));
+  if (missed) console.log(`  ${missed} more places not judged: fewer than three blows struck there`);
+  if (!only && tried < 4) { faults++; console.log('  too few places judged'); }
   if (bad.length || (tried && saved?.copper !== kept.copper)) faults++;
   await p.context().close();
 }
