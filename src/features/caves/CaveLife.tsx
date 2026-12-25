@@ -21,7 +21,7 @@ import { crackMany, cracksOf } from './crackPicture';
 import { rollTreeCell, TREE_CELL } from '@features/terrain/logic/treePlacement';
 import { growing, STRIDE, WORM_STRIDE, type CaveGrowth } from './caveGrowth';
 import { scanRows, type CaveSpot } from './caveSpots';
-import { alight, dripstoneMany, mushroomMany, wormMany, type Many } from './growthPicture';
+import { alight, dripstoneMany, frighten, mushroomMany, wormMany, type Many } from './growthPicture';
 import { lampsNear } from './lamps';
 import { cavesInSight, type Seen } from '@features/grove/FieldNotes';
 import { journal } from '@features/grove/journal';
@@ -242,10 +242,10 @@ export const CaveLife: React.FC<{ seed: number; worldType: string }> = ({ seed, 
         let near = Math.hypot(x - eye.x, y - eye.y, z - eye.z) - SHY.body;
         for (const l of lamps) near = Math.min(near, Math.hypot(x - l.x, y - l.y, z - l.z) - SHY.light);
         if (near > 0) return;
-        const o = at + STRIDE, own = list[at + 8], hush = list[o];
-        if (hush > now) return;
-        // Dark already: it stays so. Alight: it goes out, the nearest first.
-        list[o] = alight(now, hush, own) < 0.02 ? now - 1 : now + own * 0.5 + (near + SHY.light) * 0.09;
+        // The nearest first.
+        const o = at + STRIDE, own = list[at + 8], hush = frighten(now, list[o], own, own * 0.5 + (near + SHY.light) * 0.09);
+        if (hush === list[o]) return;
+        list[o] = hush;
         to[i * WORM_STRIDE + STRIDE] = list[o];
         changed = true;
       });

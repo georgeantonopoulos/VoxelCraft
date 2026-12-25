@@ -6,7 +6,7 @@ import { BiomeManager, WorldType } from '@features/terrain/logic/BiomeManager';
 import { TerrainService } from '@features/terrain/logic/terrainService';
 import { growCaves, GROWTH, settle, STRIDE, WORM_STRIDE, type CaveGrowth } from '@features/caves/caveGrowth';
 import { scanRows, type CaveChunk, type CaveSpot } from '@features/caves/caveSpots';
-import { alight, WORM_LIGHT } from '@features/caves/growthPicture';
+import { alight, frighten, WORM_LIGHT } from '@features/caves/growthPicture';
 import { chosenByBats, roostIn } from '@features/caves/roosts';
 import { BATS } from '@features/caves/bats';
 import { CHUNK_SIZE_XZ } from '@/constants';
@@ -109,5 +109,29 @@ describe('roosts', () => {
       });
     }
     expect(some).toBeGreaterThan(0);
+  });
+});
+
+describe('a glow-worm', () => {
+  it('goes out once while a light is near, stays out, and comes back when it is gone', () => {
+    for (const own of [0, 0.4, 1]) {
+      let hush = -1000, was = 1, now = 0;
+      for (; now < 60; now += 0.2) {
+        hush = frighten(now, hush, own, 0.5);
+        const lit = alight(now, hush, own);
+        expect(lit).toBeLessThanOrEqual(was + 1e-6);
+        was = lit;
+        if (now > 1.5) expect(lit).toBeLessThan(0.02);
+      }
+      // Nobody asks any more: still dark for a while, then alight.
+      expect(alight(now + WORM_LIGHT.dark[0] - 2, hush, own)).toBeLessThan(0.02);
+      const back = now + WORM_LIGHT.dark[0] + (WORM_LIGHT.dark[1] - WORM_LIGHT.dark[0]) * own + WORM_LIGHT.back / 2;
+      expect(alight(now + WORM_LIGHT.dark[1] + WORM_LIGHT.back, hush, own)).toBeGreaterThan(0.98);
+      // Frightened again half way back: it goes out from as bright as it is.
+      const half = alight(back, hush, own), again = frighten(back, hush, own, 0.5);
+      expect(half).toBeGreaterThan(0.1);
+      expect(alight(back, again, own)).toBeCloseTo(half, 1);
+      expect(alight(back + WORM_LIGHT.out, again, own)).toBeLessThan(0.02);
+    }
   });
 });

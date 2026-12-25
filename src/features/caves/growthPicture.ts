@@ -205,6 +205,17 @@ export const alight = (now: number, hush: number, own: number): number => {
   return Math.max(1 - s(0, WORM_LIGHT.out, t), s(wait, wait + WORM_LIGHT.back, t));
 };
 
+/** The new `hush` of a glow-worm while somebody is too near: asked over and over, it goes out once and stays out. */
+export const frighten = (now: number, hush: number, own: number, wait: number): number => {
+  // About to go out, or going.
+  if (now - hush < WORM_LIGHT.out) return hush;
+  const lit = alight(now, hush, own);
+  if (lit < 0.02) return now - WORM_LIGHT.out - 0.01;
+  if (lit > 0.98) return now + wait;
+  // Only just coming back: out again from as bright as it is.
+  return now - WORM_LIGHT.out * (0.5 - Math.sin(Math.asin(2 * lit - 1) / 3));
+};
+
 const WORM_VERTEX = /* glsl */ `
   ${AT}
   attribute float aHush;
