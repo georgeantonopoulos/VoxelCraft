@@ -2,6 +2,7 @@ import { useCommandStore } from '@/state/CommandStore';
 import * as THREE from 'three';
 import { BiomeManager, WorldType } from '@features/terrain/logic/BiomeManager';
 import { TerrainService } from '@features/terrain/logic/terrainService';
+import { beachAt } from '@features/terrain/logic/beaches';
 import { columnInfo } from '@features/terrain/logic/terrainShape';
 import { TreeType } from '@features/terrain/logic/VegetationConfig';
 import { rollTreeCell, TREE_CELL } from '@features/terrain/logic/treePlacement';
@@ -85,11 +86,11 @@ export const openViewYaw = (x: number, z: number): number => {
 const DIRS = Array.from({ length: 16 }, (_, i) => (i / 16) * Math.PI * 2);
 
 /** Dry land a little above the water line with open water ahead. */
-const shoreSpot = (riverOnly: boolean): SpawnSpot | null =>
+const shoreSpot = (riverOnly: boolean, fits?: (x: number, z: number) => boolean): SpawnSpot | null =>
   searchOut(riverOnly ? 1200 : 3600, riverOnly ? 6 : 12, (x, z) => {
     if (!riverOnly && BiomeManager.getClimate(x, z).continent > 0.2) return null; // inland: only rivers here
     const h = TerrainService.getHeightAt(x, z);
-    if (h < WATER_LEVEL + 0.6 || h > WATER_LEVEL + 3) return null;
+    if (h < WATER_LEVEL + 0.6 || h > WATER_LEVEL + 3 || (fits && !fits(x, z))) return null;
     for (const a of DIRS) {
       const dx = Math.cos(a), dz = Math.sin(a);
       const wx = x + dx * 12, wz = z + dz * 12;
@@ -272,6 +273,10 @@ export const SCENARIOS: Record<string, Scenario> = {
   shore: {
     description: 'On a low shore looking out over open water.',
     spawn: () => shoreSpot(false),
+  },
+  pebbles: {
+    description: 'On a pebble beach by open water. `__beach.at(x, z)` says what kind a beach is.',
+    spawn: () => shoreSpot(false, (x, z) => { const b = beachAt(x, z); return b.pebble > 0.9 && b.sea > 0.9; }),
   },
   river: {
     description: 'On a river bank looking across the water (current, ripples).',
