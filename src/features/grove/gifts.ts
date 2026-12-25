@@ -26,7 +26,7 @@ export const GIFT = {
   /** Share of the usual distance at which animals mind a quiet walker. */
   softStep: 0.7,
   /** The Keeper's glow: how much stronger, how much further. And the eye itself: how much more it sees at night and underground. */
-  glow: 1.8, glowReach: 3, night: 1.7, cave: 1.35,
+  glow: 1.4, glowReach: 2.2, night: 1.3, cave: 1.15,
   /** Share of a load's weight that is still felt. */
   strongBack: 0.5,
   /** How far the compass feels a hollow (m), without and with. */

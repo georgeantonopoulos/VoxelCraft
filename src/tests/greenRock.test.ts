@@ -36,10 +36,12 @@ describe('rock that wears copper\'s green', () => {
     expect(air.length / struck.length).toBe(0);
   });
 
+  it('is never on the bed of the world, which cannot be dug', () => {
+    expect(struck.filter((s) => sampleMaterialAtWorldPoint(s.chunks, s.at.clone().addScaledVector(s.n, -0.2)) === MaterialType.BEDROCK).length).toBe(0);
+  });
+
   it('gives a nugget by the third blow at the latest, on every face', () => {
-    // The bed of the world cannot be dug at all.
     const nothing = struck.filter((s) => {
-      if (sampleMaterialAtWorldPoint(s.chunks, s.at.clone().addScaledVector(s.n, -0.2)) === MaterialType.BEDROCK) return false;
       const p = s.at.clone().addScaledVector(s.n, -0.2), miner = new Prospect(), land = TerrainService.landOver(p.x, p.z);
       for (let i = 0; i < GREEN_BLOWS; i++) if (miner.strike(p.x, p.y, p.z, oreAtWorldPoint(s.chunks, p), land, 0.999).find === 'nugget') return false;
       return true;

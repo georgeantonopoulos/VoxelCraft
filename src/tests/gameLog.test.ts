@@ -23,3 +23,15 @@ describe('the diary of a visit', () => {
     expect(d.lines.at(-1)!.s).toBe(999);
   });
 });
+
+describe('/bug', () => {
+  it('says where one stands and what is in the hand', async () => {
+    const { runCommand } = await import('@/state/CommandStore');
+    const { updatePlayerState } = await import('@core/player/PlayerState');
+    const { lastLine } = await import('@core/log/gameLog');
+    updatePlayerState(1.234, 5, -6, 0.5);
+    runCommand('/bug a pale slab');
+    expect(lastLine()).toMatchObject({ what: 'bug', text: 'a pale slab', at: [1.23, 5, -6], facing: 0.5 });
+    expect(lastLine()).toHaveProperty('hand');
+  });
+});

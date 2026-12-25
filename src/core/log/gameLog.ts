@@ -88,6 +88,9 @@ export const notePace = (): (() => void) => {
   return () => { cancelAnimationFrame(id); window.clearInterval(every); };
 };
 
+/** What was written last. */
+export const lastLine = (): LogLine | undefined => diary.lines.at(-1);
+
 /** Starts listening. Sends only from the published game (or with ?log), never from a developer's machine or a test. */
 export const startLog = (): void => {
   const ask = new URLSearchParams(window.location.search);

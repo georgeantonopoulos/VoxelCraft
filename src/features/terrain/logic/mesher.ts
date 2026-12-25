@@ -1,4 +1,4 @@
-import { TOTAL_SIZE_XZ, TOTAL_SIZE_Y, CHUNK_SIZE_XZ, CHUNK_SIZE_Y, PAD, ISO_LEVEL, MESH_Y_OFFSET, SNAP_EPSILON, WATER_LEVEL } from '@/constants';
+import { TOTAL_SIZE_XZ, TOTAL_SIZE_Y, CHUNK_SIZE_XZ, CHUNK_SIZE_Y, PAD, ISO_LEVEL, MESH_Y_OFFSET, BED_TOP, SNAP_EPSILON, WATER_LEVEL } from '@/constants';
 import { getSkyLightConfig, lightSampler, type LightSource } from '@core/lighting/lightPropagation';
 
 /** Light on a mesh made without a light grid. */
@@ -754,6 +754,8 @@ export function generateMesh(
             let copper = 0;
             for (const rock of COPPER_ROCK) copper += localWeights[resolveChannel(rock)];
             if (copper > 0.05) copper *= veinStrength(chunkWorldX + px, py, chunkWorldZ + pz);
+            // The bed of the world cannot be dug: green there would promise what no blow can give.
+            if (copper > 0.05) copper *= Math.max(0, Math.min(1, py - BED_TOP - 0.5));
             if (copper > 0.05) copper *= Math.max(0, Math.min(1, TerrainService.landOver(chunkWorldX + px, chunkWorldZ + pz, py + VEIN_MIN_DEPTH + 1, heightAt) - VEIN_MIN_DEPTH - py));
             tLightColors.push(lr, lg, lb, copper);
 

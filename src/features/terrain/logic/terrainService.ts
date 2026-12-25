@@ -1,5 +1,5 @@
 
-import { CHUNK_SIZE_XZ, CHUNK_SIZE_Y, PAD, TOTAL_SIZE_XZ, TOTAL_SIZE_Y, WATER_LEVEL, ISO_LEVEL, MESH_Y_OFFSET, SNAP_EPSILON } from '@/constants';
+import { CHUNK_SIZE_XZ, CHUNK_SIZE_Y, PAD, TOTAL_SIZE_XZ, TOTAL_SIZE_Y, WATER_LEVEL, ISO_LEVEL, MESH_Y_OFFSET, BED_TOP, SNAP_EPSILON } from '@/constants';
 import { noise as noise3D, hash01, noiseToUniform } from '@core/math/noise';
 import { MaterialType, ChunkMetadata } from '@/types';
 import { BiomeManager, getCaveSettings, WorldType } from './BiomeManager';
@@ -406,7 +406,7 @@ export class TerrainService {
                             const veinNoise = noise3D(wx * 0.15, wy * 0.15, wz * 0.15);
 
                             // FIX: Ensure bedrock exists at the bottom even in Lumina Depths
-                            if (wy <= MESH_Y_OFFSET + 4) {
+                            if (wy <= BED_TOP) {
                                 material[idx] = MaterialType.BEDROCK;
                             } else if (luminaNoise > 0.0) {
                                 material[idx] = MaterialType.OBSIDIAN;
@@ -445,7 +445,7 @@ export class TerrainService {
                             const soilDepth = 6.0 + soilNoise * 3.0; // depth of surface soil
                             const depth = (surfaceHeight + overhang) - wy;
 
-                            if (wy <= MESH_Y_OFFSET + 4) {
+                            if (wy <= BED_TOP) {
                                 material[idx] = MaterialType.BEDROCK;
                             } else if (wall < 2.4 + soilNoise * 1.4) {
                                 // A cave opens where rock comes out of the land.

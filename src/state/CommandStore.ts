@@ -1,5 +1,8 @@
 import { create } from 'zustand';
 import { note } from '@core/log/gameLog';
+import { playerState } from '@core/player/PlayerState';
+import { useEnvironmentStore } from './EnvironmentStore';
+import { useInventoryStore } from './InventoryStore';
 
 /** The command line (key /) and what its commands switch on. Nothing here is saved: a new visit starts plain. */
 interface CommandState {
@@ -11,6 +14,16 @@ export const useCommandStore = create<CommandState>(() => ({ open: false, flying
 
 export const isCommandOpen = (): boolean => useCommandStore.getState().open;
 
+/** Enough to stand in the same place, look the same way and see the same. */
+const whereWeAre = (): Record<string, unknown> => {
+  const { x, y, z, rotation } = playerState, inv = useInventoryStore.getState(), page = globalThis as { __vcDynamicResolution?: number; __aurora?: { get: () => { hour: number } } }, round = (n: number) => Math.round(n * 100) / 100;
+  return {
+    at: [x, y, z].map(round), facing: round(rotation), hour: round(page.__aurora?.get().hour ?? -1), under: round(useEnvironmentStore.getState().undergroundBlend),
+    hand: inv.inventorySlots[inv.selectedSlotIndex] ?? null,
+    sharpness: page.__vcDynamicResolution,
+  };
+};
+
 /** Every command: its word, and what it does. Returns what to tell the player. */
 const COMMANDS: Record<string, (rest: string) => string> = {
   fly: () => {
@@ -20,7 +33,7 @@ const COMMANDS: Record<string, (rest: string) => string> = {
   },
   bug: (rest) => {
     if (!rest) return 'Say what is wrong after it: /bug the copper will not come out';
-    note('bug', { text: rest }, true);
+    note('bug', { text: rest, ...whereWeAre() }, true);
     return 'Written down, with what the game knows about it';
   },
 };

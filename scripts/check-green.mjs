@@ -4,6 +4,7 @@
  * the mesh that is drawn), and real blows at it. What looks like copper has to give copper, within a few blows.
  *   node scripts/check-green.mjs <address of the game> <out dir> [seed:TYPE ...]     TOOL=pick (a flint pick, default) | pickaxe
  *   ASK='?key=..&log'  added to the address the first time
+ *   AT=x,y,z           only the green nearest to this place, with a picture and what was struck after every blow
  */
 import { chromium } from 'playwright-core';
 import fs from 'node:fs';
@@ -29,22 +30,24 @@ for (const world of worlds) {
     await p.getByText('Continue').click();
     await p.waitForSelector('[data-ready]', { timeout: 60000 }); await p.waitForTimeout(400);
     await p.locator('[data-ready]').first().click().catch(() => {});
-    const step = p.getByText('Step in'); if (await step.count()) await step.first().click();
+    const step = p.getByText('Step in'); if (await step.count()) await step.first().click({ timeout: 4000 }).catch(() => {}); // the first click may have been enough
     await p.waitForFunction(() => window.__vcDebug?.player?.(), null, { timeout: 30000 }); await p.waitForTimeout(3000);
   }
   const held = await p.evaluate(() => { const s = window.__inventoryStore.getState(), n = s.inventorySlots.findIndex((x) => String(x).startsWith('tool_') || String(x).includes('pick')); s.setSelectedSlotIndex(n); return s.inventorySlots[n]; });
-  const spots = await p.evaluate((most) => {
+  const only = process.env.AT?.split(',').map(Number);
+  const spots = await p.evaluate(({ most, only }) => {
     const found = [];
     for (const { chunk: c } of window.__chunkDataManager.chunks.values()) {
       const pos = c.meshPositions, nor = c.meshNormals, green = c.meshLightColors;
       if (!pos || !green) continue;
       for (let i = 0; i < pos.length / 3; i++) if (green[i * 4 + 3] > 0.45) found.push({ x: pos[i * 3] + c.cx * 32, y: pos[i * 3 + 1], z: pos[i * 3 + 2] + c.cz * 32, n: [nor[i * 3], nor[i * 3 + 1], nor[i * 3 + 2]], v: green[i * 4 + 3] });
     }
+    if (only) return { all: found.length, kept: [found.sort((f, g) => Math.hypot(f.x - only[0], f.y - only[1], f.z - only[2]) - Math.hypot(g.x - only[0], g.y - only[1], g.z - only[2]))[0]] };
     // Anywhere, not only the richest: every third metre or so.
     const kept = [];
     for (let k = 0; k < found.length && kept.length < most * 4; k++) { const f = found[(k * 7919) % found.length]; if (kept.every((g) => Math.hypot(g.x - f.x, g.y - f.y, g.z - f.z) > 3)) kept.push(f); }
     return { all: found.length, kept };
-  }, SPOTS);
+  }, { most: SPOTS, only });
   let tried = 0, gave = 0, blows = 0;
   const bad = [];
   for (const s of spots.kept) {
@@ -68,7 +71,11 @@ for (const world of worlds) {
       if (ok.near > 4) { hit = false; break; } // it stood in rock and was let out into the open: not this place's fault
       await p.mouse.down(); await p.waitForTimeout(60); await p.mouse.up(); await p.waitForTimeout(560);
       got = await p.evaluate((m) => window.__materials.getState().mined > m, before);
+      if (only) console.log("  ", await p.evaluate(() => JSON.stringify(window.__log?.lines?.filter((l) => l.what === "dig").slice(-1) ?? "no diary")));
+      if (only) { console.log(`  blow ${n + 1}: ${got ? 'copper' : 'nothing'}, looked at ${JSON.stringify(ok)}`); await p.screenshot({ path: `${out}/${seed}-${type}-blow-${n + 1}.png` }); }
     }
+    // The last blow may still be on its way when the machine is busy; and a picture of rock at rest is wanted, not of a blow half shown.
+    if (hit && !got) { await p.waitForTimeout(2000); got = await p.evaluate((m) => window.__materials.getState().mined > m, before); }
     if (!hit) continue; // no room to stand before it
     tried++; blows += n;
     if (got) gave++; else {

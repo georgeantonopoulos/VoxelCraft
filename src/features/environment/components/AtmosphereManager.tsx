@@ -33,7 +33,7 @@ import { SKY_LOOKUP_GLSL, SkyRenderer, type SkyState } from '@core/render/skyRen
 /** Moonlight relative to the sun: far brighter than real, so nights can be played. */
 const MOON_ILLUMINANCE = 0.08;
 /** How much more the night sky lights the shade than it would: eyes used to the dark see into it. The sky itself stays as it is. */
-const NIGHT_SHADE = 5;
+const NIGHT_SHADE = 1.8;
 /** Light of the northern lights at their strongest, in the sky's own measure. */
 const AURORA_LIGHT = 0.075;
 /** For looking at them at any time: `__aurora.set(0..1, reach?)`, `set(null)` gives them back to the night. */
