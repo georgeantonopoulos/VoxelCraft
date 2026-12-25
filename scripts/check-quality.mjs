@@ -16,16 +16,17 @@ const start = async (name) => {
   await page.waitForSelector('button');
   if (slow) await (await page.context().newCDPSession(page)).send('Emulation.setCPUThrottlingRate', { rate: 6 });
   await page.waitForTimeout(800);
+  let t = Date.now(); // before the click: entering blocks the page for a while
   const known = page.getByRole('button', { name: /continue/i }).first();
   if (await known.count()) await page.evaluate(() => [...document.querySelectorAll('button')].find((x) => /continue/i.test(x.innerText)).click());
   else {
     const land = page.getByRole('button', { name: /new land/i });
     if (await land.count()) await land.first().click();
     await page.waitForTimeout(700);
+    t = Date.now();
     // A slowed page may not answer for longer than a click waits.
     await page.evaluate(() => document.querySelector('button.menu-begin').click());
   }
-  const t = Date.now();
   await page.waitForSelector('button[data-ready]', { timeout: 200000 });
   console.log(name, `${((Date.now() - t) / 1000).toFixed(1)} s`, JSON.stringify(await saved()), JSON.stringify(await page.evaluate(() => window.__qualityPicked ?? null)));
 };

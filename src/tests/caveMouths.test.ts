@@ -1,12 +1,17 @@
 import { beforeAll, describe, expect, it, vi } from 'vitest';
-vi.mock('@/state/WorldDB', () => ({ saveChunkModificationsBulk: async () => {}, getChunkModifications: async () => [] }));
+const rows = vi.hoisted(() => ({ modifications: [] as string[], groundPickups: [] as string[] }));
+vi.mock('@/state/WorldDB', () => {
+  const table = (name: keyof typeof rows) => ({ where: () => ({ startsWith: (prefix: string) => ({ uniqueKeys: async () => rows[name].filter((id) => id.startsWith(prefix)) }) }) });
+  return { saveChunkModificationsBulk: async () => {}, getChunkModifications: async () => [], worldDB: { modifications: table('modifications'), groundPickups: table('groundPickups') } };
+});
 import { CHUNK_SIZE_XZ, ISO_LEVEL, MESH_Y_OFFSET, PAD, TOTAL_SIZE_XZ, TOTAL_SIZE_Y, WATER_LEVEL } from '@/constants';
 import { initializeNoise } from '@core/math/noise';
 import { BiomeManager, WorldType } from '@features/terrain/logic/BiomeManager';
 import { awayFrom, findMouth, inTheWayOf, leadsOn, learnMouths, mouthsNear, MOUTH, shutMouths, type CaveAt, type CaveMouth } from '@features/terrain/logic/caveMouths';
 import { columnInfo } from '@features/terrain/logic/terrainShape';
 import { caveSdfAt, TerrainService } from '@features/terrain/logic/terrainService';
-import { mouthsInTheWay, spotsOf } from '@/state/openMouths';
+import { mouthsInTheWay, openMouths, shutHere, spotsOf } from '@/state/openMouths';
+import { makeWorldKey } from '@/state/worldKey';
 
 const world = (seed: number): void => { initializeNoise(seed); BiomeManager.reinitialize(seed); BiomeManager.setWorldType(WorldType.DEFAULT); };
 const caveAt: CaveAt = (x, y, z, c) => caveSdfAt(x, y, z, c.temp, c.humid, c.erosion);
@@ -140,6 +145,27 @@ describe('cave mouths', () => {
     expect(missed).toEqual([]);
     expect(torn.slice(0, 5)).toEqual([]);
   }, 240000);
+
+  it('stay shut where the ground was only dug, or only picked over, and the choice is kept', async () => {
+    world(4242);
+    const m = search(5)[0], here = `${makeWorldKey(4242, WorldType.DEFAULT)}|${Math.floor(m.x / CHUNK_SIZE_XZ)},${Math.floor(m.z / CHUNK_SIZE_XZ)}`;
+    const saved = new Map<string, string>();
+    vi.stubGlobal('window', { localStorage: { getItem: (k: string) => saved.get(k) ?? null, setItem: (k: string, v: string) => { saved.set(k, v); } } });
+    try {
+      for (const table of ['modifications', 'groundPickups'] as const) {
+        saved.clear(); rows.modifications = []; rows.groundPickups = []; rows[table] = [here];
+        await openMouths(WorldType.DEFAULT, 4242, caveAt);
+        expect(shutHere(), table).toEqual([m.id]);
+      }
+      // Entered again, with nothing there any more: decided is decided.
+      rows.groundPickups = [];
+      await openMouths(WorldType.DEFAULT, 4242, caveAt);
+      expect(shutHere()).toEqual([m.id]);
+      saved.clear();
+      await openMouths(WorldType.DEFAULT, 4242, caveAt);
+      expect(shutHere()).toEqual([]);
+    } finally { vi.unstubAllGlobals(); shutMouths([]); }
+  }, 120000);
 
   it('finds everything a world holds, in every form it was ever saved', () => {
     const saves: Record<string, unknown> = {

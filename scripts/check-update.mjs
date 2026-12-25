@@ -71,4 +71,4 @@ const shut = await p.evaluate(() => JSON.parse(localStorage.getItem('vc-mouths-v
 const result = { played: before.at.map(Math.round), shut, build: await p.evaluate(() => document.querySelector('script[src*=index-]')?.src.split('/').pop()), voxels, wrong, slots: [JSON.stringify(before.slots) === JSON.stringify(after.slots), before.slots], logs: [before.logs, after.logs], moved: +Math.hypot(...before.at.map((v, i) => v - after.at[i])).toFixed(2), missingWhilePlayingOn: lateMissing, errors };
 console.log(JSON.stringify(result, null, 1));
 await b.close(); server.close();
-process.exitCode = !voxels || wrong || !result.slots[0] || before.logs !== after.logs || result.moved > 1.5 || lateMissing.length || (process.env.SHUT && !shut?.includes(process.env.SHUT)) ? 1 : 0;
+process.exitCode = !voxels || wrong || !result.slots[0] || before.logs !== after.logs || result.moved > 1.5 || lateMissing.length || (process.env.SHUT && JSON.stringify(shut) !== JSON.stringify([process.env.SHUT])) ? 1 : 0;
