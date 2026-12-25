@@ -49,6 +49,15 @@ describe('What stands in crowds', () => {
     expect(crowds.stats()).toEqual({ a: 2 });
   });
 
+  it('puts the nearest first', () => {
+    const crowds = new Crowds();
+    crowds.join('a', kind, row([40]));
+    crowds.join('a', kind, row([5]));
+    crowds.gather(lookingDownX(), false);
+    const at = (crowds.group.children[0] as THREE.Mesh).geometry.getAttribute('aAt');
+    expect([at.getX(0), at.getX(1)]).toEqual([5, 40]);
+  });
+
   it('makes room for more, and is gone when dropped', () => {
     const crowds = new Crowds();
     crowds.join('a', kind, row([5]));

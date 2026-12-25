@@ -100,7 +100,7 @@ class Rank {
     });
   }
 
-  fill(troops: Set<Troop>, all: number, sight: THREE.Frustum | null): void {
+  fill(troops: Iterable<Troop>, all: number, sight: THREE.Frustum | null): void {
     if (all > this.room) this.grow(Math.ceil(all * 1.5) + 8);
     if (!this.buffer) return;
     const n = gather(troops, this.stride, sight, this.buffer.array as Float32Array);
@@ -131,6 +131,10 @@ class Rank {
 
 class Crowd {
   private readonly troops = new Set<Troop>();
+  /** The same, nearest first: what stands in front then hides what is behind before that is painted. */
+  private sorted: Troop[] = [];
+  private stale = false;
+  private readonly from = new THREE.Vector3(Infinity, 0, 0);
   private all = 0;
   private readonly seen: Rank;
   private readonly shadows: Rank;
@@ -144,12 +148,20 @@ class Crowd {
   join(t: Troop): () => void {
     this.troops.add(t);
     this.all += t.count;
-    return () => { if (this.troops.delete(t)) this.all -= t.count; };
+    this.stale = true;
+    return () => { if (this.troops.delete(t)) { this.all -= t.count; this.stale = true; } };
   }
 
-  fill(sight: THREE.Frustum | null, shadow: boolean): void {
+  fill(sight: THREE.Frustum | null, shadow: boolean, eye: THREE.Vector3): void {
     if (shadow && this.kind.glows) return;
-    (shadow ? this.shadows : this.seen).fill(this.troops, this.all, sight);
+    // Only for the eye, and only once it has gone a few steps.
+    if (this.stale || (!shadow && this.from.distanceToSquared(eye) > 16)) {
+      if (!shadow) this.from.copy(eye);
+      const far = (t: Troop) => t.whole.center.distanceToSquared(this.from.x === Infinity ? eye : this.from);
+      this.sorted = [...this.troops].sort((a, b) => far(a) - far(b));
+      this.stale = false;
+    }
+    (shadow ? this.shadows : this.seen).fill(this.sorted, this.all, sight);
   }
 
   clear(): void {
@@ -166,6 +178,7 @@ export class Crowds {
   private readonly crowds = new Map<string, Crowd>();
   private readonly sight = new THREE.Frustum();
   private readonly turn = new THREE.Matrix4();
+  private readonly eye = new THREE.Vector3();
   /** While shaders are built everything is drawn, wherever it stands. */
   all = false;
 
@@ -191,7 +204,8 @@ export class Crowds {
   gather(camera: THREE.Camera, shadow: boolean): void {
     this.turn.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     this.sight.setFromProjectionMatrix(this.turn, camera.coordinateSystem);
-    this.crowds.forEach((crowd) => crowd.fill(this.all ? null : this.sight, shadow));
+    this.eye.setFromMatrixPosition(camera.matrixWorld);
+    this.crowds.forEach((crowd) => crowd.fill(this.all ? null : this.sight, shadow, this.eye));
   }
 
   stats(): Record<string, number> { return Object.fromEntries([...this.crowds].map(([key, c]) => [key, c.size])); }
