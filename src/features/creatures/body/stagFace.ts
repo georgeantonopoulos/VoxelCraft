@@ -47,7 +47,9 @@ export const STAG_SKIN = /* glsl */ `
     colour.rgb = mix(vec3(0.068, 0.026, 0.008), vec3(0.004, 0.002, 0.001), max(pupil, smoothstep(0.7, 1.1, length(iris))));
     vec3 eyeView = normalize((viewMatrix * vec4(cameraPosition - vAt, 0.0)).xyz);
     vec3 glint = normalize(eyeView + mat3(viewMatrix) * vec3(0.0, 0.43, 0.0));
-    float catchLight = pow(clamp(dot(n, glint), 0.0, 1.0), 62.0);
+    // A small spark, and only a breath of sky round it: a wide one made the eye a ball of metal.
+    float facing = clamp(dot(n, glint), 0.0, 1.0);
+    float catchLight = pow(facing, 420.0) * 0.8 + pow(facing, 24.0) * 0.035;
     csm_Emissive += vec3(1.05, 1.16, 1.28) * catchLight * max(0.0, 1.0 - uEyeshine) * (1.0 - vFace.w);
   } else if (face.z > 0.92 && face.y < 1.52 && face.y > 1.34) {
     float tip = smoothstep(1.012, 1.065, face.z);
