@@ -472,7 +472,7 @@ export function move(a: Agent, m: Mover, w: Wish, dt: number, world: WildlifeWor
     }
     speed = Math.min(speed, Math.max(g.strain > 0 || Math.abs(off) > 0.05 ? 0.3 : 0, Math.sqrt(2 * m.brake * 0.7 * Math.max(0, g.ahead - 0.05))));
   }
-  const change = (speed > v ? (quick ? m.accel : m.ease) : quick || v > 3 ? m.brake : Math.max(m.ease, 3)) * dt;
+  const change = (speed > v ? (quick ? m.accel : m.ease) : v > 2 && g.ahead < (v * v) / (2 * m.brake) ? m.brake * 1.7 : quick || v > 3 ? m.brake : Math.max(m.ease, 3)) * dt; // on its haunches when it sees the trunk late
   v = Math.abs(speed - v) <= change ? speed : v + Math.sign(speed - v) * change;
 
   // A low thing right ahead: up and over.
