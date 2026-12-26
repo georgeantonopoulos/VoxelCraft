@@ -1,3 +1,4 @@
+import { rafts } from '@features/raft/rafts';
 import { isAsleep } from '@features/rest/sleep';
 import { isBoard, pieceHalfDepth, ruleOf } from '@features/building/logic/pieces';
 import { LAMP_LIGHT, MADE, isMade, isTorch } from '@features/making/makings';
@@ -526,7 +527,7 @@ export const FirstPersonTools: React.FC = () => {
         // Raise only once the shown item is the wanted one; otherwise lower
         // (quickly when another item is waiting), then swap out of view.
         const switching = shownRight !== wantedRight;
-        const rightHandShown = !!shownRight && !switching && !laidDown;
+        const rightHandShown = !!shownRight && !switching && !laidDown && !(rafts.aboard && rafts.idle < 1.6); // the pole is in it
         const rate = rightHandShown ? (rightItemProgress.current < 0.5 ? 5.0 : 3.2) : (switching && wantedRight ? 10.0 : 3.0);
         rightItemProgress.current = THREE.MathUtils.lerp(rightItemProgress.current, rightHandShown ? 1 : 0, Math.min(1, rate * delta));
         if (switching && rightItemProgress.current < 0.06 && !swapPending.current) {

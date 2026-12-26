@@ -16,6 +16,7 @@ import roofImg from '@/assets/sketches/roof.webp';
 import doorImg from '@/assets/sketches/door.webp';
 import ropeImg from '@assets/items/rope.webp';
 import hookImg from '@assets/items/hook.webp';
+import raftImg from '@assets/items/raft.webp';
 import kilnImg from '@assets/items/kiln.webp';
 import glassImg from '@assets/items/glass.webp';
 import { ROPE } from '@features/rope/rope';
@@ -243,6 +244,19 @@ PAGES.push({
     <><em>Hook</em>: right click throws it over the edge above you, a second pulls it tight. When it holds, walk forward to climb. A jump lets go, <K>Q</K> hauls it in.</>,
     <><em>Ladder</em>: stand at an edge, look over it and right click. Walk off the edge to go down, towards the rock to go up. <K>Q</K> rolls it up again.</>,
     <>Trees, edges and earth hold a hook. Sand, snow and smooth rock let it go.</>,
+  ],
+}, {
+  title: 'On the water',
+  picture: (
+    <Rows of={[
+      [raftImg, 'A raft', 'four long logs side by side, on the bank or in the water, and one rope.'],
+      [ropeImg, 'The rope', 'in hand, right click one of the logs: it lashes that one and the three nearest.'],
+    ]} />
+  ),
+  notes: [
+    <><em>Go</em>: right click pushes it off the bank, and once it floats gets you aboard. Walk the way you want to go; the river does the rest.</>,
+    <>In deep water the pole finds no ground, and you go slower.</>,
+    <><em>Leave</em>: a jump takes you off. It stays on the water; <K>Q</K> takes it apart and gives everything back.</>,
   ],
 }, {
   title: 'Sand into glass',

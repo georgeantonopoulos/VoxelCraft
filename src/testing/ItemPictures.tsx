@@ -6,6 +6,7 @@ import { UniversalTool } from '@features/interaction/components/UniversalTool';
 import { ItemType, type CustomTool } from '@/types';
 import { ForageMesh } from '@features/making/MadeMeshes';
 import type { ForageKind } from '@features/making/makings';
+import { RaftSmall } from '@features/raft/RaftLayer';
 import { KilnSmall } from '@features/kiln/KilnLayer';
 import { POUCH_THINGS } from './PouchPictures';
 
@@ -56,6 +57,7 @@ const PICTURES: Record<string, { item?: ItemType | CustomTool; find?: ForageKind
   hanging: { item: ItemType.HANGING, roll: 0, yaw: 0.25, pitch: 0.05 },
   antlers: { item: ItemType.ANTLERS, roll: 0, yaw: 0.35, pitch: 0.1 },
   kiln: { see: KilnSmall, roll: 0, yaw: -0.45, pitch: 0.28 },
+  raft: { see: RaftSmall, roll: 0, yaw: 0.75, pitch: 0.6 },
   fibre: { pouch: 'fibre', roll: -0.55, yaw: 0.3 },
   staff: { item: tool({ side_right: ItemType.STICK }), roll: -0.75, yaw: 0.3 },
 };

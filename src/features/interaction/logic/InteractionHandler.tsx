@@ -1,6 +1,7 @@
 import { isSet } from '@features/making/makings';
 import { kilns } from '@features/kiln/kilns';
 import { alight } from '@features/kiln/kiln';
+import { rafts } from '@features/raft/rafts';
 import { setInPlace } from '@features/making/setting';
 import { blowWhistle } from '@features/making/whistle';
 import { terrainRuntime } from '@features/terrain/logic/TerrainRuntime';
@@ -460,6 +461,7 @@ export const InteractionHandler: React.FC<InteractionHandlerProps> = () => {
         if (selectedItem === ItemType.BAG && (aimedHearth('kiln', 5) || aimedHearth(ItemType.FIRE, 5))) { window.dispatchEvent(new CustomEvent('vc-hud-note', { detail: { text: 'A step closer' } })); return; }
         if (fire && layCopper(fire.id, fire.side, !selectedItem)) return;
         if (ropes.use(camera.position, look)) return;
+        if (rafts.use(world, rapier, camera.position, look, selectedItem)) return;
         // Empty-handed use of a build: swing a door, return to a workbench.
         if (tryUseBuildPiece(world, rapier, camera.position.clone(), new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion), !inventorySlots[selectedSlotIndex])) return;
         // A hook is thrown, its rope running out behind it. (At one's feet it is laid down like any tool.)

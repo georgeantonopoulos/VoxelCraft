@@ -14,6 +14,7 @@ import { makeMover } from './mover';
 import { climbOut } from './climbOut';
 import { Eye, Walker, type Mover, type Wish } from './walker';
 import { ropes } from '@features/rope/ropes';
+import { rafts } from '@features/raft/rafts';
 import { ladders } from '@features/rope/ladders';
 import { hand } from '@features/interaction/logic/pickup';
 import { amongLeaves, paceThroughLeaves } from '@features/flora/logic/foliage';
@@ -472,13 +473,30 @@ export const Player = ({ position = [16, 32, 16], yaw = null }: { position?: [nu
       if (!below) lift = 0;
     }
 
+    const jumpNow = jump && !wasJumpPressed.current;
     wasJumpPressed.current = jump;
+    const feetBelow = () => (isCrouching.current ? CAPSULE_HALF_HEIGHT_CROUCHED : CAPSULE_HALF_HEIGHT_NORMAL) + CAPSULE_RADIUS;
 
     const fallSpeed = walker.velocity.y;
     // A stall (a tab left alone) is not walked through in one go.
     const dt = Math.min(delta, 0.1);
-    if (spawnSettled) {
-      const walk = { x: scratchMoveDir.x, z: scratchMoveDir.z, speed: baseSpeed * drag, jump: leap, lift, heft };
+    const wasAboard = rafts.aboard !== null;
+    const deck = spawnSettled ? rafts.ride(dt, scratchVelocity.copy(walker.at).setY(walker.at.y - feetBelow()), scratchMoveDir.x, scratchMoveDir.z, jumpNow || isFlying) : null;
+    if (wasAboard !== (deck !== null)) {
+      // Taken along by the raft, the body must not push it.
+      collider.current.setSensor(deck !== null);
+      if (deck) ladders.climber.letGo();
+    }
+    if (deck) {
+      walker.place(deck.x, deck.y + feetBelow(), deck.z);
+      ropes.body.copy(walker.at);
+      body.current.setTranslation(walker.at, true);
+      // Continue goes on from here.
+      markStanding();
+    } else if (spawnSettled) {
+      const walk: Wish = { x: scratchMoveDir.x, z: scratchMoveDir.z, speed: baseSpeed * drag, jump: leap, lift, heft };
+      // Off the raft with a leap, the way one looks.
+      if (wasAboard && !isFlying) { walk.kick = { x: scratchForward.x * 3.6, y: 6.5, z: scratchForward.z * 3.6 }; walk.lift = undefined; }
       const { climber } = ropes;
       if (climber.line || isFlying) ladders.climber.letGo();
       // A rope in the hands: it takes the weight wherever the ground does not.

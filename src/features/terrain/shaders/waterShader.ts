@@ -108,8 +108,8 @@ export const WATER_FRAGMENT = /* glsl */ `
           g += d / max(r, 1e-3) * sin(w * 11.0) * exp(-w * w * 4.0) * exp(-age * 0.7) / (1.0 + r * 0.5) * s.w * 1.2;
         }
       }
-      float m = length(g);
-      return m > 0.35 ? g * (0.35 / m) : g;
+      // Held back softly: cut off at a steepness, a whole patch leant the same way and threw the sun back as one white blotch.
+      return g / sqrt(1.0 + dot(g, g) * 5.0);
     }
     // Ripples stretched along the current and carried by it: two copies half a
     // cycle apart take turns, so the drift never jumps back. Each point of the
@@ -245,7 +245,9 @@ export const WATER_FRAGMENT = /* glsl */ `
     // Waves too small to see from here become roughness.
     float px = length(fwidth(xz));
     float lost = smoothstep(0.05, 1.6, px), lostSwell = smoothstep(1.0, 14.0, px);
-    float rough = wind * wind * (${RIPPLE_VARIANCE.toFixed(4)} * 1.2 * lost + ${SWELL_VARIANCE.toFixed(4)} * lostSwell * open) + 0.0003;
+    float rough = wind * wind * (${RIPPLE_VARIANCE.toFixed(4)} * 1.2 * lost + ${SWELL_VARIANCE.toFixed(4)} * lostSwell * open)
+      // Close by, calm water mirrors the sun as small as it is, not as a white pool.
+      + mix(0.00002, 0.0003, smoothstep(0.006, 0.05, px));
 
     float silt = 0.0;
     #ifndef FAR_WATER
@@ -264,7 +266,9 @@ export const WATER_FRAGMENT = /* glsl */ `
           flecks = cs.z * current * near;
         }
       }
-      slope += touchSlope(xz, uTime);
+      vec2 touched = touchSlope(xz, uTime);
+      slope += touched;
+      rough += dot(touched, touched) * 0.07; // stirred water is finely broken up as well
       slope *= smoothstep(0.0, 0.5, water) * 0.75 + 0.25;
       // The wave coming in to the beach (what runs up the sand is drawn by the ground: beachGround).
       vec3 breaker = vec3(0.0);
@@ -359,7 +363,7 @@ export const WATER_FRAGMENT = /* glsl */ `
     vec3 H = normalize(V + sun);
     float hn = max(dot(H, N), 1e-3);
     float hn2 = hn * hn;
-    float spread = rough + 0.00015;
+    float spread = rough + mix(0.00003, 0.00015, smoothstep(0.006, 0.05, px));
     float D = exp((hn2 - 1.0) / (hn2 * 2.0 * spread)) / (2.0 * PI * spread * hn2 * hn2);
     float Fh = 0.02 + 0.98 * pow(1.0 - max(dot(V, H), 0.0), 5.0);
     vec3 glitter = uKeyLight * daylight * min(D * Fh / (4.0 * max(cosV, 0.12)), 60.0) * smoothstep(-0.01, 0.04, sun.y) * (1.0 - bank.a);

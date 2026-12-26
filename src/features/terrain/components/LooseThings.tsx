@@ -13,12 +13,13 @@ import { terrainRuntime } from '../logic/TerrainRuntime';
 import { TerrainService } from '../logic/terrainService';
 import { BiomeManager, WorldType } from '../logic/BiomeManager';
 import { useLogStore } from '@state/LogStore';
+import { rafts } from '@features/raft/rafts';
 import { RiverCurrent } from '../logic/waterFlow';
 
 /** Water further than this from the player stands still (m): what floats there keeps its place until they are back. */
 const REACH = 70;
 
-const gone = new Set<string>();
+const gone = new Set<string>(), sunk = new Set<string>();
 const adrift = (): boolean => BiomeManager.getWorldType() === WorldType.SKY_ISLANDS;
 const away = (x: number, z: number): number => Math.hypot(x - playerState.x, z - playerState.z);
 const keyAt = (x: number, z: number): string => `${Math.floor(x / CHUNK_SIZE_XZ)},${Math.floor(z / CHUNK_SIZE_XZ)}`;
@@ -34,8 +35,8 @@ const surroundings = (river: RiverCurrent): Surroundings => {
     // have come down here, and is put back on the ground.
     lost: (body) => {
       const u = body.userData as { type?: string; id?: string };
-      if (u.type !== 'log' || !u.id) return;
-      if (adrift()) { gone.add(u.id); return; }
+      if ((u.type !== 'log' && u.type !== 'raft') || !u.id) return;
+      if (adrift()) { (u.type === 'raft' ? sunk : gone).add(u.id); return; }
       backOnTop(body, terrainRuntime, (x, z) => TerrainService.getHeightAt(x, z));
     },
     waterLevel: WATER_LEVEL,
@@ -73,6 +74,6 @@ export const LooseThings: React.FC = () => {
   useEffect(() => () => { loose.clear(); river.clear(); }, [world, loose, river]);
   useBeforePhysicsStep((w) => loose.step(w, around));
   // Taken away between frames, never while the bodies are being gone through.
-  useFrame(() => { if (gone.size) { useLogStore.getState().removeLogs([...gone]); gone.clear(); } });
+  useFrame(() => { if (gone.size) { useLogStore.getState().removeLogs([...gone]); gone.clear(); } if (sunk.size) { sunk.forEach((id) => rafts.lost(id)); sunk.clear(); } });
   return null;
 };

@@ -75,6 +75,7 @@ import { inThePack } from '@/state/inThePack';
 import { note, noteAbout, notePace } from '@core/log/gameLog';
 import { RopeLayer } from '@features/rope/RopeLayer';
 import { LadderLayer } from '@features/rope/LadderLayer';
+import { RaftLayer } from '@features/raft/RaftLayer';
 import { KilnLayer } from '@features/kiln/KilnLayer';
 import { bindInventoryToWorld } from '@state/inventoryPersistence';
 import { CHUNK_SIZE_XZ, GEN_VERSION } from '@/constants';
@@ -717,7 +718,7 @@ const App: React.FC = () => {
             <Physics gravity={[0, -20, 0]}>
               <StaticBuilder />
               {gameStarted && spawnPos && collidersReady && <><Player position={spawnPos} yaw={spawnYaw} /><SitDirector /><SleepDirector speed={orbitConfig.speed} /></>}
-              {gameStarted && spawnPos && collidersReady && worldType && <><RopeLayer seed={worldSeed} worldType={worldType} /><LadderLayer seed={worldSeed} worldType={worldType} /><KilnLayer seed={worldSeed} worldType={worldType} /></>}
+              {gameStarted && spawnPos && collidersReady && worldType && <><RopeLayer seed={worldSeed} worldType={worldType} /><LadderLayer seed={worldSeed} worldType={worldType} /><RaftLayer seed={worldSeed} worldType={worldType} /><KilnLayer seed={worldSeed} worldType={worldType} /></>}
               {!gameStarted && <CinematicCamera spawnPos={spawnPos} />}
               <AmbientLife enabled={gameStarted} />
               {gameStarted && terrainLoaded && <WildlifeManager enabled />}

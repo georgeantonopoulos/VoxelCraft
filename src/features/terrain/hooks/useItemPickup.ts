@@ -39,6 +39,7 @@ import { isPointerCaptured } from '@core/input/pointerCapture';
 import { hand, lyingOnGround, weightOf, type Lying } from '@features/interaction/logic/pickup';
 import { emitImpact } from '@features/interaction/components/ImpactFX';
 import { ropes } from '@features/rope/ropes';
+import { rafts } from '@features/raft/rafts';
 import { ladders } from '@features/rope/ladders';
 import { findAhead, findsLying } from '@features/grove/FindsLying';
 import type { FindKind } from '@features/grove/finds';
@@ -160,6 +161,10 @@ export function useItemPickup({
         window.dispatchEvent(new CustomEvent('vc-audio-gather', { detail: { what: typeof item === 'object' ? 'tool' : item, fromGround } }));
         window.dispatchEvent(new CustomEvent('vc-item-picked-up', { detail: { name, color, amount: 1 } }));
       };
+
+      // A raft comes apart; what lies on it is taken first.
+      const raft = useLogStore.getState().carried.length ? null : rafts.aimed(world, rapier, origin, dir);
+      if (raft && !((physicsItemAhead(world, rapier, camera, origin, dir, maxDist)?.t ?? Infinity) < raft.t + 0.05)) { rafts.undo(raft.raft); return; }
 
       // What is hung on a build is looked at before the build.
       const set = useLogStore.getState().carried.length ? null : setThingAhead(origin, dir, maxDist);
