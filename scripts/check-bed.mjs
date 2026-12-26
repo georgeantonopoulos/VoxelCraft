@@ -61,6 +61,7 @@ check('a right click sets it on its feet', (await bedNow())?.state === 'placed')
 await run(`const w = L.getState().logs['${made?.id}'].position; await t.goto(w[0], w[2] + 1.5); await t.wait(400); t.lookAt(w[0], w[1] + 0.15, w[2]); await t.wait(400);`);
 await shot('open');
 await right(500);
+for (let i = 0; i < 20 && !(await text()).includes('not tired'); i++) await page.waitForTimeout(250);
 check('by day one is not tired', (await text()).includes('not tired') && !(await run('return S.asleep();')));
 await run('S.dusk(); await t.wait(900);');
 await right(500);

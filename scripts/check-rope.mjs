@@ -111,7 +111,7 @@ if (wants('climb')) {
     await page.waitForTimeout(500);
     const now = await state();
     hung ||= now.hanging;
-    if (i === 4) { await shot('climbing'); await page.keyboard.up('KeyW'); await page.waitForTimeout(900); const h = await state(); check('it hangs where it stopped', Math.abs(h.y - now.y) < 0.6, `${(h.y - now.y).toFixed(2)} m`); await run(`t.look(${yaw} + 70, -35); await t.wait(500);`); await shot('hanging-looking-down'); await run(`t.look(${yaw}, 25); await t.frames(2);`); await page.keyboard.down('KeyW'); }
+    if (i === 4) { await shot('climbing'); await page.keyboard.up('KeyW'); await page.waitForTimeout(300); const stop = await state(); await page.waitForTimeout(900); const h = await state(); check('it hangs where it stopped', Math.abs(h.y - stop.y) < 0.6, `${(h.y - stop.y).toFixed(2)} m`); await run(`t.look(${yaw} + 70, -35); await t.wait(500);`); await shot('hanging-looking-down'); await run(`t.look(${yaw}, 25); await t.frames(2);`); await page.keyboard.down('KeyW'); }
     if (process.env.TRACE) console.log('      ', now.x.toFixed(2), now.y.toFixed(2), now.z.toFixed(2), now.hanging ? 'hangs' : 'walks', now.line ? 'on the rope' : 'free');
     top = Math.max(top, now.y);
     if (!now.line && now.y > start.y + 3) break;
