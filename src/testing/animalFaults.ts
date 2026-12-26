@@ -203,3 +203,12 @@ export const verdictOf = (kind: string, tracks: Track[]): Verdict => {
   for (const [name, f] of Object.entries(faults)) f.ok = f.share <= (ALLOWED[name as Fault] ?? -1);
   return { kind, watched, judged: sum((s) => (s.inside === '?' ? 0 : s.dt)), faults };
 };
+
+/** Of the time a walker was watched, the share in which its feet could be judged: it was drawn, and on solid land. */
+export const judgedShare = (tracks: Track[]): number => {
+  let all = 0, seen = 0;
+  for (const { kind, samples } of tracks) for (const s of samples) if (s.air !== null || (kind !== 'fish' && kind !== 'bird')) { all += s.dt; if (s.feet.length) seen += s.dt; }
+  return all ? seen / all : 1;
+};
+/** Less than this says nothing about how a kind walks. */
+export const ENOUGH = 0.5;

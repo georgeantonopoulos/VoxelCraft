@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ABLE, eventsOf, verdictOf, type Fault, type Sample, type Track } from '@/testing/animalFaults';
+import { ABLE, judgedShare, eventsOf, verdictOf, type Fault, type Sample, type Track } from '@/testing/animalFaults';
 
 const DT = 1 / 60;
 /** An animal that goes as `at` says, on level ground at height 10. */
@@ -67,5 +67,12 @@ describe('faults in how an animal moves', () => {
     expect(v.faults.sunk).toMatchObject({ times: 1, ok: true });
     expect(verdictOf('boar', [track('boar', 1, () => ({ inside: 'log', state: 'graze' }))]).faults.solid).toMatchObject({ times: 1, ok: false, worst: expect.closeTo(1, 1) });
     expect(Object.keys(ABLE)).toContain('rootling');
+  });
+  it('says when it has hardly seen their feet', () => {
+    const far = track('deer', 4, () => ({}));
+    far.samples.forEach((q) => { if (q.t >= 1) q.feet = []; });
+    expect(judgedShare([far])).toBeCloseTo(0.25, 1);
+    expect(judgedShare([track('fish', 4, () => ({ air: null, feet: [] }))])).toBe(1);
+    expect(judgedShare([track('deer', 2, () => ({}))])).toBe(1);
   });
 });

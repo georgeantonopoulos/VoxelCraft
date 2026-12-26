@@ -63,7 +63,7 @@ const CHECKS = [
   script('raft', 60, 'check-raft', ['OUT', H], { weight: 2 }),
   script('brook', 60, 'check-brook', ['OUT', H], { weight: 2 }),
   // Every animal in every frame: few frames, and a real fault hides between two of them.
-  ...['wood', 'hill', 'river', 'yard'].map((p) => script(`animals-${p}`, 60, 'check-animals', ['OUT', H, p], { weight: 2 })),
+  ...['wood', 'hill', 'river', 'yard', 'hunt'].map((p) => script(`animals-${p}`, 60, 'check-animals', ['OUT', H, p], { weight: 2 })),
   script('climb-view', 45, 'check-climb-view', ['OUT', H, '42'], { weight: 2 }),
   script('see-through', 45, 'check-see-through', ['OUT', H]),
   ...[1, 2, 3].map((n) => script(`scenes-${n}`, 150, 'scene', ['all', '--share', `${n}/3`, '--url', H, '--out', 'OUT'])),

@@ -53,11 +53,11 @@ describe('giving up', () => {
 
 describe('caught in a wall', () => {
   it('comes out of it without going through the next one', () => {
-    const box = (x: number, z: number, long: number, along: boolean): Solid => ({ ax: along ? x - long : x, az: along ? z : z - long, bx: along ? x + long : x, bz: along ? z : z + long, r: 0.15, low: 8, top: 13 });
+    const wall = (x: number, r: number): Solid => ({ ax: x, az: -12, bx: x, bz: 12, r, low: 8, top: 13 });
     for (const kind of ['deer', 'boar', 'hare', 'wolf', 'fox'] as const) for (let seed = 1; seed <= 6; seed++) {
-      // A narrow lane between two long walls, and a third set down on it, across. Shut close by on one side.
-      const m = MOVERS[kind], half = m.r + 0.35, own = box(0, 0, 0.4, true), others = [box(-half - 0.15, 0, 12, false), box(half + 0.15, 0, 12, false), box(0, 1.1 + m.nose, half, true)];
-      const a: Agent = Object.assign(makeAgent(0, 10, 0.05, 0, mulberry32(seed)), { yaw: seed }), world = land({}, [own, ...others]);
+      // Inside a thick wall, near its right face; right beside that, a thin one. The way out is to the left.
+      const m = MOVERS[kind], own = wall(0, 0.8), others = [wall(1.1, 0.15)];
+      const a: Agent = Object.assign(makeAgent(0.6, 10, 0.05, 0, mulberry32(seed)), { yaw: seed }), world = land({}, [own, ...others]);
       let through = 0;
       for (let t = 0; t < 8; t += DT) { move(a, m, { way: 0, speed: 0 }, DT, world); if (others.some((s) => gapTo(s, a.x, a.z) < 0)) through++; }
       expect(through, `${kind} ${seed}`).toBe(0);
