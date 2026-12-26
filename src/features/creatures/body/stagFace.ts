@@ -44,7 +44,10 @@ export const STAG_SKIN = /* glsl */ `
     // toward the viewer, fading into the existing night eyeshine.
     vec2 iris = (face.zy - vec2(0.805, 1.5195)) / vec2(0.019, 0.014);
     float pupil = 1.0 - smoothstep(0.8, 1.0, length(iris * vec2(1.35, 3.8)));
-    colour.rgb = mix(vec3(0.068, 0.026, 0.008), vec3(0.004, 0.002, 0.001), max(pupil, smoothstep(0.7, 1.1, length(iris))));
+    colour.rgb = mix(vec3(0.030, 0.012, 0.005), vec3(0.004, 0.002, 0.001), max(pupil, smoothstep(0.7, 1.1, length(iris))));
+    // Brow and lashes keep most of the sky out of it: at a few steps a deer's eye is all but black.
+    csm_AO = 0.86;
+    csm_Roughness = 0.24;
     vec3 eyeView = normalize((viewMatrix * vec4(cameraPosition - vAt, 0.0)).xyz);
     vec3 glint = normalize(eyeView + mat3(viewMatrix) * vec3(0.0, 0.43, 0.0));
     // A small spark, and only a breath of sky round it: a wide one made the eye a ball of metal.
