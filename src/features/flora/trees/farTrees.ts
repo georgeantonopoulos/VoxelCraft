@@ -235,8 +235,10 @@ const CARD_FRAGMENT = /* glsl */ `
   ${TREE_SWAP_GLSL}
   ${CARD_SAMPLE}
   float vCardLeaf;
+  float vCardSnow;
   ${SNOW_ON_GLSL}
   #define LEAF_TRANSMIT (diffuseColor.rgb * vec3(1.5, 1.55, 0.45) * vCardLeaf)
+  #define LEAF_COVERED vCardSnow
   void main() {
     float n = swapNoise();
     if (n >= max(treeSwap(vTreeDist), uAlone)) discard;
@@ -260,7 +262,7 @@ const CARD_FRAGMENT = /* glsl */ `
     float snow = snowOn(vYaw.z, 0.17 + N.y * 0.12 + ao * 0.3, pads * 1.3 - 0.25 + c.g * 0.9);
     csm_DiffuseColor = vec4(mix(col, SNOW_ON_THINGS, snow), 1.0);
     csm_Roughness = mix(mix(mix(0.92, 0.58, leaf), 0.4, uRain * 0.6), 0.85, snow);
-    vCardLeaf *= 1.0 - snow;
+    vCardLeaf *= 1.0 - snow; vCardSnow = snow;
     csm_FragNormal = normalize((viewMatrix * vec4(mix(N, vec3(0.0, 1.0, 0.0), snow * 0.6), 0.0)).xyz);
   }
 `;

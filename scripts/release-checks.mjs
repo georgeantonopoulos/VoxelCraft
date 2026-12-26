@@ -46,6 +46,7 @@ const CHECKS = [
   ...['bag', 'kiln', 'lamp'].map((p) => script(`kiln-${p}`, 60, 'check-kiln', ['OUT', H, p])),
   ...['all', 'ladder', 'tools', 'touch'].map((p) => script(`stump-${p}`, 50, 'check-stump', ['OUT', H, p])),
   script('taking', 60, 'check-taking', ['OUT', H]),
+  script('snow', 60, 'check-snow', ['OUT', H]),
   script('wheel', 30, 'check-wheel', [H]),
   // Bodies on ropes: a slow frame is a longer step, so not beside three others.
   script('rope', 80, 'check-rope', ['OUT', H], { weight: 2 }),

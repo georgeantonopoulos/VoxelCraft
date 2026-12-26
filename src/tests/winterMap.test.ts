@@ -5,6 +5,7 @@ import '@features/terrain/logic/terrainShape'; // mountains make their own cold
 import { BiomeManager } from '@features/terrain/logic/BiomeManager';
 import { CoarseMap } from '@features/terrain/logic/coarseMap';
 import { healedLand } from '@features/terrain/logic/healedLand';
+import { looseSnow, SHED } from '@features/flora/logic/snowShed';
 import { winterAt, winterMap } from '@features/terrain/logic/winterMap';
 
 describe('snow on what stands on the land', () => {
@@ -46,5 +47,13 @@ describe('snow on what stands on the land', () => {
     expect(asked - first).toBeLessThan(200);
     for (let f = 0; f < 5000 && asked < 128 * 128; f++) slow.follow(0, 0);
     expect(slow.read(-1000, 1000)[0]).toBe(1);
+  });
+
+  it('comes off a struck tree in halves, each tree its own, and gathers again', () => {
+    const blows = [0, 1, 2, 3, 4].map((t) => looseSnow(10, 20, t));
+    expect(blows[0]).toBeCloseTo(0.5);
+    for (let i = 1; i < 5; i++) expect(blows[i]).toBeLessThan(blows[i - 1] || 1e-9);
+    expect(looseSnow(40, 20, 5)).toBeCloseTo(0.5);
+    expect(looseSnow(10, 20, 5 + SHED.again)).toBeCloseTo(0.5);
   });
 });

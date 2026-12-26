@@ -110,9 +110,11 @@ class WorldLighting extends THREE.PhysicalLightingModel {
       const { airShade } = stageOf(builder).scope;
       const leaf = !!stageOf(builder).hooks.LEAF_TRANSMIT;
       // Where leaves hide the sky, some of its light still comes through them, green and warm.
-      let shade: Nd = TSL.vec3(open).add(TSL.vec3(0.30, 0.34, 0.12).mul(open.oneMinus().mul(airShade.x)));
+      // Not on what lies on a leaf (`LEAF_COVERED`: snow), which is as white as anywhere.
+      const covered: Nd = stageOf(builder).hooks.LEAF_COVERED?.() ?? TSL.float(0);
+      let shade: Nd = TSL.vec3(open).add(TSL.mix(TSL.vec3(0.30, 0.34, 0.12), TSL.vec3(0.32, 0.34, 0.36), covered).mul(open.oneMinus().mul(airShade.x)));
       // Inside a crown the sky's blue is filtered to green, and leaves mirror each other more than the sky.
-      if (leaf) shade = shade.mul(TSL.vec3(0.92, 1.0, 0.62));
+      if (leaf) shade = shade.mul(TSL.mix(TSL.vec3(0.92, 1.0, 0.62), TSL.vec3(1.0), covered));
       shade = shade.toVar();
       irradiance.mulAssign(shade);
       iblIrradiance.mulAssign(shade);

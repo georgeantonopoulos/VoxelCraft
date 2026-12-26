@@ -481,6 +481,7 @@ const LEAF_FRAGMENT = /* glsl */ `
   float vSnowed;
   // Sunlight through the leaf (core/render/airAndSun.ts).
   #define LEAF_TRANSMIT (diffuseColor.rgb * vec3(1.5, 1.55, 0.45) * mix(0.45, 1.15, vLeafIs.y) * (1.0 - vSnowed))
+  #define LEAF_COVERED vSnowed
   #ifdef LUMINA
     varying float vOpen;
     varying float vFresh;
@@ -518,7 +519,7 @@ const LEAF_FRAGMENT = /* glsl */ `
     col = mix(col, SNOW_ON_THINGS, vSnowed);
     csm_DiffuseColor = vec4(col, 1.0);
     csm_Roughness = mix(mix(0.58, 0.32, uRain), 0.85, vSnowed);
-    csm_AO = 1.0 - vLeafIs.y;
+    csm_AO = (1.0 - vLeafIs.y) * (1.0 - vSnowed * 0.5);
     csm_FragNormal = normalize((viewMatrix * vec4(mix(vCrownNormal, vec3(0.0, 1.0, 0.0), vSnowed * 0.6), 0.0)).xyz);
     #ifdef LUMINA
       // Fresh leaves come out lit and turn green; a few single ones, here and there, keep their light.

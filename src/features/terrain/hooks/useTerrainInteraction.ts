@@ -42,6 +42,7 @@ import { sharedUniforms } from '@core/graphics/SharedUniforms';
 import { fallenTreeBodies, type FelledTree } from '@state/FelledTreeStore';
 import { useLogStore } from '@/state/LogStore';
 import { logBodies } from '@features/building/components/Log';
+import { shedSnow } from '@features/flora/logic/snowShed';
 import { emitImpact, type ImpactKind } from '@features/interaction/components/ImpactFX';
 import { getTreeName, TreeType } from '@features/terrain/logic/VegetationConfig';
 import { RockVariant } from '@features/terrain/logic/GroundItemKinds';
@@ -89,6 +90,7 @@ export const STRIKE_CONTACT_MS = 140;
 
 /** Make the tree rooted at (x, y, z) shudder (TreeLayer TREE_HIT_GLSL). */
 const shudderTree = (x: number, y: number, z: number) => {
+  shedSnow(x, y + 3.2, z, y + 0.02, 2.4, 9);
   sharedUniforms.uTreeHitPos.value.set(x, y, z);
   sharedUniforms.uTreeHitTime.value = sharedUniforms.uTime.value;
 };
