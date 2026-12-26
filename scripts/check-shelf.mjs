@@ -86,7 +86,7 @@ await aim(0);
 await run(`const s = L.getState().logs['${made.id}'].position; t.lookAt(s[0] + ${wall.out[0]} * 0.12, s[1], s[2] + ${wall.out[1]} * 0.12); await t.wait(400);`);
 await page.keyboard.press('q');
 // As long as a busy computer takes, not a fixed time.
-for (let i = 0; i < 40; i++) { await page.waitForTimeout(500); if ((await shelf()).state === 'carried' && (await near()).every((y) => y < -0.3)) break; }
+for (let i = 0; i < 40; i++) { await page.waitForTimeout(500); if ((await shelf()).state === 'carried' && (await near()).every((y) => y < -0.3) && (await lamp()).every((e) => e.y < -0.3)) break; }
 check('Q takes it down', (await shelf()).state === 'carried', (await shelf()).state);
 const after = await near();
 check('the stone fell', after.every((y) => y < -0.3), JSON.stringify(after));

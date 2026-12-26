@@ -1,3 +1,4 @@
+import { findBrooks, STRIDE } from '@features/terrain/logic/brooks';
 import { mouthsNear } from '@features/terrain/logic/caveMouths';
 import { tunnelAt } from '@features/terrain/logic/terrainService';
 import { useCommandStore } from '@/state/CommandStore';
@@ -305,6 +306,17 @@ export const SCENARIOS: Record<string, Scenario> = {
   river: {
     description: 'On a river bank looking across the water (current, ripples).',
     spawn: () => shoreSpot(true),
+  },
+  brook: {
+    description: 'Beside a brook, a third of the way up from its mouth, looking up along it.',
+    spawn: () => {
+      const found = [[0, 0], [-1, 0], [0, -1], [-1, -1]].flatMap(([x, z]) => findBrooks(x, z));
+      const p = found.sort((a, b) => b.points.length - a.points.length)[0]?.points;
+      if (!p) return null;
+      const n = p.length / STRIDE, at = (i: number) => ({ x: p[i * STRIDE], z: p[i * STRIDE + 1] }), i = Math.floor(n * 0.66), a = at(i), b = at(i - 9);
+      const yaw = Math.atan2(-(b.x - a.x), -(b.z - a.z));
+      return { x: a.x + Math.cos(yaw) * 1.7, z: a.z - Math.sin(yaw) * 1.7, yaw: yaw + 0.2, pitch: -0.32 };
+    },
   },
   afloat: {
     description: 'On a river bank; logs, boards, sticks, an axe head and stones have just been dropped in. `__afloat()` tells where each is now.',

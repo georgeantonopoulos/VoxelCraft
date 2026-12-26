@@ -639,6 +639,26 @@ export const triplanarFragmentShader = `
       Nm = normalize(mix(Nm, N, turfUp * whole * 0.6));
     }
 
+    float brook = brookAt(P.xz) * step(abs(P.y - groundTexel(ivec2(floor(P.xz))).x), 1.5);
+    if (brook > 0.1 && distSq < 16900.0) {
+      // Beside a brook: dark trodden earth, ragged at the turf; in it, gravel washed out of the earth.
+      float e = brook + (surfNoise(P.xz * 1.9) - 0.5) * 0.11 + (surfNoise(P.xz * 6.0) - 0.5) * 0.05;
+      float bank = smoothstep(0.34, 0.43, e), bed = smoothstep(0.42, 0.56, e);
+      vec4 pa; vec4 pb;
+      pebbleBed(P.xz, 0.6, pa, pb);
+      float lum = clamp(dot(albedoH.rgb, vec3(0.2126, 0.7152, 0.0722)) / 0.10, 0.5, 1.6);
+      vec3 earth = vec3(0.050, 0.035, 0.022) * mix(0.75, 1.25, surfNoise(P.xz * 11.0)) * mix(1.0, lum, 0.4);
+      vec3 gravel = pa.rgb * vec3(0.62, 0.52, 0.38) * mix(0.35, 1.0, smoothstep(0.1, 0.6, pa.w));
+      float stones = smoothstep(0.0, 0.2, pa.w - (1.0 - mix(0.35, 0.9, bed)) + (surfNoise(P.xz * 0.7) - 0.5) * 0.5) * bank;
+      vec2 t = pb.xy * 2.0 - 1.0;
+      albedoH.rgb = mix(albedoH.rgb, mix(earth, gravel, stones), bank);
+      Nm = normalize(mix(Nm, normalize(vec3(N.x + t.x, N.y, N.z + t.y)), stones));
+      float brookWet = smoothstep(0.38, 0.5, e);
+      albedoH.rgb *= mix(1.0, 0.62, brookWet);
+      rough = mix(rough, 0.95, bank); // no shine of its own: that is the water's, and damp earth with one stood white in the sun
+      turfUp *= 1.0 - bank;
+    }
+
     vec3 accColor = albedoH.rgb;
     float accRoughness = mix(rough, 1.0, turfUp); // thatch has no shine
     float accEmission = ((c0 == 14 ? w0 : 0.0) + (c1 == 14 ? w1 : 0.0)) / wSum;

@@ -14,6 +14,7 @@ import { MaterialType, ChunkState, ItemType } from '@/types';
 import { ChunkMesh } from '@features/terrain/components/ChunkMesh';
 import { FarLand } from './FarLand';
 import { HeartTree } from '@features/heart/HeartTree';
+import { Brooks } from './Brooks';
 import { StoneRings } from './StoneRings';
 import { ChunkTreeCards } from './ChunkTreeCards';
 import { FallenLeaves } from './FallenLeaves';
@@ -1655,6 +1656,7 @@ export const VoxelTerrain: React.FC<VoxelTerrainProps> = React.memo(({
       <BrushDirector />
       <LooseThings key={`${seed}:${worldType}:water`} />
       <StoneRings seed={seed} worldType={worldType} />
+      <Brooks seed={seed} worldType={worldType} />
       <HeartTree seed={seed} worldType={worldType} />
       <YoungTreeField seed={seed} worldType={worldType} showChunk={showChunk} />
       {worldType !== WorldType.SKY_ISLANDS && <FarLand seed={seed} worldType={worldType as WorldType} />}

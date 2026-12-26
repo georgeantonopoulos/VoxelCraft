@@ -11,12 +11,14 @@ import { BEACH_MAP_GLSL, beachMap } from '../logic/beachMap';
 import { BIOME_IDS } from '../logic/biomeIds';
 import { GROUND_ATLAS_GLSL, groundAtlas } from '../logic/groundAtlas';
 import { SWASH_GLSL } from '../shaders/swash';
+import { brooks } from '../logic/brooks';
+import { SHADE_GLSL, woodShade } from '../logic/woodShade';
 
 /**
  * Sea-worn stones close by, each a thing of its own, lying among the ones the
  * ground shows (beachGround in TriplanarShader): many on a pebble beach, small at
  * the water and larger above it, and hardly any on sand, where flat pale shells
- * lie along the line the tide left. Drawn like the fallen leaves: squares round
+ * lie along the line the tide left. Brooks have theirs, a few of them large. Drawn like the fallen leaves: squares round
  * the camera, the ground read in the shader. They lie still.
  */
 const PATCH = 2, PER_METRE = 34, NEAR = 5, FAR = 15;
@@ -27,6 +29,7 @@ const VERTEX = /* glsl */ `
   ${GROUND_ATLAS_GLSL}
   ${BEACH_MAP_GLSL}
   ${SWASH_GLSL}
+  ${SHADE_GLSL}
   attribute vec4 aStone;   // xy place in the patch 0..1, z rank, w random
   attribute vec3 aPatch;   // xz corner of the patch, y quarter turns
   uniform float uShare;
@@ -61,6 +64,11 @@ const VERTEX = /* glsl */ `
     float strewn = (0.008 + 0.10 * tide) * smoothstep(0.02, 0.2, h);
     float lone = step(stony * 0.8, r.y); // not one of the pebbles' own
     float there = step(r.y, max(stony * 0.8, strewn + stony * 0.8)) * step(${LOW.toFixed(1)}, h) * step(abs(biome - ${BIOME_IDS.BEACH.toFixed(1)}), 0.5) * step(g.y, 0.05) * step(0.5, g.w) * smoothstep(0.62, 0.8, up.y) * step(0.3, g.z);
+    // In a brook and at its edge, in heaps where the water left them.
+    float brook = brookAt(xz), inBrook = smoothstep(0.38, 0.52, brook + (r2.x - 0.5) * 0.12);
+    float laid = step(r.y, inBrook * mix(0.12, 0.75, smoothstep(0.4, 0.65, surfNoise(xz * 0.9 + 3.0)))) * step(0.3, h) * step(0.5, g.w) * step(0.3, g.z);
+    float ofBrook = step(0.5, laid) * (1.0 - step(0.5, there));
+    there = max(there, laid);
     there *= step(aStone.z, uShare * mix(1.0, 0.5, smoothstep(5.0, ${FAR.toFixed(1)}, dist)));
     there *= 1.0 - smoothstep(${(FAR - 5).toFixed(1)}, ${(FAR - 0.5).toFixed(1)}, dist + r.z * 2.0);
 
@@ -69,9 +77,10 @@ const VERTEX = /* glsl */ `
       csm_Position = vec3(0.0, -9999.0, 0.0);
       csm_Normal = vec3(0.0, 1.0, 0.0);
     } else {
-      float shell = lone * step(0.42, r2.w) * (1.0 - kind.x);
+      float shell = lone * step(0.42, r2.w) * (1.0 - kind.x) * (1.0 - ofBrook);
       // Small at the water, larger up the beach; now and then a big one.
       float size = mix(0.016, 0.034, clamp(h * 0.55 + 0.35 * r.z, 0.0, 1.0)) * mix(0.7, 1.35, r.w) * (1.0 + 0.9 * step(0.94, r2.x)) * there;
+      if (ofBrook > 0.5) size = mix(0.018, 0.05, r.w * r.w) * (1.0 + 2.4 * step(0.93, r2.x)) * there;
       vec3 dims = vec3(1.0, mix(0.42, 0.72, r2.y), mix(0.62, 0.95, r2.z)) * size;
       if (shell > 0.5) dims = vec3(0.021, 0.006, 0.017) * mix(0.6, 1.25, r.w) * there;
       // Not a perfect egg: each worn its own way.
@@ -95,6 +104,7 @@ const VERTEX = /* glsl */ `
       vOnStone = position * (shell > 0.5 ? 9.0 : 1.0) + r.xyz * 7.0;
       float damp = 1.0 - mix(smoothstep(0.02, 0.08, h), smoothstep(0.17, 0.25, h), kind.w), shine = 0.0;
       if (h > -0.1 && h < 0.34) { shine = swashAt(xz, h, uTime, kind.w).z; damp = max(damp, shine); }
+      if (ofBrook > 0.5) { damp = 1.0 - smoothstep(0.055, 0.10, sunk + dims.y * 0.6) * 0.8; shine = 0.25 * damp; vStoneColor *= vec3(0.80, 0.76, 0.66); }
       vWetGi = vec3(damp, shine, g.z);
     }
   }
@@ -160,7 +170,7 @@ export const BeachStones: React.FC = () => {
   const { sets, material } = useMemo(() => {
     const material = litMaterial({
       baseMaterial: THREE.MeshStandardMaterial, vertexShader: VERTEX, fragmentShader: FRAGMENT, roughness: 0.78, metalness: 0,
-      uniforms: { uGround: { value: groundAtlas.texture }, uBeach: { value: beachMap.texture }, uNoiseTexture: { value: getNoiseTexture() }, uTime: sharedUniforms.uTime, uShare: { value: 1 } },
+      uniforms: { uGround: { value: groundAtlas.texture }, uBeach: { value: beachMap.texture }, uShade: { value: woodShade.texture }, uNoiseTexture: { value: getNoiseTexture() }, uTime: sharedUniforms.uTime, uShare: { value: 1 } },
     });
     const sets = [1, 0].map((detail) => {
       const patch = createPatch(detail), geometry = new THREE.InstancedBufferGeometry();
@@ -185,7 +195,8 @@ export const BeachStones: React.FC = () => {
   useFrame(({ camera }) => {
     const { frustum, matrix, sphere, counts } = tools, { x, y, z } = camera.position;
     counts.fill(0);
-    if (y < WATER_LEVEL + HIGH + FAR && y > WATER_LEVEL - 6) {
+    const brook = brooks.near(x, z, FAR) !== null;
+    if (brook || (y < WATER_LEVEL + HIGH + FAR && y > WATER_LEVEL - 6)) {
       camera.updateMatrixWorld();
       frustum.setFromProjectionMatrix(matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
       const c0 = Math.floor((x - FAR) / PATCH), c1 = Math.floor((x + FAR) / PATCH), d0 = Math.floor((z - FAR) / PATCH), d1 = Math.floor((z + FAR) / PATCH);
@@ -199,7 +210,7 @@ export const BeachStones: React.FC = () => {
           lo = Math.min(lo, groundAtlas.data[o]); hi = Math.max(hi, groundAtlas.data[o]);
           beach ||= groundAtlas.biome(o) === BIOME_IDS.BEACH;
         }
-        if (!beach || hi < WATER_LEVEL + LOW || lo > WATER_LEVEL + HIGH) continue;
+        if ((!beach || hi < WATER_LEVEL + LOW || lo > WATER_LEVEL + HIGH) && !(brook && hi > lo - 1 && brooks.near(mx, mz, PATCH) !== null)) continue;
         sphere.center.set(mx, (lo + hi) / 2, mz); sphere.radius = Math.hypot(PATCH * 0.75, (hi - lo) / 2 + 0.1);
         if (!frustum.intersectsSphere(sphere)) continue;
         const set = away < NEAR ? 0 : 1, n = counts[set];

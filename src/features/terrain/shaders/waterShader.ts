@@ -19,14 +19,32 @@ import { SWASH_GLSL } from './swash';
  * waves too small to draw make the far water rougher instead of flatter.
  *
  * Defines: FAR_WATER for tiles beyond the loaded chunks (no bed map, current,
- * foam or touch rings; gives way to loaded ground).
+ * foam or touch rings; gives way to loaded ground). BROOK for the strips that run down the hills (Brooks.tsx): they
+ * lie on the ground as it is, and their waves run along them.
  */
 export const WATER_VERTEX = /* glsl */ `
   varying vec3 vWorldPos;
   varying vec2 vLocal;
+  #ifdef BROOK
+    ${GROUND_ATLAS_GLSL}
+    attribute vec4 aBrook;  // across (-1..1), metres along, half its width, how steeply it falls
+    attribute vec2 aFlow;   // the way it runs
+    varying vec4 vBrook;    // metres across, along, depth, steepness
+    varying vec4 vRun;      // the way it runs, the ground's slope
+  #endif
   void main() {
     vLocal = position.xz;
     vec4 world = modelMatrix * vec4(position, 1.0);
+    #ifdef BROOK
+      vec3 up; float land;
+      vec4 g = groundAt(world.xz, vec2(0.0), up, land);
+      float side = aBrook.x * aBrook.x;
+      float deep = (0.075 + 0.05 * aBrook.z) * (1.0 - side) - 0.02 * side;
+      // Off the map of the ground there is none of it: it ends in the haze there.
+      world.y = g.w > 0.5 ? g.x + deep : -999.0;
+      vBrook = vec4(aBrook.x * (aBrook.z + 0.12), aBrook.y, max(deep, 0.0), aBrook.w);
+      vRun = vec4(aFlow, up.xz / max(up.y, 0.2));
+    #endif
     vWorldPos = world.xyz;
     gl_Position = projectionMatrix * viewMatrix * world;
   }
@@ -65,6 +83,34 @@ export const WATER_FRAGMENT = /* glsl */ `
   }
 
   ${GROUND_ATLAS_GLSL}
+  #ifdef BROOK
+    varying vec4 vBrook;
+    varying vec4 vRun;
+    // Little waves carried down it, faster and rougher where it falls; z: broken water.
+    vec3 brookSlope(float t, float dist) {
+      vec2 dir = normalize(vRun.xy), perp = vec2(-dir.y, dir.x);
+      float steep = smoothstep(0.10, 0.55, vBrook.w), speed = mix(0.55, 1.5, steep);
+      vec2 p = vec2(vBrook.y, vBrook.x); // measured from its own middle: from the world's, every bend shears them into grooves
+      vec3 acc = vec3(0.0);
+      for (int k = 0; k < 2; k++) {
+        const float PERIOD = 2.1;
+        float ph = fract(t / PERIOD + float(k) * 0.5);
+        vec2 q = p - vec2(speed * PERIOD * ph, 0.0) + float(k) * vec2(5.3, 2.7);
+        vec4 s = texture(uWaves, q * vec2(0.8, 1.7) / ${RIPPLE_TILE.toFixed(1)});
+        vec4 s2 = texture(uWaves, (q * vec2(1.9, 2.6) + 1.7) / ${RIPPLE_TILE.toFixed(1)});
+        float w = 1.0 - abs(2.0 * ph - 1.0);
+        float froth = textureLod(uNoiseTexture, vec3(q.x * 0.55, 0.23 + float(k) * 0.37, q.y * 1.5), 0.0).b;
+        acc += vec3(dir * (s.x + s2.x * 0.7) + perp * (s.y + s2.y * 0.7), froth) * w;
+      }
+      // Standing humps over the stones of its bed: they stay where they are while the water goes through them.
+      vec2 b = vec2(p.x * 1.6, p.y * 2.4);
+      float hump = surfNoise(b);
+      vec2 lie = vec2(surfNoise(b + vec2(0.3, 0.0)) - hump, surfNoise(b + vec2(0.0, 0.3)) - hump);
+      vec2 slope = acc.xy * mix(1.0, 1.7, steep) + (dir * lie.x + perp * lie.y) * mix(0.35, 0.9, steep);
+      float white = smoothstep(mix(0.80, 0.46, steep), mix(0.95, 0.66, steep), acc.z + hump * 0.12 * steep) * (0.15 + 0.85 * steep);
+      return vec3(slope * (1.0 - smoothstep(10.0, 60.0, dist) * 0.7), white);
+    }
+  #endif
   #ifndef FAR_WATER
     uniform sampler2D uSeabed;
     uniform float uHasSeabed;
@@ -212,12 +258,19 @@ export const WATER_FRAGMENT = /* glsl */ `
     #else
       float depth = 40.0;
       if (uHasSeabed > 0.5) depth = bedDepth(vLocal);
+      #ifdef BROOK
+        depth = vBrook.z;
+        if (dist > 125.0 || vWorldPos.y < -100.0) discard;
+      #endif
       // Land, or a roofed cave: no water sheet. The map is coarser than the ground, so the last hand's breadth is left
       // to the ground itself, which hides the sheet where it rises out of it.
       if (depth <= -0.3) discard;
       // Where waves break the bed is read from the map of all the ground: the chunk's own stops at its edge, and the crest broke off there.
       vec2 toDeep = vec2(0.0);
       float sea = beachAt(vWorldPos.xz).w;
+      #ifdef BROOK
+        sea = 0.0;
+      #endif
       if (sea > 0.0 && depth < 1.8) {
         vec3 bedUp; float bedLand;
         vec4 bed = groundAt(vWorldPos.xz, vec2(0.0), bedUp, bedLand);
@@ -266,10 +319,18 @@ export const WATER_FRAGMENT = /* glsl */ `
           flecks = cs.z * current * near;
         }
       }
+      #ifdef BROOK
+        vec3 bs = brookSlope(uTime, dist);
+        slope = bs.xy; flecks = bs.z * (1.0 - smoothstep(30.0, 90.0, dist)); silt = 0.35;
+      #endif
       vec2 touched = touchSlope(xz, uTime);
       slope += touched;
       rough += dot(touched, touched) * 0.07; // stirred water is finely broken up as well
+      #ifdef BROOK
+        slope = slope * 0.8 - vRun.zw; // the whole of it leans down the hill
+      #else
       slope *= smoothstep(0.0, 0.5, water) * 0.75 + 0.25;
+      #endif
       // The wave coming in to the beach (what runs up the sand is drawn by the ground: beachGround).
       vec3 breaker = vec3(0.0);
       if (depth < 1.2 && dist < 150.0) {
@@ -368,13 +429,18 @@ export const WATER_FRAGMENT = /* glsl */ `
     float Fh = 0.02 + 0.98 * pow(1.0 - max(dot(V, H), 0.0), 5.0);
     vec3 glitter = uKeyLight * daylight * min(D * Fh / (4.0 * max(cosV, 0.12)), 60.0) * smoothstep(-0.01, 0.04, sun.y) * (1.0 - bank.a);
 
+    #ifdef BROOK
+      water = min(water, exact) - 0.045 * surfNoise(xz * 3.1) + 0.018 * surfNoise(xz * 9.0) - 0.012; // ragged at its edge
+    #endif
     float film = smoothstep(0.0, 0.05, min(water + 0.02, exact)); // a film a few millimetres thin hardly mirrors
     vec3 col = mix(below, mirror, F * film) + glitter * film;
 
     #ifndef FAR_WATER
       // --- Foam: of the wave coming in, and of the one drawing back; a faint edge on still water ---
       float shallow = depth < 0.35 ? exact : depth, density = breaker.x;
+      #ifndef BROOK // (ankle deep all over: it would be one white edge)
       if (shallow < 0.45 && dist < 120.0) density = max(density, swashAt(xz, -shallow, uTime, sea).y * smoothstep(0.0, 0.008, shallow));
+      #endif
       if (density > 0.02 && sea > 0.0) density *= foamSpread(xz, length(toDeep));
       density = max(density, flecks * 0.8);
       float foam = density > 0.02 ? foamShows(clamp(density, 0.0, 1.0), foamLace(xz + uTime * 0.013)) * (1.0 - smoothstep(90.0, 150.0, dist)) : 0.0;

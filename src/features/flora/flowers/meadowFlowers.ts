@@ -2,7 +2,8 @@ import { hash01 } from '@core/math/noise';
 import { burntAt } from '@core/graphics/burns';
 import { swardWear } from '@features/terrain/logic/swardWear';
 import { SHADED_HEIGHT, woodShade } from '@features/terrain/logic/woodShade';
-import { dampAt } from '@features/terrain/logic/caveMouths';
+import { dampAt as dampAtMouth } from '@features/terrain/logic/caveMouths';
+import { brooks } from '@features/terrain/logic/brooks';
 import { BIOME_IDS } from '@features/terrain/logic/biomeIds';
 import { groundAtlas, type GroundAtlas } from '@features/terrain/logic/groundAtlas';
 import { gustAt, swardHeight } from '@features/terrain/logic/meadowMap';
@@ -31,6 +32,9 @@ export interface Flower {
   /** Of what grows under water: which way the current lays it (radians about up, from +x), and how hard (0..1). */
   drawn?: { way: number; pull: number };
 }
+
+/** Damp ground beside a cave's mouth or a brook: ferns take hold there. */
+const dampAt = (x: number, z: number): number => Math.max(dampAtMouth(x, z), 0.55 * brooks.damp(x, z));
 
 /** Where the middle of a grown flower's head is now, in the wind (the same bend as the shader in FlowerField). */
 export function headOf(f: Flower, time: number, rain: number): { x: number; y: number; z: number } {
@@ -163,7 +167,7 @@ export class MeadowFlowers {
       const a = h(0) * Math.PI * 2, r = SCATTER * Math.sqrt(h(1));
       const x = (cx + t(0)) * CELL + Math.cos(a) * r, z = (cz + t(1)) * CELL + Math.sin(a) * r;
       const o = this.atlas.at(x, z);
-      if (o < 0) continue;
+      if (o < 0 || (this.atlas.data[o] > WATER_LEVEL && brooks.at(x, z) > 0.45)) continue; // none in a brook
       const here = abundance(this.atlas.biome(o)), shade = woodShade.at(x, z), sunk = this.atlas.data[o] < WATER_LEVEL - DEPTH.least, bloom = 1 + HEALED_BLOOM * this.atlas.life(o), damp = dampAt(x, z);
       // Each kind has its share of the chance; where drifts meet, they mingle.
       let roll = h(2), kind = -1;
