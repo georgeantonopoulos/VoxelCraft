@@ -8,8 +8,8 @@ import { Pose } from './pose';
 import { Walker } from './walker';
 import { SPECIES, type Species, type SpeciesName } from './species';
 
-/** Beyond this the ground's shape under an animal is not worth asking the physics for. */
-const NEAR = 24;
+/** Beyond this land has no body for the physics; the height map there may be half a metre off, which feet show. */
+const NEAR = 48;
 
 interface Body { species: Species; body: CreatureBody }
 /** Animals drawn together: a group of the simulation, or the guide on its own. */
@@ -53,7 +53,10 @@ export const useCreatureBodies = () => {
     const angle = (a: Agent, dx: number, dz: number): number => { const off = Math.atan2(dx, dz) - a.yaw; return Math.atan2(Math.sin(off), Math.cos(off)); };
     // Close by the ground is the one the physics feels, further off the one the land is made from.
     const here: { world?: WildlifeWorld; near: boolean; y: number } = { near: false, y: 0 };
-    const ground = (x: number, z: number): number => (here.near ? here.world!.surfaceAt?.(x, z, here.y) : null) ?? here.world!.groundAt(x, z);
+    const ground = (x: number, z: number, about = here.y): number => {
+      const world = here.world!;
+      return (here.near && world.surfaceAt ? world.surfaceAt(x, z, about) ?? (about === here.y ? null : world.surfaceAt(x, z, here.y)) : null) ?? world.groundAt(x, z);
+    };
     /** Who stands nearest to it, whatever it is. */
     const nearestTo = (a: Agent, groups: Drawn[]): typeof other => {
       other.distance = 1e9;

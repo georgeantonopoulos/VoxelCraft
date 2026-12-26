@@ -25,7 +25,8 @@ export interface Frame {
 }
 
 export interface Going { pitch?: number; x: number; y: number; z: number; yaw: number; vx: number; vz: number; air?: number; turnRate?: number }
-type Ground = (x: number, z: number) => number;
+/** Height of the ground at a place; `about`: where it is thought to be, for whoever looks from there. */
+type Ground = (x: number, z: number, about?: number) => number;
 
 interface Foot {
   down: boolean;
@@ -119,8 +120,8 @@ export class Walker {
     this.bend = toward(this.bend, clamp((this.turning * this.trunk * size) / Math.max(0.9, speed) * 0.9, -0.5, 0.5), dt, 0.16);
 
     // The lie of the land under hips and shoulders.
-    const fx = Math.sin(this.yaw) * size, fz = Math.cos(this.yaw) * size, half = this.trunk / 2;
-    const front = ground(a.x + fx * (this.midZ + half), a.z + fz * (this.midZ + half)), back = ground(a.x + fx * (this.midZ - half), a.z + fz * (this.midZ - half));
+    const fx = Math.sin(this.yaw) * size, fz = Math.cos(this.yaw) * size, half = this.trunk / 2, rise = Math.tan(this.slope) * half * size;
+    const front = ground(a.x + fx * (this.midZ + half), a.z + fz * (this.midZ + half), this.groundY + rise), back = ground(a.x + fx * (this.midZ - half), a.z + fz * (this.midZ - half), this.groundY - rise);
     const quick = 0.16 / (1 + speed * 0.35);
     this.slope = toward(this.slope, clamp(Math.atan2(front - back, this.trunk * size), -0.7, 0.7), dt, quick);
     this.groundY = toward(this.groundY, (front + back) / 2, dt, quick * 0.6);
@@ -155,7 +156,7 @@ export class Walker {
         // Never back: a foot in the air goes on even while its gait changes under it.
         const s = swings ? clamp((u - round.duty) / (1 - round.duty), 0, 1) : 1;
         f.s = Math.max(f.s, (s - f.from) / Math.max(0.05, 1 - f.from), Math.min(1, f.s + (beat / round.seconds) * 0.8));
-        if (f.s >= 1) { f.down = true; f.x = f.tx; f.z = f.tz; f.y = ground(f.x, f.z); f.yaw = this.yaw + (l.fore ? 0.5 : -0.5) * this.bend; }
+        if (f.s >= 1) { f.down = true; f.x = f.tx; f.z = f.tz; f.y = ground(f.x, f.z, f.ty); f.yaw = this.yaw + (l.fore ? 0.5 : -0.5) * this.bend; }
       }
       if (!f.down) {
         const air = (1 - f.s) * (1 - f.from) * (1 - round.duty) * round.seconds, ahead = Math.min(air + (still ? 0 : (round.duty * round.seconds) / 2), 1.2), turn = clamp(this.turning * ahead, -0.8, 0.8);
@@ -163,11 +164,13 @@ export class Walker {
         const w = this.yaw + turn / 2, go = speed * ahead;
         this.home(i, a.x + (speed > 0.01 ? Math.sin(w) * go : 0), a.z + (speed > 0.01 ? Math.cos(w) * go : 0), this.yaw + turn, H);
         f.tx = H.x; f.tz = H.z;
-        if (Math.hypot(f.tx - f.ax, f.tz - f.az) > 0.07 * leg || f.s === 0) { f.ty = ground(f.tx, f.tz); f.ax = f.tx; f.az = f.tz; }
+        if (Math.hypot(f.tx - f.ax, f.tz - f.az) > 0.07 * leg || f.s === 0) { f.ty = ground(f.tx, f.tz, this.groundY + Math.tan(this.slope) * ((f.tx - a.x) * Math.sin(this.yaw) + (f.tz - a.z) * Math.cos(this.yaw))); f.ax = f.tx; f.az = f.tz; }
         const s = f.s, e = glide(clamp((s - 0.05) / 0.92, 0, 1), Math.max(0.1, 0.5 - 0.3 * (speed / Math.sqrt(9.81 * leg))));
         f.x = f.fx + (f.tx - f.fx) * e; f.z = f.fz + (f.tz - f.fz) * e;
         const lift = (still ? 0.06 : round.lift[l.fore ? 1 : 0] * Math.min(1, 0.45 + speed)) * leg * (1 - 0.5 * f.from);
         f.y = f.fy + (f.ty - f.fy) * ramp(s, 0.05, 0.75) + lift * Math.sin(Math.PI * s ** 0.75);
+        // Over a hump that stands between the two places, not through it.
+        f.y = Math.max(f.y, ground(f.x, f.z, f.y) + 0.3 * lift * Math.sin(Math.PI * s));
         f.yaw = f.fyaw + nearest(this.yaw + turn - f.fyaw) * e;
       }
       if (l.side > 0) left += f.down ? f.y : f.ty; else right += f.down ? f.y : f.ty;
@@ -224,8 +227,8 @@ export class Walker {
     chest -= this.bow * 0.42 * h;
     const effort = clamp(this.push * 0.012, -0.09, 0.08) * (1 - t);
     const rise = Math.atan2(chest - hips, this.trunk);
-    this.nose = this.slope * (four ? 0.92 : 0.25) + rise + effort + this.dive + this.rear * 0.95;
-    pose.turnAll(1, 0, 0, -this.nose, 0, 0.8 * h, this.midZ);
+    this.nose = this.slope * (four ? 1 - 0.08 * this.planted : 0.25) + rise + effort + this.dive + this.rear * 0.95;
+    pose.turnAll(1, 0, 0, -this.nose, 0, 0.8 * h * this.planted, this.midZ); // sitting, about the ground it sits on
     if (this.rear > 0) pose.moveAll(0, this.rear * 0.1 * h, -this.rear * 0.3 * this.trunk); // over its hind feet
     // Into the turn, as far as its speed asks for; a little with the ground; and shaking off the rain.
     const lean = clamp((this.turning * this.speed) / 9.81, -0.5, 0.5) * 0.7 + this.side * 0.3 + t * 0.1 * (this.seed > 0.5 ? 1 : -1) + this.roll;
