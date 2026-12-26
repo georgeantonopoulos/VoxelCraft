@@ -4,7 +4,7 @@ import { readCreature } from '@features/creatures/body/creatureFile';
 import { GAITS, Round, dutyOf, strideOf } from '@features/creatures/body/gait';
 import { STAMP, stampAt, type Doings } from '@features/creatures/body/doings';
 import { Pose } from '@features/creatures/body/pose';
-import { SPECIES, type SpeciesName } from '@features/creatures/body/species';
+import { SPECIES, type Species, type SpeciesName } from '@features/creatures/body/species';
 import { Walker } from '@features/creatures/body/walker';
 import { makeAgent, type Agent } from '@features/creatures/wildlife/wildlifeSim';
 
@@ -18,7 +18,7 @@ const DT = 1 / 60;
 
 /** An animal that is led about; `each` looks at it after every frame, with the feet's bones as they are drawn. */
 const lead = (name: SpeciesName, seconds: number, how: (a: Agent, t: number) => void, each: (w: Walker, a: Agent, t: number, foot: (i: number) => [number, number, number]) => void, ground = (_x: number, _z: number) => 0, state = 'walk') => {
-  const file = load(name), species = SPECIES[name], pose = new Pose(file), agent = makeAgent(0, 0, 0, 0, () => 0.5), walker = new Walker(file, species.frame!, 0.5);
+  const file = load(name), species: Species = SPECIES[name], pose = new Pose(file), agent = makeAgent(0, 0, 0, 0, () => 0.5), walker = new Walker(file, species.frame!, 0.5);
   agent.yaw = 0; agent.seed = 0.5;
   for (let t = 0; t < seconds; t += DT) {
     how(agent, t);
@@ -152,7 +152,7 @@ describe('what the simulation may ask of a body', () => {
   type Told = Agent & Doings;
   const head = (name: SpeciesName, how: (a: Told, t: number) => void, seconds: number, state = 'graze') => {
     let y = 0;
-    const file = load(name), species = SPECIES[name], pose = new Pose(file), agent = makeAgent(0, 0, 0, 0, () => 0.5) as Told, walker = new Walker(file, species.frame!, 0.5), bone = name === 'boar' ? 'head' : 'Head';
+    const file = load(name), species: Species = SPECIES[name], pose = new Pose(file), agent = makeAgent(0, 0, 0, 0, () => 0.5) as Told, walker = new Walker(file, species.frame!, 0.5), bone = name === 'boar' ? 'head' : 'Head';
     agent.yaw = 0; agent.seed = 0.5; agent.head = 1;
     for (let t = 0; t < seconds; t += DT) {
       how(agent, t); walker.step(agent, DT, 1, () => 0);
