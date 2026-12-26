@@ -4,8 +4,8 @@ import { chunkDataManager } from '@core/terrain/ChunkDataManager';
 import { logBodies } from '@features/building/components/Log';
 import { doorFrame, frameOf, isUpright } from '@features/building/logic/pieceFrame';
 import { furnitureOf, isBoard, pieceHalfDepth } from '@features/building/logic/pieces';
-import { TreeGeometryFactory } from '@features/flora/logic/TreeGeometryFactory';
-import { TREE_STRIDE, treeVariant } from '@features/flora/logic/treeInstance';
+import { LIMB_RADIUS, TreeGeometryFactory } from '@features/flora/logic/TreeGeometryFactory';
+import { TREE_STRIDE, treeRotationY, treeVariant } from '@features/flora/logic/treeInstance';
 import { felledStumpCollider } from '@features/flora/trees/felledStump';
 import { getFelledTrunk } from '@features/flora/trees/felledTrunk';
 import { HOLLOW_ROOTS, HOLLOW_STUMP_HEIGHT, HOLLOW_STUMP_RADIUS, hollowPose } from '@features/flora/trees/hollowStump';
@@ -69,19 +69,20 @@ export const groundUnder = (x: number, z: number): number => {
   const ix = Math.floor(x), iz = Math.floor(z), u = x - ix, v = z - iz;
   return (node(ix, iz) * (1 - u) + node(ix + 1, iz) * u) * (1 - v) + (node(ix, iz + 1) * (1 - u) + node(ix + 1, iz + 1) * u) * v;
 };
+/** Metres of water over the ground; 0 or less: dry. */
+export const depthOver = (x: number, z: number): number => WATER_LEVEL - groundUnder(x, z);
 /** The sea or a river too deep to wade, or null. */
 export const waterOver = (x: number, z: number): number | null => (groundUnder(x, z) < WATER_LEVEL - 0.3 ? WATER_LEVEL : null);
 
 // --- What the land grew: by chunk ------------------------------------------------------------------------------
 
 const feet = new Map<number, number>();
-/** How far the foot of a trunk reaches a hand over the ground, in tree units: the widest but for the thin ends of its roots. */
+/** How far the foot of a trunk reaches at the height of a shin, in tree units; only the longest roots stick out further. */
 const footOf = (type: TreeType): number => {
   let r = feet.get(type);
   if (r === undefined) {
     const spec = speciesFoot(type);
-    r = 0;
-    for (let k = 0; k < 24; k++) r = Math.max(r, footRadius(spec, (k / 24) * Math.PI * 2, 0.45));
+    r = Array.from({ length: 24 }, (_, k) => footRadius(spec, (k / 24) * Math.PI * 2, 0.5)).sort((a, b) => a - b)[20];
     feet.set(type, r);
   }
   return r;
@@ -89,7 +90,20 @@ const footOf = (type: TreeType): number => {
 
 const post = (x: number, z: number, r: number, low: number, top: number, crown?: Solid['crown']): Solid => ({ ax: x, az: z, bx: x, bz: z, r, low, top, crown });
 
-interface Grown { solids: Solid[]; from: readonly unknown[] }
+/** Trunk and limbs of one tree where they are in the world: the same pieces its body has (`TreeLayer`). */
+const boughsOf = (type: TreeType, x: number, y: number, z: number, lx: number, lz: number, scale: number): Float32Array | undefined => {
+  const limbs = TreeGeometryFactory.limbs(type, treeVariant(type, lx, lz));
+  if (!limbs) return undefined;
+  const at = treeRotationY(lx, lz), c = Math.cos(at) * scale, s = Math.sin(at) * scale, out = new Float32Array(limbs.length * 7);
+  limbs.forEach((limb, i) => {
+    end.copy(limb.position).add(up.set(0, limb.scale.y, 0).applyQuaternion(limb.quaternion));
+    const p = limb.position;
+    out.set([x + c * p.x + s * p.z, y + p.y * scale, z - s * p.x + c * p.z, x + c * end.x + s * end.z, y + end.y * scale, z - s * end.x + c * end.z, LIMB_RADIUS * limb.scale.x * scale], i * 7);
+  });
+  return out;
+};
+
+interface Grown { solids: Solid[]; from: readonly unknown[]; /** A tree of a kind nobody has drawn yet: its crown is not known. */ bare?: boolean }
 const chunks = new Map<number, Grown>();
 const nothing: Solid[] = [];
 const up = new THREE.Vector3(), end = new THREE.Vector3(), turn = new THREE.Quaternion();
@@ -100,11 +114,15 @@ const grownIn = (cx: number, cz: number): Solid[] => {
   const c = chunkDataManager.getChunk(`${cx},${cz}`);
   if (!c) return nothing;
   const solids: Solid[] = [], ox = cx * SPAN, oz = cz * SPAN;
+  let bare = false;
   const { treePositions: trees, felledStumps: stumps, largeRockPositions: rocks, rootHollowPositions: hollows } = c;
   for (let i = 0; i + 4 < (trees?.length ?? 0); i += TREE_STRIDE) {
     const [x, y, z, type, scale] = trees!.subarray(i, i + 5), leaves = TreeGeometryFactory.crown(type, treeVariant(type, x, z));
     const crown = leaves && Number.isFinite(leaves.low) ? { r: leaves.reach * scale, low: y + leaves.low * scale, top: y + leaves.high * scale } : undefined;
-    solids.push(post(ox + x, oz + z, footOf(type) * scale, y - 2, crown ? (crown.low + crown.top) / 2 : y + 4 * scale, crown));
+    const tree = post(ox + x, oz + z, footOf(type) * scale, y - 2, crown ? (crown.low + crown.top) / 2 : y + 4 * scale, crown);
+    tree.boughs = boughsOf(type, ox + x, y, oz + z, x, z, scale);
+    bare ||= !tree.boughs;
+    solids.push(tree);
   }
   for (let i = 0; i + 4 < (stumps?.length ?? 0); i += TREE_STRIDE) {
     const [x, y, z, type, scale] = stumps!.subarray(i, i + 5), size = felledStumpCollider(type);
@@ -125,7 +143,7 @@ const grownIn = (cx: number, cz: number): Solid[] => {
       solids.push({ ax: ox + x + up.x, az: oz + z + up.z, bx: ox + x + end.x, bz: oz + z + end.z, r: r.radius * scale, low: y - 1, top: y + 0.55 });
     }
   }
-  chunks.set(key, { solids, from: [trees, stumps, rocks, hollows] });
+  chunks.set(key, { solids, from: [trees, stumps, rocks, hollows], bare });
   return solids;
 };
 
@@ -210,17 +228,17 @@ function* others(px: number, pz: number): Generator<Solid> {
   for (const f of hearths(true)) if (near(f.x, f.z)) yield post(f.x, f.z, KILN_RADIUS, f.y - 1, f.y + 0.6);
 }
 
-let set: Solid[] = [], wait = 0;
+let set: Solid[] = [], wait = 0, looks = 0;
 
 /** Once a frame: every now and then it looks what has changed. */
 export const keepUp = (dt: number, px: number, pz: number): void => {
   wait -= dt;
   if (wait > 0) return;
-  wait = LOOK;
+  wait = LOOK; looks++;
   set = [...others(px, pz)];
   for (const [key, had] of chunks) {
     const cx = Math.floor(key / 65536) - 32768, cz = (key % 65536) - 32768, c = chunkDataManager.getChunk(`${cx},${cz}`);
-    if (!c || had.from[0] !== c.treePositions || had.from[1] !== c.felledStumps || had.from[2] !== c.largeRockPositions || had.from[3] !== c.rootHollowPositions) chunks.delete(key);
+    if (!c || had.from[0] !== c.treePositions || had.from[1] !== c.felledStumps || had.from[2] !== c.largeRockPositions || had.from[3] !== c.rootHollowPositions || had.bare && looks % 6 === 0 && Math.abs((cx + 0.5) * SPAN - px) < 90 && Math.abs((cz + 0.5) * SPAN - pz) < 90) chunks.delete(key);
   }
   for (const [key, tile] of tiles) {
     const cx = Math.floor(key / 65536) - 32768, cz = (key % 65536) - 32768;

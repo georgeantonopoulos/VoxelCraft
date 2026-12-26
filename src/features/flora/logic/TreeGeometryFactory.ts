@@ -4,6 +4,9 @@ import { TreeType } from '@features/terrain/logic/VegetationConfig';
 import { CrownMap } from './foliage';
 import { growTree, type YoungStage } from '@features/flora/trees/treeGrowth';
 
+/** Radius of a tree's solid pieces before their own scale. */
+export const LIMB_RADIUS = 0.225;
+
 /** Cached tree template geometries (one per type, variant and LOD), shared by all instances. */
 export class TreeGeometryFactory {
     // Cache per (type, variant) so we can keep instancing efficient while allowing a few
@@ -53,6 +56,11 @@ export class TreeGeometryFactory {
     /** Places to sit in a tree that has been drawn (both levels of detail grow the same boughs). */
     static perches(type: TreeType, variant: number): Float32Array | undefined {
         return Object.values(this.cache[type]?.[variant] ?? {})[0]?.perches;
+    }
+
+    /** The solid pieces of a tree that has been drawn: trunk and thick limbs, as cylinders of radius `LIMB_RADIUS` before their own scale. */
+    static limbs(type: TreeType, variant: number): { position: THREE.Vector3; quaternion: THREE.Quaternion; scale: THREE.Vector3 }[] | undefined {
+        return Object.values(this.cache[type]?.[variant] ?? {})[0]?.collisionData;
     }
 
     private static crowns = new Map<string, CrownMap>();

@@ -28,7 +28,7 @@ import { dryWay, NEEDS, spreadAlarm } from './needs';
 import { threatTo, updateFox } from './hunting';
 import { updatePack } from './pack';
 import { freeSpot, moverOf } from './going';
-import { forget, groundUnder, keepUp, solidsNear, waterOver } from './inTheWay';
+import { depthOver, forget, groundUnder, keepUp, solidsNear, waterOver } from './inTheWay';
 import { updatePike } from './pike';
 import { groundAtlas } from '@features/terrain/logic/groundAtlas';
 import type { Agent } from './wildlifeSim';
@@ -229,6 +229,7 @@ function createWorld(): WildlifeWorld {
   return {
     groundAt: groundUnder,
     waterAt: waterOver,
+    depthAt: depthOver,
     solids: solidsNear,
     brook: (x, z, reach) => brooks.near(x, z, reach),
     habitat: (kind, x, z) => {

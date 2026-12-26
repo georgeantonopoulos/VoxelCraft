@@ -7,7 +7,7 @@ import { useRapier } from '@react-three/rapier';
 import { useStaticBodies, type StaticThing } from '@core/physics/staticBodies';
 import { CHUNK_SIZE_XZ } from '@/constants';
 import { buildTreeBatches, type TreeInstanceBatch } from '@features/flora/logic/treeInstance';
-import { TreeGeometryFactory } from '@features/flora/logic/TreeGeometryFactory';
+import { LIMB_RADIUS, TreeGeometryFactory } from '@features/flora/logic/TreeGeometryFactory';
 import { getTreeLeafMaterial, getTreeWoodMaterial } from '@features/flora/trees/treeMaterials';
 
 interface TreeLayerProps {
@@ -20,8 +20,6 @@ interface TreeLayerProps {
     corner?: readonly [number, number, number];
 }
 
-/** Limb shapes are scaled from this (`collisionData.scale.y` is the length). */
-const LIMB_RADIUS = 0.225;
 
 export const TreeLayer: React.FC<TreeLayerProps> = React.memo(({ data, treeInstanceBatches, collidersEnabled, chunkKey, simplified, corner }) => {
     const at = useMemo(() => corner ?? chunkCorner(chunkKey), [corner, chunkKey]);

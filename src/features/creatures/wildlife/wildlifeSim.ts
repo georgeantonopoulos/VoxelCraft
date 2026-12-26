@@ -63,6 +63,8 @@ export interface WildlifeWorld {
   haven?(x: number, z: number, within: number): { x: number; z: number; reach: number } | null;
   /** Daylight 0..1 and rain 0..1, now. */
   conditions?: { daylight: number; rain: number };
+  /** Metres of sea or river over the ground here; 0 or less where it is dry. */
+  depthAt?(x: number, z: number): number;
   /** Everything solid within `reach` of (x, z), put into `out` (emptied first), which is also the answer. */
   solids?(x: number, z: number, reach: number, out: Solid[]): Solid[];
   /** Exact walkable surface under (x, yHint, z), e.g. a physics ray (dug terrain included). Optional. */
@@ -204,6 +206,8 @@ function sit(a: Agent, dt: number, world: WildlifeWorld, rand: Rand): void {
   a.pitch = 0; a.roll = 0;
   if (a.spot?.high) {
     a.vx = a.vy = a.vz = 0;
+    const dx = a.spot.x - a.x, dy = a.spot.y - a.y, dz = a.spot.z - a.z, near = Math.min(1, dt / Math.max(1e-3, Math.hypot(dx, dy, dz)));
+    a.x += dx * near; a.y += dy * near; a.z += dz * near;
     if (a.t <= 0) { a.t = 3 + rand() * 9; if (rand() < 0.4) a.spot.yaw = a.yaw + Math.PI * (rand() < 0.5 ? 1 : -1) * (0.6 + 0.4 * rand()); }
     if (a.spot.yaw !== undefined) a.yaw = approachAngle(a.yaw, a.spot.yaw, Math.min(1, dt * 12));
     a.head = 0;
@@ -213,11 +217,12 @@ function sit(a: Agent, dt: number, world: WildlifeWorld, rand: Rand): void {
     // One to three hops in a row, then a while of pecking or looking about.
     a.phase = a.phase > 0 && a.phase < 3 ? a.phase - 1 : 1 + Math.floor(rand() * 3);
     if (a.phase >= 1) {
-      a.yaw += (rand() - 0.5) * 1.6;
-      a.vx = Math.sin(a.yaw) * TUNING.bird.groundHop; a.vz = Math.cos(a.yaw) * TUNING.bird.groundHop;
+      a.turn = a.yaw + (rand() - 0.5) * 1.6;
+      a.vx = Math.sin(a.turn) * TUNING.bird.groundHop; a.vz = Math.cos(a.turn) * TUNING.bird.groundHop;
       a.vy = 1.35; a.t = 0.32; a.head = 0;
     } else { a.vx = a.vz = 0; a.t = 1.2 + rand() * 3; a.head = rand() < 0.65 ? 1 : 0; }
   }
+  if (a.turn !== undefined) a.yaw += Math.max(-9 * dt, Math.min(9 * dt, wrapAngle(a.turn - a.yaw)));
   a.vy -= 9.8 * dt;
   a.x += a.vx * dt; a.z += a.vz * dt; a.y += a.vy * dt;
   const gy = ground(a, world);
@@ -228,7 +233,8 @@ const wood: Solid[] = [];
 /** Trunks and crowns ahead are flown round, or over when it is high enough already. The tree it means to sit in lets it in. */
 function dodge(a: Agent, dt: number, world: WildlifeWorld): void {
   const v = Math.hypot(a.vx, a.vz);
-  if (v < 0.5) return;
+  wood.length = 0;
+  if (v < 0.05) return;
   const sx = a.vx / v, sz = a.vz / v, sight = v * 1.3 + 1;
   let push = 0, lift = 0;
   for (const s of world.solids!(a.x + sx * sight * 0.5, a.z + sz * sight * 0.5, sight * 0.5 + 6, wood)) {
@@ -244,6 +250,30 @@ function dodge(a: Agent, dt: number, world: WildlifeWorld): void {
   }
   push = Math.max(-v * 3, Math.min(v * 3, push));
   a.vx += sz * push * dt; a.vz -= sx * push * dt; a.vy += Math.min(6, lift) * dt;
+}
+
+/** Among the boughs it slips by: turned aside before one and never inside, whatever the flock wants (`wood` is from `dodge`). */
+function clearOfBoughs(a: Agent, dt: number): void {
+  // On its own bough it comes to sit.
+  if (a.spot && Math.hypot(a.spot.x - a.x, a.spot.y - a.y, a.spot.z - a.z) < 0.6) return;
+  for (const tree of wood) {
+    const b = tree.boughs;
+    if (!b || Math.hypot(tree.ax - a.x, tree.az - a.z) > (tree.crown?.r ?? 3) + 1) continue;
+    for (let i = 0; i < b.length; i += 7) {
+      const ux = b[i + 3] - b[i], uy = b[i + 4] - b[i + 1], uz = b[i + 5] - b[i + 2];
+      const t = Math.max(0, Math.min(1, ((a.x - b[i]) * ux + (a.y - b[i + 1]) * uy + (a.z - b[i + 2]) * uz) / (ux * ux + uy * uy + uz * uz)));
+      const dx = a.x - b[i] - ux * t, dy = a.y - b[i + 1] - uy * t, dz = a.z - b[i + 2] - uz * t, d = Math.hypot(dx, dy, dz), gap = d - b[i + 6] - 0.12;
+      if (gap > 1.6 || d < 1e-4) continue;
+      const nx = dx / d, ny = dy / d, nz = dz / d, into = -(a.vx * nx + a.vy * ny + a.vz * nz);
+      // As hard as it must to stop short of it, and what is left of its way goes on along the bough, or over it.
+      const hard = (into * into) / (2 * Math.max(0.04, gap));
+      if (into > 0 && hard > 6) {
+        const k = Math.min(into, hard * 1.3 * dt, 2.2), tx = a.vx + nx * into, ty = a.vy + ny * into, tz = a.vz + nz * into, tl = Math.hypot(tx, ty, tz);
+        a.vx += nx * k + (tl > 0.3 ? (tx / tl) * k * 0.6 : 0); a.vy += ny * k + (tl > 0.3 ? (ty / tl) * k * 0.6 : k * 0.6); a.vz += nz * k + (tl > 0.3 ? (tz / tl) * k * 0.6 : 0);
+      }
+      if (gap < 0) { const by = Math.min(-gap, 7 * dt); a.x += nx * by; a.y += ny * by; a.z += nz * by; }
+    }
+  }
 }
 
 export function updateBirds(g: Group, dt: number, player: PlayerInfo, world: WildlifeWorld, rand: Rand): void {
@@ -318,8 +348,8 @@ export function updateBirds(g: Group, dt: number, player: PlayerInfo, world: Wil
       const dx = a.spot.x - a.x, dz = a.spot.z - a.z, flat = Math.hypot(dx, dz);
       const dy = a.spot.y + Math.min(2.5, Math.max(0, flat - 0.6) * 0.35) - a.y, d = Math.hypot(dx, dy, dz);
       if (flat < 0.12 && Math.abs(a.spot.y - a.y) < 0.15) {
-        a.x = a.spot.x; a.y = a.spot.y; a.z = a.spot.z; a.vx = a.vy = a.vz = 0;
-        a.sat = true; a.t = 0.8 + rand() * 2; a.head = 0; a.phase = 0;
+        a.vx = a.vy = a.vz = 0; // the last hand's breadth is `sit`'s
+        a.sat = true; a.t = 0.8 + rand() * 2; a.head = 0; a.phase = 0; a.turn = undefined;
         // From a tree it takes a seed along; where it next feeds on the ground, it hides it and forgets.
         if (a.spot.high) { if (a.spot.tree !== undefined && rand() < T.takesSeed) a.seedOf = a.spot.tree; }
         else if (a.seedOf !== undefined) { world.plantSeed?.(a.seedOf, a.x, a.z); a.seedOf = undefined; }
@@ -353,10 +383,11 @@ export function updateBirds(g: Group, dt: number, player: PlayerInfo, world: Wil
     }
     if (world.solids) dodge(a, dt, world);
     a.x += a.vx * dt; a.y += a.vy * dt; a.z += a.vz * dt;
+    if (world.solids) clearOfBoughs(a, dt);
     // (The ground height is remembered over a metre or so: near its own spot that would hold it off a slope.)
     if (!a.spot || Math.hypot(a.spot.x - a.x, a.spot.z - a.z) > 1.5) a.y = Math.max(a.y, ground(a, world));
     const flat = Math.hypot(a.vx, a.vz), before = a.yaw;
-    if (flat > 0.3) a.yaw = approachAngle(a.yaw, Math.atan2(a.vx, a.vz), Math.min(1, dt * 6));
+    if (flat > 0.3) { const by = wrapAngle(Math.atan2(a.vx, a.vz) - a.yaw); a.yaw += Math.sign(by) * Math.min(Math.abs(by) * Math.min(1, dt * 6), 9 * dt); }
     const bank = Math.max(-0.9, Math.min(0.9, -wrapAngle(a.yaw - before) / Math.max(dt, 1e-3) * 0.55));
     a.roll = (a.roll ?? 0) + (bank - (a.roll ?? 0)) * Math.min(1, dt * 5);
     a.pitch += (Math.atan2(a.vy, flat + 0.5) * 0.6 - a.pitch) * Math.min(1, dt * 8);
@@ -696,7 +727,10 @@ export function updateFish(g: Group, dt: number, player: PlayerInfo, world: Wild
       const sx = a.x - b.x, sz = a.z - b.z, d2 = sx * sx + sz * sz;
       if (d2 < 0.5 && d2 > 1e-5) { dx += (sx / d2) * 0.6; dz += (sz / d2) * 0.6; }
     }
-    move(a, MOVERS.fish, { way: Math.atan2(dx, dz), far: Math.hypot(dx, dz), speed, quick: speed > T.speed, settles: speed === T.speed }, dt, world);
+    // Where the school is going it hangs in the water, instead of going round and round the place.
+    const far = Math.hypot(dx, dz), hangs = speed === T.speed && far < 1.6;
+    if (hangs) { speed = far < 0.7 ? 0 : T.speed * 0.35; g.timer = Math.min(g.timer, 2); }
+    move(a, MOVERS.fish, { way: Math.atan2(dx, dz), far, speed, quick: speed > T.speed, settles: speed <= T.speed }, dt, world);
     if (gaveUp(a)) g.timer = 0; // no water that way
     const ns = Math.hypot(a.vx, a.vz);
     // Depth: cruise between bed and surface; occasional leap.

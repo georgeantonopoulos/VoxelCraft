@@ -10,8 +10,12 @@ import type { Agent, WildlifeWorld } from './wildlifeSim';
 /** Something solid: a circle (both ends the same) or a bar with round ends, seen from above, from `low` to `top` (heights in the world). */
 export interface Solid {
   ax: number; az: number; bx: number; bz: number; r: number; low: number; top: number;
+  /** Height of the ground under its middle; the mover looks it up. */
+  foot?: number;
   /** Trees: how far the crown reaches, and from which height to which. For whoever flies. */
   crown?: { r: number; low: number; top: number };
+  /** Trees: trunk and thick limbs up in the crown, seven numbers each: from (x, y, z), to (x, y, z), radius. For whoever flies. */
+  boughs?: Float32Array;
 }
 
 /** What a kind of body can do. Metres, seconds, radians. */
@@ -30,18 +34,20 @@ export interface Mover {
   leap?: { high: number; long: number };
   /** Room it keeps from its own kind, from its middle. */
   room: number;
+  /** How deep it wades (m); as far as `waterAt` lets anybody. */
+  wade?: number;
   /** Lives in water at least this deep, and is stopped by the bank. */
   swims?: number;
 }
 
 /** Turning and braking are set by what looks and feels right beside the speeds in `TUNING`: a body on grass holds about 0.6 to 1.5 g. */
 export const MOVERS = {
-  deer: { r: 0.3, nose: 0.55, tail: 0.5, tall: 1.4, ease: 2.2, accel: 8, brake: 8, grip: 9, turn: 2.2, up: 1.05, down: 1.25, leap: { high: 1.1, long: 6 }, room: 0.62 },
-  boar: { r: 0.27, nose: 0.42, tail: 0.38, tall: 0.9, ease: 2.2, accel: 10, brake: 9, grip: 8, turn: 2.4, up: 0.95, down: 1.1, room: 0.5 },
-  hare: { r: 0.12, nose: 0.14, tail: 0.12, tall: 0.3, ease: 9, accel: 22, brake: 22, grip: 30, turn: 9, up: 1.4, down: 1.6, leap: { high: 0.5, long: 2.6 }, room: 0.22 },
-  fox: { r: 0.16, nose: 0.32, tail: 0.3, tall: 0.5, ease: 2.8, accel: 12, brake: 14, grip: 14, turn: 4, up: 1.3, down: 1.5, leap: { high: 0.8, long: 3.5 }, room: 0.35 },
+  deer: { r: 0.3, nose: 0.55, tail: 0.5, tall: 1.4, ease: 2.2, accel: 8, brake: 8, grip: 9, turn: 2.8, up: 1.05, down: 1.25, leap: { high: 1.1, long: 6 }, room: 0.62 },
+  boar: { r: 0.27, nose: 0.42, tail: 0.38, tall: 0.9, ease: 2.2, accel: 10, brake: 9, grip: 8, turn: 2.8, up: 0.95, down: 1.1, room: 0.5 },
+  hare: { r: 0.12, nose: 0.14, tail: 0.12, tall: 0.3, ease: 9, accel: 22, brake: 22, grip: 30, turn: 9, up: 1.15, down: 1.6, wade: 0.05, leap: { high: 0.5, long: 2.6 }, room: 0.22 },
+  fox: { r: 0.16, nose: 0.32, tail: 0.3, tall: 0.5, ease: 2.8, accel: 12, brake: 14, grip: 14, turn: 4, up: 1.15, down: 1.5, wade: 0.14, leap: { high: 0.8, long: 3.5 }, room: 0.35 },
   wolf: { r: 0.24, nose: 0.45, tail: 0.42, tall: 0.9, ease: 3, accel: 9, brake: 10, grip: 11, turn: 3, up: 1.15, down: 1.35, leap: { high: 0.9, long: 4.5 }, room: 0.6 },
-  rootling: { r: 0.22, nose: 0.15, tail: 0.15, tall: 0.9, ease: 13, accel: 13, brake: 13, grip: 14, turn: 4, up: 1.6, down: 1.8, room: 0.3 },
+  rootling: { r: 0.22, nose: 0.15, tail: 0.15, tall: 0.9, ease: 13, accel: 13, brake: 13, grip: 14, turn: 4, up: 1.15, down: 1.4, wade: 0.18, room: 0.3 },
   fish: { r: 0.1, nose: 0.14, tail: 0.14, tall: 0.2, ease: 2.5, accel: 16, brake: 6, grip: 9, turn: 4.5, up: 9, down: 9, room: 0.15, swims: 0.5 },
 } satisfies Record<string, Mover>;
 export const moverOf = (kind: string): Mover => (MOVERS as Record<string, Mover>)[kind] ?? MOVERS.deer;
@@ -53,6 +59,8 @@ export interface Wish {
   quick?: boolean;
   /** Standing: turn to face `way`. */
   face?: boolean;
+  /** Lies or crouches: its own kind walks round it, and does not nudge it aside. */
+  still?: boolean;
   /** Close to the goal and something in the way: near enough. */
   settles?: boolean;
   /** Its own kind, itself included. */
@@ -131,24 +139,36 @@ const meets = (s: Solid, x: number, z: number, sx: number, sz: number, R: number
 
 const barredAt = (m: Mover, x: number, z: number, world: WildlifeWorld): boolean => {
   const water = world.waterAt(x, z);
-  return m.swims === undefined ? water !== null : water === null || world.groundAt(x, z) > water - m.swims;
+  return m.swims === undefined ? water !== null || (m.wade !== undefined && (world.depthAt?.(x, z) ?? 0) > m.wade) : water === null || world.groundAt(x, z) > water - m.swims;
 };
 
 /** Not a place to set foot on from here: water, or a step in the rock it does not take. */
 const shut = (m: Mover, g: Going, x0: number, z0: number, x: number, z: number, world: WildlifeWorld): boolean => {
-  if (barredAt(m, x, z, world)) return !barredAt(m, x0, z0, world);
+  if (barredAt(m, x, z, world)) {
+    if (barredAt(m, x0, z0, world)) return false;
+    // A tongue of water no longer than its body is stepped through once it finds no other way.
+    const d = Math.hypot(x - x0, z - z0) || 1, on = 0.4 / d;
+    return g.strain < 0.5 || barredAt(m, x0 + (x - x0) * on, z0 + (z - z0) * on, world);
+  }
   if (m.swims !== undefined) return false;
   const rise = world.groundAt(x, z) - world.groundAt(x0, z0), most = 0.2 + Math.hypot(x - x0, z - z0) * 1.6 * (1 + g.strain);
   return rise > most * m.up || -rise > most * m.down;
 };
 
-/** Whether a solid stands in the way of a body whose feet are at height y. */
-const minds = (s: Solid, y: number, tall: number): boolean => s.top > y + STEP && s.low < y + tall;
+/** Whether a solid stands in the way of a body whose feet are at height y: not from the slope above it either, where its top is level with the ground, nor overhead from the slope below when it stands on the ground. */
+const minds = (s: Solid, y: number, tall: number): boolean => s.top > (s.foot !== undefined && s.foot < y && s.top > y - 1.2 ? s.foot : y) + STEP && s.low < y + tall + (s.foot !== undefined && s.low < s.foot + 0.3 ? 1.6 : 0);
+
+/** What stands around, each with the height of the ground it stands on. */
+const around = (world: WildlifeWorld, x: number, z: number, reach: number, out: Solid[]): Solid[] => {
+  world.solids?.(x, z, reach, out);
+  for (const s of out) s.foot ??= world.groundAt((s.ax + s.bx) / 2, (s.az + s.bz) / 2);
+  return out;
+};
 
 /** The leap that carries this body over a solid, going (sx, sz) at speed v: its height, its length and the pace of it. Null when it is too much. */
 const leapOver = (m: Mover, s: Solid, y: number, sx: number, sz: number, v: number): { up: number; long: number; pace: number } | null => {
   if (!m.leap || m.swims !== undefined) return null;
-  const high = s.top - y;
+  const high = Math.max(0, s.top - y);
   if (high > m.leap.high) return null;
   const l = Math.hypot(s.bx - s.ax, s.bz - s.az), across = l > 0.05 ? Math.max(0.2, Math.abs((s.bx - s.ax) * sz - (s.bz - s.az) * sx) / l) : 1;
   // The bow of the leap must be higher than the thing for as long as the body is over it.
@@ -172,6 +192,8 @@ const roomTo = (a: Agent, m: Mover, g: Going, way: number, reach: number, world:
   }
   for (const s of g.shuns) room = Math.min(room, Math.max(0, meets(s, a.x, a.z, sx, sz, R + s.r) - m.nose));
   const strain = 1 + g.strain, step = m.swims === undefined ? 1 : 0.7;
+  // Right at the water's edge, however small the water.
+  if (barredAt(m, a.x + sx * 0.3, a.z + sz * 0.3, world) && !barredAt(m, a.x, a.z, world)) return 0;
   let h = world.groundAt(a.x, a.z);
   for (let d = step; d < room + step; d += step) {
     const x = a.x + sx * d, z = a.z + sz * d;
@@ -187,6 +209,20 @@ const roomTo = (a: Agent, m: Mover, g: Going, way: number, reach: number, world:
   return room;
 };
 
+/** Metres until it runs into something in the bend it is in, for the next half second. */
+const roomInBend = (a: Agent, m: Mover, g: Going, bend: number, v: number, world: WildlifeWorld): number => {
+  const step = Math.max(0.12, v * 0.075), turn = (Math.min(m.turn, m.grip / v) * step) / v;
+  let x = a.x, z = a.z, yaw = a.yaw, left = Math.abs(bend);
+  for (let d = step; d < v * 0.5 + step; d += step) {
+    const by = Math.min(turn, left);
+    left -= by; yaw += Math.sign(bend) * by;
+    x += Math.sin(yaw) * step; z += Math.cos(yaw) * step;
+    if (barredAt(m, x, z, world)) return Math.max(0, d - step - m.r);
+    for (const s of g.near) if (minds(s, a.y, m.tall) && gapTo(s, x, z) < m.r && !(m.leap && s.top - a.y < m.leap.high)) return Math.max(0, d - step - m.nose);
+  }
+  return Infinity;
+};
+
 const landsWell = (a: Agent, m: Mover, g: Going, over: Solid, sx: number, sz: number, d: number, world: WildlifeWorld): boolean => {
   const x = a.x + sx * d, z = a.z + sz * d;
   if (barredAt(m, x, z, world) || Math.abs(world.groundAt(x, z) - a.y) > 1.2) return false;
@@ -198,7 +234,7 @@ const landsWell = (a: Agent, m: Mover, g: Going, over: Solid, sx: number, sz: nu
 /** Looks about and settles on a way. */
 const lookAbout = (a: Agent, m: Mover, g: Going, w: Wish, v: number, world: WildlifeWorld): void => {
   const reach = clamp(v * 0.7 + (v * v) / (2 * m.brake) + 2, 2.6, 14), far = w.far ?? Infinity;
-  if (world.solids) world.solids(a.x, a.z, reach + 1, g.near);
+  around(world, a.x, a.z, reach + 1, g.near);
   const need = Math.min(reach, far), direct = roomTo(a, m, g, w.way, reach, world);
   g.wished = w.way;
   // Round it: straight on again once nothing is in the way, and it is nearer than when it turned off. (A pond must be walked round, not looked across.)
@@ -227,7 +263,7 @@ const lookAbout = (a: Agent, m: Mover, g: Going, w: Wish, v: number, world: Wild
   }
   if (turn === Infinity) {
     // One side or the other: whichever turns it less, and the one it was on a moment ago.
-    const off = wrap(a.yaw - w.way), cost = (side: number, by: number) => by + 0.25 * Math.min(1.5, v / 4) * Math.abs(side * by - off) - (g.clear < 1.2 && g.last === side ? 0.5 : 0);
+    const off = wrap(a.yaw - w.way), cost = (side: number, by: number) => by === Infinity ? by : by + 0.25 * Math.min(1.5, v / 4) * Math.abs(side * by - off) - (g.clear < 1.2 && g.last === side ? 0.5 : 0);
     const left = round(1, 0), right = round(-1, 0);
     if (left === Infinity && right === Infinity) { g.way = open; g.side ||= 1; return; }
     const side = cost(1, left) <= cost(-1, right) ? 1 : -1;
@@ -241,7 +277,7 @@ const lookAbout = (a: Agent, m: Mover, g: Going, w: Wish, v: number, world: Wild
 export const isFree = (world: WildlifeWorld, x: number, z: number, r = 0.5): boolean => {
   if (world.waterAt(x, z) !== null) return false;
   const y = world.groundAt(x, z);
-  for (const s of world.solids?.(x, z, r, seen) ?? []) if (minds(s, y, 1.4) && gapTo(s, x, z) < r) return false;
+  for (const s of around(world, x, z, r, seen)) if (minds(s, y, 1.4) && gapTo(s, x, z) < r) return false;
   return true;
 };
 const seen: Solid[] = [];
@@ -266,7 +302,7 @@ export const openWay = (world: WildlifeWorld, x: number, z: number, way: number,
     const to = world.groundAt(px, pz);
     if (Math.abs(to - h) > step * steep) return d - step;
     // Trunks are gone round; a wall, or a boulder as wide as one, is not run at.
-    for (const s of world.solids?.(px, pz, step / 2, seen) ?? []) if (minds(s, to, 1.4) && Math.hypot(s.bx - s.ax, s.bz - s.az) + s.r * 2 > 2.2 && s.top - to > 0.8 && gapTo(s, px, pz) < step / 2) return d - step;
+    for (const s of around(world, px, pz, step / 2, seen)) if (minds(s, to, 1.4) && Math.hypot(s.bx - s.ax, s.bz - s.az) + s.r * 2 > 2.2 && s.top - to > 0.8 && gapTo(s, px, pz) < step / 2) return d - step;
     h = to;
   }
   return far;
@@ -363,7 +399,14 @@ export function move(a: Agent, m: Mover, w: Wish, dt: number, world: WildlifeWor
   if (w.shun) for (const s of w.shun) {
     if (!s || Math.abs(s.x - a.x) > 16 || Math.abs(s.z - a.z) > 16 || Math.abs((s.y ?? a.y) - a.y) > 4) continue;
     const c = g.shuns[n++] ??= { ax: 0, az: 0, bx: 0, bz: 0, r: 0.45, low: -1e9, top: 1e9 };
-    c.ax = c.bx = s.x; c.az = c.bz = s.z;
+    c.ax = c.bx = s.x; c.az = c.bz = s.z; c.r = 0.45;
+  }
+  const people = n;
+  // One of its own that stands, or comes the other way, is in the way too: pushed against, it would only push back. (In flight they all set off at once.)
+  if (w.mates && !w.quick && w.speed > 0.05 && w.far !== undefined && w.far < Infinity && w.far > m.room * 3) for (const b of w.mates) {
+    if (b === a || b.vx * Math.sin(w.way) + b.vz * Math.cos(w.way) > w.speed * 0.4 || Math.hypot(b.x - a.x, b.z - a.z) > 4) continue;
+    const c = g.shuns[n++] ??= { ax: 0, az: 0, bx: 0, bz: 0, r: 0, low: -1e9, top: 1e9 };
+    c.ax = c.bx = b.x; c.az = c.bz = b.z; c.r = m.room * 2 - m.r - MARGIN;
   }
   g.shuns.length = n;
 
@@ -373,12 +416,13 @@ export function move(a: Agent, m: Mover, w: Wish, dt: number, world: WildlifeWor
   const goes = speed > 0.05;
 
   // Something came to stand where it is, or the water rose: out, by the shortest way.
-  if (g.look <= 0 && !goes) { world.solids?.(a.x, a.z, 2, g.near); g.look = 0.4 + a.seed * 0.2; g.side = 0; if (!g.out) seekOut(a, m, g, world); }
+  if (g.look <= 0 && !goes) { around(world, a.x, a.z, 2, g.near); g.look = 0.4 + a.seed * 0.2; g.side = 0; if (!g.out) seekOut(a, m, g, world); }
   if (g.out) {
     const dx = g.out.x - a.x, dz = g.out.z - a.z, d = Math.hypot(dx, dz);
     if (d < 0.15) g.out = undefined;
     else {
-      const t = Math.min(d, Math.max(0.9, m.ease * 0.4) * dt), off = wrap(Math.atan2(dx, dz) - a.yaw);
+      // Nose first once it has turned; until then no more than a shuffle.
+      const off = wrap(Math.atan2(dx, dz) - a.yaw), pace = Math.abs(off) < 0.5 ? Math.max(0.9, m.ease * 0.4) : 0.45, t = Math.min(d, (v = Math.min(pace, Math.max(v - m.brake * dt, Math.min(pace, v + m.ease * dt)))) * dt);
       a.turnRate = clamp(off * 4, -m.turn, m.turn);
       a.yaw = wrap(a.yaw + a.turnRate * dt);
       a.x += (dx / d) * t; a.z += (dz / d) * t;
@@ -392,8 +436,11 @@ export function move(a: Agent, m: Mover, w: Wish, dt: number, world: WildlifeWor
   if (goes) {
     if (g.look <= 0 || Math.abs(wrap(w.way - g.wished)) > 0.5) {
       lookAbout(a, m, g, w, v, world);
-      g.look = quick || v > 4 ? 0.066 : 0.15;
-      g.ahead = Math.abs(wrap(g.way - a.yaw)) < 0.02 && g.side === 0 ? 99 : roomTo(a, m, g, a.yaw, clamp(v * 0.5 + (v * v) / (2 * m.brake) + 1.5, 2, 14), world);
+      g.look = quick || v > 4 || Math.abs(wrap(g.way - a.yaw)) > 0.25 ? 0.066 : 0.15;
+      const bend = wrap(g.way - a.yaw), reach = clamp(v * 0.5 + (v * v) / (2 * m.brake) + 1.5, 2, 14);
+      g.ahead = Math.abs(bend) < 0.02 && g.side === 0 ? 99 : roomTo(a, m, g, a.yaw, reach, world);
+      // In a bend it is not where its nose points now that it will run into something.
+      if (v > 1.5 && Math.abs(bend) > 0.15) g.ahead = Math.min(g.ahead, roomInBend(a, m, g, bend, v, world));
       if (deepIn(a, m, g)) { seekOut(a, m, g, world); if (g.out) return; }
       // It is there, but for a trunk.
       if (w.settles && (w.far ?? 9) < 2.6 && g.side !== 0) g.round += 5;
@@ -421,9 +468,9 @@ export function move(a: Agent, m: Mover, w: Wish, dt: number, world: WildlifeWor
     const bend = Math.sin(Math.min(Math.PI / 2, Math.abs(off))), room = Math.max(0.05, g.ahead);
     if (Math.abs(off) > 0.3) {
       speed = Math.min(speed, Math.max(0.35, Math.sqrt((m.grip * Math.min(room, (w.far ?? 99) * 0.5)) / bend)));
-      if (Math.abs(off) > 0.9) speed = Math.min(speed, Math.max(0.35, w.speed * (1.25 - 0.45 * Math.abs(off))));
+      if (Math.abs(off) > 0.9) speed = Math.min(speed, Math.max(0.45, w.speed * (1.25 - 0.45 * Math.abs(off))));
     }
-    speed = Math.min(speed, Math.max(g.strain > 0 || Math.abs(off) > 0.2 ? 0.3 : 0, Math.sqrt(2 * m.brake * 0.7 * Math.max(0, g.ahead - 0.05))));
+    speed = Math.min(speed, Math.max(g.strain > 0 || Math.abs(off) > 0.05 ? 0.3 : 0, Math.sqrt(2 * m.brake * 0.7 * Math.max(0, g.ahead - 0.05))));
   }
   const change = (speed > v ? (quick ? m.accel : m.ease) : quick || v > 3 ? m.brake : Math.max(m.ease, 3)) * dt;
   v = Math.abs(speed - v) <= change ? speed : v + Math.sign(speed - v) * change;
@@ -463,8 +510,10 @@ export function move(a: Agent, m: Mover, w: Wish, dt: number, world: WildlifeWor
     const by = Math.min(keep - d, fast * dt), t = d > 1e-3 ? 0 : a.seed * 6.3;
     ex += (d > 1e-3 ? dx / d : Math.sin(t)) * by; ez += (d > 1e-3 ? dz / d : Math.cos(t)) * by;
   };
-  if (w.mates) for (const b of w.mates) if (b !== a) ease(b.x, b.z, m.room * 2, 0.6);
-  for (const s of g.shuns) ease(s.ax, s.az, s.r + m.r, 2);
+  if (w.mates && !w.still) for (const b of w.mates) if (b !== a) ease(b.x, b.z, m.room * 2, 0.5);
+  const push = Math.hypot(ex, ez), top = 0.5 * dt;
+  if (push > top) { ex *= top / push; ez *= top / push; }
+  for (let i = 0; i < people; i++) { const s = g.shuns[i]; ease(s.ax, s.az, s.r + m.r, 2); }
   if (ex !== 0 || ez !== 0) {
     const x = a.x, z = a.z;
     a.x += ex; a.z += ez;
@@ -481,7 +530,7 @@ export function move(a: Agent, m: Mover, w: Wish, dt: number, world: WildlifeWor
   if (Math.hypot(a.x - g.px, a.z - g.pz) > Math.min(0.6, 0.2 + w.speed * 0.2)) { g.px = a.x; g.pz = a.z; g.held = 0; g.strain = Math.max(0, g.strain - 0.1); }
   else {
     const before = g.held;
-    g.held += dt;
+    g.held += Math.abs(off) > 0.5 ? dt * 0.25 : dt; // turning round takes its time: that is no reason to turn back
     if (before < 1 && g.held >= 1) { g.side = g.side ? -g.side : a.seed < 0.5 ? 1 : -1; g.round = 0; g.from = w.far ?? Infinity; g.look = 0; }
     if (g.held > 1.4) g.strain = Math.min(3, g.strain + dt * 0.8);
     if (g.held > 2.2) { g.lost = true; g.held = 1.2; }
