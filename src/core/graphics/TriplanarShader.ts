@@ -4,6 +4,7 @@ import { GROUND_ATLAS_GLSL } from '@features/terrain/logic/groundAtlas';
 import { MEADOW_TINT_GLSL } from '@features/terrain/shaders/meadowTint';
 import { BURN_GLSL } from './burns';
 import { BEACH_MAP_GLSL } from '@features/terrain/logic/beachMap';
+import { ROCK_GLSL } from '@features/terrain/shaders/rock';
 import { BEACH_TINT_GLSL } from '@features/terrain/logic/beaches';
 import { TRACKS_GLSL } from '@features/terrain/logic/tracks';
 import { SWASH_GLSL } from '@features/terrain/shaders/swash';
@@ -189,73 +190,16 @@ export const triplanarFragmentShader = `
 
   float isRock(int c) { return c == 1 || c == 2 ? 1.0 : (c == 9 ? 0.6 : 0.0); }
 
-  // How far a bed of rock stands out at this height (0..1): hard beds and soft
-  // ones in turn, some thick, some thin, dipping and rolling across the land.
-  float bedAt(vec3 p, float y) {
-    vec2 far = p.xz * 0.0045;
-    return texture(uNoiseTexture, vec3(y * 0.05, far)).r * 0.65 + texture(uNoiseTexture, vec3(y * 0.17 + 0.4, far.yx + 0.3)).g * 0.35;
-  }
-
-  vec3 blockHash(vec3 c) {
-    c = mod(c, 97.0);
-    vec3 q = fract(c * vec3(0.1031, 0.1030, 0.0973));
-    q += dot(q, q.yxz + 33.33);
-    return fract((q.xxy + q.yxx) * q.zyx);
-  }
-  // Rock is broken into blocks, wider than they are high. Which block a point is in (its own random numbers),
-  // how far it is from the nearest crack (in the space of the blocks), and which way that crack lies.
-  void blocksAt(vec3 q, out vec3 own, out float edge, out vec3 away) {
-    vec3 base = floor(q - 0.5), r1 = vec3(0.0), r2 = vec3(0.0), id = vec3(0.0);
-    float d1 = 9.0, d2 = 9.0;
-    for (int i = 0; i < 8; i++) {
-      vec3 cell = base + vec3(float(i % 2), float((i / 2) % 2), float(i / 4));
-      vec3 r = cell + 0.5 + (blockHash(cell) - 0.5) * 0.62 - q;
-      float d = dot(r, r);
-      if (d < d1) { d2 = d1; r2 = r1; d1 = d; r1 = r; id = cell; }
-      else if (d < d2) { d2 = d; r2 = r; }
-    }
-    own = blockHash(id + 17.0);
-    away = r2 - r1;
-    float l = max(length(away), 1e-3);
-    away /= l;
-    edge = dot(0.5 * (r1 + r2), away);
-  }
-  // One size of blocks: each leans its own way, is a little lighter or darker, rounded at its rim, with a dark crack round it.
-  void broken(vec3 p, vec3 face, vec3 size, float amount, float grime, inout vec3 col, inout vec3 n, inout float ao) {
-    vec3 own; float edge; vec3 away;
-    blocksAt(p / size, own, edge, away);
-    vec3 lean = (own - 0.5) * vec3(0.95, 0.5, 0.95);
-    // Metres to the crack along the face: one that lies in the face itself would else blot it black.
-    vec3 grow = away / size;
-    float far = edge / max(length(grow - face * dot(grow, face)), 0.02);
-    float rim = 1.0 - smoothstep(0.03, 0.22, far / size.y);
-    vec3 out1 = normalize(grow);
-    vec3 to = lean + out1 * rim * 0.75;
-    to -= n * dot(to, n);
-    n = normalize(n + to * amount);
-    // Not every crack is open: some are only a line.
-    float open = mix(0.25, 1.0, smoothstep(0.35, 0.65, grime));
-    float crack = (1.0 - smoothstep(0.006, 0.030 + 0.035 * open, far / size.y)) * open;
-    col *= mix(1.0, mix(0.80, 1.18, own.y), amount);
-    col *= 1.0 - crack * 0.72 * amount;
-    ao *= 1.0 - (crack * 0.6 + rim * 0.18) * amount;
-  }
-
+  ${ROCK_GLSL}
   // Living rock: the scan is a flat grey face; a cliff is beds laid on beds,
   // split by upright joints, stained where water runs and pale with lichen on top.
   void beddedRock(vec3 p, vec3 face, float dist, inout vec3 col, inout vec3 n, inout float ao) {
-    float roll = (texture(uNoiseTexture, p * vec3(0.011, 0.004, 0.011)).b - 0.5) * 7.0;
-    float y = p.y + roll + p.x * 0.07 - p.z * 0.045;
-    float bed = bedAt(p, y);
-    float hard = smoothstep(0.40, 0.60, bed);
+    float y = bedLevel(p);
+    float hard = smoothstep(0.40, 0.60, bedAt(p, y));
     float upright = 1.0 - smoothstep(0.55, 0.9, abs(n.y));
-    // Colour of the bed: slate, grey, buff.
-    float kind = texture(uNoiseTexture, vec3(y * 0.023, 0.71, p.x * 0.003)).g;
-    vec3 tone = mix(vec3(0.44, 0.46, 0.50), vec3(0.72, 0.66, 0.56), smoothstep(0.38, 0.62, kind));
-    tone *= mix(0.72, 1.12, hard);
+    vec3 tone = bedTone(p, y, hard);
     float near = 1.0 - smoothstep(60.0, 140.0, dist);
-    // Water stains run down from the ledges.
-    float stain = smoothstep(0.52, 0.70, texture(uNoiseTexture, vec3(p.x * 0.21, p.y * 0.018, p.z * 0.21)).b) * upright;
+    float stain = rockStain(p) * upright;
     // Lichen on what the rain and light reach, crumbling at its edges; none in a cave.
     float crust = texture(uNoiseTexture, p * 0.9).g + (texture(uNoiseTexture, p * 5.3 + 0.21).r - 0.5) * 0.35 + (texture(uNoiseTexture, p * 17.0 + 0.5).g - 0.5) * 0.35;
     float lichen = smoothstep(0.52, 0.82, crust) * smoothstep(0.1, 0.7, n.y) * near * smoothstep(0.15, 0.5, DAYLIGHT);

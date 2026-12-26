@@ -16,6 +16,8 @@ import { healedLand } from '../logic/healedLand';
 import { GROUND_ATLAS_GLSL, groundAtlas } from '../logic/groundAtlas';
 import { getMeadowMap } from '../logic/meadowMap';
 import { MEADOW_TINT_GLSL } from '../shaders/meadowTint';
+import { ROCK_GLSL } from '../shaders/rock';
+import { getNoiseTexture } from '@core/memory/sharedResources';
 import type { FarLandReply } from '../workers/farLand.worker';
 
 /**
@@ -52,6 +54,8 @@ const FRAGMENT = /* glsl */ `
   ${AIR_BLOCK_GLSL}
   ${GROUND_ATLAS_GLSL}
   ${MEADOW_TINT_GLSL}
+  uniform highp sampler3D uNoiseTexture;
+  ${ROCK_GLSL}
   void main() {
     vec2 off = abs(vAt.xz - airEye.xz);
     // Give way to real ground, but reach two metres under its edge so no gap shows.
@@ -67,6 +71,17 @@ const FRAGMENT = /* glsl */ `
     Meadow m = meadowAt(vAt.xz, vBiomeId);
     vec3 sward = farSward(m, vAt.xz);
     vec3 bare = vTint.rgb * mix(0.72, 1.22, a) * mix(0.84, 1.12, b) * mix(1.0, farMottle(vAt.xz), 0.45);
+    // Steep ground is rock (farLand.ts): its beds, stains and largest blocks, as they are close by.
+    float steep = sqrt(max(1.0 - N.y * N.y, 0.0)) / max(N.y, 0.05);
+    float rock = clamp((steep - 0.7) / 0.45, 0.0, 1.0);
+    if (rock > 0.01) {
+      float y = bedLevel(vAt), hard = smoothstep(0.40, 0.60, bedAt(vAt, y));
+      vec3 face = bare * bedTone(vAt, y, hard) / 0.55 * mix(1.0, 0.55, rockStain(vAt) * 0.7);
+      vec3 n = N; float open = 1.0;
+      broken(vec3(vAt.x, y, vAt.z) + (texture(uNoiseTexture, vAt * 0.03).rgb - 0.5) * vec3(3.0, 1.2, 3.0), N, vec3(8.0, 2.6, 7.0), 0.8 * (1.0 - smoothstep(260.0, 520.0, dist)), texture(uNoiseTexture, vAt * 0.045 + 0.6).g, face, n, open);
+      bare = mix(bare, face * mix(1.0, open, 0.5), rock);
+      N = normalize(mix(N, n, rock));
+    }
     // The border between turf and bare ground wanders instead of following the grid.
     float turf = smoothstep(0.35, 0.65, vTint.a + (a - 0.5) * 0.5 * step(0.02, vTint.a) * step(vTint.a, 0.98));
     csm_DiffuseColor = vec4(mix(bare, sward, turf) * mix(1.0, 0.6, uRain * 0.7), 1.0);
@@ -131,7 +146,7 @@ export const FarLand: React.FC<{ seed?: number; worldType: WorldType }> = ({ see
 
   const material = useMemo(() => litMaterial({
     baseMaterial: THREE.MeshStandardMaterial, vertexShader: VERTEX, fragmentShader: FRAGMENT, metalness: 0,
-    uniforms: { uGround: { value: groundAtlas.texture }, uMeadowMap: { value: getMeadowMap() }, uRain: sharedUniforms.uRain },
+    uniforms: { uGround: { value: groundAtlas.texture }, uMeadowMap: { value: getMeadowMap() }, uRain: sharedUniforms.uRain, uNoiseTexture: { value: getNoiseTexture() } },
   }), []);
   useEffect(() => () => material.dispose(), [material]);
   const water = useMemo(() => createFarWaterMaterial(), []);
