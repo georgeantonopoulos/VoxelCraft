@@ -75,10 +75,16 @@ if (r) {
   await lookAtRaft(); await shot('floating');
   for (let i = 0; i < 4 && !(await raft()).aboard; i++) {
     await run(`${LIVE} t.teleport(p.x - __bank.ax * 1.7, Math.max(__vcDebug.rayDown(p.x - __bank.ax * 1.7, p.y + 8, p.z - __bank.az * 1.7), 3.2) + 1, p.z - __bank.az * 1.7); await t.wait(200);`);
-    await lookAtRaft(); await right(900);
+    await lookAtRaft();
+    // How far the eye goes from one picture to the next while getting aboard.
+    await run(`window.__steps = []; let was = __three.camera.position.clone(); const see = () => { const c = __three.camera.position; const d = c.distanceTo(was); if (d > 0.001) __steps.push(d); was = c.clone(); if (__steps.length < 500 && !window.__enough) requestAnimationFrame(see); }; window.__enough = false; requestAnimationFrame(see);`);
+    await right(900);
+    await run('window.__enough = true;');
   }
   r = await raft();
   check('right click gets one aboard', r.aboard, JSON.stringify(r));
+  const steps = await run(`return window.__steps;`);
+  check('with a step over, not all at once', steps.length > 5 && Math.max(...steps) < 0.8, `${steps.length} pictures, the longest ${Math.max(...steps).toFixed(2)} m`);
   await page.waitForTimeout(600);
   const dry = await run(`${LIVE} const c = __three.camera.position; return { eye: c.y - p.y, water: p.y };`);
   check('one stands on it, not in the water', dry.eye > 1.4 && dry.eye < 2.1, JSON.stringify(dry));
@@ -114,10 +120,18 @@ if (r) {
   await page.keyboard.down('Space'); await page.waitForTimeout(250); await page.keyboard.up('Space'); await shot('leap'); await page.waitForTimeout(1500);
   const off = await run(`${LIVE} const q = t.player(); return { aboard: !!__rafts.aboard, away: Math.hypot(q.x - p.x, q.z - p.z) };`);
   check('a jump gets one off', !off.aboard && off.away > 1, JSON.stringify(off));
+  const left = await raft();
+  await page.waitForTimeout(6000);
+  const still = await raft(), gone = Math.hypot(still.x - left.x, still.z - left.z), stuck = await run('return __rafts.all[0].stake;');
+  check('the pole holds it in the current', !!stuck && gone < 3, `${gone.toFixed(2)} m in 6 s, ${JSON.stringify(await run(`${LIVE} return { stuck: __rafts.all[0].stake, bed: t.groundAt(p.x, p.z), said: __said.slice(-2) };`))}`);
+  await run(`${LIVE} t.fly(true); t.teleport(p.x + 3.5, p.y + 2.6, p.z + 3.5); await t.wait(300); t.lookAt(p.x, p.y + 0.3, p.z); await t.wait(300);`);
+  await shot('held');
+  await run('t.fly(false);');
+  await run(`dispatchEvent(new Event('pagehide'));`);
   await go('keep=1', 'river');
   await page.waitForTimeout(1500);
   const again = await raft();
-  check('after a reload it is still there', !!again, JSON.stringify(again));
+  check('after a reload it is still there', !!again && Math.hypot(again.x - still.x, again.z - still.z) < 3, JSON.stringify(again));
   if (again) {
     await run(`${LIVE} t.teleport(p.x - 1.6, p.y + 1.2, p.z); await t.wait(500);`);
     await lookAtRaft(); await page.keyboard.press('KeyQ'); await page.waitForTimeout(900);

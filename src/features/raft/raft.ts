@@ -15,9 +15,9 @@ export const RAFT = {
   /** How far the poles across lie from the ends, and how thick they are (m). */
   cross: 0.42, pole: 0.042,
   /** The pole one pushes with (m). */
-  long: 3.4,
+  long: 4.5,
   /** Shorter by the pole than this, the bed is out of reach, and it only paddles (m). */
-  reach: 2.7,
+  reach: 3.6,
   /** Seconds of one push. */
   stroke: 1.7,
   /** The pull of a push, and how fast it turns to where one wants to go (m/s2, rad/s). */
@@ -31,7 +31,7 @@ export const RAFT = {
 export const raftsKey = (seed: number, worldType: string): string => `vc-rafts-v1-${seed}:${worldType}`;
 
 /** What is left of a log in a raft: enough to give it back. */
-export type RaftLog = Pick<LogData, 'length' | 'radius' | 'bark'>;
+export type RaftLog = Pick<LogData, 'length' | 'radius' | 'bark' | 'notches'>;
 
 const usable = (l: LogData): boolean => (l.kind ?? 'log') === 'log' && l.state === 'loose' && !l.onBench && l.length >= RAFT.shortest;
 
@@ -54,6 +54,14 @@ export const sizeOf = (logs: readonly RaftLog[]): { half: number; long: number; 
   long: Math.max(...logs.map((l) => l.length)),
   deck: Math.max(...logs.map((l) => l.radius)),
 });
+
+/** The corner of a raft that is held by its pole, stuck in the bed there. */
+export const cornerOf = (size: ReturnType<typeof sizeOf>): [number, number] => [size.half + 0.05, size.long / 2 - 0.35];
+/** The pull of the pole on that corner (m/s2, flat): `dx, dz` to the pole, `vx, vz` how fast the corner goes. */
+export const heldBy = (dx: number, dz: number, vx: number, vz: number): { x: number; z: number } => {
+  const x = dx * 22 - vx * 5, z = dz * 22 - vz * 5, far = Math.hypot(x, z), most = 9;
+  return far > most ? { x: (x / far) * most, z: (z / far) * most } : { x, z };
+};
 
 /** Which way a raft lies that is made where these logs lie: along the one looked at. */
 export const wayOf = (axis: THREE.Vector3): THREE.Quaternion => {

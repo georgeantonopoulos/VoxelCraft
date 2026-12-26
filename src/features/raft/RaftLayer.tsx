@@ -91,6 +91,10 @@ const Pole: React.FC<{ raft: RaftOut }> = ({ raft }) => {
       const far = Math.min(RAFT.long - 0.45, Math.max(down + 0.25, (s.hand.y - bed.current.y) / Math.max(0.2, slope))) - (pushing ? 0 : 0.3 * Math.sin(Math.PI * (p < 0.15 ? 0.5 + p / 0.3 : (p - 0.85) / 0.3)));
       s.b.copy(s.hand).addScaledVector(s.way, far);
       s.a.copy(s.b).addScaledVector(s.way, -RAFT.long);
+    } else if (raft.stake) {
+      // Stuck in the bed, leaning a little, as deep as it goes.
+      s.b.set(raft.stake.x, raft.stake.bed - 0.25, raft.stake.z);
+      s.a.set(raft.stake.x + 0.38, raft.stake.bed + RAFT.long - 0.29, raft.stake.z + 0.24);
     } else {
       s.a.set(x, RAFT.long / 2, z).applyQuaternion(o.quaternion).add(o.position);
       s.b.set(x, -RAFT.long / 2, z).applyQuaternion(o.quaternion).add(o.position);
@@ -99,14 +103,14 @@ const Pole: React.FC<{ raft: RaftOut }> = ({ raft }) => {
     started.current = true;
     // Carried with the raft, and eased from there: it would lag behind the deck it lies on.
     s.hand.copy(o.position).sub(last.current);
-    if (last.current.lengthSq() > 0) { top.current.add(s.hand); foot.current.add(s.hand); }
+    if (last.current.lengthSq() > 0 && !raft.stake) { top.current.add(s.hand); foot.current.add(s.hand); }
     last.current.copy(o.position);
     top.current.lerp(s.a, ease); foot.current.lerp(s.b, ease);
     g.position.copy(top.current).add(foot.current).multiplyScalar(0.5);
     s.way.copy(top.current).sub(foot.current);
     if (s.way.lengthSq() > 1e-6) g.quaternion.setFromUnitVectors(Y, s.way.normalize());
   });
-  return <group ref={group}><Bough length={RAFT.long} thick={0.018 / THICK} /></group>;
+  return <group ref={group}><Bough length={RAFT.long} thick={0.024 / THICK} /></group>;
 };
 
 const Raft: React.FC<{ raft: RaftOut }> = ({ raft }) => {

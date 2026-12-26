@@ -255,8 +255,8 @@ PAGES.push({
   ),
   notes: [
     <><em>Go</em>: right click pushes it off the bank, and once it floats gets you aboard. Walk the way you want to go; the river does the rest.</>,
-    <>In deep water the pole finds no ground, and you go slower.</>,
-    <><em>Leave</em>: a jump takes you off. It stays on the water; <K>Q</K> takes it apart and gives everything back.</>,
+    <>In deep water the pole finds no ground: you go slower, and nothing holds the raft there when you leave it.</>,
+    <><em>Leave</em>: a jump takes you off, and the pole, stuck in the bed, holds the raft. <K>Q</K> takes it apart and gives everything back.</>,
   ],
 }, {
   title: 'Sand into glass',

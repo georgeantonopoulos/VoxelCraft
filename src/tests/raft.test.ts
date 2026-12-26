@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
 import type { LogData } from '@/state/LogStore';
-import { across, logsFor, poling, pushAt, RAFT, sizeOf, wayOf } from '@features/raft/raft';
+import { across, cornerOf, heldBy, logsFor, poling, pushAt, RAFT, sizeOf, wayOf } from '@features/raft/raft';
 import { AGAINST_WATER, cutUp, floatStep } from '@features/terrain/logic/buoyancy';
 
 const log = (id: string, x: number, z = 0, more: Partial<LogData> = {}): LogData => ({ id, kind: 'log', state: 'loose', length: 3, radius: 0.2, bark: '#5b4a38', position: [x, 0, z], rotation: [0, 0, 0, 1], ...more });
@@ -84,6 +84,26 @@ describe('on the water', () => {
   it('drifts with the river', () => {
     const { v } = afloat(12, null, 0.8);
     expect(v.x).toBeGreaterThan(0.6);
+  });
+  it('is held by its pole in the current, and swings round behind it', () => {
+    const world = new RAPIER.World({ x: 0, y: -20, z: 0 }), dt = 1 / 60, size = sizeOf(FOUR), [cx, cy] = cornerOf(size);
+    const body = world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setRotation(wayOf(new THREE.Vector3(0, 0, 1))).setLinearDamping(0.1).setAngularDamping(0.6).setUserData({ type: 'raft', id: 'r' }));
+    across(FOUR).forEach((x, i) => world.createCollider(RAPIER.ColliderDesc.cylinder(FOUR[i].length / 2, FOUR[i].radius).setTranslation(x, 0, 0), body));
+    world.step();
+    const pieces = cutUp(body), corner = () => { const p = body.translation(), q = body.rotation(); return new THREE.Vector3(cx, cy, 0).applyQuaternion(new THREE.Quaternion(q.x, q.y, q.z, q.w)).add(p); };
+    const stake = corner();
+    let worst = 0;
+    for (let t = 0; t < 40; t += dt) {
+      const at = corner(), v = body.velocityAtPoint(at), pull = heldBy(stake.x - at.x, stake.z - at.z, v.x, v.z), m = body.mass() * dt * 0.5;
+      worst = Math.max(worst, Math.hypot(stake.x - at.x, stake.z - at.z));
+      body.applyImpulseAtPoint({ x: pull.x * m, y: 0, z: pull.z * m }, at, true);
+      floatStep(body, pieces, AGAINST_WATER.raft, 20, dt, () => ({ surface: 0, vx: 0.8, vz: 0 }));
+      world.step();
+    }
+    expect(worst).toBeLessThan(0.6);
+    const v = body.linvel(), q = body.rotation();
+    expect(Math.hypot(v.x, v.z)).toBeLessThan(0.1);
+    expect(Math.abs(new THREE.Vector3(0, 1, 0).applyQuaternion(new THREE.Quaternion(q.x, q.y, q.z, q.w)).x)).toBeGreaterThan(0.8);
   });
   it('is poled about as fast as one walks, and turns to where one wants to go', () => {
     const ahead = afloat(12, [0, 1]);

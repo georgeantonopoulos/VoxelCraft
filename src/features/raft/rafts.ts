@@ -12,24 +12,26 @@ import { frameOf } from '@features/building/logic/pieceFrame';
 import { terrainRuntime } from '@features/terrain/logic/TerrainRuntime';
 import { TerrainService } from '@features/terrain/logic/terrainService';
 import { addWaterRipple } from '@core/graphics/waterRipples';
-import { across, logsFor, poling, RAFT, raftsKey, sizeOf, wayOf, type RaftLog } from './raft';
+import { across, cornerOf, heldBy, logsFor, poling, RAFT, raftsKey, sizeOf, wayOf, type RaftLog } from './raft';
 
 /**
  * The rafts of the world, and the player on one. A raft is one loose body: water carries it like any log
  * (looseBodies.ts). Whoever is aboard does not stand on it by the physics, they are taken along: `ride` tells
  * the Player each frame where the feet are. RaftLayer draws the rafts and gives the pushes of the pole.
  */
-interface SavedRaft { id: string; gen: number; p: number[]; q: number[]; logs: RaftLog[]; manned?: boolean }
+interface SavedRaft { id: string; gen: number; p: number[]; q: number[]; logs: RaftLog[]; manned?: boolean; /** Where the pole is stuck that holds it. */ stake?: number[] }
 const numbers = (v: unknown, n: number): v is number[] => Array.isArray(v) && v.length === n && v.every(Number.isFinite);
 const saved = new SavedList<SavedRaft>(raftsKey, (s) => (
   typeof s.id === 'string' && numbers(s.p, 3) && numbers(s.q, 4) && Array.isArray(s.logs) && s.logs.length > 1 && s.logs.every((l) => l && l.length > 0 && l.radius > 0 && typeof l.bark === 'string')
-    ? { id: s.id, gen: s.gen ?? 0, p: s.p, q: s.q, logs: s.logs, manned: !!s.manned } : null), 60);
+    ? { id: s.id, gen: s.gen ?? 0, p: s.p, q: s.q, logs: s.logs, manned: !!s.manned, stake: numbers(s.stake, 2) ? s.stake : undefined } : null), 60);
 
 export class RaftOut {
   body: RapierRigidBody | null = null;
   /** As it is drawn this frame. */
   object: THREE.Object3D | null = null;
   readonly size: ReturnType<typeof sizeOf>;
+  /** The pole stands here in the bed and holds it; null while it lies on the raft or is in the hands. */
+  stake: { x: number; z: number; bed: number } | null = null;
   constructor(readonly id: string, readonly logs: readonly RaftLog[], readonly position: readonly [number, number, number], readonly rotation: readonly [number, number, number, number]) { this.size = sizeOf(logs); }
   get live(): RapierRigidBody | null { return this.body?.isValid() ? this.body : null; }
 }
@@ -56,6 +58,8 @@ class Rafts {
   deep = false;
   readonly feet = new THREE.Vector3();
   private readonly from = new THREE.Vector3();
+  private readonly corner = new THREE.Vector3();
+  private readonly turn = new THREE.Quaternion();
   private manned: string | null = null;
 
   get all(): readonly RaftOut[] { return useRafts.getState().list; }
@@ -66,7 +70,7 @@ class Rafts {
     const n = (v: number) => +v.toFixed(3);
     const next = this.all.map((r): SavedRaft => {
       const b = r.live, p = b?.translation(), q = b?.rotation();
-      return { id: r.id, gen: GEN_VERSION, logs: [...r.logs], p: (p ? [p.x, p.y, p.z] : [...r.position]).map(n), q: (q ? [q.x, q.y, q.z, q.w] : [...r.rotation]).map(n), manned: r === this.aboard || r.id === this.manned };
+      return { id: r.id, gen: GEN_VERSION, logs: [...r.logs], p: (p ? [p.x, p.y, p.z] : [...r.position]).map(n), q: (q ? [q.x, q.y, q.z, q.w] : [...r.rotation]).map(n), manned: r === this.aboard || r.id === this.manned, ...(r.stake && { stake: [n(r.stake.x), n(r.stake.z)] }) };
     });
     if (JSON.stringify(next) !== JSON.stringify(saved.all)) saved.set(next);
   };
@@ -80,7 +84,9 @@ class Rafts {
       const [x, y, z] = s.p;
       // Other land than it was left on: on top of whatever is there now.
       const up = s.gen === GEN_VERSION ? y : Math.max(TerrainService.getHeightAt(x, z), WATER_LEVEL) + 0.6;
-      return new RaftOut(s.id, s.logs, [x, up, z], s.q as [number, number, number, number]);
+      const raft = new RaftOut(s.id, s.logs, [x, up, z], s.q as [number, number, number, number]);
+      if (s.stake && s.gen === GEN_VERSION && !s.manned) raft.stake = { x: s.stake[0], z: s.stake[1], bed: TerrainService.getHeightAt(s.stake[0], s.stake[1]) };
+      return raft;
     }));
     this.manned = saved.all.find((s) => s.manned)?.id ?? null;
     return () => {
@@ -95,7 +101,7 @@ class Rafts {
   }
 
   /** Right click with a rope in hand on a log: it and those beside it become a raft. True when that was meant. */
-  private lash(aimed: LogData): boolean {
+  private lash(world: World, rapier: RapierApi, aimed: LogData): boolean {
     const all = Object.values(useLogStore.getState().logs);
     const at = (l: LogData) => { const b = logBodies.get(l.id), p = b?.isValid() ? b.translation() : null; return p ? [p.x, p.y, p.z] : l.position; };
     const logs = logsFor(aimed, all, at);
@@ -105,13 +111,20 @@ class Rafts {
     const b = logBodies.get(aimed.id), q = b?.isValid() ? b.rotation() : null;
     const turn = wayOf(frameOf({ position: aimed.position, rotation: q ? [q.x, q.y, q.z, q.w] : aimed.rotation }).axis);
     const mid = logs.reduce((s, l) => s.add(new THREE.Vector3(...(at(l) as [number, number, number]))), new THREE.Vector3()).divideScalar(logs.length);
-    const own = logs.map(({ length, radius, bark }): RaftLog => ({ length, radius, bark })), { half, long, deck } = sizeOf(own);
-    // Clear of the ground under all of it.
+    const own = logs.map(({ length, radius, bark, notches }): RaftLog => ({ length, radius, bark, ...(notches && { notches }) })), { half, long, deck } = sizeOf(own);
+    // Clear of the ground under all of it: the ground that is there, dug or in a cave, not the land's top.
+    const ground = (x: number, z: number): number => {
+      const from = mid.y + 1.2, hit = world.castRay(new rapier.Ray({ x, y: from, z }, { x: 0, y: -1, z: 0 }), 4, false, undefined, undefined, undefined, undefined,
+        (c: { parent: () => { userData?: unknown } | null }) => (c.parent()?.userData as { type?: string } | undefined)?.type === 'terrain');
+      return hit ? from - hit.timeOfImpact : -Infinity;
+    };
+    let high = mid.y;
     const p = new THREE.Vector3();
     for (const x of [-half, 0, half]) for (const y of [-long / 2, 0, long / 2]) {
       p.set(x, y, 0).applyQuaternion(turn).add(mid);
-      mid.y = Math.max(mid.y, TerrainService.getHeightAt(p.x, p.z) + deck + 0.12);
+      high = Math.max(high, ground(p.x, p.z) + deck + 0.12);
     }
+    mid.y = high;
     useLogStore.getState().removeLogs(logs.map((l) => l.id));
     useInventoryStore.getState().removeItem(ItemType.ROPE, 1);
     const raft = new RaftOut(`raft-${Date.now()}-${++serial}`, own, [mid.x, mid.y, mid.z], turn.toArray() as [number, number, number, number]);
@@ -154,11 +167,12 @@ class Rafts {
     const hit = this.ahead(world, rapier, eye, look, REACH);
     if (hit?.type === 'log' && inHand === ItemType.ROPE) {
       const log = useLogStore.getState().logs[hit.id ?? ''];
-      return !!log && this.lash(log);
+      return !!log && this.lash(world, rapier, log);
     }
     const raft = hit?.type === 'raft' ? this.all.find((r) => r.id === hit.id) : undefined, body = raft?.live;
     if (!raft || !body) return false;
-    if (this.floats(raft)) { this.board(raft); return true; }
+    if (this.floats(raft)) { this.board(raft, true); return true; }
+    raft.stake = null;
     const flat = Math.hypot(look.x, look.z) || 1, m = body.mass();
     body.applyImpulse({ x: (look.x / flat) * 2.7 * m, y: 1.5 * m, z: (look.z / flat) * 2.7 * m }, true);
     wood(0.35);
@@ -171,14 +185,26 @@ class Rafts {
     return !!p && surface !== null && p.y < surface + 0.07;
   }
 
-  private board(raft: RaftOut, at?: THREE.Vector3): void {
+  /** Sticks the pole in the bed at its corner, where that is within reach. */
+  private hold(raft: RaftOut): boolean {
+    const body = raft.live;
+    if (!body) return false;
+    const p = body.translation(), q = body.rotation(), [cx, cy] = cornerOf(raft.size);
+    const at = new THREE.Vector3(cx, cy, 0).applyQuaternion(new THREE.Quaternion(q.x, q.y, q.z, q.w)).add(p), bed = TerrainService.getHeightAt(at.x, at.z);
+    if (WATER_LEVEL - bed > RAFT.reach) return false;
+    raft.stake = { x: at.x, z: at.z, bed };
+    return true;
+  }
+
+  /** `step`: over to it from where one stands; without, one is on it at once (Continue). */
+  private board(raft: RaftOut, step = false): void {
     this.aboard = raft;
+    raft.stake = null;
     this.manned = null;
-    this.since = at ? 0 : 9;
+    this.since = step ? 0 : 9;
     this.phase = 0;
     this.idle = 9;
     this.wish.set(0, 0, 0);
-    if (at) this.from.copy(at);
     useRafts.setState({ aboard: raft.id });
   }
   private leave(): void { this.aboard = null; this.wish.set(0, 0, 0); this.idle = 9; useRafts.setState({ aboard: null }); }
@@ -209,12 +235,29 @@ class Rafts {
     if (wants || this.phase % 1 > 0.02) this.phase += dt / RAFT.stroke;
     if (before % 1 < 0.15 && this.phase % 1 >= 0.15) { water('stroke', 0.7); addWaterRipple(this.feet.x, this.feet.z, 0.7); }
     if (!wants && Math.floor(this.phase) > Math.floor(before)) this.phase = 0;
-    if (off) { this.leave(); wood(0.25); return null; }
+    if (off) {
+      const held = this.hold(raft);
+      this.leave();
+      wood(0.25);
+      note(held ? 'The pole, stuck in the bed, holds the raft here' : 'Too deep for the pole to hold it: the raft goes where the water goes');
+      return null;
+    }
     return this.feet;
   }
 
-  /** Before each step of the physics: the weight aboard, and the pole. */
+  /** Before each step of the physics: the poles that hold those nobody is on, the weight aboard, and the pole in the hands. */
   push(dt: number, gravity: number): void {
+    for (const r of this.all) {
+      const b = r.live;
+      if (!b || r === this.aboard || r.id === this.manned || b.isSleeping()) continue;
+      if (!r.stake) { if (this.floats(r) && Math.hypot(b.linvel().x, b.linvel().z) < 1.2) this.hold(r); continue; }
+      const p = b.translation(), q = b.rotation(), [cx, cy] = cornerOf(r.size);
+      const at = this.corner.set(cx, cy, 0).applyQuaternion(this.turn.set(q.x, q.y, q.z, q.w)).add(p), v = b.velocityAtPoint(at);
+      // Dragged off by something stronger than the pole.
+      if (Math.hypot(r.stake.x - at.x, r.stake.z - at.z) > 1.5) { r.stake = null; continue; }
+      const pull = heldBy(r.stake.x - at.x, r.stake.z - at.z, v.x, v.z), m = b.mass() * dt * 0.5;
+      b.applyImpulseAtPoint({ x: pull.x * m, y: 0, z: pull.z * m }, at, true);
+    }
     const raft = this.aboard, body = raft?.live;
     if (!raft || !body) return;
     const m = body.mass(), q = body.rotation(), w = body.angvel();

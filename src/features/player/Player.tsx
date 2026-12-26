@@ -113,6 +113,7 @@ export const Player = ({ position = [16, 32, 16], yaw = null }: { position?: [nu
   /** Only by command (/fly): see CommandStore. */
   const isFlying = useCommandStore((s) => s.flying);
   const isCrouching = useRef(false);
+  const aboardLast = useRef(false);
   const wasJumpPressed = useRef<boolean>(false);
   const walker = useMemo(() => new Walker(JUMP_FORCE), []);
   const eye = useMemo(() => new Eye(), []);
@@ -294,7 +295,8 @@ export const Player = ({ position = [16, 32, 16], yaw = null }: { position?: [nu
 
     // Never lost inside the ground: a long stall while a chunk swaps its collider, or
     // earth built onto the player, can leave the body in solid terrain.
-    if (spawnSettled && !isFlying && !isLuminaDashing) {
+    // Not aboard a raft: it puts the body where it goes, also under a rock that hangs low.
+    if (spawnSettled && !isFlying && !isLuminaDashing && !rafts.aboard) {
       const under = pos.y < BEDROCK_Y;
       if (!under && !terrainRuntime.isSolidAtWorld(pos.x, pos.y, pos.z)) {
         lastClear.current.copy(scratchPos);
@@ -480,9 +482,11 @@ export const Player = ({ position = [16, 32, 16], yaw = null }: { position?: [nu
     const fallSpeed = walker.velocity.y;
     // A stall (a tab left alone) is not walked through in one go.
     const dt = Math.min(delta, 0.1);
-    const wasAboard = rafts.aboard !== null;
+    // As the body was the frame before: a click sets rafts.aboard between two frames.
+    const wasAboard = aboardLast.current;
     const deck = spawnSettled ? rafts.ride(dt, scratchVelocity.copy(walker.at).setY(walker.at.y - feetBelow()), scratchMoveDir.x, scratchMoveDir.z, jumpNow || isFlying) : null;
     if (wasAboard !== (deck !== null)) {
+      aboardLast.current = deck !== null;
       // Taken along by the raft, the body must not push it.
       collider.current.setSensor(deck !== null);
       if (deck) ladders.climber.letGo();
