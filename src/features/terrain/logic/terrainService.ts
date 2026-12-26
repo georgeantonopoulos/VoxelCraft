@@ -1127,6 +1127,31 @@ export class TerrainService {
             }
         }
 
+        // What fell from the rock face over a cave mouth lies at its foot. Settled on the land as it was made:
+        // on dug ground, one that found no room at first would turn up in what was built there since.
+        const lowestUnder = (lx: number, lz: number, r: number): [number, number] => {
+            let low = Infinity, high = -Infinity;
+            for (let s = 0; s < 9; s++) {
+                const out = s ? r * 0.8 : 0, a = (s / 8) * Math.PI * 2;
+                const top = findTopSurfaceAtLocalXZ(lx + Math.cos(a) * out, lz + Math.sin(a) * out);
+                if (top) { low = Math.min(low, top.worldY); high = Math.max(high, top.worldY); }
+            }
+            return [low, high];
+        };
+        const fallenRocks: [number, number, number, number, RockVariant, number][] = [];
+        for (const m of mouths) {
+            for (const { x, z, r, seed } of rocksAt(m)) {
+                const lx = x - worldOffsetX, lz = z - worldOffsetZ;
+                if (lx < 0 || lz < 0 || lx >= CHUNK_SIZE_XZ || lz >= CHUNK_SIZE_XZ) continue;
+                const [low, high] = lowestUnder(lx, lz, r);
+                if (high - low > r * 2 || low < WATER_LEVEL) continue;
+                let clear = true;
+                for (let t = 0; t < treeCandidates.length; t += TREE_STRIDE) if (Math.hypot(treeCandidates[t] - lx, treeCandidates[t + 2] - lz) < r + 1.2) clear = false;
+                const { climate } = columnInfo(x, z), dry = climate.temp > 0.45 && climate.humid < -0.1;
+                if (clear) fallenRocks.push([lx, low + 0.05, lz, r, dry ? RockVariant.MOUNTAIN : RockVariant.MOSSY, seed]);
+            }
+        }
+
         // --- 4. Apply Persistence Modifications ---
         if (modifications && modifications.length > 0) {
             for (const mod of modifications) {
@@ -1394,23 +1419,9 @@ export class TerrainService {
             }
         }
 
-        // 5.4 What fell from the rock face over a cave mouth lies at its foot.
-        for (const m of mouths) {
-            for (const { x, z, r, seed } of rocksAt(m)) {
-                const lx = x - worldOffsetX, lz = z - worldOffsetZ;
-                if (lx < 0 || lz < 0 || lx >= CHUNK_SIZE_XZ || lz >= CHUNK_SIZE_XZ) continue;
-                const land = columnInfo(x, z), variant = land.climate.temp > 0.45 && land.climate.humid < -0.1 ? RockVariant.MOUNTAIN : RockVariant.MOSSY;
-                let low = Infinity, high = -Infinity;
-                for (let s = 0; s < 9; s++) {
-                    const out = s ? r * 0.8 : 0, a = (s / 8) * Math.PI * 2;
-                    const top = findTopSurfaceAtLocalXZ(lx + Math.cos(a) * out, lz + Math.sin(a) * out);
-                    if (top) { low = Math.min(low, top.worldY); high = Math.max(high, top.worldY); }
-                }
-                if (high - low > r * 2 || low < WATER_LEVEL) continue;
-                let clear = true;
-                for (let t = 0; t < treeCandidates.length; t += TREE_STRIDE) if (Math.hypot(treeCandidates[t] - lx, treeCandidates[t + 2] - lz) < r + 1.2) clear = false;
-                if (clear) largeRockCandidates.push(lx, low + 0.05, lz, r, variant, seed);
-            }
+        // 5.4 The rocks at a cave mouth: added last, so that nothing else shifts for them; sunk with ground that was dug from under them.
+        for (const [lx, y, lz, r, variant, seed] of fallenRocks) {
+            largeRockCandidates.push(lx, Math.min(y, (findTopSurfaceAtLocalXZ(lx, lz)?.worldY ?? y) + 0.05), lz, r, variant, seed);
         }
 
         const metadata: ChunkMetadata = {

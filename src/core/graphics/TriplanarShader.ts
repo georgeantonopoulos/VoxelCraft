@@ -254,6 +254,7 @@ export const triplanarFragmentShader = `
 
   // Loose sand the wind can move.
   float isSand(int c) { return c == 5 || c == 10 ? 1.0 : 0.0; }
+  float isSnow(int c) { return c == 6 ? 1.0 : 0.0; }
 
   // Wind ripples: long low waves, small ones riding on them, steep on the lee side. They wander, fork and die out.
   // Returns height 0..1 and slope along the wind.
@@ -276,6 +277,42 @@ export const triplanarFragmentShader = `
     // Coarse dark grains gather in the hollows.
     col *= 1.0 + (small.x - 0.5) * 0.26 * a + (big.x - 0.5) * 0.12 * b;
     ao *= 1.0 - (1.0 - small.x) * 0.22 * a;
+  }
+
+  // What the wind carves in snow: broken, curling crests a long step apart, a gentle back to the wind and a sharp fall behind.
+  // q in metres, along the wind and across it.
+  float driftAt(vec2 q) {
+    float curl = texture(uNoiseTexture, vec3(q.x * 0.045, q.y * 0.06, 0.21)).r - 0.5, nick = texture(uNoiseTexture, vec3(q.x * 0.10, q.y * 0.27, 0.57)).g - 0.5;
+    float t = fract(q.x * 0.42 + curl * 4.2 + nick * 1.5);
+    float tall = smoothstep(0.46, 0.74, texture(uNoiseTexture, vec3(q.x * 0.09 + 0.4, q.y * 0.16, 0.83)).b);
+    return smoothstep(0.0, 0.82, t) * (1.0 - smoothstep(0.80, 1.0, t)) * (0.10 + 0.90 * tall);
+  }
+  void snowDrifts(vec3 p, float up, float far, float amount, inout vec3 n, inout vec3 col, inout float rough, inout float ao) {
+    // Clean: of the photo only its fine grain stays, not its twigs and stains.
+    float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));
+    vec3 clean = vec3(0.80, 0.835, 0.885) * mix(1.0, clamp(lum / 0.78, 0.9, 1.05), 0.6);
+    float open = amount * smoothstep(0.72, 0.92, up) * (1.0 - smoothstep(35.0, 70.0, far));
+    if (open > 0.01) {
+      vec2 wind = normalize(vec2(0.92, 0.38)), side = vec2(-wind.y, wind.x), q = vec2(dot(p.xz, wind), dot(p.xz, side));
+      float h = driftAt(q), reach = 0.035 + far * 0.004;
+      vec2 slope = vec2(driftAt(q + vec2(reach, 0.0)), driftAt(q + vec2(0.0, reach))) - h;
+      slope *= 0.10 / reach * open;
+      n = normalize(n - vec3(wind.x, 0.0, wind.y) * slope.x - vec3(side.x, 0.0, side.y) * slope.y);
+      // The hollows hold the blue of the sky.
+      clean *= mix(vec3(1.0), mix(vec3(0.86, 0.92, 1.0), vec3(1.06, 1.05, 1.03), smoothstep(0.0, 0.7, h)), open);
+      ao *= 1.0 - 0.18 * open * (1.0 - smoothstep(0.0, 0.35, h));
+    }
+    col = mix(col, clean, amount);
+    // Here and there a crystal lies just so, and flashes.
+    float close = 1.0 - smoothstep(3.0, 7.5, far);
+    if (close * amount > 0.01) {
+      vec3 cell = floor(p * 170.0);
+      vec3 any = fract(sin(vec3(dot(cell, vec3(12.99, 78.23, 37.72)), dot(cell, vec3(39.35, 11.14, 83.16)), dot(cell, vec3(73.16, 52.24, 9.15)))) * 4375.85);
+      if (any.x > 0.978) {
+        n = normalize(n + vec3(any.y - 0.5, 0.0, any.z - 0.5) * 0.7 * close * amount);
+        rough = mix(rough, 0.16, close * amount);
+      }
+    }
   }
 
   // Pebbles, tiles shifted in patches so that no stone comes back at every step.
@@ -467,6 +504,7 @@ export const triplanarFragmentShader = `
     float turf = isTurf(c0); // share of the surface that is turf
     float ore = isOre(c0);
     float sand = isSand(c0);
+    float snow = isSnow(c0);
     float rock = isRock(c0);
     float kLayer1 = 0.0; // share of the second layer in the final blend (for anti-tiling)
     if (w1 > 0.02 * wSum && !(distSq > 6400.0 && w1 < 0.25 * wSum)) {
@@ -505,6 +543,7 @@ export const triplanarFragmentShader = `
       turf = isTurf(c0) * k0 + isTurf(c1) * k1;
       ore = isOre(c0) * k0 + isOre(c1) * k1;
       sand = isSand(c0) * k0 + isSand(c1) * k1;
+      snow = isSnow(c0) * k0 + isSnow(c1) * k1;
       rock = isRock(c0) * k0 + isRock(c1) * k1;
       albedoH = A0 * k0 + A1 * k1;
       Nm = normalize(N0 * k0 + N1 * k1);
@@ -546,6 +585,8 @@ export const triplanarFragmentShader = `
     if (shoreSand > 0.01) beachGround(P, N, sqrt(distSq), shoreSand, albedoH.rgb, Nm, rough, ao, beachWet, beachShine, beachFoam);
     float dune = sand * smoothstep(1.5, 5.0, P.y - uWaterLevel) * smoothstep(0.35, 0.7, DAYLIGHT);
     if (dune > 0.01 && distSq < 4900.0) sandRipples(P, N.y, dune, Nm, albedoH.rgb, ao);
+
+    if (snow > 0.01) snowDrifts(P, N.y, sqrt(distSq), snow, Nm, albedoH.rgb, rough, ao);
 
     if (vBaked.w > 0.02 && ore > 0.02) {
       vec3 cc = albedoH.rgb; float cr = rough;

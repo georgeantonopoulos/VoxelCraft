@@ -78,15 +78,15 @@ const physicsItemAhead = (world: Physics['world'], rapier: Physics['rapier'], ca
   const side = new THREE.Vector3(1, 0, 0).applyQuaternion(camera.quaternion), up = new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion);
   for (const [x, y] of [[0, 0], [NEAR_IT, 0], [-NEAR_IT, 0], [0, NEAR_IT], [0, -NEAR_IT]]) {
     const hit = world.castRay(new rapier.Ray(origin.clone().addScaledVector(side, x).addScaledVector(up, y), dir), reach, true, undefined, undefined, undefined, undefined,
-      // A fire is not taken up.
-      (c) => isPhysicsItemCollider(c) && (c.parent()?.userData as { type?: ItemType }).type !== ItemType.FIRE);
+      // A fire is not taken up; a plant that was set down is an entity of the world (setAhead).
+      (c) => isPhysicsItemCollider(c) && ![ItemType.FIRE, ItemType.FLORA].includes((c.parent()?.userData as { type: ItemType }).type));
     const body = hit?.collider.parent();
     if (hit && body) return { t: hit.timeOfImpact, body };
   }
   return null;
 };
 /** The torch or plant looked straight at, and how far along the look it stands. */
-const setAhead = (origin: THREE.Vector3, dir: THREE.Vector3, reach: number): { t: number; id: string; type: ItemType; position: THREE.Vector3 } | null => {
+const setAhead = (origin: THREE.Vector3, dir: THREE.Vector3, reach: number): { t: number; off: number; id: string; type: ItemType; position: THREE.Vector3 } | null => {
   let best: ReturnType<typeof setAhead> = null;
   const to = new THREE.Vector3(), axis = new THREE.Vector3();
   for (const e of useWorldStore.getState().entities.values()) {
@@ -96,7 +96,8 @@ const setAhead = (origin: THREE.Vector3, dir: THREE.Vector3, reach: number): { t
     if (e.rotation) axis.applyQuaternion(e.rotation);
     for (const along of e.type === ItemType.TORCH ? [0.08, 0.28, 0.48] : [0, 0.15]) {
       const t = to.set(p.x, p.y, p.z).addScaledVector(axis, along).sub(origin).dot(dir);
-      if (t > 0 && t < Math.min(reach, best?.t ?? Infinity) && to.addScaledVector(dir, -t).length() < 0.13) best = { t, id: e.id, type: e.type, position: new THREE.Vector3(p.x, p.y, p.z) };
+      const off = to.addScaledVector(dir, -t).length();
+      if (t > 0 && t < Math.min(reach, best && best.id !== e.id ? best.t : Infinity) && off < Math.min(0.13, best?.id === e.id ? best.off : 1)) best = { t, off, id: e.id, type: e.type, position: new THREE.Vector3(p.x, p.y, p.z) };
     }
   }
   return best;
@@ -164,7 +165,10 @@ export function useItemPickup({
       const set = useLogStore.getState().carried.length ? null : setThingAhead(origin, dir, maxDist);
       const wall = set && world.castRay(new rapier.Ray(origin, dir), maxDist, true, undefined, undefined, undefined, undefined,
         (c) => BEFORE_IT.has((c.parent()?.userData as { type?: string } | undefined)?.type ?? ''));
-      if (set && isMade(set.thing.type) && !(wall && wall.timeOfImpact < set.t - 0.25)) {
+      const loose = physicsItemAhead(world, rapier, camera, origin, dir, maxDist), stood = setAhead(origin, dir, maxDist);
+      // Where things stand close together, the one nearest the middle of the view is meant.
+      const nearer = !!set && [loose && { t: loose.t, off: NEAR_IT }, stood].some((o) => !!o && o.off < set.off - 0.03 && Math.abs(o.t - set.t) < 0.5);
+      if (set && !nearer && isMade(set.thing.type) && !(wall && wall.timeOfImpact < set.t - 0.25)) {
         const { id, type, position, rotation } = set.thing as { id: string; type: MadeItem; position: THREE.Vector3; rotation?: THREE.Quaternion };
         useWorldStore.getState().removeEntity(id);
         packed.addItem(type, 1);
@@ -187,7 +191,6 @@ export function useItemPickup({
       const hitLog = sight && !(logHit && logHit.timeOfImpact <= sight.leave) ? sight.piece : hitId ? logs.logs[hitId] : undefined;
       // A small thing lying on a table or before a wall is meant, not the wood behind it.
       const wood = Math.min(logHit?.timeOfImpact ?? Infinity, sight?.leave ?? Infinity);
-      const loose = physicsItemAhead(world, rapier, camera, origin, dir, maxDist), stood = setAhead(origin, dir, maxDist);
       const small = !carrying && !!hitLog && Math.min(loose?.t ?? Infinity, stood?.t ?? Infinity) < wood + 0.05;
       /** On a table things stand close together: there only the one looked straight at is taken. */
       const only = !small ? null : (loose?.t ?? Infinity) <= (stood?.t ?? Infinity) ? 'loose' : 'stood';

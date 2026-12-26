@@ -169,6 +169,21 @@ describe('cave mouths', () => {
     expect(lying).toBeGreaterThan(some.length * 2);
   }, 120000);
 
+  it('get no new rock where the ground was levelled since', () => {
+    world(4242);
+    for (const m of search(5).slice(0, 6)) {
+      const cx = Math.floor(m.x / CHUNK_SIZE_XZ), cz = Math.floor(m.z / CHUNK_SIZE_XZ), made = TerrainService.generateChunk(cx, cz), flat: { voxelIndex: number; density: number; material: number }[] = [];
+      // Everything within 9 m of the mouth cut or filled to one height.
+      const level = Math.round(m.y - MESH_Y_OFFSET) + PAD;
+      for (let z = 0; z < TOTAL_SIZE_XZ; z++) for (let x = 0; x < TOTAL_SIZE_XZ; x++) if (Math.hypot(x - PAD + cx * CHUNK_SIZE_XZ - m.x, z - PAD + cz * CHUNK_SIZE_XZ - m.z) < 9) {
+        for (let y = 1; y < TOTAL_SIZE_Y - 1; y++) flat.push({ voxelIndex: x + y * TOTAL_SIZE_XZ + z * TOTAL_SIZE_XZ * TOTAL_SIZE_Y, density: y <= level ? 1 : -1, material: 2 });
+      }
+      const places = (c: typeof made) => Array.from({ length: c.largeRockPositions.length / 6 }, (_, i) => [0, 2, 3].map((k) => c.largeRockPositions[i * 6 + k]).join()), before = new Set(places(made));
+      const near = new Set(rocksAt(m).map((r) => [r.x - cx * CHUNK_SIZE_XZ, r.z - cz * CHUNK_SIZE_XZ, r.r].map(Math.fround).join()));
+      expect(places(TerrainService.generateChunk(cx, cz, flat as never)).filter((p) => near.has(p) && !before.has(p))).toEqual([]);
+    }
+  }, 120000);
+
   it('that were open before there were rocks stay open, and bare where somebody lives', async () => {
     world(4242);
     const [m, other] = search(5), saved = new Map<string, string>();
