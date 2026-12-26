@@ -113,10 +113,10 @@ export interface Cry { what: 'bark' | 'huff' | 'seep'; x: number; y: number; z: 
 /** Each as it is made: `tone` from one pitch to another (Hz) with its wave, `breath` through a band (Hz), how long (s) and how loud. */
 const CRIES = {
   // Rough, from the chest, over before one knows where it came from; it rings in the wood.
-  bark: { wave: 'sawtooth', from: 500, to: 300, tone: 0.34, band: 780, breath: 0.6, q: 1.1, rough: 62, rise: 0.012, lasts: 0.21, loud: 0.5, near: 9, ring: 1.6 },
+  bark: { wave: 'sawtooth', from: 500, to: 300, tone: 0.34, band: 780, breath: 0.6, q: 1.1, rough: 62, rise: 0.012, lasts: 0.21, loud: 0.2, near: 9, ring: 1.6 },
   // Hardly a voice: air pushed hard through a wide snout.
-  huff: { wave: 'sawtooth', from: 105, to: 66, tone: 0.3, band: 430, breath: 1.5, q: 0.7, rough: 31, rise: 0.03, lasts: 0.36, loud: 0.5, near: 7, ring: 0.5 },
-  seep: { wave: 'sine', from: 7650, to: 7350, tone: 0.1, band: 7500, breath: 0, q: 6, rough: 0, rise: 0.05, lasts: 0.3, loud: 0.42, near: 8, ring: 0.6 },
+  huff: { wave: 'sawtooth', from: 105, to: 66, tone: 0.3, band: 430, breath: 1.5, q: 0.7, rough: 31, rise: 0.03, lasts: 0.36, loud: 0.1, near: 7, ring: 0.5 },
+  seep: { wave: 'sine', from: 7650, to: 7350, tone: 0.1, band: 7500, breath: 0, q: 6, rough: 0, rise: 0.05, lasts: 0.3, loud: 1.2, near: 8, ring: 0.6 },
 } as const;
 
 export function playCry(v: AnimalVoice, h: Cry): void {
