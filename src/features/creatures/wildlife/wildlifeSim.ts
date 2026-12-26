@@ -721,7 +721,7 @@ export function updateFish(g: Group, dt: number, player: PlayerInfo, world: Wild
   const shy = T.fleeDist * wariness(cx, cz, player, world);
   for (const a of m) {
     const surface = world.waterAt(a.x, a.z);
-    const bed = ground(a, world);
+    const bed = world.groundAt(a.x, a.z);
     const pdx = a.x - player.x, pdz = a.z - player.z;
     const pd = Math.hypot(pdx, pdz);
     let dx = g.tx - a.x + Math.cos(a.seed * 50) * 1.5, dz = g.tz - a.z + Math.sin(a.seed * 50) * 1.5;
@@ -742,7 +742,7 @@ export function updateFish(g: Group, dt: number, player: PlayerInfo, world: Wild
     a.t -= dt;
     if (surface !== null) {
       const cruise = Math.max(bed + 0.3, surface - 0.5 - a.seed * 0.8);
-      if (a.t <= 0 && rand() < 0.02) { a.vy = Math.sqrt(2 * 9.8 * (surface - a.y + 0.35 + rand() * 0.4)); a.t = 8 + rand() * 20; } // from any depth, clear of the water
+      if (a.t <= 0 && rand() < 0.02) { a.vy = Math.sqrt(2 * 9.8 * (Math.max(0, surface - a.y) + 0.35 + rand() * 0.4)); a.t = 8 + rand() * 20; } // from any depth, clear of the water
       if (a.vy !== 0) {
         a.vy -= 9.8 * dt; a.y += a.vy * dt;
         if (a.y < cruise && a.vy < 0) { a.vy = 0; }
