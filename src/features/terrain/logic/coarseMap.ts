@@ -35,7 +35,7 @@ export class CoarseMap {
   /** Once a frame. At first, and after a jump, what is near at once and the rest within a few seconds: some lands are slow to ask. */
   follow(x: number, z: number): void {
     const world = `${BiomeManager.getSeed()}:${BiomeManager.getWorldType()}:${getNoiseSeed()}`, i = Math.round(x / this.step), j = Math.round(z / this.step);
-    if (world !== this.world) { this.world = world; this.of.fill(NaN); this.at.i = NaN; }
+    if (world !== this.world) { this.world = world; this.of.fill(NaN); this.bytes.fill(0); this.at.i = NaN; }
     let atOnce = 0;
     if (i !== this.at.i || j !== this.at.j) {
       if (!(Math.abs(i - this.at.i) + Math.abs(j - this.at.j) < 8)) atOnce = AT_ONCE;

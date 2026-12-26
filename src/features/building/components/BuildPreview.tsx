@@ -101,7 +101,7 @@ export const BuildPreview: React.FC<{ benches: Bench[] }> = ({ benches }) => {
       const p = placement.current;
       if (!id || !p || !p.valid) {
         e.preventDefault();
-        if (p && id && logs.logs[id]?.kind === 'gable') window.dispatchEvent(new CustomEvent('vc-hud-note', { detail: { text: 'A gable goes on the top of a wall with a roof over it' } }));
+        if (p && id && !p.onBench && logs.logs[id]?.kind === 'gable') window.dispatchEvent(new CustomEvent('vc-hud-note', { detail: { text: 'A gable goes on the top of a wall with a roof over it' } }));
         window.dispatchEvent(new CustomEvent('vc-audio-play', { detail: { soundId: 'wood_hit', options: { pitch: 1.6, volume: 0.25 } } }));
         return;
       }
@@ -217,10 +217,8 @@ export const BuildPreview: React.FC<{ benches: Bench[] }> = ({ benches }) => {
     g.visible = true;
     g.position.copy(p.position);
     g.quaternion.copy(p.rotation);
-    if (p.size?.peak) {
-      const key = [p.size.length, p.size.radius, ...p.size.peak].map((v) => v.toFixed(3)).join();
-      if (key !== cutKey.current) { cutKey.current = key; setCut(p.size); }
-    }
+    const key = p.size?.peak ? [p.size.length, p.size.radius, ...p.size.peak].map((v) => v.toFixed(3)).join() : '';
+    if (key !== cutKey.current) { cutKey.current = key; setCut(key ? p.size : undefined); }
     // A window stretches to the hole it is held at.
     if (p.size?.peak) g.scale.set(1, 1, 1);
     else g.scale.set(p.size ? p.size.radius / carried.radius : 1, p.size ? p.size.length / carried.length : 1, 1);

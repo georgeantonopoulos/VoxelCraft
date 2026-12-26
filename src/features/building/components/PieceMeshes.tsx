@@ -178,8 +178,7 @@ const PIECE_MESHES: Record<PieceKind, (piece: Look, seed: number, fresh?: boolea
   roof: (p, seed) => <><RoofBoardMesh length={p.length} halfWidth={p.radius} seed={seed} />{p.state === 'placed' && p.position && <RoofSnow length={p.length} halfWidth={p.radius} x={p.position[0]} z={p.position[2]} />}</>,
   door: (p, seed) => <DoorMesh height={p.length} halfWidth={p.radius} seed={seed} />,
   window: (p, seed) => <WindowMesh height={p.length} halfWidth={p.radius} seed={seed} />,
-  // In the arms it is a bundle of boards again: only over a wall does it have its size.
-  gable: (p, seed) => { const own = p.state === 'carried' || !p.peak; return <GableMesh height={own ? GABLE.height : p.length} halfWidth={own ? GABLE.halfWidth : p.radius} peak={own ? GABLE.peak : p.peak!} seed={seed} />; },
+  gable: (p, seed) => <GableMesh height={p.length} halfWidth={p.radius} peak={p.peak ?? GABLE.peak} seed={seed} />,
   shelf: (p, seed) => <ShelfMesh length={p.length} halfWidth={p.radius} seed={seed} />,
   bench: (p, seed, fresh) => <WorkbenchMesh bark={p.bark} feet={p.feet} seed={seed} fresh={fresh} />,
   bed: (p, seed) => <BedMesh bark={p.bark} feet={p.feet} seed={seed} />,

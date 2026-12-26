@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
-import type { LogData } from '@/state/LogStore';
+import { useLogStore, type LogData } from '@/state/LogStore';
 import { applyCut, cutsFor } from '@features/building/logic/carpentry';
 import { GABLE, gableAt, outlineOf } from '@features/building/logic/gable';
 import { basisQuat, lyingQuat, uprightQuat } from '@features/building/logic/pieceFrame';
@@ -62,6 +62,37 @@ describe('a gable', () => {
     const set = piece({ kind: 'gable', ...p.size, position: p.position.toArray(), rotation: q4(p.rotation) });
     expect(isHeld(set, h.all, () => null)).toBe(true);
     expect(gableAt([...h.all, set], h.wall, new THREE.Vector3(0.3, 2.1, 0.19))).toBeNull();
+  });
+
+  it('takes no floor for a roof, and pitched planks for one', () => {
+    const h = house(), aim = new THREE.Vector3(0.3, 2.1, 0.19), whole = gableAt(h.all, h.wall, aim)!;
+    const floor = [-1, -0.75, -0.5, -0.25, 0, 0.25, 0.5, 0.75, 1].map((x) => piece({ kind: 'plank', radius: 0.12, position: [x, 0.4, 1.2], rotation: q4(lyingQuat(Z)) }));
+    expect(gableAt([...floor, ...h.all], h.wall, aim)!.halfWidth).toBeCloseTo(whole.halfWidth, 5);
+    const planks = h.all.map((l) => (l.kind === 'roof' ? { ...l, kind: 'plank' as const } : l));
+    for (const x of [0.02, 0.3, 0.9]) {
+      const gap = gableAt(planks, h.wall, new THREE.Vector3(x, 2.1, 0.19))!;
+      expect(gap.halfWidth).toBeCloseTo(whole.halfWidth, 1);
+      expect(new THREE.Vector3(0, 0, 1).applyQuaternion(uprightQuat(gap.along)).z).toBeCloseTo(-1, 5);
+    }
+  });
+
+  it('stands on a wall of standing boards, and over the joint of two logs', () => {
+    const h = house(), whole = gableAt(h.all, h.wall, new THREE.Vector3(0.3, 2.1, 0.19))!, rest = [...h.sides, ...h.roof];
+    const boards = Array.from({ length: 13 }, (_, k) => piece({ kind: 'plank', radius: 0.13, length: 2.2, position: [(k - 6) * 0.264, 1.1, 0], rotation: q4(uprightQuat(X)) }));
+    const logs = [-0.75, 0.75].map((x) => piece({ length: 1.5, position: [x, 2, 0], rotation: q4(lyingQuat(X)) }));
+    for (const wall of [boards, logs]) {
+      const all = [...wall, ...rest], gap = gableAt(all, wall[wall.length - 1 >> 1], new THREE.Vector3(wall === boards ? 0 : -0.6, 2.1, 0.1))!;
+      expect(gap.halfWidth).toBeCloseTo(whole.halfWidth, 1);
+      const set = piece({ kind: 'gable', length: gap.height, radius: gap.halfWidth, peak: gap.peak, position: gap.center.toArray(), rotation: q4(uprightQuat(gap.along)) });
+      expect(isHeld(set, wall, () => null)).toBe(true);
+    }
+  });
+
+  it('is a bundle of boards again in the arms', () => {
+    const set = piece({ kind: 'gable', length: 1.5, radius: 1.1, peak: [0, 0.5, 0.5] });
+    useLogStore.setState({ logs: { [set.id]: set }, carried: [], carriedId: null });
+    expect(useLogStore.getState().pickUp(set.id)).toBe(true);
+    expect(useLogStore.getState().logs[set.id]).toMatchObject({ length: GABLE.height, radius: GABLE.halfWidth, peak: GABLE.peak });
   });
 
   it('follows a wall that runs the other way, its higher side where the roof is', () => {

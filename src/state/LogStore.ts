@@ -1,5 +1,7 @@
 import { create } from 'zustand';
 import { loadOf, type PieceKind } from '@features/building/logic/pieces';
+import { GABLE } from '@features/building/logic/gable';
+import { WINDOW } from '@features/building/logic/window';
 
 export { PLANK_THICKNESS, ROOF_THICKNESS, DOOR_THICKNESS, BENCH_SIZE, pieceHalfDepth, isBoard, loadOf, type PieceKind } from '@features/building/logic/pieces';
 
@@ -49,6 +51,11 @@ export const lastPlaced = { id: '', at: 0, /** Made on the spot (a bench out of 
  * load.
  */
 export const CARRY_CAPACITY = 6;
+/** What was made to measure for its place has the size it left the bench with again once it is in the arms. */
+const ownSize: Partial<Record<PieceKind, Pick<LogData, 'length' | 'radius' | 'peak'>>> = {
+  gable: { length: GABLE.height, radius: GABLE.halfWidth, peak: GABLE.peak },
+  window: { length: WINDOW.height, radius: WINDOW.halfWidth },
+};
 interface LogStoreState {
   logs: Record<string, LogData>;
   addLogs: (logs: LogData[]) => void;
@@ -97,7 +104,7 @@ export const useLogStore = create<LogStoreState>((set, get) => ({
     const piece = get().logs[id];
     if (!piece || piece.state === 'carried' || !get().canCarry(id)) return false;
     set({
-      logs: { ...get().logs, [id]: { ...piece, state: 'carried', onBench: undefined, open: undefined } },
+      logs: { ...get().logs, [id]: { ...piece, ...ownSize[piece.kind ?? 'log'], state: 'carried', onBench: undefined, open: undefined } },
       ...carriedState([...get().carried, id]),
     });
     return true;

@@ -30,8 +30,14 @@ const NEAR = 0.16, GAP = 0.36;
 /** Let in under the roof and into the wood below (m). */
 const LET_IN = 0.012;
 
-/** The underside of the roof over a point of the wall, over `at.y`; `inside` is the side of the wall (along x up) the house is on. */
-const roofOver = (placed: readonly LogData[], at: THREE.Vector3, along: THREE.Vector3): { over: (s: number) => number | null; inside: number } => {
+/** A board that leans: roof only, never part of a wall. */
+const leans = (l: LogData): boolean => { const y = Math.abs(frameOf(l).normal.y); return l.kind === 'roof' || (l.kind === 'plank' && y > 0.25 && y < 0.97); };
+
+/** Tops this close to each other are one wall top, and pieces this close side by side are one wall (m). */
+const LEVEL = 0.04, JOINT = 0.08;
+
+/** The undersides of all boards over or under a point of the wall, from `at.y`; `inside` is the side of the wall (along x up) the house is on. */
+const roofOver = (placed: readonly LogData[], at: THREE.Vector3, along: THREE.Vector3): { boardsAt: (s: number) => number[]; inside: number } => {
   const out = new THREE.Vector3().crossVectors(along, UP), boards = placed.filter((l) => !l.onBench && (l.kind === 'roof' || l.kind === 'plank')).flatMap((l) => {
     const f = frameOf(l), n = f.normal.clone().multiplyScalar(f.normal.y < 0 ? -1 : 1);
     if (n.y < 0.25) return [];
@@ -40,18 +46,18 @@ const roofOver = (placed: readonly LogData[], at: THREE.Vector3, along: THREE.Ve
     return [{ l, f, n, d }];
   });
   const p = new THREE.Vector3();
-  const over = (s: number): number | null => {
-    let least: number | null = null;
+  const boardsAt = (s: number): number[] => {
+    const all: number[] = [];
     for (const { l, f, n, d } of boards) {
       p.copy(along).multiplyScalar(s);
       p.y = n.dot(d.clone().sub(p)) / n.y;
       const y = p.y, from = p.sub(d);
       if (Math.abs(from.dot(f.axis)) > l.length / 2 + 0.02 || Math.abs(from.dot(f.width)) > l.radius + NEAR) continue;
-      if (least === null || y < least) least = y;
+      all.push(y);
     }
-    return least;
+    return all;
   };
-  return { over, inside: Math.sign(placed.reduce((sum, l) => (l.kind === 'roof' && !l.onBench && Math.hypot(l.position[0] - at.x, l.position[2] - at.z) < GABLE.wide ? sum + out.x * (l.position[0] - at.x) + out.z * (l.position[2] - at.z) : sum), 0)) };
+  return { boardsAt, inside: Math.sign(placed.reduce((sum, l) => (leans(l) && !l.onBench && Math.hypot(l.position[0] - at.x, l.position[2] - at.z) < GABLE.wide ? sum + out.x * (l.position[0] - at.x) + out.z * (l.position[2] - at.z) : sum), 0)) };
 };
 
 export interface Gap { center: THREE.Vector3; along: THREE.Vector3; halfWidth: number; height: number; peak: Peak }
@@ -61,21 +67,33 @@ export const gableAt = (placed: readonly LogData[], target: LogData | undefined,
   if (!target || target.kind === 'roof' || isFitted(target.kind) || furnitureOf(target.kind)) return null;
   const along = lineOf(target);
   if (!along) return null;
-  const at = frameOf(target).center, { over: roof, inside } = roofOver(placed, at, along), patches = patchesIn(placed.filter((l) => l.kind !== 'roof'), at, along);
-  const x = point.clone().sub(at).dot(along), over = roof(x);
-  if (over === null) return null;
+  const at = frameOf(target).center, { boardsAt, inside } = roofOver(placed, at, along), patches = patchesIn(placed.filter((l) => !leans(l)), at, along);
+  const x = point.clone().sub(at).dot(along), highest = Math.max(...boardsAt(x));
   // The top of the wall there: aimed at from any height.
-  const under = patches.filter((p) => x > p.from && x < p.to && (p.low + p.high) / 2 < over).sort((a, b) => b.high - a.high)[0];
-  if (!under || over - under.high < 0.05) return null;
-  const base = under.high, beside = patches.filter((p) => p.low < base + 0.05 && p.high > base + 0.05);
-  const ends = [Math.max(under.from, ...beside.filter((p) => p.to <= x).map((p) => p.to)), Math.min(under.to, ...beside.filter((p) => p.from >= x).map((p) => p.from))];
+  const under = patches.filter((p) => x > p.from && x < p.to && (p.low + p.high) / 2 < highest).sort((a, b) => b.high - a.high)[0];
+  if (!under) return null;
+  // The wall goes on in whatever ends level beside it: standing boards, a course of two logs.
+  const wall = { from: under.from, to: under.to, high: under.high };
+  for (let grown = true; grown;) {
+    grown = false;
+    for (const p of patches) {
+      if (Math.abs(p.high - under.high) > LEVEL || p.from > wall.to + JOINT || p.to < wall.from - JOINT || (p.from >= wall.from && p.to <= wall.to)) continue;
+      wall.from = Math.min(wall.from, p.from); wall.to = Math.max(wall.to, p.to); wall.high = Math.max(wall.high, p.high); grown = true;
+    }
+  }
+  const base = wall.high;
+  // What lies lower than the top of the wall is a floor.
+  const roof = (s: number): number | null => { const over = boardsAt(s).filter((y) => y > base + 0.03); return over.length ? Math.min(...over) : null; };
+  const over = roof(x);
+  if (over === null || over - base < 0.05) return null;
+  const beside = patches.filter((p) => p.low < base + 0.05 && p.high > base + 0.05);
+  const ends = [Math.max(wall.from, ...beside.filter((p) => p.to <= x).map((p) => p.to)), Math.min(wall.to, ...beside.filter((p) => p.from >= x).map((p) => p.from))];
   // As far to both sides as there is roof over it.
   const reach = (way: 1 | -1): { s: number; y: number }[] => {
     const line: { s: number; y: number }[] = [], far = Math.abs(ends[way < 0 ? 0 : 1] - x), steps = Math.ceil(far / STEP);
     for (let k = 1, missed = 0; k <= steps; k++) {
       const s = x + way * Math.min(far, k * STEP), y = roof(s);
       if (y === null) { missed += STEP; if (missed > GAP) break; continue; }
-      if (y - base < 0.03) break;
       missed = 0; line.push({ s, y });
     }
     return line;
