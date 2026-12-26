@@ -26,15 +26,23 @@ export const tellsItself = (wood: OnTheWood): boolean => wood.becomes.length > 2
 const across = (i: number, n: number): number => (i - (n - 1) / 2) * 2 * APART;
 
 const box = new THREE.Box3(), size = new THREE.Vector3(), mid = new THREE.Vector3();
+/** A thing as thin as a rod is a hair on the dark wood: it lies aslant, longer and stouter than it is. */
+const LEAN = 0.35, THIN = { from: 6, stout: 2.4, aslant: -0.85, long: 1.35 };
 /** Any thing, large or small, comes together to the same size and turns slowly. */
 const Finished: React.FC<{ item: Laid; x: number }> = ({ item, x }) => {
-  const place = useRef<THREE.Group>(null), thing = useRef<THREE.Group>(null), age = useRef(0), fit = useRef(0);
+  const slant = useRef<THREE.Group>(null), place = useRef<THREE.Group>(null), thing = useRef<THREE.Group>(null), age = useRef(0), fit = useRef(0);
   useFrame((_, dt) => {
-    const p = place.current, t = thing.current;
-    if (!p || !t) return;
+    const p = place.current, t = thing.current, lean = slant.current;
+    if (!p || !t || !lean) return;
     if (!fit.current) {
       p.scale.setScalar(1);
       p.rotation.y = 0;
+      // Upright first: leaning towards the eye, nothing long is thin.
+      lean.rotation.x = 0;
+      p.updateWorldMatrix(true, true);
+      box.setFromObject(t, true).getSize(size);
+      const thin = size.y > THIN.from * Math.max(size.x, size.z);
+      lean.rotation.x = LEAN;
       p.updateWorldMatrix(true, true);
       box.setFromObject(t, true);
       if (box.isEmpty()) return;
@@ -42,6 +50,13 @@ const Finished: React.FC<{ item: Laid; x: number }> = ({ item, x }) => {
       box.getCenter(mid);
       fit.current = 0.68 / Math.max(size.x, size.y, size.z);
       t.position.copy(p.worldToLocal(mid)).negate();
+      if (thin) {
+        fit.current *= THIN.long;
+        lean.rotation.z = THIN.aslant;
+        t.scale.set(THIN.stout, 1, THIN.stout);
+        t.position.x *= THIN.stout;
+        t.position.z *= THIN.stout;
+      }
     }
     age.current += Math.min(dt, 0.05);
     const k = Math.min(1, age.current / 0.55), out = 1 - (1 - k) ** 3;
@@ -49,7 +64,7 @@ const Finished: React.FC<{ item: Laid; x: number }> = ({ item, x }) => {
     p.rotation.y = -0.5 - (1 - out) * 2.2 + age.current * 0.35;
   });
   return (
-    <group position={[x, UP, 0]}><group rotation={[0.35, 0, 0]}><group ref={place} scale={1e-3}><group ref={thing}>
+    <group position={[x, UP, 0]}><group ref={slant} rotation={[LEAN, 0, 0]}><group ref={place} scale={1e-3}><group ref={thing}>
       {item === 'hinges' ? <HingePair /> : <UniversalTool item={item as ItemType} isThumbnail />}
     </group></group></group></group>
   );
