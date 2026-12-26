@@ -5,8 +5,7 @@ import { forageMaterial } from '@features/making/forageShapes';
 import { cordMaterial, cordOf, winding } from '@features/making/cord';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { Bough, ForageMesh, barkMaterial } from '@features/making/MadeMeshes';
-import { ITEM_DIMENSIONS, createStickGeometry } from '@core/items/ItemGeometry';
-import { berriesShape, fishShape, mushroomShape } from './foodShapes';
+import { ITEM_DIMENSIONS, berriesShape, createStickGeometry, fishShape, mushroomShape } from '@core/items/ItemGeometry';
 import { rodTip } from './rodTip';
 
 const once = <T,>(make: () => T): (() => T) => { let made: T | null = null; return () => (made ??= make()); };

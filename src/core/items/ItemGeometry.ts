@@ -15,6 +15,9 @@ import * as THREE from 'three';
 import { fbm3, hash3, valueNoise } from '@core/math/shapeNoise';
 import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
+/** Food (its shapes fill a file of their own; ask for them here). */
+export { berriesShape, fishShape, mushroomShape } from './foodShapes';
+
 // ============================================================================
 // UNIFIED COLOR PALETTE
 // These colors match TriplanarMaterial.tsx for world coherence

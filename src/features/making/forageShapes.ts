@@ -6,7 +6,7 @@ import { getNoiseTexture } from '@core/memory/sharedResources';
 import { fbm3 } from '@core/math/shapeNoise';
 import { litMaterial, type UniformMaterial } from '@core/render/materials';
 import type { ForageKind } from './makings';
-import { mushroomShape } from '@features/food/foodShapes';
+import { mushroomShape } from '@core/items/ItemGeometry';
 
 /** The shapes of the finds, in metres, lying flat: up is +Y, long along X. `uv` tells the shader where on the thing a point is. */
 

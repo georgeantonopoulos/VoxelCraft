@@ -6,7 +6,8 @@ import { playerState } from '@core/player/PlayerState';
 import { resettle } from '@/state/resettle';
 import { useInventoryStore } from '@/state/InventoryStore';
 import { useMaterialsStore } from '@/state/MaterialsStore';
-import { KILN, alight, burn, burnsFor, closed, feed, fill, hot, kilnsKey, newKiln, pourOf, raise, roomForWood, scoopOf, type KilnState } from '@features/kiln/kiln';
+import { getToolCapabilities } from '@features/interaction/logic/ToolCapabilities';
+import { KILN, alight, blowTo, burn, burnsFor, closed, feed, fill, hot, kilnsKey, newKiln, pourOf, raise, roomForWood, scoopOf, strength, type KilnState } from '@features/kiln/kiln';
 import { clayAt } from '@features/kiln/kilnShape';
 import { kilns, readKiln } from '@features/kiln/kilns';
 import { intoBag, outOfBag, poured } from '@features/kiln/bag';
@@ -139,4 +140,15 @@ describe('kilns in the world', () => {
     expect(readKiln({ id: 'a', p: [1, NaN, 2] })).toBeNull();
     expect(readKiln({ id: 'a', p: [1, 2, 3], built: 99, fuel: -4, sand: 1e9 })).toMatchObject({ built: 3, fuel: 0, sand: 4 });
   });
+});
+
+describe('knocking a kiln down', () => {
+  const blow = (item: ItemType) => blowTo(getToolCapabilities(item));
+  it('goes by what is in the hand', () => {
+    expect(blow(ItemType.SHOVEL)).toBe(0);
+    expect(blowTo(getToolCapabilities(null))).toBe(0);
+    expect(blow(ItemType.SHARD)).toBeLessThan(blow(ItemType.PICKAXE));
+    expect(Math.ceil(strength(shut()) / blow(ItemType.PICKAXE))).toBe(6);
+  });
+  it('and by how much of the wall stands', () => { expect(strength(newKiln())).toBeLessThan(strength(shut())); });
 });
