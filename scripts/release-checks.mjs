@@ -6,6 +6,8 @@
  * --again   only what failed or never ran in the last run on this very build (kept in <out>/result.json)
  * --serve   a command that serves the build; it gets the folder and the port as its last two words. Default: a plain server.
  *
+ * --jobs    at most this many side by side; another one starts only while the processor has room (other work goes on on this computer too).
+ *
  * --before  a command to run before every check; it may take its time (wait until nobody plays on this computer, say)
  *
  * Checks that time something, or that measure the pace of the game, are marked `alone`: nothing else runs beside them.
@@ -15,6 +17,7 @@ import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
+import os from 'node:os';
 import path from 'node:path';
 
 const args = process.argv.slice(2);
@@ -107,6 +110,11 @@ const waiting = CHECKS.filter((c) => (!only || only.some((o) => c.name === o || 
   .sort((a, b) => Number(!!a.alone) - Number(!!b.alone) || (took[b.name] ?? b.s) - (took[a.name] ?? a.s));
 const running = new Set(), failed = [];
 const load = () => [...running].reduce((n, c) => n + (c.alone ? jobs : Math.min(jobs, c.weight ?? 1)), 0);
+/** The share of the processor that had nothing to do in the last seconds. */
+let idle = 1;
+const spent = () => os.cpus().reduce(([i, all], { times }) => [i + times.idle, all + Object.values(times).reduce((a, b) => a + b, 0)], [0, 0]);
+let was0 = spent();
+const ROOM = 0.45;
 /** Pass or fail, one check; a failure beside others is played again alone before it counts. */
 const before = () => new Promise((go) => (opt('before') ? spawn('/bin/sh', ['-c', opt('before')], { stdio: 'ignore' }).on('exit', go) : go()));
 const play = async (c) => { await before(); return new Promise((done) => {
@@ -115,12 +123,17 @@ const play = async (c) => { await before(); return new Promise((done) => {
   const stop = setTimeout(() => p.kill(), 900000);
   p.on('exit', (code) => { clearTimeout(stop); took[c.name] = Math.round((Date.now() - t) / 1000); done(code === 0); });
 }); };
+let watch;
 await new Promise((all) => {
+  let started = 0;
   const next = () => {
     if (!waiting.length && !running.size) { all(); return; }
     for (const c of [...waiting]) {
       const need = c.alone ? jobs : Math.min(jobs, c.weight ?? 1);
       if (load() + need > jobs || (c.port && [...running].some((r) => r.port))) continue;
+      // One always runs; the next waits until what the last one asks for can be seen.
+      if (running.size && (idle < ROOM || Date.now() - started < 25000)) break;
+      started = Date.now();
       waiting.splice(waiting.indexOf(c), 1);
       running.add(c);
       play(c).then((good) => {
@@ -134,8 +147,10 @@ await new Promise((all) => {
       });
     }
   };
+  watch = setInterval(() => { const now = spent(); idle = (now[0] - was0[0]) / Math.max(1, now[1] - was0[1]); was0 = now; next(); }, 8000);
   next();
 });
+clearInterval(watch);
 if (served.close) served.close(); else served.kill();
 save();
 if (missing.size) console.log(`missing files: ${[...missing].join(' ')}`);
