@@ -38,8 +38,8 @@ export const GAITS = {
   canine: [WALK, { ...TROT, from: 0.46, lift: [0.12, 0.16], twice: -0.014 }, { name: 'run', from: 2.8, lands: [0, 0.54, 0.1, 0.42], lift: [0.24, 0.26], once: -0.055, twice: 0, flex: 0.3 }],
   /** Hare: never walks. Both hind feet together, thrown ahead of the forefeet, which land one after the other. */
   hare: [{ name: 'walk', from: 0, lands: [0, 0.44, 0.03, 0.5], lift: [0.2, 0.16], once: -0.05, twice: 0, flex: 0.3 }, { name: 'run', from: 6, lands: [0, 0.5, 0.05, 0.62], lift: [0.4, 0.36], once: -0.13, twice: 0, flex: 0.55 }],
-  /** The guide, on two legs. */
-  biped: [{ ...WALK, lift: [0.16, 0], twice: 0.03 }, { ...TROT, from: 0.55, lift: [0.3, 0], twice: -0.07 }, { name: 'run', from: 3.4, lands: [0, 0, 0.16, 0], lift: [0.45, 0], once: -0.2, twice: 0, flex: 0 }],
+  /** The guide, on two short legs: at its stroll (3.4 m/s) they patter, close to the ground; it bounds only when it runs. */
+  biped: [{ ...WALK, lift: [0.16, 0], twice: 0.03 }, { ...TROT, from: 0.55, lift: [0.21, 0], twice: -0.04 }, { name: 'run', from: 6.2, lands: [0, 0, 0.16, 0], lift: [0.45, 0], once: -0.2, twice: 0, flex: 0 }],
 } satisfies Record<string, GaitSet>;
 
 /** Metres one round covers, for hips `leg` metres high; `reach`: a share of it, for the stiff. */

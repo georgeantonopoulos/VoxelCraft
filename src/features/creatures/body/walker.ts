@@ -129,7 +129,9 @@ export class Walker {
     this.slope = toward(this.slope, clamp(Math.atan2(front - back, this.trunk * size), -0.7, 0.7), dt, quick);
     // One odd answer about the ground never throws it up or down: no faster than up the steepest slope it takes.
     const lift = (2.5 + 1.2 * speed) * dt;
-    this.groundY += clamp(toward(this.groundY, (front + back) / 2, dt, quick * 0.6) - this.groundY, -lift, lift);
+    // It goes along with the slope it is on and eases only what is left: easing all of it, it rode a hand's breadth above every steep way down.
+    const along = this.groundY + Math.tan(this.slope) * speed * dt;
+    this.groundY += clamp(toward(along, (front + back) / 2, dt, quick * 0.6) - this.groundY, -lift, lift);
 
     this.dive = a.pitch ?? 0; this.eased = 1 - Math.exp(-dt / 0.04);
 
