@@ -639,6 +639,7 @@ export function updateDeer(g: Group, dt: number, player: PlayerInfo, world: Wild
       const to = state === 'walk' ? onTrail(lead, g.trail ?? [], a.behind ?? 2) : lead;
       dirX = to.x - a.x; dirZ = to.z - a.z; far = Math.hypot(dirX, dirZ);
       if (far > 0.5) desired = Math.min(T.walk * 1.35, 0.3 + far * 0.6);
+      else if (state === 'walk') a.acts = 'graze'; // where it should be: it takes a bite until the one before it goes on
     } else if (state === 'walk' && s === 'alert' && i === 0) {
       dirX = g.tx - a.x; dirZ = g.tz - a.z; face = true;
       a.gaze = { x: g.tx, y: world.groundAt(g.tx, g.tz) + 1.2, z: g.tz };

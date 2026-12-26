@@ -140,3 +140,34 @@ it('a boar that makes up its mind to charge does not stop for it', () => {
   expect(g.state).toBe('charge');
   expect(a.z).toBeGreaterThan(z + 0.03);
 });
+
+it('a face too steep to walk along, seen late, costs it its pace and not its next step', () => {
+  // Level ground in sight, then a side slope that was not there when it looked.
+  let risen = false;
+  const world = land({ groundAt: (_x, z) => 10 + (risen && z > 5 ? _x * 1.95 : 0) }), a = makeAgent(0, 10, 0, 0, mulberry32(3));
+  Object.assign(a, { yaw: 0, vz: 9 });
+  let was = 9, worst = 0, slowest = 9;
+  for (let i = 0; i < 240; i++) {
+    const z = a.z;
+    risen ||= a.z > 4.6;
+    move(a, MOVERS.deer, { way: 0, far: 60, speed: 9, quick: true }, DT, world);
+    const v = (a.z - z) / DT;
+    worst = Math.max(worst, was - v); slowest = Math.min(slowest, v); was = v;
+  }
+  expect(worst).toBeLessThan(2);
+  expect(slowest, 'and it does not run on along it').toBeLessThan(3);
+});
+
+it('two that stand too near part without trembling', () => {
+  const world = land(), g = herd(2, { kind: 'boar' }), [a, b] = g.members;
+  Object.assign(b, { x: a.x + 0.9, z: a.z });
+  let turns = 0, was = 0;
+  for (let i = 0; i < 240; i++) {
+    const x = a.x;
+    move(a, MOVERS.boar, { way: Math.PI / 2, far: 9, speed: 0.3, mates: g.members, quick: true }, DT, world);
+    const step = Math.sign(a.x - x);
+    if (step && step === -was) turns++;
+    if (step) was = step;
+  }
+  expect(turns).toBeLessThan(4);
+});

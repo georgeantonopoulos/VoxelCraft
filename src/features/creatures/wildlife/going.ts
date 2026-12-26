@@ -88,6 +88,8 @@ export interface Going {
   /** 0..3: how hard it tries. In a hole (`hole`: its bottom, when nothing was open round it) it also climbs steeper than it would, but no higher than `CLAMBERS`. */
   strain: number;
   hole?: { x: number; y: number; z: number };
+  /** At the last look there was no way on either side. */
+  boxed?: boolean;
   /** In the air: over what, and how fast. */
   leap?: { over: Solid | null; v: number };
   /** On its way out of something that came to stand where it was. */
@@ -168,7 +170,8 @@ const shut = (m: Mover, g: Going, x0: number, z0: number, x: number, z: number, 
   if (d < 1e-4) return false;
   // Nor along a face too steep to stand on; but off one it may go.
   const sx = (x - x0) / d, sz = (z - z0) / d, side = leans(m, x, z, sx, sz, world.groundAt(x, z), world);
-  return side > clambers(g, to) && side > leans(m, x0, z0, sx, sz, world.groundAt(x0, z0), world);
+  // (A little more than it looks for when it chooses its way, which it does by the metre: or it would stand before a hollow no longer than its foot.)
+  return side > clambers(g, to) * 1.2 && side > leans(m, x0, z0, sx, sz, world.groundAt(x0, z0), world);
 };
 
 /** Whether a solid stands in the way of a body whose feet are at height y: not from the slope above it either, where its top is level with the ground, nor overhead from the slope below when it stands on the ground. */
@@ -252,7 +255,7 @@ const lookAbout = (a: Agent, m: Mover, g: Going, w: Wish, v: number, world: Wild
   const reach = clamp(v * 0.7 + (v * v) / (2 * m.brake) + 2, 2.6, 14), far = w.far ?? Infinity;
   around(world, a.x, a.z, reach + 1, g.near);
   const need = Math.min(reach, far), direct = roomTo(a, m, g, w.way, reach, world);
-  g.wished = w.way;
+  g.wished = w.way; g.boxed = false;
   // Round it: straight on again once nothing is in the way, and it is nearer than when it turned off. (A pond must be walked round, not looked across.)
   if (direct >= need - 0.05 && (g.side === 0 || g.round < 1.5 || far === Infinity || far < g.from - 0.4)) {
     if (g.side !== 0) { g.last = g.side; g.clear = 0; g.side = 0; }
@@ -281,7 +284,7 @@ const lookAbout = (a: Agent, m: Mover, g: Going, w: Wish, v: number, world: Wild
     // One side or the other: whichever turns it less, and the one it was on a moment ago.
     const off = wrap(a.yaw - w.way), cost = (side: number, by: number) => by === Infinity ? by : by + 0.25 * Math.min(1.5, v / 4) * Math.abs(side * by - off) - (g.clear < 1.2 && g.last === side ? 0.5 : 0);
     const left = round(1, 0), right = round(-1, 0);
-    if (left === Infinity && right === Infinity) { g.way = open; g.side ||= 1; return; }
+    if (left === Infinity && right === Infinity) { g.way = open; g.side ||= 1; g.boxed = true; return; }
     const side = cost(1, left) <= cost(-1, right) ? 1 : -1;
     if (side !== g.side) { g.side = side; g.round = 0; g.from = far; }
     turn = side > 0 ? left : right;
@@ -509,7 +512,7 @@ export function move(a: Agent, m: Mover, w: Wish, dt: number, world: WildlifeWor
       if (!over || d + m.r + MARGIN + s.r > over.long / 2 + v * dt || !landsWell(a, m, g, s, sx, sz, d + s.r + m.r + MARGIN + over.long / 2, world)) continue;
       leap(a, over.up, over.pace, s);
       a.vx = sx * over.pace; a.vz = sz * over.pace;
-      return;
+      return move(a, m, w, dt, world); // off in this very frame: one without a step looks like running into something
     }
   }
 
@@ -520,28 +523,31 @@ export function move(a: Agent, m: Mover, w: Wish, dt: number, world: WildlifeWor
     const x = a.x, z = a.z;
     a.x += (sx * long) / steps; a.z += (sz * long) / steps;
     const stop = !place(a, m, g, x, z, yaw);
-    if (stop || (long > 0 && shut(m, g, x, z, a.x, a.z, world))) { a.x = x; a.z = z; if (stop && g.strain <= 0.4) a.yaw = yaw; break; }
+    // A steep bit it did not see coming: it runs up on it and loses its pace there. Before water, or a step like a wall, it stands.
+    const steep = !stop && long > 0 && shut(m, g, x, z, a.x, a.z, world), late = steep && v > 1.5 && !barredAt(m, a.x, a.z, world) && Math.abs(world.groundAt(a.x + sx * 0.5, a.z + sz * 0.5) - world.groundAt(x, z)) < 0.65;
+    if (late) { g.ahead = 0; g.look = 0.15; }
+    if (stop || steep && !late) { a.x = x; a.z = z; if (stop && g.strain <= 0.4) a.yaw = yaw; break; }
     yaw = a.yaw;
   }
 
   // Turning on the spot beside a wall pushes it off that wall: at the pace of a step, however quick the turn.
-  const shoved = long > 0.35 * dt ? 0 : Math.hypot(a.x - x0, a.z - z0);
-  if (shoved > 0.5 * dt) {
-    const k = (0.5 * dt) / shoved;
+  const least = 0.58 * dt, shoved = long > 0.35 * dt ? 0 : Math.hypot(a.x - x0, a.z - z0);
+  if (shoved > least) {
+    const k = least / shoved;
     a.x = x0 + (a.x - x0) * k; a.z = z0 + (a.z - z0) * k; a.yaw = wrap(yaw0 + wrap(a.yaw - yaw0) * k); a.turnRate *= k;
   }
 
   // Its own kind, and people, are eased apart, never thrown.
   let ex = 0, ez = 0;
-  const ease = (x: number, z: number, keep: number, fast: number): void => {
+  const ease = (x: number, z: number, keep: number, fast: number, soft = Infinity): void => {
     const dx = a.x - x, dz = a.z - z, d = Math.hypot(dx, dz);
     if (d >= keep) return;
-    const by = Math.min(keep - d, fast * dt), t = d > 1e-3 ? 0 : a.seed * 6.3;
+    const by = Math.min((keep - d) * Math.min(1, soft * dt), fast * dt), t = d > 1e-3 ? 0 : a.seed * 6.3;
     ex += (d > 1e-3 ? dx / d : Math.sin(t)) * by; ez += (d > 1e-3 ? dz / d : Math.cos(t)) * by;
   };
   // At a run it can give way in its stride; standing, by a step to the side and no more.
   const gives = Math.max(0.5, v * 0.28);
-  if (w.mates && !w.still) for (const b of w.mates) if (b !== a) ease(b.x, b.z, m.room * 2, gives);
+  if (w.mates && !w.still) for (const b of w.mates) if (b !== a) ease(b.x, b.z, m.room * 2, gives, 4); // the nearer the more: all at once, it would be out and back in again, frame by frame
   const push = Math.hypot(ex, ez), top = gives * dt;
   if (push > top) { ex *= top / push; ez *= top / push; }
   for (let i = 0; i < people; i++) { const s = g.shuns[i]; ease(s.ax, s.az, s.r + m.r, 1); }
@@ -561,7 +567,7 @@ export function move(a: Agent, m: Mover, w: Wish, dt: number, world: WildlifeWor
   if (Math.hypot(a.x - g.px, a.z - g.pz) > Math.min(0.6, 0.2 + w.speed * 0.2)) { g.px = a.x; g.pz = a.z; g.held = 0; g.strain = Math.max(0, g.strain - 0.1); }
   else {
     const before = g.held;
-    g.held += Math.abs(off) > 0.5 ? dt * 0.25 : dt; // turning round takes its time: that is no reason to turn back
+    g.held += Math.abs(off) > 0.5 ? dt * 0.25 : g.boxed ? dt * 2 : dt; // (nothing open on either side: no use waiting) // turning round takes its time: that is no reason to turn back
     if (before < 1 && g.held >= 1) { g.side = g.side ? -g.side : a.seed < 0.5 ? 1 : -1; g.round = 0; g.from = w.far ?? Infinity; g.look = 0; }
     if (g.held > 1.4) {
       // In a hole, or before a wall? Asked once for each try, and not again half-way up.
