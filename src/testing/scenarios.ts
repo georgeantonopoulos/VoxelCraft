@@ -159,6 +159,25 @@ const clearOfTrees = (from: { x: number; z: number }): { x: number; z: number } 
   return best;
 };
 
+/** Level ground five metres and a half from a boulder that lies on the land, or null: none about. */
+const besideBoulder = (from: { x: number; z: number }): { x: number; z: number; rock: { x: number; z: number } } | null => {
+  let best: { x: number; z: number; rock: { x: number; z: number } } | null = null, bestScore = 1.6;
+  for (const key of chunkDataManager.getLoadedKeys()) {
+    const chunk = chunkDataManager.getChunk(key), rocks = chunk?.largeRockPositions;
+    if (chunk && rocks) for (let i = 0; i + 5 < rocks.length; i += 6) { // x, y, z, radius, variant, seed
+      const rock = { x: rocks[i] + chunk.cx * CHUNK_SIZE_XZ, z: rocks[i + 2] + chunk.cz * CHUNK_SIZE_XZ };
+      if (Math.hypot(rock.x - from.x, rock.z - from.z) > 75 || Math.abs(rocks[i + 1] - TerrainService.getHeightAt(rock.x, rock.z)) > 1.2) continue; // most lie in caves
+      for (const a of DIRS) {
+        const x = rock.x + Math.cos(a) * 5.5, z = rock.z + Math.sin(a) * 5.5, h = TerrainService.getHeightAt(x, z);
+        if (h < WATER_LEVEL + 1) continue;
+        const score = Math.max(...DIRS.map((b) => Math.abs(TerrainService.getHeightAt(x + Math.cos(b) * 6, z + Math.sin(b) * 6) - h)));
+        if (score < bestScore) { bestScore = score; best = { x, z, rock }; }
+      }
+    }
+  }
+  return best;
+};
+
 /** The open spot with the most loaded trees within 10 m (trees are stride 5, chunk-local x, y, z). */
 const densestTrees = (x: number, z: number): { x: number; z: number } | null => {
   const trees: [number, number][] = [];
@@ -293,6 +312,30 @@ export const SCENARIOS: Record<string, Scenario> = {
       await t.wait(1200); // their files
       placeAnimals(t, [{ who: 'stag', ahead: 5.5, right: -1.2, turn: 1.8 }, { who: 'doe', ahead: 6.5, right: 2, turn: -2.1, state: 'graze' }, { who: 'doe', ahead: 9, right: 0.6, turn: 1.2 }, { who: 'hare', ahead: 2.6, right: 0.9, turn: 2.2 }]);
       await t.wait(800);
+    },
+  },
+  yard: {
+    description: 'Open ground with walls of logs, corners to run into and a boulder (`check-animals.mjs` drives animals through it). `__yard` is its middle.',
+    spawn: () => searchOut(1400, 8, (x, z) => {
+      const h = TerrainService.getHeightAt(x, z);
+      if (h < WATER_LEVEL + 2 || BiomeManager.getBiomeAt(x, z) === 'BEACH') return null;
+      for (const a of DIRS) for (const d of [4, 8, 12]) if (Math.abs(TerrainService.getHeightAt(x + Math.cos(a) * d, z + Math.sin(a) * d) - h) > 0.07 * d + 0.2) return null;
+      return { x, z, yaw: openViewYaw(x, z) };
+    }),
+    setup: async (t) => {
+      const by = besideBoulder(t.player()), c = by ?? clearOfTrees(t.player()), logs: LogData[] = [];
+      // A wall of three metres from (x, z), its way in degrees, five logs high.
+      const wall = (dx: number, dz: number, way: number) => {
+        const a = THREE.MathUtils.degToRad(way), along = new THREE.Vector3(Math.sin(a), 0, Math.cos(a)), q = lyingQuat(along), x = c.x + dx, z = c.z + dz;
+        if (by && Math.hypot(by.rock.x - x, by.rock.z - z) < 3) return;
+        const low = Math.min(...[-1.4, 0, 1.4].map((k) => t.groundAt(x + along.x * k, z + along.z * k)));
+        for (let i = 0; i < 5; i++) logs.push({ id: `yard-${logs.length}`, kind: 'log', state: 'placed', length: 3, radius: 0.2, bark: '#5b4a38', position: [x, low + 0.15 + i * 0.38, z], rotation: q4(q) });
+      };
+      for (const [dx, dz, way] of [[-4.5, 0, 0], [-4.5, 3, 0], [-3, 4.6, 90], [4.5, 1, 20], [5, -2, 0], [0, -6, 90], [3, -6.2, 80], [1, 7, 60], [-7, -5, 45]]) wall(dx, dz, way);
+      useLogStore.getState().addLogs(logs);
+      (window as unknown as { __yard: object }).__yard = c;
+      await t.goto(c.x, c.z);
+      await t.wait(600);
     },
   },
   shore: {
