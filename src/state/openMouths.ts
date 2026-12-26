@@ -1,5 +1,5 @@
 import { CHUNK_SIZE_XZ } from '@/constants';
-import { awayFrom, mouthsNear, shutMouths, type CaveAt, type CaveMouth } from '@features/terrain/logic/caveMouths';
+import { awayFrom, BARE, EVERY, mouthsNear, shutMouths, type CaveAt, type CaveMouth } from '@features/terrain/logic/caveMouths';
 import { felledTreesKey } from './FelledTreeStore';
 import { placeKey } from './placePersistence';
 import { logsKey } from './resettle';
@@ -15,6 +15,8 @@ import { youngKey } from '@features/flora/trees/youngTrees';
  * player had already dug, built or left something, the mouth stays shut for
  * good; everywhere else it is there. Decided once per world, the first time it
  * is entered, and kept: a mouth never closes on somebody who moved in later.
+ * In the same way the rocks at their foot (`rocksAt`) stay away from mouths
+ * somebody lived at before there were any (`bare`).
  */
 export const mouthsKey = (type: string, seed: number): string => `vc-mouths-v1-${seed}:${type}`;
 
@@ -78,9 +80,10 @@ const use = (ids: readonly string[] | 'all'): void => { current = ids; shutMouth
 
 /** What was decided for a world; false when nothing was yet (then every mouth stays shut, to be safe). */
 export function recallMouths(type: string, seed: number): boolean {
-  const saved = read(mouthsKey(type, seed)) as { shut?: unknown } | null;
-  const known = !!saved && Array.isArray(saved.shut);
-  use(known ? (saved.shut as unknown[]).map(String) : 'all');
+  const saved = read(mouthsKey(type, seed)) as { shut?: unknown; bare?: unknown } | null;
+  if (!Array.isArray(saved?.shut)) { use('all'); return false; }
+  const known = Array.isArray(saved.bare);
+  use([...saved.shut.map(String), ...(known ? (saved.bare as unknown[]).map((id) => BARE + String(id)) : [BARE + EVERY])]);
   return known;
 }
 
@@ -91,6 +94,7 @@ export function recallMouths(type: string, seed: number): boolean {
  */
 export async function openMouths(type: string, seed: number, caveAt: CaveAt): Promise<void> {
   if (recallMouths(type, seed)) return;
+  const before = current;
   try {
     const { worldDB } = await import('./WorldDB');
     const prefix = `${makeWorldKey(seed, type)}|`;
@@ -98,11 +102,14 @@ export async function openMouths(type: string, seed: number, caveAt: CaveAt): Pr
     const [dug, picked] = await Promise.all([worldDB.modifications, worldDB.groundPickups].map((t) => t.where('chunkId').startsWith(prefix).uniqueKeys()));
     const chunks = [...new Set([...dug, ...picked])].map((id) => String(id).slice(prefix.length).split(',').map(Number) as [number, number]).filter((c) => c.length === 2 && c.every(Number.isFinite));
     shutMouths([]); // to see them all
-    const shut = mouthsInTheWay(spotsOf(type, seed, read), chunks, (x0, z0, x1, z1) => mouthsNear(x0, z0, x1, z1, caveAt));
-    window.localStorage.setItem(mouthsKey(type, seed), JSON.stringify({ shut }));
-    use(shut);
+    const lived = mouthsInTheWay(spotsOf(type, seed, read), chunks, (x0, z0, x1, z1) => mouthsNear(x0, z0, x1, z1, caveAt));
+    // Opened by an earlier version of the game: what is open stays open, only without rocks where somebody lives.
+    const old = before === 'all' ? null : before.filter((id) => !id.startsWith(BARE));
+    const shut = old ?? lived, bare = lived.filter((id) => !shut.includes(id));
+    window.localStorage.setItem(mouthsKey(type, seed), JSON.stringify({ shut, bare }));
+    use([...shut, ...bare.map((id) => BARE + id)]);
   } catch (e) {
     console.warn('[mouths] stay shut this time', e);
-    use('all');
+    use(before);
   }
 }

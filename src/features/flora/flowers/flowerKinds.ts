@@ -10,6 +10,8 @@ export interface FlowerKind {
   woodland?: boolean;
   /** Grows on bare ground, where no grass does; missing = in the turf. */
   bare?: boolean;
+  /** Grows at cave mouths too, on bare rock, out of the sun. */
+  mouths?: boolean;
   /** Grows on the bed, under water; the current lays it over. */
   wet?: boolean;
   /** A height of its own (metres), whatever the grass does. */
@@ -96,7 +98,7 @@ export const FLOWERS = {
     lands: { THE_GROVE: 0.8, PLAINS: 0.7, MOUNTAINS: 0.6, SKY_ISLANDS: 0.5 }, sleeps: 1,
   },
   fern: {
-    form: 'fern', woodland: true, tall: [0.32, 0.72],
+    form: 'fern', woodland: true, mouths: true, tall: [0.32, 0.72],
     above: [0, 0], heads: [0, 0],
     petals: { count: 0, rings: 0, length: 0, width: 0, open: 0, shut: 0, curl: 0, widest: 0.5, notch: 0, base: [0, 0, 0], tip: [0, 0, 0] },
     disc: { radius: 0, height: 0, colour: [0, 0, 0], rim: [0, 0, 0] },

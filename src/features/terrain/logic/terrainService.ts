@@ -29,7 +29,7 @@ import { TreeType } from './VegetationConfig';
 import { MAX_TREES_PER_CHUNK, TREE_CELL, rollTreeCell, treeRank, treeScale, treeSink, treeSlopeLimit, treeVariety } from './treePlacement';
 import { ChunkModification } from '@/state/WorldDB';
 import { SCOOP_RADIUS } from './digging';
-import { awayFrom, floorUnder, inTheWayOf, mouthsAt, mouthsNear, passageAt, type CaveAt, type CaveMouth } from './caveMouths';
+import { awayFrom, floorUnder, inTheWayOf, mouthsAt, mouthsNear, passageAt, rocksAt, type CaveAt, type CaveMouth } from './caveMouths';
 
 /** Within a few metres of a river's edge. */
 const isRiverBank = (x: number, z: number): boolean => {
@@ -1391,6 +1391,25 @@ export class TerrainService {
                         bigP
                     );
                 }
+            }
+        }
+
+        // 5.4 What fell from the rock face over a cave mouth lies at its foot.
+        for (const m of mouths) {
+            for (const { x, z, r, seed } of rocksAt(m)) {
+                const lx = x - worldOffsetX, lz = z - worldOffsetZ;
+                if (lx < 0 || lz < 0 || lx >= CHUNK_SIZE_XZ || lz >= CHUNK_SIZE_XZ) continue;
+                const land = columnInfo(x, z), variant = land.climate.temp > 0.45 && land.climate.humid < -0.1 ? RockVariant.MOUNTAIN : RockVariant.MOSSY;
+                let low = Infinity, high = -Infinity;
+                for (let s = 0; s < 9; s++) {
+                    const out = s ? r * 0.8 : 0, a = (s / 8) * Math.PI * 2;
+                    const top = findTopSurfaceAtLocalXZ(lx + Math.cos(a) * out, lz + Math.sin(a) * out);
+                    if (top) { low = Math.min(low, top.worldY); high = Math.max(high, top.worldY); }
+                }
+                if (high - low > r * 2 || low < WATER_LEVEL) continue;
+                let clear = true;
+                for (let t = 0; t < treeCandidates.length; t += TREE_STRIDE) if (Math.hypot(treeCandidates[t] - lx, treeCandidates[t + 2] - lz) < r + 1.2) clear = false;
+                if (clear) largeRockCandidates.push(lx, low + 0.05, lz, r, variant, seed);
             }
         }
 

@@ -37,7 +37,7 @@ const PORT = 3100;
 // ---- arguments ----
 const argv = process.argv.slice(2);
 const opts = { scenario: 'meadow', query: {}, steps: [], size: [1280, 720], headed: false, url: null, out: null, timeout: 150, keepOpen: false, list: false };
-const QUERY_KEYS = ['world', 'seed', 'at', 'yaw', 'pitch', 'time', 'weather', 'hud', 'give'];
+const QUERY_KEYS = ['which', 'world', 'seed', 'at', 'yaw', 'pitch', 'time', 'weather', 'hud', 'give'];
 for (let i = 0; i < argv.length; i++) {
   const a = argv[i];
   const next = () => {
