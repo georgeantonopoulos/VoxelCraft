@@ -55,7 +55,11 @@ export const useCreatureBodies = () => {
     const here: { world?: WildlifeWorld; near: boolean; y: number } = { near: false, y: 0 };
     const ground = (x: number, z: number, about = here.y): number => {
       const world = here.world!;
-      return (here.near && world.surfaceAt ? world.surfaceAt(x, z, about) ?? (about === here.y ? null : world.surfaceAt(x, z, here.y)) : null) ?? world.groundAt(x, z);
+      if (!here.near || !world.surfaceAt) return world.groundAt(x, z);
+      let y = world.surfaceAt(x, z, about) ?? (about === here.y ? null : world.surfaceAt(x, z, here.y));
+      // Far below what lies around it: a ray may slip between two triangles of the land and find a cave. A hand's breadth on it does not.
+      if (y !== null && y < about - 0.6) y = Math.max(y, world.surfaceAt(x + 0.05, z + 0.03, about) ?? y);
+      return y ?? world.groundAt(x, z);
     };
     /** Who stands nearest to it, whatever it is. */
     const nearestTo = (a: Agent, groups: Drawn[]): typeof other => {

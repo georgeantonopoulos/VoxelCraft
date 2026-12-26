@@ -127,7 +127,9 @@ export class Walker {
     const front = ground(a.x + fx * (this.midZ + half), a.z + fz * (this.midZ + half), this.groundY + rise), back = ground(a.x + fx * (this.midZ - half), a.z + fz * (this.midZ - half), this.groundY - rise);
     const quick = 0.16 / (1 + speed * 0.35);
     this.slope = toward(this.slope, clamp(Math.atan2(front - back, this.trunk * size), -0.7, 0.7), dt, quick);
-    this.groundY = toward(this.groundY, (front + back) / 2, dt, quick * 0.6);
+    // One odd answer about the ground never throws it up or down: no faster than up the steepest slope it takes.
+    const lift = (2.5 + 1.2 * speed) * dt;
+    this.groundY += clamp(toward(this.groundY, (front + back) / 2, dt, quick * 0.6) - this.groundY, -lift, lift);
 
     this.dive = a.pitch ?? 0; this.eased = 1 - Math.exp(-dt / 0.04);
 
