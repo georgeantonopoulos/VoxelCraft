@@ -3,6 +3,7 @@ import { initializeNoise } from '@core/math/noise';
 import { MaterialType } from '@/types';
 import '@features/terrain/logic/terrainShape'; // mountains make their own cold
 import { BiomeManager } from '@features/terrain/logic/BiomeManager';
+import { CoarseMap } from '@features/terrain/logic/coarseMap';
 import { healedLand } from '@features/terrain/logic/healedLand';
 import { winterAt, winterMap } from '@features/terrain/logic/winterMap';
 
@@ -14,7 +15,7 @@ describe('snow on what stands on the land', () => {
   it('lies where the ground is white and never in warm land', () => {
     let white = 0;
     for (const [x, z] of places) {
-      const { temp } = BiomeManager.getGround(x, z).climate, snowy = BiomeManager.getGroundCover(BiomeManager.getBiomeAt(x, z), temp, 0, 0) === MaterialType.SNOW;
+      const { temp } = BiomeManager.getGround(x, z).climate, cover = BiomeManager.getGroundCover(BiomeManager.getBiomeAt(x, z), temp, 0, 0), snowy = cover === MaterialType.SNOW || cover === MaterialType.ICE;
       if (snowy) { white++; expect(winterAt(x, z)).toBe(1); } else expect(winterAt(x, z)).toBeLessThanOrEqual(0.3001);
       if (temp > -0.3) expect(winterAt(x, z)).toBe(0);
     }
@@ -27,9 +28,23 @@ describe('snow on what stands on the land', () => {
     const was = winterMap.read(at[0], at[1])[0];
     expect(was).toBeGreaterThan(0);
     healedLand.set({ [`${at[0]},${at[1]}`]: 0 });
-    winterMap.again();
+    winterMap.again(at[0], at[1], 60);
     for (let i = 0; i < 40; i++) winterMap.follow(at[0], at[1]);
     expect(winterMap.read(at[0], at[1])[0]).toBeLessThan(0.1);
     healedLand.set({});
+  });
+
+  it('never holds a frame up: what is near at once, the rest little by little', () => {
+    let asked = 0;
+    const slow = new CoarseMap(16, 128, () => { asked++; const t = performance.now(); while (performance.now() - t < 0.03); return [1, 0, 0, 0]; });
+    slow.follow(0, 0);
+    expect(asked).toBeGreaterThanOrEqual(800);
+    expect(asked).toBeLessThan(1200);
+    expect(slow.read(200, -100)[0]).toBe(1);
+    const first = asked;
+    slow.follow(0, 0);
+    expect(asked - first).toBeLessThan(200);
+    for (let f = 0; f < 5000 && asked < 128 * 128; f++) slow.follow(0, 0);
+    expect(slow.read(-1000, 1000)[0]).toBe(1);
   });
 });

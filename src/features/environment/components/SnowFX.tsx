@@ -1,3 +1,4 @@
+import { WATER_LEVEL } from '@/constants';
 import React, { useMemo } from 'react';
 import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
@@ -60,7 +61,8 @@ const VERT = /* glsl */ `
        * (1.0 - smoothstep(${(HIGH * 0.36).toFixed(2)}, ${(HIGH * 0.5).toFixed(2)}, abs(at.y))) * min(1.0, real / wide);
     vQ = position.xy * 2.0;
     vOwn = own;
-    if (vA < 0.004) csm_Position = csm_PositionLast = vec3(0.0, -9999.0, 0.0);
+    // None under the sea's level: they would fall on through the water.
+    if (vA < 0.004 || csm_Position.y < ${WATER_LEVEL.toFixed(2)}) csm_Position = csm_PositionLast = vec3(0.0, -9999.0, 0.0);
   }
 `;
 
@@ -101,7 +103,7 @@ export const SnowFX: React.FC = () => {
   }, []);
 
   useFrame((state, delta) => {
-    const cave = useEnvironmentStore.getState().undergroundBlend, falling = sharedUniforms.uSnowfall.value * (1 - THREE.MathUtils.smoothstep(cave, 0.2, 0.5));
+    const { undergroundBlend: cave, underwaterBlend: wet } = useEnvironmentStore.getState(), falling = wet > 0.5 ? 0 : sharedUniforms.uSnowfall.value * (1 - THREE.MathUtils.smoothstep(cave, 0.2, 0.5));
     mesh.visible = falling > 0.01;
     // A light shower is still thick with flakes: what is rare in rain is plenty in snow.
     uniforms.uSnowfall.value = Math.sqrt(falling);

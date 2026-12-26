@@ -49,7 +49,12 @@ export const WeatherDirector: React.FC = () => {
       get: () => useWeatherStore.getState(),
     };
     (window as unknown as { __weather?: typeof api }).__weather = api;
-    return () => { delete (window as unknown as { __weather?: typeof api }).__weather; };
+    return () => {
+      delete (window as unknown as { __weather?: typeof api }).__weather;
+      // The weather stays with the land that is left: the next one is not seen through its snow.
+      sharedUniforms.uOvercast.value = sharedUniforms.uRain.value = sharedUniforms.uSnowfall.value = 0;
+      useWeatherStore.setState({ phase: 'clear', remaining: pick(WEATHER_PHASES.clear), heavy: 1, overcast: 0, rain: 0, snow: 0 });
+    };
   }, []);
 
   useEffect(() => useWeatherStore.subscribe((s, prev) => {

@@ -6,6 +6,7 @@ import { getCutWoodMaterial, stoneUniforms, woodUniforms, type WoodLook } from '
 import { barkOf } from '@features/flora/trees/treeMaterials';
 import { PLANK_THICKNESS, ROOF_THICKNESS, DOOR_THICKNESS, type LogData, type NotchFormation, type PieceKind } from '@/state/LogStore';
 import { buildNotchedLogGeometry } from '../logic/pieceGeometry';
+import { RoofSnow } from './RoofSnow';
 import { WorkbenchMesh } from './WorkbenchMesh';
 import { WindowMesh } from './WindowMesh';
 import { BedMesh } from './BedMesh';
@@ -165,14 +166,14 @@ export const DoorMesh: React.FC<{ height: number; halfWidth: number; seed?: numb
   );
 };
 
-type Look = Pick<LogData, 'kind' | 'length' | 'radius' | 'bark' | 'notches' | 'feet'>;
+type Look = Pick<LogData, 'kind' | 'length' | 'radius' | 'bark' | 'notches' | 'feet'> & Partial<Pick<LogData, 'state' | 'position'>>;
 
 /** What each kind looks like, in its own frame (long axis +Y). */
 const PIECE_MESHES: Record<PieceKind, (piece: Look, seed: number, fresh?: boolean) => React.ReactElement> = {
   log: (p, seed) => <LogMesh length={p.length} radius={p.radius} bark={p.bark} seed={seed} notches={p.notches ?? 'none'} />,
   plank: (p, seed) => <PlankMesh length={p.length} halfWidth={p.radius} bark={p.bark} seed={seed} />,
   post: (p, seed) => <PostMesh length={p.length} halfSide={p.radius} seed={seed} />,
-  roof: (p, seed) => <RoofBoardMesh length={p.length} halfWidth={p.radius} seed={seed} />,
+  roof: (p, seed) => <><RoofBoardMesh length={p.length} halfWidth={p.radius} seed={seed} />{p.state === 'placed' && p.position && <RoofSnow length={p.length} halfWidth={p.radius} x={p.position[0]} z={p.position[2]} />}</>,
   door: (p, seed) => <DoorMesh height={p.length} halfWidth={p.radius} seed={seed} />,
   window: (p, seed) => <WindowMesh height={p.length} halfWidth={p.radius} seed={seed} />,
   shelf: (p, seed) => <ShelfMesh length={p.length} halfWidth={p.radius} seed={seed} />,

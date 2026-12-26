@@ -378,8 +378,8 @@ export const WildlifeManager: React.FC<{ enabled: boolean }> = ({ enabled }) => 
     lastPlayer.current = { x: playerState.x, z: playerState.z, speed: playerSpeed };
     const player = { x: playerState.x, y: playerState.y, z: playerState.z, speed: playerSpeed, softly: gifted('softStep') ? GIFT.softStep : 1 };
     const daylight = THREE.MathUtils.smoothstep(sharedUniforms.uSunDir.value.y, -0.1, 0.15);
-    const rain = sharedUniforms.uRain.value;
-    if (world.conditions) { world.conditions.daylight = daylight; world.conditions.rain = Math.max(rain, sharedUniforms.uSnowfall.value); } // snow drives them under trees too
+    const rain = Math.max(sharedUniforms.uRain.value, sharedUniforms.uSnowfall.value); // snow drives them under trees too
+    if (world.conditions) { world.conditions.daylight = daylight; world.conditions.rain = rain; }
     sharedUniforms.uEyeshine.value = (1 - daylight) ** 2 * (flameInHand() ? 6 : 1.6);
     const vitality = useGroveStore.getState().vitality;
     const life = 0.35 + 0.65 * vitality;

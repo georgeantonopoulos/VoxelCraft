@@ -15,7 +15,7 @@ const STEP = 16, SIDE = 128;
 export const winterAt = (x: number, z: number): number => {
   const { temp } = BiomeManager.getGround(x, z).climate;
   if (temp > -0.3) return 0;
-  const lies = BiomeManager.getGroundCover(BiomeManager.getBiomeAt(x, z), temp, 0, 0) === MaterialType.SNOW;
+  const cover = BiomeManager.getGroundCover(BiomeManager.getBiomeAt(x, z), temp, 0, 0), lies = cover === MaterialType.SNOW || cover === MaterialType.ICE;
   return (lies ? 1 : 0.3 * Math.min(1, (-0.3 - temp) / 0.15)) * (1 - healedLand.at(x, z));
 };
 

@@ -177,8 +177,8 @@ export const FlowerField: React.FC<{ seed: number; worldType: string }> = ({ see
   const last = useRef({ x: 1e9, z: 1e9, seen: '', wait: 0, night: -1 });
   useFrame(({ camera }, delta) => {
     const l = last.current, { x, z } = camera.position;
-    // Dusk and rain shut them, over half a minute or so.
-    const want = Math.max(1 - THREE.MathUtils.smoothstep(sharedUniforms.uSunDir.value.y, -0.02, 0.16), sharedUniforms.uRain.value * 0.8);
+    // Dusk, rain and snow shut them, over half a minute or so.
+    const want = Math.max(1 - THREE.MathUtils.smoothstep(sharedUniforms.uSunDir.value.y, -0.02, 0.16), Math.max(sharedUniforms.uRain.value, sharedUniforms.uSnowfall.value) * 0.8);
     l.night = l.night < 0 ? want : l.night + THREE.MathUtils.clamp(want - l.night, -delta / 25, delta / 25);
     for (const b of beds) b.asleep.value = l.night * b.kind.sleeps;
 

@@ -39,7 +39,7 @@ export const SwardWearDirector: React.FC = () => {
     return useGroveStore.subscribe((s, was) => { if (s.restoredHollows !== was.restoredHollows) tellWoken(); });
   }, []);
 
-  useFrame((_s, delta) => {
+  useFrame(({ camera }, delta) => {
     const dt = Math.min(delta, 0.1), { x, y, z } = playerState, was = last.current;
     swardWear.follow(x, z);
     tracks.follow(x, z);
@@ -55,8 +55,9 @@ export const SwardWearDirector: React.FC = () => {
     swardWear.update(dt);
     tracks.update(dt, 1 + sharedUniforms.uSnowfall.value * SNOWFALL.fills);
     woodShade.update(x, z, dt, treesOf);
-    beachMap.follow(x, z);
-    winterMap.follow(x, z);
+    // Round the eye: the flight over the land before one steps in sees them too.
+    beachMap.follow(camera.position.x, camera.position.z);
+    winterMap.follow(camera.position.x, camera.position.z);
 
     const h = heal.current, fresh = h.version !== healedLand.version;
     h.wait -= dt;
@@ -64,7 +65,9 @@ export const SwardWearDirector: React.FC = () => {
     h.version = healedLand.version; h.wait = HEAL_EVERY; h.step++;
     groundAtlas.heal(fresh, h.step % LOOK_EVERY === 0);
     const spreading = healedLand.spreading();
-    if (fresh || (spreading.length && h.step % 8 === 0)) winterMap.again(); // the boughs over it thaw too
+    // The boughs over it thaw too.
+    if (fresh) winterMap.again();
+    else if (h.step % 8 === 0) for (const s of spreading) winterMap.again(s.x, s.z, 80);
     for (const hollow of spreading) {
       const reached = HealedLand.front(hollow, Date.now()) - 6;
       if (reached < 10 || Math.random() > SEED_CHANCE) continue;

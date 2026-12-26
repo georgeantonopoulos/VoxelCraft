@@ -205,7 +205,8 @@ export const AtmosphereManager: React.FC<AtmosphereProps> = ({ sunDirection, sun
     const t = clock.elapsedTime;
     const { undergroundBlend, underwaterBlend } = useEnvironmentStore.getState();
     const overcast = sharedUniforms.uOvercast.value;
-    const rain = sharedUniforms.uRain.value + sharedUniforms.uSnowfall.value * 3; // snow hides more of the distance
+    // Snow hides more of the distance than rain; neither falls in a cave.
+    const rain = (sharedUniforms.uRain.value + sharedUniforms.uSnowfall.value * 3) * (1 - THREE.MathUtils.smoothstep(undergroundBlend, 0.15, 0.75));
 
     // --- Where the sun and moon are ---
     const angle = calculateOrbitAngle(t + skyClock.ahead, orbitConfig.speed, orbitConfig.offset);

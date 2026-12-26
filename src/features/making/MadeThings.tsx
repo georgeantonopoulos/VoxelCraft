@@ -1,3 +1,5 @@
+import { BiomeManager } from '@features/terrain/logic/BiomeManager';
+import { snowShare } from '@features/environment/logic/snowfall';
 import React, { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
@@ -48,7 +50,7 @@ const Chime: React.FC<{ thing: EntityData }> = ({ thing }) => {
     }
     const gathering = useWeatherStore.getState().phase === 'gathering';
     if (!gathering) foretold = false;
-    else if (!foretold && away < 20) { foretold = true; tellOnce('chime-rain', 'The chime rings harder. Rain is on its way'); }
+    else if (!foretold && away < 20) { foretold = true; tellOnce('chime-rain', `The chime rings harder. ${snowShare(BiomeManager.getGround(p.x, p.z).climate.temp) > 0.5 ? 'Snow' : 'Rain'} is on its way`); }
   });
   return <group position={thing.position} quaternion={thing.rotation}>{thing.held === 'side' && <Peg />}<ChimeMesh /></group>;
 };
