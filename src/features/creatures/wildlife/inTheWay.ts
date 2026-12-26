@@ -1,0 +1,250 @@
+import * as THREE from 'three';
+import { CHUNK_SIZE_XZ, WATER_LEVEL } from '@/constants';
+import { chunkDataManager } from '@core/terrain/ChunkDataManager';
+import { logBodies } from '@features/building/components/Log';
+import { doorFrame, frameOf, isUpright } from '@features/building/logic/pieceFrame';
+import { furnitureOf, isBoard, pieceHalfDepth } from '@features/building/logic/pieces';
+import { TreeGeometryFactory } from '@features/flora/logic/TreeGeometryFactory';
+import { TREE_STRIDE, treeVariant } from '@features/flora/logic/treeInstance';
+import { felledStumpCollider } from '@features/flora/trees/felledStump';
+import { getFelledTrunk } from '@features/flora/trees/felledTrunk';
+import { HOLLOW_ROOTS, HOLLOW_STUMP_HEIGHT, HOLLOW_STUMP_RADIUS, hollowPose } from '@features/flora/trees/hollowStump';
+import { speciesFoot } from '@features/flora/trees/treeGrowth';
+import { footRadius } from '@features/flora/trees/trunkFoot';
+import { heightOf, youngTrees } from '@features/flora/trees/youngTrees';
+import { ringsNear } from '@features/grove/FindsLying';
+import { heartHere } from '@features/heart/heart';
+import { KILN_RADIUS } from '@features/kiln/kiln';
+import { hearths } from '@features/making/fires';
+import { rafts } from '@features/raft/rafts';
+import { TerrainService } from '@features/terrain/logic/terrainService';
+import { terrainRuntime } from '@features/terrain/logic/TerrainRuntime';
+import type { TreeType } from '@features/terrain/logic/VegetationConfig';
+import { fallenTreeBodies, useFelledTreeStore } from '@state/FelledTreeStore';
+import { useLogStore, type LogData } from '@state/LogStore';
+import type { Solid } from './going';
+
+/**
+ * What stands and lies in an animal's way, and the ground under it, as the land is now: asked of the chunks' own lists and
+ * the stores that already know. Something new that is solid and stays where it is needs a line in `others`.
+ */
+
+const SPAN = CHUNK_SIZE_XZ;
+/** Seconds between two looks at what may have changed. */
+const LOOK = 0.4;
+/** Things further than this from the player are not gathered (m): further than any animal lives. */
+const FAR = 170;
+
+// --- The ground ------------------------------------------------------------------------------------------------
+
+/** Heights of one chunk's ground at whole metres, looked up as they are asked for (NaN: not yet). */
+interface Tile { h: Float32Array; version: number }
+const tiles = new Map<number, Tile>();
+const tileKey = (cx: number, cz: number): number => (cx + 32768) * 65536 + cz + 32768;
+/** The land here as it was dug and built on: -1 while it is not loaded. */
+const versionOf = (cx: number, cz: number): number => (terrainRuntime.knows(cx * SPAN + 1, cz * SPAN + 1) ? chunkDataManager.getChunk(`${cx},${cz}`)?.terrainVersion ?? 0 : -1);
+
+/** As it was dug and built on, where it is loaded; as it grew, further off. Beside a sky island there is none. */
+const heightAt = (x: number, z: number): number => {
+  const top = terrainRuntime.topAt(x, z);
+  return top === null ? TerrainService.getHeightAt(x, z) : top === top ? top : TerrainService.getHeightAt(x, z) - 12;
+};
+
+let lastKey = NaN, last: Tile | null = null;
+const node = (ix: number, iz: number): number => {
+  const cx = Math.floor(ix / SPAN), cz = Math.floor(iz / SPAN), key = tileKey(cx, cz);
+  if (key !== lastKey || !last) {
+    last = tiles.get(key) ?? null;
+    if (!last) tiles.set(key, last = { h: new Float32Array(SPAN * SPAN).fill(NaN), version: versionOf(cx, cz) });
+    lastKey = key;
+  }
+  const i = (ix - cx * SPAN) * SPAN + iz - cz * SPAN;
+  let h = last.h[i];
+  if (h !== h) h = last.h[i] = heightAt(ix, iz);
+  return h;
+};
+
+/** Height of the ground, without steps between the metres. */
+export const groundUnder = (x: number, z: number): number => {
+  const ix = Math.floor(x), iz = Math.floor(z), u = x - ix, v = z - iz;
+  return (node(ix, iz) * (1 - u) + node(ix + 1, iz) * u) * (1 - v) + (node(ix, iz + 1) * (1 - u) + node(ix + 1, iz + 1) * u) * v;
+};
+/** The sea or a river too deep to wade, or null. */
+export const waterOver = (x: number, z: number): number | null => (groundUnder(x, z) < WATER_LEVEL - 0.3 ? WATER_LEVEL : null);
+
+// --- What the land grew: by chunk ------------------------------------------------------------------------------
+
+const feet = new Map<number, number>();
+/** How far the foot of a trunk reaches a hand over the ground, in tree units: the widest but for the thin ends of its roots. */
+const footOf = (type: TreeType): number => {
+  let r = feet.get(type);
+  if (r === undefined) {
+    const spec = speciesFoot(type);
+    r = 0;
+    for (let k = 0; k < 24; k++) r = Math.max(r, footRadius(spec, (k / 24) * Math.PI * 2, 0.45));
+    feet.set(type, r);
+  }
+  return r;
+};
+
+const post = (x: number, z: number, r: number, low: number, top: number, crown?: Solid['crown']): Solid => ({ ax: x, az: z, bx: x, bz: z, r, low, top, crown });
+
+interface Grown { solids: Solid[]; from: readonly unknown[] }
+const chunks = new Map<number, Grown>();
+const nothing: Solid[] = [];
+const up = new THREE.Vector3(), end = new THREE.Vector3(), turn = new THREE.Quaternion();
+
+const grownIn = (cx: number, cz: number): Solid[] => {
+  const key = tileKey(cx, cz), had = chunks.get(key);
+  if (had) return had.solids;
+  const c = chunkDataManager.getChunk(`${cx},${cz}`);
+  if (!c) return nothing;
+  const solids: Solid[] = [], ox = cx * SPAN, oz = cz * SPAN;
+  const { treePositions: trees, felledStumps: stumps, largeRockPositions: rocks, rootHollowPositions: hollows } = c;
+  for (let i = 0; i + 4 < (trees?.length ?? 0); i += TREE_STRIDE) {
+    const [x, y, z, type, scale] = trees!.subarray(i, i + 5), leaves = TreeGeometryFactory.crown(type, treeVariant(type, x, z));
+    const crown = leaves && Number.isFinite(leaves.low) ? { r: leaves.reach * scale, low: y + leaves.low * scale, top: y + leaves.high * scale } : undefined;
+    solids.push(post(ox + x, oz + z, footOf(type) * scale, y - 2, crown ? (crown.low + crown.top) / 2 : y + 4 * scale, crown));
+  }
+  for (let i = 0; i + 4 < (stumps?.length ?? 0); i += TREE_STRIDE) {
+    const [x, y, z, type, scale] = stumps!.subarray(i, i + 5), size = felledStumpCollider(type);
+    solids.push(post(ox + x, oz + z, Math.max(size.radius, footOf(type)) * scale, y - 2, y + size.height * scale));
+  }
+  for (let i = 0; i + 5 < (rocks?.length ?? 0); i += 6) {
+    const [x, y, z, radius] = rocks!.subarray(i, i + 6);
+    if (y > -1000) solids.push(post(ox + x, oz + z, radius * 1.02, y - radius, y + radius * 0.75));
+  }
+  for (let i = 0; i + 5 < (hollows?.length ?? 0); i += 6) {
+    const [x, y, z, nx, ny, nz] = hollows!.subarray(i, i + 6);
+    if (y < -1000) continue;
+    const { quaternion, scale } = hollowPose(x, z, up.set(nx, ny, nz));
+    solids.push(post(ox + x, oz + z, (HOLLOW_STUMP_RADIUS + 0.1) * scale, y - 1, y + HOLLOW_STUMP_HEIGHT * scale));
+    for (const r of HOLLOW_ROOTS) {
+      up.set(0, r.halfHeight, 0).applyQuaternion(r.quaternion); end.copy(r.middle).add(up); up.negate().add(r.middle);
+      up.applyQuaternion(quaternion).multiplyScalar(scale); end.applyQuaternion(quaternion).multiplyScalar(scale);
+      solids.push({ ax: ox + x + up.x, az: oz + z + up.z, bx: ox + x + end.x, bz: oz + z + end.z, r: r.radius * scale, low: y - 1, top: y + 0.55 });
+    }
+  }
+  chunks.set(key, { solids, from: [trees, stumps, rocks, hollows] });
+  return solids;
+};
+
+// --- What stands on it: by store -------------------------------------------------------------------------------
+
+/** A bar from its two ends in the world. */
+const bar = (a: THREE.Vector3, b: THREE.Vector3, r: number): Solid => ({ ax: a.x, az: a.z, bx: b.x, bz: b.z, r, low: Math.min(a.y, b.y) - r, top: Math.max(a.y, b.y) + r });
+
+/** A piece of a build, or one that lies about (`p`, `q`: where it is now). */
+const piece = (l: LogData, p?: { x: number; y: number; z: number }, q?: { x: number; y: number; z: number; w: number }): Solid => {
+  const at = p && q ? { ...l, position: [p.x, p.y, p.z] as LogData['position'], rotation: [q.x, q.y, q.z, q.w] as LogData['rotation'] } : l;
+  const f = l.kind === 'door' && l.state === 'placed' ? doorFrame(at) : frameOf(at), own = furnitureOf(l.kind), half = pieceHalfDepth(l), c = f.center;
+  if (own) {
+    const along = Math.max(0, own.length / 2 - own.halfWidth);
+    return { ax: c.x - f.axis.x * along, az: c.z - f.axis.z * along, bx: c.x + f.axis.x * along, bz: c.z + f.axis.z * along, r: own.halfWidth, low: c.y - own.height / 2 - 0.3, top: c.y + own.height / 2 };
+  }
+  const h = l.length / 2;
+  if (isBoard(l.kind)) {
+    // A board: long and thin from above when it stands on an edge or an end, a strip when it lies.
+    const level = isUpright(f) ? f.width : f.axis, reach = isUpright(f) ? l.radius : h, flat = Math.abs(f.normal.y), wide = Math.max(half, l.radius * flat), a = Math.max(0, reach - wide);
+    const high = Math.abs(f.axis.y) * h + Math.abs(f.width.y) * l.radius + flat * half;
+    return { ax: c.x - level.x * a, az: c.z - level.z * a, bx: c.x + level.x * a, bz: c.z + level.z * a, r: wide, low: c.y - high, top: c.y + high };
+  }
+  const a = Math.max(0, h - half), r = l.kind === 'post' ? half * 1.15 : half, high = Math.abs(f.axis.y) * a + r;
+  return { ax: c.x - f.axis.x * a, az: c.z - f.axis.z * a, bx: c.x + f.axis.x * a, bz: c.z + f.axis.z * a, r, low: c.y - high, top: c.y + high };
+};
+const pieces = new WeakMap<LogData, Solid>();
+
+/** Everything solid that no chunk has in its lists. */
+function* others(px: number, pz: number): Generator<Solid> {
+  const near = (x: number, z: number): boolean => Math.abs(x - px) < FAR && Math.abs(z - pz) < FAR;
+  // Seedlings are stepped over; a sapling has a stem.
+  for (const t of youngTrees.all) {
+    if (!near(t.x, t.z)) continue;
+    const tall = t.felled ? 0.5 : heightOf(t);
+    if (tall > 0.7) yield post(t.x, t.z, 0.05 + tall * 0.025, t.y - 1, t.y + tall);
+  }
+  for (const ring of ringsNear.all()) for (const s of ring.stones) {
+    // As `poseOf` stands them: broad across, thin before and behind.
+    const wide = s.tall * 0.27, thick = Math.max(0.16, s.tall * 0.11), sin = Math.sin(s.yaw), cos = Math.cos(s.yaw);
+    if (s.fallen) {
+      const along = s.tall / 2 - wide;
+      yield { ax: s.x - sin * along, az: s.z - cos * along, bx: s.x + sin * along, bz: s.z + cos * along, r: wide, low: s.y - 1, top: s.y + thick * 1.6 };
+    } else {
+      const lean = Math.sin(s.lean) * s.tall * 0.25, x = s.x - Math.sin(s.leanTo) * lean, z = s.z + Math.cos(s.leanTo) * lean, across = wide - thick;
+      yield { ax: x - cos * across, az: z + sin * across, bx: x + cos * across, bz: z - sin * across, r: thick + 0.06, low: s.y - 1, top: s.y + s.tall };
+    }
+  }
+  const { at, wood } = heartHere;
+  if (at && wood && near(at.x, at.z)) {
+    yield post(at.x, at.z, wood.bole, at.y - 3, at.y + 8);
+    for (const [ax, ay, az, bx, by, bz, r] of wood.limbs) if (Math.min(ay, by) - r < 2.2) yield { ax: at.x + ax, az: at.z + az, bx: at.x + bx, bz: at.z + bz, r, low: at.y + Math.min(ay, by) - r, top: at.y + Math.max(ay, by) + r };
+  }
+  for (const l of Object.values(useLogStore.getState().logs)) {
+    if (l.state === 'carried' || !near(l.position[0], l.position[2])) continue;
+    const body = l.state === 'loose' ? logBodies.get(l.id) : undefined;
+    if (body?.isValid()) { yield piece(l, body.translation(), body.rotation()); continue; }
+    let s = pieces.get(l); // a piece that changes is another object in the store
+    if (!s) pieces.set(l, s = piece(l));
+    yield s;
+  }
+  for (const t of useFelledTreeStore.getState().trees) {
+    const live = fallenTreeBodies.get(t.id);
+    if (!near(t.position.x, t.position.z) || !live?.landed || !live.body.isValid()) continue;
+    const p = live.body.translation(), q = live.body.rotation(), { pieces: wood, cut } = getFelledTrunk(t.type, t.variant);
+    const spin = new THREE.Quaternion(q.x, q.y, q.z, q.w).multiply(turn.setFromAxisAngle(up.set(0, 1, 0), (t.seed % 1) * Math.PI * 2));
+    for (const w of wood) {
+      const a = w.position.clone(), b = new THREE.Vector3(0, w.length, 0).applyQuaternion(w.quaternion).add(a);
+      for (const v of [a, b]) { v.y -= cut.height; v.multiplyScalar(t.scale).applyQuaternion(spin).add(up.set(p.x, p.y, p.z)); }
+      yield bar(a, b, w.radius * t.scale);
+    }
+  }
+  for (const raft of rafts.all) {
+    const body = raft.live, p = body?.translation() ?? { x: raft.position[0], y: raft.position[1], z: raft.position[2] };
+    if (!near(p.x, p.z)) continue;
+    const q = body?.rotation(), { half, long } = raft.size, reach = Math.max(0, long / 2 - half);
+    if (q) turn.set(q.x, q.y, q.z, q.w); else turn.fromArray(raft.rotation);
+    up.set(0, reach, 0).applyQuaternion(turn);
+    yield { ax: p.x - up.x, az: p.z - up.z, bx: p.x + up.x, bz: p.z + up.z, r: half, low: p.y - 0.4, top: p.y + 0.35 };
+  }
+  // A cold kiln is as solid as a hot one, and nobody walks over a hearth.
+  for (const f of hearths(true)) if (near(f.x, f.z)) yield post(f.x, f.z, KILN_RADIUS, f.y - 1, f.y + 0.6);
+}
+
+let set: Solid[] = [], wait = 0;
+
+/** Once a frame: every now and then it looks what has changed. */
+export const keepUp = (dt: number, px: number, pz: number): void => {
+  wait -= dt;
+  if (wait > 0) return;
+  wait = LOOK;
+  set = [...others(px, pz)];
+  for (const [key, had] of chunks) {
+    const cx = Math.floor(key / 65536) - 32768, cz = (key % 65536) - 32768, c = chunkDataManager.getChunk(`${cx},${cz}`);
+    if (!c || had.from[0] !== c.treePositions || had.from[1] !== c.felledStumps || had.from[2] !== c.largeRockPositions || had.from[3] !== c.rootHollowPositions) chunks.delete(key);
+  }
+  for (const [key, tile] of tiles) {
+    const cx = Math.floor(key / 65536) - 32768, cz = (key % 65536) - 32768;
+    if (Math.abs((cx + 0.5) * SPAN - px) > FAR * 1.5 || Math.abs((cz + 0.5) * SPAN - pz) > FAR * 1.5) { tiles.delete(key); continue; }
+    const now = versionOf(cx, cz);
+    if (now !== tile.version) { tile.version = now; tile.h.fill(NaN); }
+  }
+  lastKey = NaN; last = null;
+};
+
+/** Everything solid within `reach` of a place, into `out`. */
+export const solidsNear = (x: number, z: number, reach: number, out: Solid[]): Solid[] => {
+  out.length = 0;
+  const take = (s: Solid): void => {
+    // Its middle, and how far it is from there to its ends: rough, and never too little.
+    const mx = (s.ax + s.bx) / 2, mz = (s.az + s.bz) / 2, r = reach + s.r + (Math.abs(s.ax - s.bx) + Math.abs(s.az - s.bz)) / 2;
+    if (Math.abs(mx - x) < r && Math.abs(mz - z) < r) out.push(s);
+  };
+  // A thing may stand just over the border of the next chunk.
+  const more = reach + 2, x1 = Math.floor((x + more) / SPAN), z1 = Math.floor((z + more) / SPAN);
+  for (let cx = Math.floor((x - more) / SPAN); cx <= x1; cx++) for (let cz = Math.floor((z - more) / SPAN); cz <= z1; cz++) for (const s of grownIn(cx, cz)) take(s);
+  for (const s of set) take(s);
+  return out;
+};
+
+/** Another world. */
+export const forget = (): void => { tiles.clear(); chunks.clear(); set = []; wait = 0; lastKey = NaN; last = null; };

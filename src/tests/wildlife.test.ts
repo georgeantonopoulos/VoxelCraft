@@ -7,9 +7,9 @@ function mulberry32(seed: number) {
   return () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 }
 
-/** Flat meadow at y=10 with a lake for x < -20 (bed at 0, surface at 4.5). */
+/** Flat meadow at y=10 that slopes down to a lake for x < -20 (bed at 0, surface at 4.5): down a cliff nobody would go to drink. */
 const world: WildlifeWorld = {
-  groundAt: (x) => (x < -20 ? 0 : 10),
+  groundAt: (x) => (x < -20 ? 0 : Math.min(10, 4.6 + (x + 20) * 0.54)),
   waterAt: (x) => (x < -20 ? 4.5 : null),
   habitat: (kind, x) => (kind === 'fish' ? (x < -20 ? 1 : 0) : x < -20 ? 0 : 1),
 };

@@ -23,6 +23,7 @@
 
 import type { PackMind } from './pack';
 import { CALLED, enough, hearing, towards } from './called';
+import { gaveUp, isFree, move, moverOf, MOVERS, wayFrom, type Going, type Solid } from './going';
 import { NEEDS, dryWay, newNeeds, nextPlace, seekWater, wantsCover, wariness, type Needs } from './needs';
 
 export interface WildlifeWorld {
@@ -62,6 +63,8 @@ export interface WildlifeWorld {
   haven?(x: number, z: number, within: number): { x: number; z: number; reach: number } | null;
   /** Daylight 0..1 and rain 0..1, now. */
   conditions?: { daylight: number; rain: number };
+  /** Everything solid within `reach` of (x, z), put into `out` (emptied first), which is also the answer. */
+  solids?(x: number, z: number, reach: number, out: Solid[]): Solid[];
   /** Exact walkable surface under (x, yHint, z), e.g. a physics ray (dug terrain included). Optional. */
   surfaceAt?(x: number, z: number, yHint: number): number | null;
 }
@@ -95,6 +98,9 @@ export interface Agent {
   turn?: number;
   /** Birds: lean into the turn (radians). */
   roll?: number;
+  /** How fast it is turning (radians per second, + to its left), and what it remembers of its way (`going.ts`). */
+  turnRate?: number;
+  going?: Going;
   groundY: number; groundX: number; groundZ: number;
 }
 
@@ -124,6 +130,8 @@ export interface Group {
   called?: { x: number; z: number; left: number };
   /** Seconds until they mind the whistle again. */
   tired?: number;
+  /** Hunters: what they have just let go. They run past it, not through it. */
+  spared?: Agent;
   /** Birds: someone else's fright reached them. */
   startled?: boolean;
 }
@@ -134,8 +142,6 @@ export interface RootlingState {
   mode: 'wait' | 'lead' | 'arrive' | 'burrow';
   targetX: number; targetZ: number;
   timer: number;
-  /** Current travel speed (m/s), eased toward the pace the player sets. */
-  pace?: number;
 }
 
 export interface PlayerInfo { x: number; y: number; z: number; /** Horizontal speed (m/s), if known. */ speed?: number; /** An animal, not the player. */ beast?: boolean; /** Share of the usual distance at which animals mind them while they walk quietly (default 1). */ softly?: number; }
@@ -187,6 +193,8 @@ function chooseSpots(g: Group, world: WildlifeWorld, rand: Rand): boolean {
     const x = (branches[0]?.x ?? g.tx) + Math.cos(dir) * r, z = (branches[0]?.z ?? g.tz) + Math.sin(dir) * r;
     a.spot = { x, y: world.groundAt(x, z), z, high: false };
   });
+  // Not into a trunk, a wall or a boulder.
+  for (const a of g.members) if (!a.spot!.high && world.solids && !isFree(world, a.spot!.x, a.spot!.z, 0.25)) return false;
   return g.members.every((a) => a.spot!.high || world.waterAt(a.spot!.x, a.spot!.z) === null);
 }
 
@@ -214,6 +222,28 @@ function sit(a: Agent, dt: number, world: WildlifeWorld, rand: Rand): void {
   a.x += a.vx * dt; a.z += a.vz * dt; a.y += a.vy * dt;
   const gy = ground(a, world);
   if (a.y <= gy) { a.y = gy; a.vy = 0; a.vx = a.vz = 0; }
+}
+
+const wood: Solid[] = [];
+/** Trunks and crowns ahead are flown round, or over when it is high enough already. The tree it means to sit in lets it in. */
+function dodge(a: Agent, dt: number, world: WildlifeWorld): void {
+  const v = Math.hypot(a.vx, a.vz);
+  if (v < 0.5) return;
+  const sx = a.vx / v, sz = a.vz / v, sight = v * 1.3 + 1;
+  let push = 0, lift = 0;
+  for (const s of world.solids!(a.x + sx * sight * 0.5, a.z + sz * sight * 0.5, sight * 0.5 + 6, wood)) {
+    const dx = (s.ax + s.bx) / 2 - a.x, dz = (s.az + s.bz) / 2 - a.z, on = dx * sx + dz * sz, by = dx * sz - dz * sx;
+    const c = s.crown, own = !!a.spot && Math.hypot((s.ax + s.bx) / 2 - a.spot.x, (s.az + s.bz) / 2 - a.spot.z) < (c?.r ?? 0) + 1.5;
+    const inCrown = !!c && !own && a.y > c.low - 0.5 && a.y < c.top + 0.5;
+    if (!inCrown && !(a.y > s.low && a.y < s.top)) continue;
+    const r = (inCrown ? c.r * 0.9 : Math.hypot(s.bx - s.ax, s.bz - s.az) / 2 + s.r) + 0.35, out = Math.hypot(dx, dz);
+    if (on < 0 && out > r || on > sight + r || Math.abs(by) > r) continue;
+    const close = 1 - Math.max(0, on - r) / (sight + 1);
+    push -= (by >= 0 ? 1 : -1) * close * (1.2 - Math.abs(by) / r * 0.6) * v * 2.6;
+    if (inCrown && a.y > (c.low + c.top) / 2) lift += close * 5;
+  }
+  push = Math.max(-v * 3, Math.min(v * 3, push));
+  a.vx += sz * push * dt; a.vz -= sx * push * dt; a.vy += Math.min(6, lift) * dt;
 }
 
 export function updateBirds(g: Group, dt: number, player: PlayerInfo, world: WildlifeWorld, rand: Rand): void {
@@ -321,6 +351,7 @@ export function updateBirds(g: Group, dt: number, player: PlayerInfo, world: Wil
       const low = ground(a, world) + 2.5 - a.y;
       if (low > 0) a.vy = Math.max(a.vy, Math.min(4, 1 + low * 2));
     }
+    if (world.solids) dodge(a, dt, world);
     a.x += a.vx * dt; a.y += a.vy * dt; a.z += a.vz * dt;
     // (The ground height is remembered over a metre or so: near its own spot that would hold it off a slope.)
     if (!a.spot || Math.hypot(a.spot.x - a.x, a.spot.z - a.z) > 1.5) a.y = Math.max(a.y, ground(a, world));
@@ -340,12 +371,12 @@ export function updateBirds(g: Group, dt: number, player: PlayerInfo, world: Wil
 // Deer
 // ---------------------------------------------------------------------------
 
-/** The whole herd runs from the player. */
-export function takeFlight(g: Group, player: PlayerInfo, rand: Rand): void {
+/** The whole herd runs from the player: straight off, or where the land lets them (`not`: a way that has just proved shut). */
+export function takeFlight(g: Group, player: PlayerInfo, rand: Rand, world?: WildlifeWorld, not?: number): void {
   const n = g.members.length, cx = g.members.reduce((s, a) => s + a.x, 0) / n, cz = g.members.reduce((s, a) => s + a.z, 0) / n;
-  const ax = cx - player.x, az = cz - player.z, al = Math.hypot(ax, az) + 1e-3;
   g.state = 'flee'; g.alarm = true; g.timer = 6 + rand() * 3;
-  g.tx = cx + (ax / al) * 60; g.tz = cz + (az / al) * 60;
+  const { way, far } = world ? wayFrom(world, cx, cz, player, 60, not) : { way: Math.atan2(cx - player.x, cz - player.z), far: 60 };
+  g.tx = cx + Math.sin(way) * Math.max(8, far); g.tz = cz + Math.cos(way) * Math.max(8, far);
 }
 
 /** Of a few ways to turn, the one with the most grass left a step ahead. */
@@ -382,10 +413,12 @@ export function updateDeer(g: Group, dt: number, player: PlayerInfo, world: Wild
   // Herd decisions.
   if (g.state !== 'flee' && pd < fleeDist) {
     if (g.called) enough(g);
-    takeFlight(g, player, rand);
+    takeFlight(g, player, rand, world);
   } else if (g.state === 'flee') {
-    if (g.timer <= 0 && pd > T.calmDist) { g.state = 'alert'; g.timer = 3; }
-    else if (g.timer <= 0 && pd < alertDist) takeFlight(g, player, rand); // still after them
+    const there = Math.hypot(g.tx - cx, g.tz - cz) < 9;
+    if ((g.timer <= 0 || there) && pd > T.calmDist) { g.state = 'alert'; g.timer = 3; }
+    // Still after them, or at the end of the open ground they ran for: on, wherever there is room now.
+    else if (pd < alertDist && g.timer <= 0 || pd < T.calmDist && there) takeFlight(g, player, rand, world);
   } else if (pd < alertDist && g.state !== 'alert') {
     g.state = 'alert'; g.timer = 4 + rand() * 4;
   } else if (g.state === 'alert' && g.timer <= 0 && g.called) {
@@ -400,8 +433,8 @@ export function updateDeer(g: Group, dt: number, player: PlayerInfo, world: Wild
     g.timer = 5;
     if (g.state === 'walk') {
       // Calmly move away from the watcher.
-      const ax = cx - player.x, az = cz - player.z, al = Math.hypot(ax, az) + 1e-3;
-      g.tx = cx + (ax / al) * 25; g.tz = cz + (az / al) * 25;
+      const { way, far } = wayFrom(world, cx, cz, player, 25);
+      g.tx = cx + Math.sin(way) * far; g.tz = cz + Math.cos(way) * far;
     }
   } else if (g.state === 'graze' && g.timer <= 0) {
     const to = nextPlace(g.kind, needs, cx, cz, alertDist + 4, player, world, rand);
@@ -420,17 +453,21 @@ export function updateDeer(g: Group, dt: number, player: PlayerInfo, world: Wild
     else { g.state = 'graze'; g.timer = 1 + rand() * 4; }
   }
 
+  let lost = 0;
+  const body = moverOf(g.kind), shun = [player, g.spared];
   for (let i = 0; i < m.length; i++) {
     const a = m[i];
     a.t -= dt;
     let desired = 0, atWater = false;
-    let dirX = 0, dirZ = 0;
+    let dirX = 0, dirZ = 0, far = Infinity, face = false;
     if (g.state === 'flee' || g.state === 'walk') {
       // Individual offset around the herd goal keeps them spread out.
       const ox = Math.cos(a.seed * 40) * 3, oz = Math.sin(a.seed * 40) * 3;
       dirX = g.tx + ox - a.x; dirZ = g.tz + oz - a.z;
       desired = g.state === 'flee' ? T.run * (0.9 + a.seed * 0.2) : T.walk;
-      if (Math.hypot(dirX, dirZ) < 1) desired = 0;
+      far = Math.hypot(dirX, dirZ);
+      if (far < 1) desired = 0;
+      else if (g.state === 'walk') desired = Math.min(desired, 0.3 + far * 0.6);
     } else if (g.state === 'graze') {
       // Step a pace every few seconds while grazing.
       if (a.t <= 0) { a.t = 3 + rand() * 5; a.turn = grazes ? freshest(a, 1.2, world, rand) : a.yaw + (rand() - 0.5) * 1.2; }
@@ -450,7 +487,8 @@ export function updateDeer(g: Group, dt: number, player: PlayerInfo, world: Wild
       if (canSide) { dirX = -fz * side + (wetAhead ? 0 : ox * 0.7); dirZ = fx * side + (wetAhead ? 0 : oz * 0.7); }
       else { dirX = ox; dirZ = oz; }
       atWater = !canSide && wetAhead;
-      if (atWater) a.yaw = approachAngle(a.yaw, Math.atan2(ox, oz), Math.min(1, dt * 2)); else desired = T.walk * 0.7;
+      face = atWater;
+      if (!atWater) desired = T.walk * 0.7;
     } else if (g.state === 'alert') {
       // Frozen, head up: the body stays where its feet are and only the head follows (`body/species.ts`).
     }
@@ -460,22 +498,10 @@ export function updateDeer(g: Group, dt: number, player: PlayerInfo, world: Wild
       const dx = a.x - b.x, dz = a.z - b.z, d2 = dx * dx + dz * dz;
       if (d2 < 2.5 && d2 > 1e-4) { dirX += (dx / d2) * 1.5; dirZ += (dz / d2) * 1.5; }
     }
-    const dl = Math.hypot(dirX, dirZ);
-    const speed = Math.hypot(a.vx, a.vz);
-    const accel = g.state === 'flee' ? 8 : 2.5;
-    const target = desired;
-    const ns = speed + Math.sign(target - speed) * Math.min(Math.abs(target - speed), accel * dt);
-    if (dl > 1e-3 && ns > 0.05) {
-      const heading = Math.atan2(dirX, dirZ);
-      a.yaw = approachAngle(a.yaw, heading, Math.min(1, dt * (g.state === 'flee' ? 5 : 2)));
-    }
-    a.vx = Math.sin(a.yaw) * ns; a.vz = Math.cos(a.yaw) * ns;
-    const nx = a.x + a.vx * dt, nz = a.z + a.vz * dt;
-    // Don't walk into water or up cliffs.
-    const ahead = world.waterAt(nx + a.vx * 0.4, nz + a.vz * 0.4);
-    if (ahead === null) { a.x = nx; a.z = nz; } else { a.yaw += 1.5 * dt * 3; a.vx = 0; a.vz = 0; }
-    const gy = ground(a, world);
-    a.y += (gy - a.y) * Math.min(1, dt * 10);
+    const heading = Math.hypot(dirX, dirZ) > 1e-3 ? Math.atan2(dirX, dirZ) : a.yaw;
+    move(a, body, { way: heading, far, speed: desired, quick: g.state === 'flee', face, settles: g.state === 'walk', mates: m, shun }, dt, world);
+    if (gaveUp(a)) lost++;
+    const ns = Math.hypot(a.vx, a.vz);
     // Gait: phase advances with distance; amplitude from speed.
     a.phase += ns * dt * (ns > 4 ? 2.4 : 5.5);
     a.amp += (Math.min(1, ns / 2.5) - a.amp) * Math.min(1, dt * 5);
@@ -483,6 +509,12 @@ export function updateDeer(g: Group, dt: number, player: PlayerInfo, world: Wild
     a.head += (wantHead - a.head) * Math.min(1, dt * (wantHead ? 1.2 : 5));
     if (g.state === 'graze' && a.head > 0.7) world.graze?.(g.kind, a.x + Math.sin(a.yaw), a.z + Math.cos(a.yaw), dt);
     a.pitch = 0;
+  }
+  // No way there for half of them: somewhere else, then.
+  if (lost * 2 >= m.length) {
+    if (g.state === 'walk') g.timer = 0;
+    else if (g.state === 'flee') takeFlight(g, player, rand, world, Math.atan2(g.tx - cx, g.tz - cz));
+    else if (g.state === 'drink') { g.state = 'graze'; g.timer = 2; needs.search = undefined; }
   }
 }
 
@@ -496,26 +528,20 @@ export function updateBoars(g: Group, dt: number, player: PlayerInfo, world: Wil
   const reach = Math.hypot(player.x - first.x, player.z - first.z);
   if (g.state === 'charge') {
     g.timer -= dt;
-    const pace = Math.hypot(first.vx, first.vz);
-    // It runs straight at you, and thinks better of it at the last moment.
-    if (g.timer > 0 && reach > T.stopShort) {
-      first.yaw = approachAngle(first.yaw, Math.atan2(player.x - first.x, player.z - first.z), Math.min(1, dt * 7));
-      const go = Math.min(T.run, pace + 11 * dt);
-      first.vx = Math.sin(first.yaw) * go; first.vz = Math.cos(first.yaw) * go;
-      const nx = first.x + first.vx * dt, nz = first.z + first.vz * dt;
-      if (world.waterAt(nx, nz) === null) {
-        first.x = nx; first.z = nz;
-        first.y += (ground(first, world) - first.y) * Math.min(1, dt * 12);
-        first.head = 0;
-        for (const a of g.members) if (a !== first) { a.vx = a.vz = 0; a.head = 0; }
-        return;
+    // It runs straight at you, and thinks better of it at the last moment, or when something stands between.
+    if (g.timer > 0 && reach > T.stopShort && !gaveUp(first)) {
+      const M = MOVERS.boar;
+      for (const a of g.members) {
+        a.head = 0;
+        move(a, M, a === first ? { way: Math.atan2(player.x - a.x, player.z - a.z), far: reach, speed: Math.min(T.run, Math.sqrt(2 * M.brake * 0.8 * Math.max(0.1, reach - T.stopShort * 0.75))), quick: true } : { way: a.yaw, speed: 0, mates: g.members }, dt, world);
       }
+      return;
     }
-    takeFlight(g, player, rand);
+    takeFlight(g, player, rand, world);
   } else if (g.state !== 'flee' && reach < T.fleeDist * wariness(first.x, first.z, player, world)) {
     // Too close: it makes up its mind once, to charge or to run.
     if (reach > T.stopShort + 1 && rand() < T.bluff) { g.state = 'charge'; g.timer = 2.4; return; }
-    takeFlight(g, player, rand);
+    takeFlight(g, player, rand, world);
   }
   updateDeer(g, dt, player, world, rand, T);
 }
@@ -612,7 +638,8 @@ export function updateHares(g: Group, dt: number, player: PlayerInfo, world: Wil
       if (a.t <= 0) {
         // A sharp turn every second or so, never back toward the danger.
         a.t = 0.5 + rand() * 0.7;
-        a.amp = Math.atan2(a.x - player.x, a.z - player.z) + (rand() - 0.5) * 1.9;
+        // Cornered, it doubles back past the danger: `move` goes round whoever it is.
+        a.amp = wayFrom(world, a.x, a.z, player, 14).way + (rand() - 0.5) * 1.9;
       }
       want = T.run * (0.9 + a.seed * 0.2);
     } else if (g.state === 'graze') {
@@ -627,22 +654,9 @@ export function updateHares(g: Group, dt: number, player: PlayerInfo, world: Wil
       if (a.head > 0.5 && Math.hypot(a.vx, a.vz) < 0.1) world.graze?.(g.kind, a.x + Math.sin(a.yaw) * 0.25, a.z + Math.cos(a.yaw) * 0.25, dt);
       want = a.head > 0.5 ? 0 : T.hop;
     }
-    const speed = Math.hypot(a.vx, a.vz);
-    const ns = speed + Math.sign(want - speed) * Math.min(Math.abs(want - speed), (g.state === 'flee' ? 22 : 9) * dt);
-    if (ns > 0.05) a.yaw = approachAngle(a.yaw, a.amp, Math.min(1, dt * (g.state === 'flee' ? 9 : 5)));
-    a.vx = Math.sin(a.yaw) * ns; a.vz = Math.cos(a.yaw) * ns;
-    const nx = a.x + a.vx * dt, nz = a.z + a.vz * dt;
-    if (world.waterAt(nx + a.vx * 0.25, nz + a.vz * 0.25) === null) { a.x = nx; a.z = nz; }
-    else { a.amp = a.yaw + Math.PI * 0.6; a.t = 0.6; a.yaw += dt * 6; a.vx = a.vz = 0; }
-    if (g.state === 'flee') {
-      // Cornered, it doubles back past the danger, never through it.
-      const ox = a.x - player.x, oz = a.z - player.z, d = Math.hypot(ox, oz);
-      if (d < 1 && d > 1e-3) {
-        const sx = player.x + ox / d, sz = player.z + oz / d;
-        if (world.waterAt(sx, sz) === null) { a.x = sx; a.z = sz; }
-      }
-    }
-    a.y += (ground(a, world) - a.y) * Math.min(1, dt * 14);
+    move(a, MOVERS.hare, { way: a.amp, speed: want, quick: g.state === 'flee', mates: g.members, shun: [player] }, dt, world);
+    // Nothing that way: another.
+    if (gaveUp(a)) { a.amp = a.yaw + Math.PI * (0.6 + rand() * 0.8); a.t = 0.8; }
     a.pitch = 0;
   }
 }
@@ -682,13 +696,9 @@ export function updateFish(g: Group, dt: number, player: PlayerInfo, world: Wild
       const sx = a.x - b.x, sz = a.z - b.z, d2 = sx * sx + sz * sz;
       if (d2 < 0.5 && d2 > 1e-5) { dx += (sx / d2) * 0.6; dz += (sz / d2) * 0.6; }
     }
-    a.yaw = approachAngle(a.yaw, Math.atan2(dx, dz), Math.min(1, dt * (speed > T.speed ? 8 : 2.5)));
-    const cur = Math.hypot(a.vx, a.vz);
-    const ns = cur + (speed - cur) * Math.min(1, dt * 3);
-    a.vx = Math.sin(a.yaw) * ns; a.vz = Math.cos(a.yaw) * ns;
-    const nx = a.x + a.vx * dt, nz = a.z + a.vz * dt;
-    if (world.waterAt(nx, nz) !== null && world.groundAt(nx, nz) < (world.waterAt(nx, nz) ?? 0) - 0.5) { a.x = nx; a.z = nz; }
-    else a.yaw += Math.PI * 0.5; // turn back from the shore
+    move(a, MOVERS.fish, { way: Math.atan2(dx, dz), far: Math.hypot(dx, dz), speed, quick: speed > T.speed, settles: speed === T.speed }, dt, world);
+    if (gaveUp(a)) g.timer = 0; // no water that way
+    const ns = Math.hypot(a.vx, a.vz);
     // Depth: cruise between bed and surface; occasional leap.
     a.t -= dt;
     if (surface !== null) {
@@ -717,16 +727,6 @@ const smooth01 = (x: number, lo: number, hi: number) => {
   return t * t * (3 - 2 * t);
 };
 
-/** Ground under the rootling, sampled every frame: the exact surface if the world offers it, else bilinear heights. */
-function rootlingGround(a: Agent, world: WildlifeWorld): number {
-  const exact = world.surfaceAt?.(a.x, a.z, a.y);
-  if (exact != null) return exact;
-  const x0 = Math.floor(a.x), z0 = Math.floor(a.z), fx = a.x - x0, fz = a.z - z0;
-  const h00 = world.groundAt(x0, z0), h10 = world.groundAt(x0 + 1, z0);
-  const h01 = world.groundAt(x0, z0 + 1), h11 = world.groundAt(x0 + 1, z0 + 1);
-  return (h00 * (1 - fx) + h10 * fx) * (1 - fz) + (h01 * (1 - fx) + h11 * fx) * fz;
-}
-
 /** Returns true on the frame the rootling reaches the hollow with the player. */
 export function updateRootling(r: RootlingState, dt: number, player: PlayerInfo, world: WildlifeWorld): boolean {
   if (!r.active) return false;
@@ -736,14 +736,14 @@ export function updateRootling(r: RootlingState, dt: number, player: PlayerInfo,
   const pd = Math.hypot(player.x - a.x, player.z - a.z);
   const td = Math.hypot(r.targetX - a.x, r.targetZ - a.z);
   let arrived = false;
-  let want = 0;
+  let want = 0, way = a.yaw;
 
   // It comes up out of the soil, and only then sets off.
   const rising = r.mode !== 'burrow' && (a.air ?? 0) < 0;
   if (rising) a.air = Math.min(0, (a.air ?? 0) + dt * 0.6);
 
   if (r.mode === 'wait') {
-    a.yaw = approachAngle(a.yaw, Math.atan2(player.x - a.x, player.z - a.z), Math.min(1, dt * 3));
+    way = Math.atan2(player.x - a.x, player.z - a.z);
     if (pd < T.startDist && !rising) r.mode = 'lead';
   } else if (r.mode === 'lead') {
     if (pd > T.waitDist) {
@@ -757,31 +757,22 @@ export function updateRootling(r: RootlingState, dt: number, player: PlayerInfo,
       const urge = Math.max(1 - smooth01(pd, T.leadGap * 0.4, T.leadGap), pt < td ? 1 : 0);
       const top = Math.max(T.runSpeed, (player.speed ?? 0) * 1.3);
       want = T.speed + (top - T.speed) * urge;
-      let dx = r.targetX - a.x, dz = r.targetZ - a.z;
-      // Walk around water rather than into it.
-      const probeX = a.x + Math.sin(a.yaw) * 1.5, probeZ = a.z + Math.cos(a.yaw) * 1.5;
-      if (world.waterAt(probeX, probeZ) !== null) { dx = Math.cos(a.yaw) * 3; dz = -Math.sin(a.yaw) * 3; }
-      a.yaw = approachAngle(a.yaw, Math.atan2(dx, dz), Math.min(1, dt * 3));
+      way = Math.atan2(r.targetX - a.x, r.targetZ - a.z);
     }
   } else if (r.mode === 'arrive') {
     // A little dance, then burrow into the ground at the hollow.
-    a.yaw += dt * 5;
+    way = a.yaw + 1;
     if (r.timer <= 0) { r.mode = 'burrow'; r.timer = 1.8; arrived = pd < 18; }
   } else if (r.mode === 'burrow') {
     a.air = (a.air ?? 0) - dt * 0.6;
     if (r.timer <= 0) r.active = false;
   }
 
-  r.pace = (r.pace ?? 0) + (want - (r.pace ?? 0)) * Math.min(1, dt * 4);
-  const speed = r.pace < 0.05 ? 0 : r.pace;
-  a.vx = Math.sin(a.yaw) * speed; a.vz = Math.cos(a.yaw) * speed;
-  a.x += a.vx * dt; a.z += a.vz * dt;
-  if (r.mode !== 'burrow') {
-    // Follow the ground closely and never sink into it (running uphill outpaced a soft follow).
-    const gy = rootlingGround(a, world);
-    a.y += (gy - a.y) * Math.min(1, dt * 20);
-    if (a.y < gy - 0.03) a.y = gy - 0.03;
-  }
+  // In the soil it stays where it is.
+  if (r.mode === 'burrow') { a.vx = a.vz = 0; a.turnRate = 0; }
+  else move(a, MOVERS.rootling, { way, far: r.mode === 'lead' ? td : Infinity, speed: want, quick: want > T.speed, face: want === 0, shun: [player], close: true }, dt, world);
+  gaveUp(a); // it never does: it tries the other side
+  const speed = Math.hypot(a.vx, a.vz);
   // Running: bounding gait (the shader reads this from the head channel).
   const run = smooth01(speed, 4.5, 7);
   a.head = run;

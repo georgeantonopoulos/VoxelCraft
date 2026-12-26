@@ -1,3 +1,4 @@
+import { gaveUp, isLeaping, isRounding, leap, move, MOVERS, openWay } from './going';
 import { updateDeer, type Agent, type Group, type GroupKind, type PlayerInfo, type WildlifeWorld } from './wildlifeSim';
 
 /**
@@ -19,10 +20,11 @@ export const FOX = {
   mouse: 0.45,
   /** This near it snaps, misses and pulls up; then it lets hares be for a while (metres, seconds). */
   snap: 1.8, leave: 40,
+  /** How fast it can pull up behind something it does not want to touch (m/s2). */
+  pullUp: 9,
 };
 
 type Rand = () => number;
-const G = 9.8;
 
 /** How a leaping fox points: up as it leaves, down on the mouse as it lands (radians, nose up +). */
 export const leapPitch = (vy: number): number => Math.max(-1.05, Math.min(0.5, vy * 0.24 - (vy < 0 ? 0.1 : 0)));
@@ -32,15 +34,8 @@ export const turnTo = (a: Agent, x: number, z: number, k: number): void => {
   a.yaw += Math.atan2(Math.sin(d), Math.cos(d)) * Math.min(1, k);
 };
 
-/** Straight on at `speed`, unless there is water. */
-export const go = (a: Agent, speed: number, accel: number, dt: number, world: WildlifeWorld): boolean => {
-  const now = Math.hypot(a.vx, a.vz), v = now + Math.sign(speed - now) * Math.min(Math.abs(speed - now), accel * dt);
-  a.vx = Math.sin(a.yaw) * v; a.vz = Math.cos(a.yaw) * v;
-  if (world.waterAt(a.x + a.vx * (dt + 0.25), a.z + a.vz * (dt + 0.25)) !== null) { a.vx = a.vz = 0; return false; }
-  a.x += a.vx * dt; a.z += a.vz * dt;
-  a.y += (world.groundAt(a.x, a.z) - a.y) * Math.min(1, dt * 12);
-  return true;
-};
+/** As fast as one can go after something and still pull up `room` metres short of where it is. */
+export const after = (prey: Agent, room: number, brake: number): number => Math.hypot(prey.vx, prey.vz) + Math.sqrt(2 * brake * Math.max(0, room));
 
 /** Is there water on the straight way there? */
 const waterBetween = (a: Agent, b: Agent, world: WildlifeWorld): boolean => {
@@ -58,19 +53,19 @@ export function updateFox(g: Group, dt: number, player: PlayerInfo, world: Wildl
   if (g.state === 'pounce') {
     g.timer -= dt;
     if (fox.air === undefined && g.timer > 0) { // ears down on the spot, quite still
-      fox.vx = fox.vz = 0; fox.head = 0; fox.pitch = 0;
+      fox.head = 0; fox.pitch = 0;
+      move(fox, MOVERS.fox, { way: fox.yaw, speed: 0 }, dt, world);
       if (away < FOX.fleeDist) g.state = 'graze';
       return;
     }
-    if (fox.air === undefined) { fox.air = 0; fox.vy = FOX.leapUp; }
-    if (fox.air > 0 || fox.vy > 0) {
-      fox.vy -= G * dt;
-      fox.air = Math.max(0, fox.air + fox.vy * dt);
-      fox.vx = Math.sin(fox.yaw) * FOX.leapOn; fox.vz = Math.cos(fox.yaw) * FOX.leapOn;
-      if (world.waterAt(fox.x + fox.vx * 0.3, fox.z + fox.vz * 0.3) === null) { fox.x += fox.vx * dt; fox.z += fox.vz * dt; }
-      fox.y = world.groundAt(fox.x, fox.z);
+    if (fox.air === undefined && g.timer > -1) {
+      g.timer = -1; // leaps once
+      if (openWay(world, fox.x, fox.z, fox.yaw, 2.5) >= 2.5) leap(fox, FOX.leapUp, FOX.leapOn);
+    }
+    if (isLeaping(fox)) {
+      move(fox, MOVERS.fox, { way: fox.yaw, speed: 0 }, dt, world);
       fox.pitch = leapPitch(fox.vy);
-      if (fox.air > 0) return;
+      if (isLeaping(fox)) return;
     }
     // Down: caught or not, it looks for the mouse a while.
     fox.air = undefined; fox.vx = fox.vy = fox.vz = 0; fox.pitch = 0; fox.head = 1;
@@ -86,18 +81,20 @@ export function updateFox(g: Group, dt: number, player: PlayerInfo, world: Wildl
     if (!prey || g.timer <= 0 || away < FOX.fleeDist || near < FOX.snap) {
       // Winded, it gives up, and does not try again at once.
       if (g.state === 'hunt') g.hunger = Math.max(0, g.hunger - 0.2);
-      if (near < FOX.snap) { fox.vx *= 0.3; fox.vz *= 0.3; }
+      g.spared = prey ?? undefined;
       g.state = 'graze'; g.timer = 4 + rand() * 6; g.leave = FOX.leave;
     } else {
       fox.head = 0; fox.pitch = 0;
-      turnTo(fox, prey.x, prey.z, dt * (g.state === 'hunt' ? 6 : 2.5));
-      const clear = go(fox, g.state === 'hunt' ? FOX.run : near > 16 ? FOX.walk * 1.6 : 0.75, g.state === 'hunt' ? 12 : 2.5, dt, world);
+      const pace = g.state === 'hunt' ? Math.min(FOX.run, after(prey, near - FOX.snap * 0.6, FOX.pullUp)) : near > 16 ? FOX.walk * 1.6 : 0.75;
+      move(fox, MOVERS.fox, { way: Math.atan2(prey.x - fox.x, prey.z - fox.z), far: near, speed: pace, quick: g.state === 'hunt' }, dt, world);
+      const clear = !gaveUp(fox) && !(isRounding(fox) && waterBetween(fox, prey, world));
       if (g.state === 'stalk' && (near < FOX.creepTo || Math.hypot(prey.vx, prey.vz) > 5)) { g.state = 'hunt'; g.timer = FOX.chase; }
       if (!clear) { g.state = 'graze'; g.timer = 3; g.leave = FOX.leave; }
       return;
     }
   }
 
+  if (g.spared && (g.leave <= FOX.leave - 6 || g.leave === 0)) g.spared = undefined;
   const before = g.state;
   updateDeer(g, dt, player, world, rand, FOX);
   if (g.state !== 'graze' && !(g.state === 'walk' && before === 'graze')) return;

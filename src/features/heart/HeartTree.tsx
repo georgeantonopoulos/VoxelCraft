@@ -50,6 +50,13 @@ const woodOf = (w: Wood) => {
   return attributes(w, { aBranchDepth: [w.depth, 1], aBranchAxis: [axis, 3], aBranchOrigin: [new Float32Array(n), 3], aBorn: [w.born, 4] });
 };
 
+/** How wide the bole is where one walks: nine tenths of its bark lies within. */
+const boleOf = ({ bole: { positions: p } }: HeartShape): number => {
+  const out: number[] = [];
+  for (let i = 0; i < p.length; i += 3) if (p[i + 1] > 0.2 && p[i + 1] < 2) out.push(Math.hypot(p[i], p[i + 2]));
+  return out.sort((a, b) => a - b)[Math.floor(out.length * 0.9)] ?? 2;
+};
+
 /** Which way the light for each root comes from: the seven hollows woken first, each to the root that lies nearest its bearing going round. */
 const bearings = (at: HeartPlace): number[] => {
   const { wokenAt, restoredHollows } = useGroveStore.getState(), turn = Math.PI * 2;
@@ -73,6 +80,7 @@ export const HeartTree: React.FC<{ seed: number | undefined; worldType: string }
       if (!data.place || !data.shape) return;
       if (seed !== undefined && !kept) { keptHeart.set([{ ...data.place, gen: GEN_VERSION }]); keptHeart.write(); }
       heartHere.at = data.place;
+      heartHere.wood = { limbs: data.shape.limbs, bole: boleOf(data.shape) };
       setFound({ at: data.place, shape: data.shape });
     };
     const ask = (taken: HeartAsk['taken']) => worker.postMessage({ seed, worldType: worldType as WorldType, place: kept ? { x: kept.x, y: kept.y, z: kept.z } : null, taken } satisfies HeartAsk);
@@ -86,7 +94,7 @@ export const HeartTree: React.FC<{ seed: number | undefined; worldType: string }
         (e) => console.warn('[HeartTree] what was dug cannot be read: looked for another time', e),
       );
     }
-    return () => { gone = true; worker.terminate(); heartHere.at = null; setFound(null); unbind?.(); };
+    return () => { gone = true; worker.terminate(); heartHere.at = heartHere.wood = null; setFound(null); unbind?.(); };
   }, [seed, worldType]);
   return found && <Standing {...found} seed={seed} />;
 };

@@ -8,7 +8,6 @@ import { useFrame } from '@react-three/fiber';
 import { wildlifeInSight, type Seen } from '@features/grove/FieldNotes';
 import { useRapier } from '@react-three/rapier';
 import * as THREE from 'three';
-import { TerrainService } from '@features/terrain/logic/terrainService';
 import { BiomeManager, BiomeType } from '@features/terrain/logic/BiomeManager';
 import { CHUNK_SIZE_XZ, WATER_LEVEL } from '@/constants';
 import { chunkDataManager } from '@core/terrain/ChunkDataManager';
@@ -25,9 +24,11 @@ import {
   Group, GroupKind, PlayerInfo, RootlingState, WildlifeWorld, makeAgent,
   updateBirds, updateBoars, updateButterflies, updateDeer, updateFish, updateHares, updateRootling,
 } from './wildlifeSim';
-import { NEEDS, spreadAlarm } from './needs';
+import { dryWay, NEEDS, spreadAlarm } from './needs';
 import { threatTo, updateFox } from './hunting';
 import { updatePack } from './pack';
+import { freeSpot, moverOf } from './going';
+import { forget, groundUnder, keepUp, solidsNear, waterOver } from './inTheWay';
 import { updatePike } from './pike';
 import { groundAtlas } from '@features/terrain/logic/groundAtlas';
 import type { Agent } from './wildlifeSim';
@@ -223,32 +224,19 @@ const findPerches: NonNullable<WildlifeWorld['perches']> = (x, z, n, rand) => {
   return [];
 };
 
-/** Terrain adapter with a 1 m height cache: creatures query the ground a lot. */
-function createWorld(): WildlifeWorld & { clear: () => void } {
-  const cache = new Map<number, number>();
-  const key = (ix: number, iz: number) => ix * 100003 + iz;
-  const groundAt = (x: number, z: number) => {
-    const ix = Math.round(x), iz = Math.round(z);
-    const k = key(ix, iz);
-    let h = cache.get(k);
-    if (h === undefined) {
-      if (cache.size > 60000) cache.clear();
-      h = TerrainService.getHeightAt(ix, iz);
-      cache.set(k, h);
-    }
-    return h;
-  };
+/** The land as the animals ask it: ground, water and what stands on it come from `inTheWay.ts`. */
+function createWorld(): WildlifeWorld {
   return {
-    groundAt,
-    waterAt: (x, z) => (groundAt(x, z) < WATER_LEVEL - 0.3 ? WATER_LEVEL : null),
+    groundAt: groundUnder,
+    waterAt: waterOver,
+    solids: solidsNear,
     brook: (x, z, reach) => brooks.near(x, z, reach),
     habitat: (kind, x, z) => {
-      const depth = WATER_LEVEL - groundAt(x, z), here = KINDS[kind].suits(BiomeManager.getBiomeAt(x, z), depth);
+      const depth = WATER_LEVEL - groundUnder(x, z), here = KINDS[kind].suits(BiomeManager.getBiomeAt(x, z), depth);
       const life = here < 1 ? healedLand.at(x, z) : 0;
       return life > 0 ? Math.max(here, life * KINDS[kind].suits('THE_GROVE', depth)) : here; // healed desert or snow is grove
     },
     haven: (x, z, within) => healedLand.haven(x, z, within),
-    clear: () => cache.clear(),
   };
 }
 
@@ -332,14 +320,14 @@ export const WildlifeManager: React.FC<{ enabled: boolean }> = ({ enabled }) => 
       }
     };
     // The bell: wolves go, and a rootling that has something to show comes at once.
-    const rung = (e: Event) => { hearBell(groups.current, (e as CustomEvent<{ x: number; y: number; z: number }>).detail, rand); rootlingCooldown.current = Math.min(rootlingCooldown.current, 3); };
+    const rung = (e: Event) => { hearBell(groups.current, (e as CustomEvent<{ x: number; y: number; z: number }>).detail, rand, world); rootlingCooldown.current = Math.min(rootlingCooldown.current, 3); };
     window.addEventListener('vc-audio-whistle', blown);
     window.addEventListener('vc-audio-bell', rung);
     return () => { window.removeEventListener('vc-audio-whistle', blown); window.removeEventListener('vc-audio-bell', rung); };
   }, [world, rand]);
 
   useEffect(() => () => {
-    world.clear();
+    forget();
     answers.forEach(clearTimeout); answers.clear();
   }, [world]);
 
@@ -376,6 +364,7 @@ export const WildlifeManager: React.FC<{ enabled: boolean }> = ({ enabled }) => 
     if (!enabled) return;
     frameProfiler.begin('wildlife');
     const dt = Math.min(delta, 0.05);
+    keepUp(dt, playerState.x, playerState.z);
     // Player's horizontal speed (smoothed) so the rootling can keep ahead of them.
     const lp = lastPlayer.current;
     const inst = lp && dt > 0 ? Math.min(40, Math.hypot(playerState.x - lp.x, playerState.z - lp.z) / dt) : 0;
@@ -422,12 +411,19 @@ export const WildlifeManager: React.FC<{ enabled: boolean }> = ({ enabled }) => 
         const g: Group = { kind, state: k.begins, timer: 2 + rand() * 6, tx: x, ty: world.groundAt(x, z) + 15, tz: z, members: [] };
         for (let i = 0; i < n; i++) {
           let mx = x + (rand() - 0.5) * k.spread, mz = z + (rand() - 0.5) * k.spread;
-          if (k.begins === 'graze' && world.waterAt(mx, mz) !== null) { mx = x + (rand() - 0.5) * 0.8; mz = z + (rand() - 0.5) * 0.8; } // not in the shallows
+          if (k.begins === 'graze') {
+            // On its feet, on dry ground, and in nothing: where there is no such place, not at all.
+            const room = moverOf(kind).room, clear = (p: { x: number; z: number } | null) => !!p && g.members.every((m) => Math.hypot(m.x - p.x, m.z - p.z) > room * 2);
+            let spot = freeSpot(world, mx, mz, room + 0.1, 3);
+            if (!clear(spot)) spot = freeSpot(world, x + (rand() - 0.5) * 6, z + (rand() - 0.5) * 6, room + 0.1, 4);
+            if (!spot || !clear(spot) || !dryWay(x, z, spot.x, spot.z, world)) continue;
+            mx = spot.x; mz = spot.z;
+          }
           const a = makeAgent(mx, k.height(world.groundAt(mx, mz), rand), mz, groups.current.length, rand);
           a.species = k.body(i, rand);
           g.members.push(a);
         }
-        groups.current.push(g);
+        if (g.members.length) groups.current.push(g);
       }
 
       // Rootling guide: appears when the Lumina compass has somewhere to go.
@@ -436,8 +432,10 @@ export const WildlifeManager: React.FC<{ enabled: boolean }> = ({ enabled }) => 
       const compass = useGroveStore.getState().compass;
       if (!r.active && compass && compass.distance > 30 && compass.distance < 400 && rootlingCooldown.current <= 0 && daylight > 0.1) {
         const dir = Math.atan2(compass.x - player.x, compass.z - player.z);
-        const sx = player.x + Math.sin(dir) * 10, sz = player.z + Math.cos(dir) * 10;
-        if (world.waterAt(sx, sz) === null) {
+        const spot = freeSpot(world, player.x + Math.sin(dir) * 10, player.z + Math.cos(dir) * 10, 0.4, 3);
+        // On ground one can see from here: not up on a cliff.
+        if (spot && Math.abs(world.groundAt(spot.x, spot.z) - player.y) < 7) {
+          const { x: sx, z: sz } = spot;
           r.agent = makeAgent(sx, world.groundAt(sx, sz), sz, -1, rand);
           r.agent.yaw = dir + Math.PI;
           r.agent.species = 'rootling'; r.agent.air = -1;
