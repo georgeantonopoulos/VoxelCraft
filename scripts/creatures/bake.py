@@ -93,6 +93,8 @@ if kind in ('fox', 'wolf'):
 if kind == 'rootling':
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     import rootling_rig
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import joints as joints_
 
 if kind == 'rootling':
     rootling_rig.build()
@@ -162,10 +164,13 @@ def rigid(m):
 used = set()
 for o in meshes:
     names = [g.name for g in o.vertex_groups]
+    halved = any(m.type == 'MIRROR' for m in o.modifiers)
     for v in o.data.vertices:
         for g in v.groups:
             if g.weight > 1e-3 and g.group < len(names):
                 used.add(names[g.group])
+                if halved:  # its mirror hangs on the bones of the other side
+                    used.add(bpy.utils.flip_name(names[g.group]))
 bones = [b for b in rig.data.bones if b.name in used and b.use_deform]
 index = {b.name: i for i, b in enumerate(bones)}
 rest = [rigid(b.matrix_local) for b in bones]
@@ -399,6 +404,11 @@ if kind == 'bird':
             rows.append(read_pose())
         add_clip(name, rows, seconds, loop=loop)
 
+if kind == 'hare':  # none of its clips stands; as it was drawn, it does
+    rig.data.pose_position = 'REST'
+    bpy.context.view_layer.update()
+    add_clip('stand', [read_pose()], 1.0)
+
 if spec['gait']:
     g = spec['gait']
     if spec['stand']:
@@ -464,6 +474,11 @@ if spec['gait']:
         gait('trot', dict(BL=0.0, FL=0.5, BR=0.5, FR=0.0), 0.44, 1.75 * k, 0.15 * k, 0.03 * k, 0.012 * k, 0.56, 20)
     if kind == 'boar' or canine:
         gait('run', dict(BL=0.0, BR=0.1, FL=0.5, FR=0.62), 0.32, 2.6 * k, 0.17 * k, 0.05 * k, 0.0, 0.42, 20, rock=True)
+
+# ---- joints its maker left out ----
+names, rests = [b.name for b in bones], [(*p, q.x, q.y, q.z, q.w) for p, q in rest]
+if kind in ('doe', 'stag', 'fox', 'wolf', 'boar'):
+    names, parents, rests, joint, weight, frames = joints_.add(kind, F.astype(np.int64), names, parents, rests, joint, weight, frames, P)
 
 # ---- colours ----
 SIDE = 1024
@@ -567,7 +582,7 @@ if kind == 'butterfly':
 to_i8 = lambda a: np.clip(np.round(a * 127), -127, 127).astype(np.int8)
 to_u8 = lambda a: np.clip(np.round(a * 255), 0, 255).astype(np.uint8)
 w8 = to_u8(weight)
-w8[:, 0] += (255 - w8.astype(np.int32).sum(1)).astype(np.uint8)  # exactly one in total
+w8[np.arange(len(w8)), w8.argmax(1)] += (255 - w8.astype(np.int32).sum(1)).astype(np.uint8)  # exactly one in total
 arrays = dict(
     position=P.astype(np.float32),
     normal=to_i8(np.concatenate([N, np.zeros((len(N), 1))], 1)),
@@ -579,7 +594,7 @@ arrays = dict(
     index=F.astype(np.uint16 if len(P) < 65536 else np.uint32),
     poses=np.array(frames, np.float32),
 )
-header = dict(kind=kind, bones=[dict(name=b.name, parent=parents[i], rest=[round(x, 6) for x in (*rest[i][0], rest[i][1].x, rest[i][1].y, rest[i][1].z, rest[i][1].w)]) for i, b in enumerate(bones)], clips=clips, arrays={})
+header = dict(kind=kind, bones=[dict(name=n, parent=parents[i], rest=[round(float(x), 6) for x in rests[i]]) for i, n in enumerate(names)], clips=clips, arrays={})
 blob = b''
 for name, a in arrays.items():
     blob += b'\0' * (-len(blob) % 4)

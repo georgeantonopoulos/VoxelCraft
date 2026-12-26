@@ -19,15 +19,22 @@ export class Pose {
   readonly now: Float32Array;
   /** Lid closure and nostril flare, then the previous frame for motion vectors. */
   face?: Float32Array;
+  /** Breath: this bone's skin swells about the point (animal space, at rest), by a share of its size. */
+  swell?: { bone: number; by: number; x: number; y: number; z: number };
   private readonly playing: Playing[] = [];
   private readonly below = new Map<number, number[]>();
   private readonly indexOf: Map<string, number>;
+  private readonly all: number[];
 
   constructor(readonly file: CreatureFile) {
     this.now = new Float32Array(file.bones.length * STRIDE);
     this.indexOf = new Map(file.bones.map((b, i) => [b.name, i]));
+    this.all = file.bones.map((_, i) => i);
     file.bones.forEach((b, i) => this.now.set(b.rest, i * STRIDE));
   }
+
+  /** The number of a bone, -1 if there is none of this name. */
+  bone(name: string): number { return this.indexOf.get(name) ?? -1; }
 
   /**
    * Move time on. `want` is the clip to be in; `metres` is the ground covered
@@ -98,11 +105,26 @@ export class Pose {
   turn(name: string, ax: number, ay: number, az: number, angle: number): void {
     const bone = this.indexOf.get(name);
     if (bone === undefined || Math.abs(angle) < 1e-4) return;
+    const o = bone * STRIDE;
+    this.spin(this.branch(bone), ax, ay, az, angle, this.now[o], this.now[o + 1], this.now[o + 2]);
+  }
+
+  /** Turn the whole animal about an axis through a point of its own space. */
+  turnAll(ax: number, ay: number, az: number, angle: number, ox: number, oy: number, oz: number): void {
+    if (Math.abs(angle) >= 1e-4) this.spin(this.all, ax, ay, az, angle, ox, oy, oz);
+  }
+
+  /** Move the whole animal in its own space. */
+  moveAll(x: number, y: number, z: number): void {
+    const { now } = this;
+    for (let k = 0; k < now.length; k += STRIDE) { now[k] += x; now[k + 1] += y; now[k + 2] += z; }
+  }
+
+  private spin(which: number[], ax: number, ay: number, az: number, angle: number, ox: number, oy: number, oz: number): void {
     const { now } = this;
     const s = Math.sin(angle / 2), qx = ax * s, qy = ay * s, qz = az * s, qw = Math.cos(angle / 2);
-    const o = bone * STRIDE, ox = now[o], oy = now[o + 1], oz = now[o + 2];
-    for (const b of this.branch(bone)) {
-      const k = b * STRIDE;
+    for (let i = 0; i < which.length; i++) {
+      const k = which[i] * STRIDE;
       const x = now[k] - ox, y = now[k + 1] - oy, z = now[k + 2] - oz;
       const tx = 2 * (qy * z - qz * y), ty = 2 * (qz * x - qx * z), tz = 2 * (qx * y - qy * x);
       now[k] = ox + x + qw * tx + qy * tz - qz * ty;
@@ -123,11 +145,11 @@ export class Pose {
   }
 }
 
-/** How the animal stands in the world. Legs stay upright on a slope: the body shears to follow it. */
+/** How the animal stands in the world. The rise and lean shear it to the slope: for those without legs of their own (`walker.ts`). */
 export interface Stand { x: number; y: number; z: number; yaw: number; size: number; /** Rise per metre forwards and to its left. */ rise?: number; lean?: number; /** Nose up (radians), for swimmers and flyers. */ pitch?: number; roll?: number; /** In the air or in the water: no grass around its feet. */ afloat?: boolean }
 
 /** Write each bone's skin matrix in world space: three rows of four numbers per bone. */
-export const writeBones = (file: CreatureFile, now: Float32Array, stand: Stand, out: Float32Array, offset: number): void => {
+export const writeBones = (file: CreatureFile, now: Float32Array, stand: Stand, out: Float32Array, offset: number, swell?: Pose['swell']): void => {
   const { x, y, z, yaw, size, rise = 0, lean = 0, pitch = 0, roll = 0 } = stand;
   // Body to world: size, roll, pitch, yaw, then the shear that follows the ground.
   const cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(-pitch), sp = Math.sin(-pitch), cr = Math.cos(roll), sr = Math.sin(roll);
@@ -140,12 +162,18 @@ export const writeBones = (file: CreatureFile, now: Float32Array, stand: Stand, 
     const ax = now[k + 3], ay = now[k + 4], az = now[k + 5], aw = now[k + 6], bx = -r[3], by = -r[4], bz = -r[5], bw = r[6];
     const qx = aw * bx + ax * bw + ay * bz - az * by, qy = aw * by - ax * bz + ay * bw + az * bx;
     const qz = aw * bz + ax * by - ay * bx + az * bw, qw = aw * bw - ax * bx - ay * by - az * bz;
-    const m00 = 1 - 2 * (qy * qy + qz * qz), m01 = 2 * (qx * qy - qz * qw), m02 = 2 * (qx * qz + qy * qw);
-    const m10 = 2 * (qx * qy + qz * qw), m11 = 1 - 2 * (qx * qx + qz * qz), m12 = 2 * (qy * qz - qx * qw);
-    const m20 = 2 * (qx * qz - qy * qw), m21 = 2 * (qy * qz + qx * qw), m22 = 1 - 2 * (qx * qx + qy * qy);
-    const tx = now[k] - (m00 * r[0] + m01 * r[1] + m02 * r[2]);
-    const ty = now[k + 1] - (m10 * r[0] + m11 * r[1] + m12 * r[2]);
-    const tz = now[k + 2] - (m20 * r[0] + m21 * r[1] + m22 * r[2]);
+    let m00 = 1 - 2 * (qy * qy + qz * qz), m01 = 2 * (qx * qy - qz * qw), m02 = 2 * (qx * qz + qy * qw);
+    let m10 = 2 * (qx * qy + qz * qw), m11 = 1 - 2 * (qx * qx + qz * qz), m12 = 2 * (qy * qz - qx * qw);
+    let m20 = 2 * (qx * qz - qy * qw), m21 = 2 * (qy * qz + qx * qw), m22 = 1 - 2 * (qx * qx + qy * qy);
+    let tx = now[k] - (m00 * r[0] + m01 * r[1] + m02 * r[2]);
+    let ty = now[k + 1] - (m10 * r[0] + m11 * r[1] + m12 * r[2]);
+    let tz = now[k + 2] - (m20 * r[0] + m21 * r[1] + m22 * r[2]);
+    if (swell && swell.bone === b) {
+      // Ribs open sideways and down, not along the back.
+      const g = 1 + swell.by, x0 = swell.x * swell.by, y0 = swell.y * swell.by;
+      tx -= m00 * x0 + m01 * y0; ty -= m10 * x0 + m11 * y0; tz -= m20 * x0 + m21 * y0;
+      m00 *= g; m01 *= g; m10 *= g; m11 *= g; m20 *= g; m21 *= g;
+    }
     const o = offset + b * 12;
     out[o] = w00 * m00 + w01 * m10 + w02 * m20; out[o + 1] = w00 * m01 + w01 * m11 + w02 * m21; out[o + 2] = w00 * m02 + w01 * m12 + w02 * m22;
     out[o + 3] = w00 * tx + w01 * ty + w02 * tz + x;

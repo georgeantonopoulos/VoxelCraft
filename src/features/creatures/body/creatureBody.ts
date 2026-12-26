@@ -257,7 +257,7 @@ export class CreatureBody {
     const layers = rows.map((r) => (coat ? layersAt(r.distance) : 0));
     rows.forEach((r, n) => {
       const size = file.bones.length * 12, at = n * size;
-      writeBones(file, r.pose.now, r.stand, bonesData, at);
+      writeBones(file, r.pose.now, r.stand, bonesData, at, r.pose.swell);
       const now = bonesData.subarray(at, at + size);
       const last = this.last.get(r.pose);
       bonesData.set(last ?? now, (n + this.capacity) * size);

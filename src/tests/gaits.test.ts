@@ -1,0 +1,148 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { readCreature } from '@features/creatures/body/creatureFile';
+import { GAITS, Round, dutyOf, strideOf } from '@features/creatures/body/gait';
+import { Pose } from '@features/creatures/body/pose';
+import { SPECIES, type SpeciesName } from '@features/creatures/body/species';
+import { Walker } from '@features/creatures/body/walker';
+import { makeAgent, type Agent } from '@features/creatures/wildlife/wildlifeSim';
+
+const load = (name: string) => {
+  const b = readFileSync(new URL(`../assets/creatures/${name}.bin`, import.meta.url));
+  return readCreature(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer);
+};
+const WALKERS = ['doe', 'stag', 'boar', 'hare', 'fox', 'wolf', 'rootling'] as const;
+const SPEEDS: Record<(typeof WALKERS)[number], number[]> = { doe: [0.5, 1.3, 3.5, 9.5], stag: [0.5, 1.3, 3.5, 9.5], boar: [0.5, 1.1, 2.8, 7.5], hare: [1.5, 5, 11], fox: [0.5, 1.5, 3, 9.6], wolf: [0.5, 1.55, 3.2, 10.2], rootling: [1.2, 3.4, 9] };
+const DT = 1 / 60;
+
+/** An animal that is led about; `each` looks at it after every frame, with the feet's bones as they are drawn. */
+const lead = (name: SpeciesName, seconds: number, how: (a: Agent, t: number) => void, each: (w: Walker, a: Agent, t: number, foot: (i: number) => [number, number, number]) => void, ground = (_x: number, _z: number) => 0, state = 'walk') => {
+  const file = load(name), species = SPECIES[name], pose = new Pose(file), agent = makeAgent(0, 0, 0, 0, () => 0.5), walker = new Walker(file, species.frame!, 0.5);
+  agent.yaw = 0; agent.seed = 0.5;
+  for (let t = 0; t < seconds; t += DT) {
+    how(agent, t);
+    agent.x += agent.vx * DT; agent.z += agent.vz * DT; agent.y = ground(agent.x, agent.z);
+    walker.step(agent, DT, 1, ground);
+    species.move(pose, { agent, state, dt: DT, time: t, speed: Math.hypot(agent.vx, agent.vz), watch: { distance: 99, angle: 0, up: 0 }, walker });
+    const s = walker.carry(pose), c = Math.cos(s.yaw), n = Math.sin(s.yaw);
+    expect(pose.now.every(Number.isFinite)).toBe(true);
+    each(walker, agent, t, (i) => {
+      const b = walker.legs[i]!.foot[0] * 7, [x, y, z] = [pose.now[b], pose.now[b + 1], pose.now[b + 2]];
+      return [s.x + x * c + z * n, s.y + y, s.z + z * c - x * n];
+    });
+  }
+  return walker;
+};
+const go = (a: Agent, speed: number) => { a.vx = Math.sin(a.yaw) * speed; a.vz = Math.cos(a.yaw) * speed; };
+
+describe('gaits', () => {
+  it('the faster, the longer the stride and the shorter a foot stands', () => {
+    let stride = 0, duty = 1;
+    for (let v = 0.4; v < 12; v += 0.2) {
+      const s = strideOf(v, 0.8), d = dutyOf(v, 0.8);
+      expect(s).toBeGreaterThanOrEqual(stride); expect(d).toBeLessThanOrEqual(duty);
+      stride = s; duty = d;
+    }
+    expect(stride).toBeGreaterThan(3); expect(duty).toBeLessThan(0.36);
+  });
+
+  it('a round runs on without a jump through every change of speed', () => {
+    for (const set of Object.values(GAITS)) {
+      const r = new Round(set, 0.3);
+      let was = [0, 1, 2, 3].map((i) => r.foot(i));
+      for (let t = 0; t < 30; t += DT) {
+        const v = 5 - 5 * Math.cos(t * 0.8);
+        r.step(v, 0.8, DT, 0);
+        const now = [0, 1, 2, 3].map((i) => r.foot(i));
+        now.forEach((u, i) => { const d = u - was[i]; expect(Math.abs(d - Math.round(d))).toBeLessThan(0.2); });
+        was = now;
+      }
+    }
+  });
+
+  /** The order in which feet come down (hind left, fore left, hind right, fore right). */
+  const falls = (name: SpeciesName, speed: number): number[] => {
+    const order: number[] = [], down = [true, true, true, true];
+    lead(name, 6, (a) => go(a, speed), (w, _a, t) => w.feet.forEach((f, i) => { if (w.legs[i] && f.down && !down[i] && t > 4) order.push(i); down[i] = f.down; }));
+    return order;
+  };
+  it('a walk goes hind, fore of the same side, then the other side', () => {
+    for (const name of ['doe', 'boar', 'wolf'] as const) {
+      const order = falls(name, 1.1);
+      expect(order.length).toBeGreaterThan(4);
+      for (let k = 1; k < order.length; k++) expect(order[k], name).toBe((order[k - 1] + 1) % 4);
+    }
+  });
+  it('at a trot the feet across from each other come down together', () => {
+    const at: Record<number, number[]> = { 0: [], 1: [], 2: [], 3: [] }, down = [true, true, true, true];
+    lead('wolf', 6, (a) => go(a, 3), (w, _a, t) => w.feet.forEach((f, i) => { if (f.down && !down[i] && t > 4) at[i].push(t); down[i] = f.down; }));
+    for (const t of at[0].slice(1, -1)) expect(Math.min(...at[3].map((o) => Math.abs(o - t)))).toBeLessThan(0.05);
+  });
+  it('at a gallop both hind feet come down, then both forefeet', () => {
+    for (const name of ['doe', 'wolf', 'hare'] as const) {
+      const hind = falls(name, 9.5).map((i) => i % 2 === 0), turns = hind.filter((h, k) => k > 0 && h !== hind[k - 1]).length;
+      expect(turns / hind.length, name).toBeLessThan(0.65);
+    }
+  });
+});
+
+describe('feet', () => {
+  for (const name of WALKERS) it(`${name}: a foot that stands stays where it stands, at every speed and in turns`, () => {
+    for (const speed of SPEEDS[name]) {
+      const last: ([number, number] | null)[] = [null, null, null, null], since = [0, 0, 0, 0];
+      let slip = 0, steps = 0;
+      lead(name, 5, (a, t) => { a.yaw = 0.35 * Math.sin(t * 0.9); go(a, speed); }, (w, _a, t, foot) => w.legs.forEach((l, i) => {
+        if (!l) return;
+        if (!w.feet[i].down) { last[i] = null; return; }
+        if (!last[i]) { since[i] = t; steps++; }
+        const u = w.round.foot(i) / w.round.duty, [x, , z] = foot(i);
+        if (t > 1 && u < 0.6 && last[i]) slip += Math.hypot(x - last[i]![0], z - last[i]![1]);
+        last[i] = [x, z];
+      }));
+      expect(steps).toBeGreaterThan(6);
+      expect((slip / steps) * 100, `${speed} m/s, cm a step`).toBeLessThan(1);
+    }
+  });
+
+  it('on a slope and over bumps every foot stands on the ground, not in it or above it', () => {
+    const ground = (x: number, z: number) => 0.45 * z + 0.15 * x + 0.05 * Math.sin(z * 3);
+    for (const name of WALKERS) {
+      const flat: number[] = [];
+      lead(name, 0.5, () => {}, (w, _a, _t, foot) => w.legs.forEach((l, i) => { if (l) flat[i] = foot(i)[1]; }));
+      let off = 0, seen = 0;
+      lead(name, 5, (a) => go(a, name === 'hare' ? 1.5 : 1.1), (w, _a, t, foot) => w.legs.forEach((l, i) => {
+        const u = w.round.foot(i) / w.round.duty;
+        if (!l || !w.feet[i].down || t < 1.5 || u > 0.55 || u < 0.1) return;
+        const [x, y, z] = foot(i); off += Math.abs(y - ground(x, z) - w.legs[i]!.ankle[1]); seen++;
+      }), ground);
+      expect(seen).toBeGreaterThan(20);
+      expect(off / seen, name).toBeLessThan(0.06);
+    }
+  });
+
+  it('turning where it stands, it steps round: feet lift, and none is twisted far', () => {
+    for (const name of ['doe', 'wolf', 'boar'] as const) {
+      let lifts = 0; const down = [true, true, true, true];
+      const w = lead(name, 4, (a, t) => { a.yaw = Math.min(2.4, t * 1.2); }, (k) => k.feet.forEach((f, i) => { if (!f.down && down[i]) lifts++; down[i] = f.down; expect(Math.abs(f.yaw - k.feet[(i + 1) % 4].yaw)).toBeLessThan(1.3); }));
+      expect(lifts).toBeGreaterThanOrEqual(4);
+      expect(w.feet.every((f) => f.down && Math.abs(f.yaw - 2.4) < 0.45)).toBe(true);
+    }
+  });
+
+  it('left standing, all feet come to rest', () => {
+    lead('doe', 9, (a, t) => go(a, t < 3 ? 1.3 : 0), (w, _a, t) => { if (t > 6 && !w.lying) expect(w.feet.every((f) => f.down)).toBe(true); });
+  });
+
+  it('it lies down in its own time, and is up at once when it must run', () => {
+    let lay = 0;
+    const w = lead('doe', 26, (a, t) => go(a, t > 24 ? 6 : 0), (k, _a, t) => { if (t < 24) lay = Math.max(lay, k.lying); }, undefined, 'rest');
+    expect(lay).toBe(1);
+    expect(w.lying).toBe(0);
+  });
+
+  it('a leap lets go of the ground, and lands on feet that are under the body', () => {
+    lead('fox', 3, (a, t) => { const u = (t - 1) / 0.8; a.air = u > 0 && u < 1 ? Math.sin(u * Math.PI) : undefined; go(a, u > 0 && u < 1 ? 4 : 0); }, (w, a) => {
+      w.feet.forEach((f) => expect(Math.hypot(f.x - a.x, f.z - a.z)).toBeLessThan(0.8));
+    }, undefined, 'pounce');
+  });
+});
