@@ -357,6 +357,8 @@ export const ROCK_SHADER = {
 export const STANDING_STONE_SHADER = {
   vertex: /* glsl */ `
     varying float vUpIt; // metres over the grass at its foot
+    varying float vWinter; // how deep in snow it stands
+    ${WINTER_GLSL}
     #ifdef SPLIT
       attribute float aDeep; // 1: down in the split, where no daylight comes
       varying vec2 vSplit;   // that, and 1 out in the open, 0 hanging from the roof of a cave
@@ -374,6 +376,7 @@ export const STANDING_STONE_SHADER = {
           vSplit = vec2(aDeep, step(0.0, placing()[1].y));
           vUpIt = max(vUpIt, 1.0 - vSplit.y);
         #endif
+        vWinter = winterAt(mid.xz);
         vFacing = facing(normal);
         csm_Position = position;
         csm_Normal = normal;
@@ -384,6 +387,8 @@ export const STANDING_STONE_SHADER = {
     ${SCAN_UNIFORMS}
     uniform float uMoss;
     varying float vUpIt;
+    varying float vWinter;
+    ${SNOW_ON_GLSL}
     #ifdef SPLIT
       varying vec2 vSplit;
     #endif
@@ -446,10 +451,18 @@ export const STANDING_STONE_SHADER = {
         col = mix(col, vec3(0.055, 0.043, 0.029), soil * 0.8);
 
         col *= mix(1.0, 0.55, uRain * 0.8) * mix(1.0, 0.16, deep);
+        // Snow on its crown and ledges, driven into the lee of its beds by the wind, and heaped about its foot.
+        float snow = 0.0;
+        if (vWinter > 0.01 && open > 0.3) {
+          float driven = smoothstep(0.62, 0.80, dot(geo.xz, vec2(-0.924, -0.383)) * 0.34 + mid * 0.45 + cleft * 0.22 + (grit - 0.5) * 0.3) * 0.85;
+          float heaped = 1.0 - smoothstep(0.10, 0.34, vUpIt + (mid - 0.5) * 0.5 + (grit - 0.5) * 0.08);
+          snow = max(snowOn(vWinter, geo.y, mid * 0.8 + grit * 0.4 - 0.1), max(driven, heaped) * smoothstep(0.1, 0.6, vWinter));
+        }
+        col = mix(col, SNOW_ON_THINGS, snow);
         csm_DiffuseColor = vec4(col, 1.0);
-        csm_AO = clamp(max(cleft * 0.4 + soil * 0.35, deep * 0.8), 0.0, 1.0);
-        csm_Roughness = clamp(mix(mix(rough, 0.95, max(moss, pale)), 0.34, uRain * 0.6), 0.3, 1.0);
-        vec3 N = normalize(geo + lean * uRelief * (1.0 - moss * 0.6));
+        csm_AO = clamp(max(cleft * 0.4 + soil * 0.35, deep * 0.8) * (1.0 - snow), 0.0, 1.0);
+        csm_Roughness = clamp(mix(mix(mix(rough, 0.95, max(moss, pale)), 0.34, uRain * 0.6), 0.85, snow), 0.3, 1.0);
+        vec3 N = normalize(geo + lean * uRelief * (1.0 - moss * 0.6) * (1.0 - snow * 0.85));
         csm_FragNormal = normalize((viewMatrix * vec4(N, 0.0)).xyz);
     }
   `
