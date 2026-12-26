@@ -312,7 +312,8 @@ function clearOfBoughs(a: Agent, dt: number): void {
         const k = Math.min(into, hard * 1.3 * dt, 2.2), tx = a.vx + nx * into, ty = a.vy + ny * into, tz = a.vz + nz * into, tl = Math.hypot(tx, ty, tz);
         a.vx += nx * k + (tl > 0.3 ? (tx / tl) * k * 0.6 : 0); a.vy += ny * k + (tl > 0.3 ? (ty / tl) * k * 0.6 : k * 0.6); a.vz += nz * k + (tl > 0.3 ? (tz / tl) * k * 0.6 : 0);
       }
-      if (gap < 0) { const by = Math.min(-gap, 7 * dt); a.x += nx * by; a.y += ny * by; a.z += nz * by; }
+      if (gap < 0) { const by = Math.min(-gap, Math.min(7, 1.5 + 1.3 * Math.hypot(a.vx, a.vy, a.vz)) * dt); // (just off its perch, no faster than it could hop)
+        a.x += nx * by; a.y += ny * by; a.z += nz * by; }
     }
   }
 }

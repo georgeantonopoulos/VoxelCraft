@@ -70,7 +70,7 @@ export class Walker {
   readonly haunch: number;
   /** Shifts of weight: to its left, and the hips alone (metres at size 1); shaking (radians). */
   sway = 0; shake = 0;
-  private slope = 0; private side = 0; private groundY = 0; private sink = 0; private planted = 1;
+  private hangs = 0; private slope = 0; private side = 0; private groundY = 0; private sink = 0; private planted = 1;
   private size = 1; private x = 0; private z = 0; private air = 0; private begun = false;
   private readonly stand: Float32Array;
   private readonly midZ: number;
@@ -145,6 +145,9 @@ export class Walker {
       if (Math.hypot(H.x - f.x, H.z - f.z) > 0.09 * leg || Math.abs(nearest(this.yaw - f.yaw)) > 0.4) restless = 1;
     }
     round.step(speed, leg, beat, restless * (0.95 / Math.sqrt(Math.max(0.12, leg)) + Math.abs(this.turning) * 0.35));
+    // Pulled up in mid-bound its round slows down with it: then the feet come down by themselves, or it would hang there.
+    this.hangs = feet.some((f, i) => this.legs[i] && f.down) ? 0 : this.hangs + dt;
+    const drops = this.push < -1 && this.hangs > 0.08 ? 6 * dt : 0;
     let left = 0, right = 0;
     for (let i = 0; i < 4; i++) {
       const f = feet[i], l = this.legs[i]; if (!l) continue;
@@ -162,7 +165,7 @@ export class Walker {
       } else {
         // Never back: a foot in the air goes on even while its gait changes under it.
         const s = swings ? clamp((u - round.duty) / (1 - round.duty), 0, 1) : 1;
-        f.s = Math.max(f.s, (s - f.from) / Math.max(0.05, 1 - f.from), Math.min(1, f.s + (beat / round.seconds) * 0.8));
+        f.s = Math.max(f.s, (s - f.from) / Math.max(0.05, 1 - f.from), Math.min(1, f.s + Math.max(drops, (beat / round.seconds) * 0.8)));
         if (f.s >= 1) { f.down = true; f.x = f.tx; f.z = f.tz; f.y = ground(f.x, f.z, f.ty); f.yaw = this.yaw + (l.fore ? 0.5 : -0.5) * this.bend; }
       }
       if (!f.down) {
