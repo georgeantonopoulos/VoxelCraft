@@ -28,6 +28,7 @@ import { useWorldStore } from '@/state/WorldStore';
 import { useEnvironmentStore } from '@/state/EnvironmentStore';
 import { LuminaExitFinder } from '@features/terrain/logic/LuminaExitFinder';
 import { frameProfiler } from '@core/utils/FrameProfiler';
+import { tracks } from '@features/terrain/logic/tracks';
 import { updatePlayerState, markStanding, notifyListeners } from '@core/player/PlayerState';
 
 const FLY_SPEED = 24; // Increased for faster testing
@@ -57,6 +58,11 @@ const footstepSurface = (m: MaterialType | null): 'grass' | 'dirt' | 'sand' | 's
     case MaterialType.TERRACOTTA: case MaterialType.OBSIDIAN: case MaterialType.GLOW_STONE: return 'stone';
     default: return null;
   }
+};
+
+/** The player's boots in snow and sand; `side` +1 the left, -1 the right. */
+const printBoot = (surface: string, at: { x: number; z: number }, feet: number, look: THREE.Vector3, side: number, firm: number): void => {
+  if (surface === 'snow' || surface === 'sand') tracks.press('boot', at.x + look.z * side * 0.13, feet, at.z - look.x * side * 0.13, look.x, look.z, firm);
 };
 
 const scratchVelocity = new THREE.Vector3();
@@ -495,6 +501,7 @@ export const Player = ({ position = [16, 32, 16], yaw = null }: { position?: [nu
     if (walker.landed > 4 && !inWater) {
       const under = footstepSurface(terrainRuntime.getMaterialAtWorld(pos.x, pos.y - 1.2, pos.z));
       if (under) window.dispatchEvent(new CustomEvent('vc-audio-footstep', { detail: { surface: withCover(under, pos.x, pos.y - (isCrouching.current ? CAPSULE_HALF_HEIGHT_CROUCHED : CAPSULE_HALF_HEIGHT_NORMAL) - CAPSULE_RADIUS, pos.z), loudness: Math.min(1, 0.5 + walker.landed * 0.05) } }));
+      if (under) for (const side of [1, -1]) printBoot(under, pos, pos.y - (isCrouching.current ? CAPSULE_HALF_HEIGHT_CROUCHED : CAPSULE_HALF_HEIGHT_NORMAL) - CAPSULE_RADIUS, scratchForward, side, 1);
     }
 
     // Footsteps: one per stride while walking on the ground or wading.
@@ -532,6 +539,7 @@ export const Player = ({ position = [16, 32, 16], yaw = null }: { position?: [nu
             window.dispatchEvent(new CustomEvent('vc-audio-water', { detail: { kind: 'wade', depth: THREE.MathUtils.clamp(waterAtFeet / 1.1, 0, 1), loudness: loudness * 1.2 } }));
           } else {
             window.dispatchEvent(new CustomEvent('vc-audio-footstep', { detail: { surface: withCover(surface, pos.x, feetY, pos.z), loudness } }));
+            printBoot(withCover(surface, pos.x, feetY, pos.z), pos, feetY, scratchForward, Math.floor(strides.current) % 2 ? 1 : -1, isCrouching.current ? 0.7 : 0.85 + 0.15 * underLoad.tread(heft));
           }
         }
       }

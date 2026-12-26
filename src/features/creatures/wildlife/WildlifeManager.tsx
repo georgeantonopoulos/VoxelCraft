@@ -30,7 +30,9 @@ import { threatTo, updateFox } from './hunting';
 import { updatePack } from './pack';
 import { updatePike } from './pike';
 import { groundAtlas } from '@features/terrain/logic/groundAtlas';
+import type { Agent } from './wildlifeSim';
 import { swardWear } from '@features/terrain/logic/swardWear';
+import { Feet, GAITS, tracks } from '@features/terrain/logic/tracks';
 import { healedLand } from '@features/terrain/logic/healedLand';
 
 /**
@@ -165,6 +167,9 @@ const grazeAt: NonNullable<WildlifeWorld['graze']> = (kind, x, z, dt) => {
 
 /** Hooves and paws leave their tracks in long grass: how wide, and how flat. */
 const HOOVES: Partial<Record<GroupKind, { reach: number; most: number }>> = { deer: { reach: 0.05, most: 0.45 }, boar: { reach: 0.15, most: 0.6 }, fox: { reach: 0, most: 0.3 }, wolf: { reach: 0.05, most: 0.45 } };
+
+/** The feet of everyone who walks, by animal. */
+const feet = new WeakMap<Agent, Feet>();
 
 /** Fires and torches that burn, and the torch in the player's hand. */
 const fireNear: NonNullable<WildlifeWorld['fire']> = (x, z, reach) => {
@@ -452,6 +457,12 @@ export const WildlifeManager: React.FC<{ enabled: boolean }> = ({ enabled }) => 
       if (h) for (const a of g.members) if (!a.air) {
         const step = Math.hypot(a.vx, a.vz) * dt;
         if (step > 0.004) swardWear.tread(a.x, a.z, a.vx, a.vz, h.reach, step * 0.8, h.most);
+      }
+      const gait = (GAITS as Partial<Record<GroupKind, (typeof GAITS)[keyof typeof GAITS]>>)[g.kind];
+      if (gait) for (const a of g.members) if (!a.air || g.kind === 'hare') {
+        let f = feet.get(a);
+        if (!f) feet.set(a, f = new Feet(gait));
+        f.walk(tracks, a.x, a.y, a.z, Math.hypot(a.vx, a.vz));
       }
     }
     spreadAlarm(groups.current, rand);

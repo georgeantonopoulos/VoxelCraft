@@ -94,10 +94,10 @@ const setAhead = (origin: THREE.Vector3, dir: THREE.Vector3, reach: number): { t
     const p = e.bodyRef?.current?.translation() ?? e.position;
     axis.set(0, 1, 0);
     if (e.rotation) axis.applyQuaternion(e.rotation);
-    for (const along of e.type === ItemType.TORCH ? [0.08, 0.28, 0.48] : [0, 0.15]) {
+    for (const along of e.type === ItemType.TORCH ? [0.08, 0.28, 0.48] : [-0.15, 0, 0.15]) {
       const t = to.set(p.x, p.y, p.z).addScaledVector(axis, along).sub(origin).dot(dir);
       const off = to.addScaledVector(dir, -t).length();
-      if (t > 0 && t < Math.min(reach, best && best.id !== e.id ? best.t : Infinity) && off < Math.min(0.13, best?.id === e.id ? best.off : 1)) best = { t, off, id: e.id, type: e.type, position: new THREE.Vector3(p.x, p.y, p.z) };
+      if (t > 0 && t < Math.min(reach, best && best.id !== e.id ? best.t : Infinity) && off < Math.min(e.type === ItemType.TORCH ? 0.13 : 0.17, best?.id === e.id ? best.off : 1)) best = { t, off, id: e.id, type: e.type, position: new THREE.Vector3(p.x, p.y, p.z) };
     }
   }
   return best;
@@ -166,8 +166,8 @@ export function useItemPickup({
       const wall = set && world.castRay(new rapier.Ray(origin, dir), maxDist, true, undefined, undefined, undefined, undefined,
         (c) => BEFORE_IT.has((c.parent()?.userData as { type?: string } | undefined)?.type ?? ''));
       const loose = physicsItemAhead(world, rapier, camera, origin, dir, maxDist), stood = setAhead(origin, dir, maxDist);
-      // Where things stand close together, the one nearest the middle of the view is meant.
-      const nearer = !!set && [loose && { t: loose.t, off: NEAR_IT }, stood].some((o) => !!o && o.off < set.off - 0.03 && Math.abs(o.t - set.t) < 0.5);
+      // Where things stand close together, the one nearest the middle of the view is meant; never one behind the wall.
+      const nearer = !!set && [loose && { t: loose.t, off: NEAR_IT }, stood].some((o) => !!o && o.off < set.off - 0.03 && Math.abs(o.t - set.t) < 0.5 && !(wall && wall.timeOfImpact < o.t - 0.05));
       if (set && !nearer && isMade(set.thing.type) && !(wall && wall.timeOfImpact < set.t - 0.25)) {
         const { id, type, position, rotation } = set.thing as { id: string; type: MadeItem; position: THREE.Vector3; rotation?: THREE.Quaternion };
         useWorldStore.getState().removeEntity(id);

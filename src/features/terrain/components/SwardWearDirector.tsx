@@ -4,6 +4,7 @@ import { lastStood, playerState } from '@core/player/PlayerState';
 import { groundAtlas } from '../logic/groundAtlas';
 import { chunkDataManager } from '@core/terrain/ChunkDataManager';
 import { swardWear } from '../logic/swardWear';
+import { tracks } from '../logic/tracks';
 import { healedLand, HealedLand } from '../logic/healedLand';
 import { useGroveStore } from '@state/GroveStore';
 import { youngTrees } from '@features/flora/trees/youngTrees';
@@ -29,7 +30,7 @@ const tellWoken = () => {
 export const SwardWearDirector: React.FC = () => {
   const last = useRef<{ x: number; z: number; steps: number } | null>(null);
   const heal = useRef({ version: -1, wait: 0, step: 0 });
-  useEffect(() => () => { swardWear.clear(); woodShade.clear(); healedLand.set({}); }, []);
+  useEffect(() => () => { swardWear.clear(); tracks.clear(); woodShade.clear(); healedLand.set({}); }, []);
   useEffect(() => {
     tellWoken();
     return useGroveStore.subscribe((s, was) => { if (s.restoredHollows !== was.restoredHollows) tellWoken(); });
@@ -38,6 +39,7 @@ export const SwardWearDirector: React.FC = () => {
   useFrame((_s, delta) => {
     const dt = Math.min(delta, 0.1), { x, y, z } = playerState, was = last.current;
     swardWear.follow(x, z);
+    tracks.follow(x, z);
     const dx = was ? x - was.x : 0, dz = was ? z - was.z : 0, moved = Math.hypot(dx, dz), o = groundAtlas.at(x, z);
     const standing = was !== null && lastStood.steps !== was.steps;
     // On the grass itself: not in a cave under it, on a floor over it or in the air; a jump across the map is no walk.
@@ -48,6 +50,7 @@ export const SwardWearDirector: React.FC = () => {
     }
     last.current = { x, z, steps: lastStood.steps };
     swardWear.update(dt);
+    tracks.update(dt);
     woodShade.update(x, z, dt, treesOf);
     beachMap.follow(x, z);
 

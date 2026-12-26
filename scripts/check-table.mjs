@@ -105,7 +105,7 @@ check('Q takes the stone looked at, not the plant beside it', (await lies()).len
 
 // The plant itself, with the table behind it.
 const plants = await things('flora');
-await run(`const p = [...window.__worldStore.getState().entities.values()].filter((e) => e.type === 'flora').at(-1), at = p.bodyRef?.current?.translation() ?? p.position; t.lookAt(at.x, at.y, at.z); await t.wait(400);`);
+await run(`const p = [...window.__worldStore.getState().entities.values()].filter((e) => e.type === 'flora').at(-1), at = p.bodyRef?.current?.translation() ?? p.position; t.lookAt(at.x, at.y - 0.17, at.z); /* its foot */ await t.wait(400);`);
 await page.keyboard.press('q');
 await page.waitForTimeout(900);
 check('Q takes the plant off the table', (await things('flora')).length === plants.length - 1 && (await all('table'))[0].state === 'placed');

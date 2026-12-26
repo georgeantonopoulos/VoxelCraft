@@ -5,6 +5,7 @@ import { MEADOW_TINT_GLSL } from '@features/terrain/shaders/meadowTint';
 import { BURN_GLSL } from './burns';
 import { BEACH_MAP_GLSL } from '@features/terrain/logic/beachMap';
 import { BEACH_TINT_GLSL } from '@features/terrain/logic/beaches';
+import { TRACKS_GLSL } from '@features/terrain/logic/tracks';
 import { SWASH_GLSL } from '@features/terrain/shaders/swash';
 
 export const triplanarVertexShader = `
@@ -55,6 +56,7 @@ export const triplanarFragmentShader = `
   ${BEACH_MAP_GLSL}
   ${BEACH_TINT_GLSL}
   ${SWASH_GLSL}
+  ${TRACKS_GLSL}
   uniform vec3 uSkyTop;
   uniform vec3 uSkyBottom;
   uniform vec3 uColorStone;
@@ -265,8 +267,8 @@ export const triplanarFragmentShader = `
   }
   void sandRipples(vec3 p, float up, float amount, inout vec3 n, inout vec3 col, inout float ao) {
     vec2 wind = normalize(vec2(0.92, 0.38));
-    float bend = texture(uNoiseTexture, vec3(p.xz * 0.035, 0.37)).r - 0.5, wander = texture(uNoiseTexture, vec3(p.xz * 0.16, 0.71)).g - 0.5;
-    float patchy = smoothstep(0.34, 0.60, texture(uNoiseTexture, vec3(p.xz * 0.021, 0.13)).b);
+    float bend = (surfNoise(p.xz * 0.15 + 11.0) - 0.5) * 0.7, wander = (surfNoise(p.xz * 0.7 + 23.0) - 0.5) * 0.7; // not from uNoiseTexture: it has seams
+    float patchy = smoothstep(0.22, 0.60, surfNoise(p.xz * 0.09 + 41.0));
     amount *= patchy * smoothstep(0.86, 0.96, up);
     if (amount < 0.01) return;
     float along = dot(p.xz, wind);
@@ -280,11 +282,11 @@ export const triplanarFragmentShader = `
   }
 
   // What the wind carves in snow: broken, curling crests a long step apart, a gentle back to the wind and a sharp fall behind.
-  // q in metres, along the wind and across it.
+  // q in metres, along the wind and across it. (Not from uNoiseTexture: its seams would cut straight through the crests.)
   float driftAt(vec2 q) {
-    float curl = texture(uNoiseTexture, vec3(q.x * 0.045, q.y * 0.06, 0.21)).r - 0.5, nick = texture(uNoiseTexture, vec3(q.x * 0.10, q.y * 0.27, 0.57)).g - 0.5;
-    float t = fract(q.x * 0.42 + curl * 4.2 + nick * 1.5);
-    float tall = smoothstep(0.46, 0.74, texture(uNoiseTexture, vec3(q.x * 0.09 + 0.4, q.y * 0.16, 0.83)).b);
+    float curl = surfNoise(q * vec2(0.20, 0.27) + 7.0) - 0.5, nick = surfNoise(q * vec2(0.45, 1.20) + 31.0) - 0.5;
+    float t = fract(q.x * 0.42 + curl * 3.0 + nick * 1.0);
+    float tall = smoothstep(0.48, 0.86, surfNoise(q * vec2(0.42, 0.72) + 53.0));
     return smoothstep(0.0, 0.82, t) * (1.0 - smoothstep(0.80, 1.0, t)) * (0.10 + 0.90 * tall);
   }
   void snowDrifts(vec3 p, float up, float far, float amount, inout vec3 n, inout vec3 col, inout float rough, inout float ao) {
@@ -306,13 +308,26 @@ export const triplanarFragmentShader = `
     // Here and there a crystal lies just so, and flashes.
     float close = 1.0 - smoothstep(3.0, 7.5, far);
     if (close * amount > 0.01) {
-      vec3 cell = floor(p * 170.0);
+      vec3 cell = mod(floor(p * 170.0), 251.0); // small numbers, or the chip's quick sine knows no difference between them
       vec3 any = fract(sin(vec3(dot(cell, vec3(12.99, 78.23, 37.72)), dot(cell, vec3(39.35, 11.14, 83.16)), dot(cell, vec3(73.16, 52.24, 9.15)))) * 4375.85);
       if (any.x > 0.978) {
         n = normalize(n + vec3(any.y - 0.5, 0.0, any.z - 0.5) * 0.7 * close * amount);
         rough = mix(rough, 0.16, close * amount);
       }
     }
+  }
+
+  // Feet have gone over it: a pit with a soft brim, blue at the bottom in snow, dark in sand.
+  void footprints(vec3 p, float far, float inSnow, float inSand, inout vec3 n, inout vec3 col, inout float ao) {
+    float amount = (inSnow + inSand) * (1.0 - smoothstep(30.0, 48.0, far)) * smoothstep(0.55, 0.75, n.y) * step(abs(p.y - groundTexel(ivec2(floor(p.xz))).x), 1.2);
+    if (amount < 0.05) return;
+    vec4 t = tracksAt(p, airSun.xyz, mix(0.030, 0.070, inSnow), mix(0.012, 0.009, inSnow), surfNoise(p.xz * 46.0) * 0.6 + surfNoise(p.xz * 130.0) * 0.4 - 0.5);
+    // Too small to shape from afar: there only its shade is left.
+    n = normalize(n + vec3(t.y, 0.0, t.z) * amount * (1.0 - smoothstep(8.0, 22.0, far)));
+    float down = clamp(t.x, 0.0, 1.0) * amount;
+    col *= mix(vec3(1.0), mix(vec3(0.80, 0.78, 0.76), vec3(0.62, 0.72, 0.87), inSnow), down);
+    col *= mix(vec3(1.0), mix(vec3(0.60, 0.58, 0.58), vec3(0.50, 0.60, 0.76), inSnow), t.w * amount);
+    ao *= 1.0 - 0.35 * down;
   }
 
   // Pebbles, tiles shifted in patches so that no stone comes back at every step.
@@ -587,6 +602,7 @@ export const triplanarFragmentShader = `
     if (dune > 0.01 && distSq < 4900.0) sandRipples(P, N.y, dune, Nm, albedoH.rgb, ao);
 
     if (snow > 0.01) snowDrifts(P, N.y, sqrt(distSq), snow, Nm, albedoH.rgb, rough, ao);
+    if (snow + sand > 0.05 && distSq < 2304.0) footprints(P, sqrt(distSq), snow, sand, Nm, albedoH.rgb, ao);
 
     if (vBaked.w > 0.02 && ore > 0.02) {
       vec3 cc = albedoH.rgb; float cr = rough;
