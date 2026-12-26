@@ -3,6 +3,7 @@ import { AIR_BLOCK_GLSL } from '@core/render/airBlock';
 import * as THREE from 'three';
 import { litMaterial } from '@core/render/materials';
 import { getNoiseTexture } from '@core/memory/sharedResources';
+import { SNOW_ON_GLSL, WINTER_GLSL, uWinter } from '@features/terrain/logic/winterMap';
 import { sharedUniforms } from '@core/graphics/SharedUniforms';
 import { TreeType } from '@features/terrain/logic/VegetationConfig';
 import { getLeafTexture } from './leafAtlas';
@@ -175,7 +176,6 @@ export const getBarkTexture = (name: string, kind: 'color' | 'surface'): THREE.T
 const WOOD_VERTEX = /* glsl */ `
   #define SWAYS
   ${AIR_BLOCK_GLSL}
-  varying float vTreeDist;
   attribute float aBranchDepth;
   attribute vec3 aBranchAxis;
   attribute vec3 aBranchOrigin;
@@ -184,8 +184,9 @@ const WOOD_VERTEX = /* glsl */ `
   varying vec3 vBranchAxis;
   varying vec3 vBranchOrigin;
   varying vec3 vWoodNormal;
-  varying float vTreeSeed;
   varying vec2 vTurn; // the tree's turn about y (cos, sin), for the bark relief
+  varying vec3 vTreeIs; // its number, its distance, how deep in snow it stands
+  ${WINTER_GLSL}
   ${TREE_MOTION_GLSL}
   #ifdef LUMINA
     varying float vNewWood;
@@ -199,13 +200,18 @@ const WOOD_VERTEX = /* glsl */ `
     vBarkUv = uv;
     vBranchAxis = aBranchAxis;
     vBranchOrigin = aBranchOrigin;
-    vTreeSeed = treeSeed();
+    vTreeIs.x = treeSeed();
     #ifdef USE_INSTANCING
       mat3 toWorld = mat3(modelMatrix) * mat3(instanceMatrix);
     #else
       mat3 toWorld = mat3(modelMatrix);
     #endif
     vWoodNormal = normalize(toWorld * normal);
+    #ifdef USE_INSTANCING
+      vTreeIs.z = winterAt((modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xz);
+    #else
+      vTreeIs.z = winterAt(modelMatrix[3].xz);
+    #endif
     vTurn = toWorld[0].xz / max(length(toWorld[0].xz), 1e-4);
     vec3 here = position, was = position;
     #if defined(CACTUS_SKIN) && defined(SHADOW_PASS)
@@ -223,10 +229,10 @@ const WOOD_VERTEX = /* glsl */ `
     csm_Position = treeSway(here, aBranchDepth * aBranchDepth, 0.0, uTime);
     csm_LocalLast = treeSwayLast(was, aBranchDepth * aBranchDepth, 0.0);
     #if defined(USE_INSTANCING) && !defined(LUMINA)
-      vTreeDist = distance(airEye.xz, (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xz);
-      if (vTreeDist > airEye.w + ${TREE_SWAP_BAND}.0) csm_Position = vec3(0.0, -9999.0, 0.0);
+      vTreeIs.y = distance(airEye.xz, (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xz);
+      if (vTreeIs.y > airEye.w + ${TREE_SWAP_BAND}.0) csm_Position = vec3(0.0, -9999.0, 0.0);
     #else
-      vTreeDist = 0.0;
+      vTreeIs.y = 0.0;
     #endif
   }
 `;
@@ -235,14 +241,14 @@ const WOOD_FRAGMENT = /* glsl */ `
   precision highp sampler3D;
   ${AIR_BLOCK_GLSL}
   ${TREE_SWAP_GLSL}
-  varying float vTreeDist;
   varying vec3 vPos;
   varying vec2 vBarkUv;
   varying vec3 vBranchAxis;
   varying vec3 vBranchOrigin;
   varying vec3 vWoodNormal;
-  varying float vTreeSeed;
   varying vec2 vTurn;
+  varying vec3 vTreeIs;
+  ${SNOW_ON_GLSL}
   uniform vec3 uColorBase;
   uniform sampler3D uNoiseTexture;
   uniform sampler2D uBarkColor;
@@ -268,10 +274,10 @@ const WOOD_FRAGMENT = /* glsl */ `
   vec3 treeToWorld(vec3 v) { return vec3(vTurn.x * v.x - vTurn.y * v.z, v.y, vTurn.y * v.x + vTurn.x * v.z); }
 
   void main() {
-    if (swapNoise() < treeSwap(vTreeDist)) discard;
+    if (swapNoise() < treeSwap(vTreeIs.y)) discard;
     vec3 geo = normalize(vWoodNormal);
     vec3 N = geo;
-    float broad = texture(uNoiseTexture, vPos * 0.32 + vec3(7.0) + vTreeSeed * 5.0).r;
+    float broad = texture(uNoiseTexture, vPos * 0.32 + vec3(7.0) + vTreeIs.x * 5.0).r;
     float fine = texture(uNoiseTexture, vPos * 2.6).g;
     #ifdef CACTUS_SKIN
       if (vBarkUv.x > ${CACTUS_FLESH - 50}.0) cactusFlesh(vPos, vBarkUv.y, fine);
@@ -279,7 +285,7 @@ const WOOD_FRAGMENT = /* glsl */ `
         if (spineComb(vBarkUv.x - ${CACTUS_SPINES}.0, vBarkUv.y) < 0.06 + 0.9 * swapNoise()) discard;
         csm_DiffuseColor = vec4(SPINE * mix(0.75, 1.15, fine), 1.0);
         csm_Roughness = 0.6;
-      } else cactusSkin(vPos, vBarkUv, broad, vTreeSeed);
+      } else cactusSkin(vPos, vBarkUv, broad, vTreeIs.x);
     #else
       vec2 buv = vBarkUv;
       vec2 gx = dFdx(buv), gy = dFdy(buv);
@@ -302,7 +308,7 @@ const WOOD_FRAGMENT = /* glsl */ `
       vec3 bark = textureGrad(uBarkColor, buv, gx, gy).rgb;
       vec3 surf = textureGrad(uBarkSurface, buv, gx, gy).rgb;
       float lum = dot(bark, vec3(0.2126, 0.7152, 0.0722));
-      vec3 col = bark * mix(0.78, 1.22, broad) * mix(0.9, 1.1, vTreeSeed);
+      vec3 col = bark * mix(0.78, 1.22, broad) * mix(0.9, 1.1, vTreeIs.x);
       float faded = uFade;
       #ifdef HEART
         faded *= 1.0 - 0.8 * vHeart.w;
@@ -332,8 +338,12 @@ const WOOD_FRAGMENT = /* glsl */ `
       col = mix(col, vec3(0.20, 0.22, 0.17), crust * (1.0 - moss) * uMoss * 0.55);
 
       col *= mix(1.0, 0.62, uRain * 0.8);
+      // Snow: thick on the limbs, blown into the bark where the wind comes from.
+      float snow = max(snowOn(vTreeIs.z, geo.y, fine * 0.7 + lum), smoothstep(0.60, 0.74, dot(geo.xz, vec2(-0.924, -0.383)) * 0.34 + broad * 0.5 + (fine - 0.5) * 0.4 - lum * 0.8) * vTreeIs.z * 0.8);
+      col = mix(col, SNOW_ON_THINGS, snow);
+      N = normalize(mix(N, geo, snow * 0.7));
       csm_DiffuseColor = vec4(col, 1.0);
-      csm_Roughness = clamp(mix(mix(surf.b, 0.95, moss), 0.42, uRain * 0.6), 0.3, 1.0);
+      csm_Roughness = clamp(mix(mix(mix(surf.b, 0.95, moss), 0.42, uRain * 0.6), 0.85, snow), 0.3, 1.0);
       csm_FragNormal = normalize((viewMatrix * vec4(N, 0.0)).xyz);
       #ifdef HEART
         csm_AO = 1.0 - mix(0.25, 1.0, vHeart.y);
@@ -399,6 +409,7 @@ function createWood(type: number, { moss = 1, around = 0, fade = 0, lumina }: Wo
       uAround: { value: around },
       uFade: { value: fade },
       uRain: sharedUniforms.uRain,
+      uWinter,
       ...motionUniforms(),
     },
     roughness: 0.9,
@@ -412,11 +423,10 @@ const LEAF_VERTEX = /* glsl */ `
   attribute float aLeafRand;
   attribute float aLeafAo;
   varying vec2 vLeafUv;
-  varying float vLeafRand;
-  varying float vLeafAo;
-  varying float vTreeSeed;
-  varying float vTreeDist;
+  varying vec4 vLeafIs; // its own number, light reaching it, the tree's number, the tree's distance
   varying vec3 vCrownNormal;
+  varying vec4 vStands; // where it is, from the eye; how deep in snow the tree stands
+  ${WINTER_GLSL}
   ${TREE_MOTION_GLSL}
   #ifdef LUMINA
     varying float vOpen;
@@ -435,23 +445,24 @@ const LEAF_VERTEX = /* glsl */ `
       was = grownLeaf(position, aLeafRand, uGrowthLast);
     #endif
     vLeafUv = uv;
-    vLeafRand = aLeafRand;
-    vLeafAo = aLeafAo;
-    vTreeSeed = treeSeed();
+    vLeafIs.x = aLeafRand;
+    vLeafIs.y = aLeafAo;
+    vLeafIs.z = treeSeed();
     #ifdef USE_INSTANCING
       mat4 toWorld = modelMatrix * instanceMatrix;
     #else
       mat4 toWorld = modelMatrix;
     #endif
     #if defined(USE_INSTANCING) && !defined(LUMINA)
-      vTreeDist = distance(airEye.xz, toWorld[3].xz);
+      vLeafIs.w = distance(airEye.xz, toWorld[3].xz);
     #else
-      vTreeDist = 0.0;
+      vLeafIs.w = 0.0;
     #endif
     vCrownNormal = normalize(mat3(toWorld) * normal);
+    vStands = vec4((toWorld * vec4(here, 1.0)).xyz - airEye.xyz, winterAt(toWorld[3].xz));
     csm_Position = treeSway(here, 1.0, 1.0, uTime);
     csm_LocalLast = treeSwayLast(was, 1.0, 1.0);
-    if (vTreeDist > airEye.w + ${TREE_SWAP_BAND}.0) csm_Position = vec3(0.0, -9999.0, 0.0);
+    if (vLeafIs.w > airEye.w + ${TREE_SWAP_BAND}.0) csm_Position = vec3(0.0, -9999.0, 0.0);
   }
 `;
 
@@ -463,13 +474,13 @@ const LEAF_FRAGMENT = /* glsl */ `
   ${AIR_BLOCK_GLSL}
   ${TREE_SWAP_GLSL}
   varying vec2 vLeafUv;
-  varying float vLeafRand;
-  varying float vLeafAo;
-  varying float vTreeSeed;
-  varying float vTreeDist;
+  varying vec4 vLeafIs; // its own number, light reaching it, the tree's number, the tree's distance
   varying vec3 vCrownNormal;
+  varying vec4 vStands;
+  ${SNOW_ON_GLSL}
+  float vSnowed;
   // Sunlight through the leaf (core/render/airAndSun.ts).
-  #define LEAF_TRANSMIT (diffuseColor.rgb * vec3(1.5, 1.55, 0.45) * mix(0.45, 1.15, vLeafAo))
+  #define LEAF_TRANSMIT (diffuseColor.rgb * vec3(1.5, 1.55, 0.45) * mix(0.45, 1.15, vLeafIs.y) * (1.0 - vSnowed))
   #ifdef LUMINA
     varying float vOpen;
     varying float vFresh;
@@ -478,7 +489,7 @@ const LEAF_FRAGMENT = /* glsl */ `
     uniform highp sampler3D uNoiseTexture;
   #endif
   void main() {
-    if (swapNoise() < treeSwap(vTreeDist)) discard;
+    if (swapNoise() < treeSwap(vLeafIs.w)) discard;
     #ifdef LUMINA
       if (vOpen < 0.02) discard;
     #endif
@@ -497,16 +508,22 @@ const LEAF_FRAGMENT = /* glsl */ `
     vec4 leaf = texture(uLeafMap, vLeafUv);
     if ((leaf.a - 0.42) / max(fwidth(leaf.a), 1e-4) + 0.5 < 0.5) discard;
     // Each tree and each spray has its own green.
-    float warm = fract(vLeafRand * 7.13) * 0.6 + vTreeSeed * 0.4;
-    vec3 col = leaf.rgb * mix(vec3(0.80, 0.90, 0.86), vec3(1.22, 1.10, 0.82), warm) * mix(0.86, 1.14, fract(vLeafRand * 23.7));
+    float warm = fract(vLeafIs.x * 7.13) * 0.6 + vLeafIs.z * 0.4;
+    vec3 col = leaf.rgb * mix(vec3(0.80, 0.90, 0.86), vec3(1.22, 1.10, 0.82), warm) * mix(0.86, 1.14, fract(vLeafIs.x * 23.7));
+    // Snow lies on the upper side of a bough: seen from below it is green.
+    vec3 lies = cross(dFdx(vStands.xyz), dFdy(vStands.xyz));
+    lies *= (dot(lies, vStands.xyz) > 0.0 ? -1.0 : 1.0) / max(length(lies), 1e-9);
+    float pads = vStands.w < 0.01 ? 0.0 : snowLumps(vLeafUv * 22.0 + vLeafIs.x * 40.0);
+    vSnowed = snowOn(vStands.w, smoothstep(-0.7, 0.5, lies.y) * 0.75 + vLeafIs.y * 0.2 + (fract(vLeafIs.x * 91.7) - 0.5) * 0.5, pads * 0.75 + leaf.g * 0.9);
+    col = mix(col, SNOW_ON_THINGS, vSnowed);
     csm_DiffuseColor = vec4(col, 1.0);
-    csm_Roughness = mix(0.58, 0.32, uRain);
-    csm_AO = 1.0 - vLeafAo;
-    csm_FragNormal = normalize((viewMatrix * vec4(vCrownNormal, 0.0)).xyz);
+    csm_Roughness = mix(mix(0.58, 0.32, uRain), 0.85, vSnowed);
+    csm_AO = 1.0 - vLeafIs.y;
+    csm_FragNormal = normalize((viewMatrix * vec4(mix(vCrownNormal, vec3(0.0, 1.0, 0.0), vSnowed * 0.6), 0.0)).xyz);
     #ifdef LUMINA
       // Fresh leaves come out lit and turn green; a few single ones, here and there, keep their light.
-      float lit = smoothstep(0.70, 0.76, texture(uNoiseTexture, vPos * 0.9 + vLeafRand).g) * step(0.55, fract(vLeafRand * 7.31));
-      float glow = max(vFresh * 0.42, lit * (0.75 + 0.25 * sin(uTime * 0.9 + vLeafRand * 20.0)));
+      float lit = smoothstep(0.70, 0.76, texture(uNoiseTexture, vPos * 0.9 + vLeafIs.x).g) * step(0.55, fract(vLeafIs.x * 7.31));
+      float glow = max(vFresh * 0.42, lit * (0.75 + 0.25 * sin(uTime * 0.9 + vLeafIs.x * 20.0)));
       float shape = smoothstep(0.02, 0.25, dot(leaf.rgb, vec3(0.33))); // its veins and shadows stay
       col = mix(col, col * vec3(1.5, 1.45, 0.8), vFresh); // young leaves are pale and yellowish
       csm_DiffuseColor.rgb = mix(col, ${LUMINA_LIGHT} * mix(0.25, 0.6, shape), glow * 0.6);
@@ -549,6 +566,7 @@ const createLeaves = (type: number, lumina?: LuminaUniforms | HeartUniforms): TH
     ...(lumina && { ...lumina, uNoiseTexture: { value: getNoiseTexture() } }),
     uLeafMap: { value: getLeafTexture(type as TreeType) },
     uRain: sharedUniforms.uRain,
+    uWinter,
     ...motionUniforms(),
   },
   side: THREE.DoubleSide,

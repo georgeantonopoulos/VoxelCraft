@@ -176,7 +176,7 @@ export const CaveLife: React.FC<{ seed: number; worldType: string }> = ({ seed, 
     frameProfiler.begin('caves');
     const w = work.world, dt = Math.min(delta, 0.05), now = sharedUniforms.uTime.value as number;
     w.daylight = THREE.MathUtils.smoothstep(sharedUniforms.uSunDir.value.y, -0.1, 0.15);
-    w.rain = sharedUniforms.uRain.value as number;
+    w.rain = Math.max(sharedUniforms.uRain.value, sharedUniforms.uSnowfall.value);
     w.player.speed += (Math.hypot(playerState.x - work.was.x, playerState.y - work.was.y, playerState.z - work.was.z) / Math.max(delta, 0.001) - w.player.speed) * (1 - Math.exp(-dt * 6));
     w.player.x = work.was.x = playerState.x; w.player.y = work.was.y = playerState.y; w.player.z = work.was.z = playerState.z;
     const eye = camera.position, pcx = Math.floor(eye.x / CHUNK_SIZE_XZ), pcz = Math.floor(eye.z / CHUNK_SIZE_XZ);

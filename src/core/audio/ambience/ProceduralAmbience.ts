@@ -150,6 +150,7 @@ export class ProceduralAmbience {
   private rainFilter!: BiquadFilterNode;
   private rainLevel = 0;
   private rainSheltered = false;
+  private snowLevel = 0;
   private nextRainTapAt = 0;
   private leaves!: GainNode;
   private leafEmitters: LeafEmitter[] = [];
@@ -513,7 +514,9 @@ export class ProceduralAmbience {
     // Gusts: slow random walk toward new targets.
     if (this.rand() < 0.03) this.gustTarget = 0.25 + this.rand() * 0.75;
     this.gust += (this.gustTarget - this.gust) * 0.04;
-    const wind = outside * (0.25 + 0.75 * s.exposure) * (0.4 + 0.6 * this.gust);
+    // Falling snow swallows sound: everything far off grows quiet, and there is a hiss as of nothing at all.
+    const hush = 1 - 0.55 * this.snowLevel;
+    const wind = outside * (0.25 + 0.75 * s.exposure) * (0.4 + 0.6 * this.gust) * hush;
 
     this.windLow.gain.setTargetAtTime(0.09 * wind * (0.4 + s.exposure), t, tc);
     this.windHigh.gain.setTargetAtTime(0.04 * wind * (0.2 + s.exposure), t, tc);
@@ -531,7 +534,7 @@ export class ProceduralAmbience {
     // Water: sea swells slowly, rivers babble steadily.
     this.seaPhase += 0.1 * 0.09 * Math.PI * 2;
     const swell = s.sea ? 0.55 + 0.45 * Math.sin(this.seaPhase) : 1;
-    this.water.gain.setTargetAtTime(0.16 * s.water * swell, t, s.sea ? 0.8 : 0.5);
+    this.water.gain.setTargetAtTime(0.16 * s.water * swell * hush, t, s.sea ? 0.8 : 0.5);
     this.waterFilter.Q.setTargetAtTime(s.sea ? 0.5 : 1.1, t, 1);
 
     this.cicadas.gain.setTargetAtTime(0.012 * outside * s.heat * s.daylight * s.foliage, t, 1.5);
@@ -568,8 +571,9 @@ export class ProceduralAmbience {
 
     // Rain bed and the odd heavier drop; a roof overhead dulls it to a patter.
     const rain = this.rainLevel * outside;
-    this.rainBed.gain.setTargetAtTime(0.07 * rain * (this.rainSheltered ? 0.75 : 1), t, 0.8);
-    this.rainFilter.frequency.setTargetAtTime(this.rainSheltered ? 1300 : 3200, t, 0.5);
+    const snow = this.snowLevel * outside * (this.rainSheltered ? 0 : 1);
+    this.rainBed.gain.setTargetAtTime(0.07 * rain * (this.rainSheltered ? 0.75 : 1) + 0.006 * snow, t, 0.8);
+    this.rainFilter.frequency.setTargetAtTime(this.rainSheltered ? 1300 : snow > rain ? 6500 : 3200, t, 0.5);
     if (t >= this.nextRainTapAt) {
       if (rain > 0.05 && s.underwater < 0.5) this.rainTap(t + 0.02, rain);
       this.nextRainTapAt = t + (rain > 0.05 ? (0.05 + this.rand() * 0.25) / (0.3 + rain) : 1);
@@ -672,7 +676,8 @@ export class ProceduralAmbience {
   }
 
   /** Rain level (0..1) and whether the player has a roof overhead. */
-  setWeather(rain: number, sheltered: boolean): void {
+  setWeather(rain: number, sheltered: boolean, snow = 0): void {
+    this.snowLevel = Math.max(0, Math.min(1, snow));
     this.rainLevel = Math.max(0, Math.min(1, rain));
     this.rainSheltered = sheltered;
   }

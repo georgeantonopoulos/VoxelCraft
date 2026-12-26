@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { getNoiseTexture } from '@core/memory/sharedResources';
 import { sharedUniforms } from './SharedUniforms';
+import { groundAtlas } from '@features/terrain/logic/groundAtlas';
+import { uWinter } from '@features/terrain/logic/winterMap';
 
 /**
  * Photo-scanned surfaces of everything made or carried (scripts/hyperreal/
@@ -108,6 +110,8 @@ export const stoneUniforms = ({ color, seed = 0, instanced = false, zoom = 1, mo
   uSeed: { value: seed },
   uMoss: { value: moss },
   uEarthed: { value: earthed },
+  uWinter,
+  uGround: { value: groundAtlas.texture },
   uVary: { value: vary ? 1 : 0 },
 });
 

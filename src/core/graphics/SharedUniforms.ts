@@ -53,6 +53,8 @@ export const sharedUniforms = {
     // Weather (WeatherDirector): 0 clear .. 1 fully overcast / raining.
     uOvercast: { value: 0 },
     uRain: { value: 0 },
+    /** What falls as snow instead: 0 none .. 1 thick. It wets nothing. */
+    uSnowfall: { value: 0 },
     // Sky dome gradient (SkyDomeRefLink), so water can reflect the real sky.
     uSkyTop: { value: new THREE.Color('#87CEEB') },
     uSkyBottom: { value: new THREE.Color('#bcd4de') },

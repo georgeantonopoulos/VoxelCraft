@@ -1,3 +1,5 @@
+import { GROUND_ATLAS_GLSL } from '@features/terrain/logic/groundAtlas';
+import { SNOW_ON_GLSL, WINTER_GLSL } from '@features/terrain/logic/winterMap';
 /**
  * How everything that is picked up, carried or built with looks: wood, stone,
  * flint and cord, on photo scans (their values come from scans.ts). One text
@@ -239,7 +241,10 @@ export const ROCK_SHADER = {
     uniform float uSeed;
     uniform bool uInstancing;
     uniform float uVary; // 1: every stone its own size, proportions and turn
-    varying float vFoot; // height over its own underside, in stones
+    varying vec2 vFoot; // height over its own underside, in stones; how deep in snow it lies
+    uniform float uEarthed;
+    ${WINTER_GLSL}
+    ${GROUND_ATLAS_GLSL}
     ${SURFACE_VARYINGS}
     ${LAY_GLSL}
     void main() {
@@ -258,7 +263,7 @@ export const ROCK_SHADER = {
         shape = mix(vec3(1.0), shape, uVary);
         vec3 pos = position * shape;
         vCut = normalize(normal / shape);
-        vFoot = pos.y;
+        vFoot = vec2(pos.y, 0.0);
         vec3 n = vCut;
         if (uInstancing) {
             vOwn = pos;
@@ -275,6 +280,12 @@ export const ROCK_SHADER = {
         csm_Normal = normalize(n);
         vAt = (placing() * vec4(pos, 1.0)).xyz;
         vFacing = facing(csm_Normal);
+        // Only what lies out in the open, not in a cave under the snow.
+        bool lies = uEarthed > 0.5;
+        #ifdef USE_INSTANCING
+          lies = true;
+        #endif
+        if (lies && vAt.y > groundTexel(ivec2(floor(vAt.xz))).x - 2.5) vFoot.y = winterAt(vAt.xz) * step(-900.0, groundTexel(ivec2(floor(vAt.xz))).x);
     }
   `,
   fragment: /* glsl */ `
@@ -282,7 +293,8 @@ export const ROCK_SHADER = {
     ${SCAN_UNIFORMS}
     uniform float uMoss;
     uniform float uEarthed;
-    varying float vFoot;
+    varying vec2 vFoot;
+    ${SNOW_ON_GLSL}
     void main() {
         vec3 geo = normalize(vFacing) * (gl_FrontFacing ? 1.0 : -1.0);
         vec3 w = pow(abs(normalize(vCut)) + 1e-4, vec3(6.0));
@@ -323,13 +335,15 @@ export const ROCK_SHADER = {
         vec2 swell = vec2(texture(uNoiseTexture, tuft + vec3(0.05, 0.0, 0.0)).r, texture(uNoiseTexture, tuft + vec3(0.0, 0.0, 0.05)).r) - cushion;
         vec2 sprig = vec2(texture(uNoiseTexture, sprigs + vec3(0.06, 0.0, 0.0)).g, texture(uNoiseTexture, sprigs + vec3(0.0, 0.0, 0.06)).g) - fine;
         lean = mix(lean, tilt(vOwn.xz, swell * -5.0 - sprig * 2.2), moss * smoothstep(0.1, 0.5, geo.y));
-        float soil = uEarthed * (1.0 - smoothstep(-0.055, 0.035, vFoot + (fine - 0.5) * 0.04));
+        float soil = uEarthed * (1.0 - smoothstep(-0.055, 0.035, vFoot.x + (fine - 0.5) * 0.04));
         col = mix(col, vec3(0.060, 0.046, 0.032), soil * 0.75);
 
         col *= mix(1.0, 0.55, uRain * 0.8);
+        float snow = vFoot.y < 0.01 ? 0.0 : snowOn(vFoot.y, geo.y - 0.2, broad * 0.8 + fine * 0.4 - 0.1);
+        col = mix(col, SNOW_ON_THINGS, snow);
         csm_DiffuseColor = vec4(col, 1.0);
-        csm_Roughness = clamp(mix(mix(rough, 0.96, moss), 0.32, uRain * 0.65), 0.25, 1.0);
-        vec3 N = normalize(geo + lean * uRelief);
+        csm_Roughness = clamp(mix(mix(mix(rough, 0.96, moss), 0.32, uRain * 0.65), 0.85, snow), 0.25, 1.0);
+        vec3 N = normalize(geo + lean * uRelief * (1.0 - snow * 0.85));
         csm_FragNormal = normalize((viewMatrix * vec4(N, 0.0)).xyz);
     }
   `

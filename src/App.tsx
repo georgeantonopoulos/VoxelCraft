@@ -24,6 +24,7 @@ import { SparkSystem } from '@features/interaction/components/SparkSystem';
 import { ImpactFX } from '@features/interaction/components/ImpactFX';
 import { WeatherDirector } from '@features/environment/components/WeatherDirector';
 import { RainFX } from '@features/environment/components/RainFX';
+import { SnowFX } from '@features/environment/components/SnowFX';
 import { DousingDirector } from '@features/environment/components/DousingDirector';
 import { BubbleSystem } from '@features/environment/BubbleSystem';
 import { CraftingInterface } from '@features/crafting/components/CraftingInterface';
@@ -766,6 +767,7 @@ const App: React.FC = () => {
               {bedrockPlaneEnabled && <BedrockPlane />}
               <PhysicsItemRenderer />
               {gameStarted && <RainFX />}
+              {gameStarted && <SnowFX />}
               {gameStarted && <DousingDirector />}
               {gameStarted && worldType && <ForageLying seed={worldSeed} worldType={worldType} />}
               {/* From the moment the world is entered: what it finds then was there before. */}

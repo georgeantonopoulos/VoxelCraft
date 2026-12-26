@@ -4,6 +4,7 @@ import { litMaterial, shaderMaterial } from '@core/render/materials';
 import { AIR_BLOCK_GLSL } from '@core/render/airBlock';
 import { sharedUniforms } from '@core/graphics/SharedUniforms';
 import { TreeGeometryFactory } from '@features/flora/logic/TreeGeometryFactory';
+import { SNOW_ON_GLSL, WINTER_GLSL, uWinter } from '@features/terrain/logic/winterMap';
 import { FAR_TREE_ROWS, FAR_TREE_STRIDE } from '@features/terrain/logic/farLand';
 import { TreeType } from '@features/terrain/logic/VegetationConfig';
 import { GROUND_ATLAS_GLSL, groundAtlas } from '@features/terrain/logic/groundAtlas';
@@ -163,12 +164,13 @@ const CARD_VERTEX = /* glsl */ `
   flat varying float vViewA;
   flat varying float vViewB;
   flat varying float vBlend;
-  flat varying vec2 vYaw;
+  flat varying vec3 vYaw; // its turn (cos, sin); how deep in snow it stands
   flat varying float vSeed;
   flat varying float vPush;
   varying float vTreeDist;
   ${AIR_BLOCK_GLSL}
   ${GROUND_ATLAS_GLSL}
+  ${WINTER_GLSL}
   void main() {
     vec4 f = uFrames[int(aKind.x + 0.5)];
     vec2 off = aTree.xz - airEye.xz;
@@ -190,7 +192,7 @@ const CARD_VERTEX = /* glsl */ `
     vViewB = mod(at + ${VIEWS + 1}.0, ${VIEWS}.0);
     vBlend = turn - at;
     vRow = aKind.x;
-    vYaw = vec2(c, s);
+    vYaw = vec3(c, s, winterAt(aTree.xz));
     vSeed = fract(aTree.x * 0.137 + aTree.z * 0.071);
     vPush = f.z * aTree.w;
     vCard = position.xy;
@@ -211,7 +213,7 @@ const CARD_SAMPLE = /* glsl */ `
   flat varying float vViewA;
   flat varying float vViewB;
   flat varying float vBlend;
-  flat varying vec2 vYaw;
+  flat varying vec3 vYaw; // its turn (cos, sin); how deep in snow it stands
   flat varying float vSeed;
   flat varying float vPush;
   varying float vTreeDist;
@@ -233,6 +235,7 @@ const CARD_FRAGMENT = /* glsl */ `
   ${TREE_SWAP_GLSL}
   ${CARD_SAMPLE}
   float vCardLeaf;
+  ${SNOW_ON_GLSL}
   #define LEAF_TRANSMIT (diffuseColor.rgb * vec3(1.5, 1.55, 0.45) * vCardLeaf)
   void main() {
     float n = swapNoise();
@@ -250,12 +253,15 @@ const CARD_FRAGMENT = /* glsl */ `
     vCardLeaf = leaf * mix(0.45, 1.15, ao);
     vec3 col = c.rgb * c.rgb;
     col *= mix(vec3(1.0), mix(vec3(0.88, 0.94, 0.94), vec3(1.14, 1.06, 0.88), vSeed), leaf);
-    csm_DiffuseColor = vec4(col, 1.0);
-    csm_Roughness = mix(mix(0.92, 0.58, leaf), 0.4, uRain * 0.6);
     csm_AO = 1.0 - ao;
     vec3 local = normalize(s.xyz * 2.0 - 1.0);
     vec3 N = vec3(vYaw.x * local.x + vYaw.y * local.z, local.y, -vYaw.y * local.x + vYaw.x * local.z);
-    csm_FragNormal = normalize((viewMatrix * vec4(N, 0.0)).xyz);
+    float pads = vYaw.z < 0.01 ? 0.0 : snowLumps(vCard * vec2(9.0, 17.0) + vSeed * 40.0) * 0.6 + snowLumps(vCard * vec2(23.0, 37.0) + vSeed * 70.0) * 0.4;
+    float snow = snowOn(vYaw.z, 0.17 + N.y * 0.12 + ao * 0.3, pads * 1.3 - 0.25 + c.g * 0.9);
+    csm_DiffuseColor = vec4(mix(col, SNOW_ON_THINGS, snow), 1.0);
+    csm_Roughness = mix(mix(mix(0.92, 0.58, leaf), 0.4, uRain * 0.6), 0.85, snow);
+    vCardLeaf *= 1.0 - snow;
+    csm_FragNormal = normalize((viewMatrix * vec4(mix(N, vec3(0.0, 1.0, 0.0), snow * 0.6), 0.0)).xyz);
   }
 `;
 
@@ -275,7 +281,7 @@ export const createFarTreeMaterial = (from: FarTreeSheet, survey: boolean, alone
   shadow: { vertexShader: `#define CARD_SHADOW\n${CARD_VERTEX}`, fragmentShader: CARD_DEPTH_FRAGMENT },
   uniforms: {
     uSheetColor: { value: from.color }, uSheetShape: { value: from.shape }, uFrames: { value: from.frames },
-    uSurvey: { value: survey ? 1 : 0 }, uAlone: { value: alone ? 1 : 0 }, uGround: { value: groundAtlas.texture }, uRain: sharedUniforms.uRain,
+    uSurvey: { value: survey ? 1 : 0 }, uAlone: { value: alone ? 1 : 0 }, uGround: { value: groundAtlas.texture }, uRain: sharedUniforms.uRain, uWinter,
   },
 });
 

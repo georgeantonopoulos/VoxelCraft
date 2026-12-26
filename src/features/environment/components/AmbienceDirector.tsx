@@ -139,6 +139,7 @@ export const AmbienceDirector: React.FC = () => {
     const aboveGround = THREE.MathUtils.clamp((p.y - ground) / 12, 0, 1);
     const exposure = THREE.MathUtils.clamp(0.5 * altitude + 0.3 * (1 - life.foliage) + 0.2 * aboveGround, 0, 1);
 
+    const weather = useWeatherStore.getState();
     // Smooth biome-driven values so crossing a border fades rather than switches.
     const sm = smooth.current;
     sm.water += (waterHeard - sm.water) * 0.35;
@@ -146,10 +147,9 @@ export const AmbienceDirector: React.FC = () => {
     const trees = nearbyTrees(p.x, p.y, p.z);
     audioManager.ambience.setLeafSources(env.undergroundBlend > 0.6 ? [] : trees.sources);
     sm.foliage += (trees.density - sm.foliage) * 0.3;
-    sm.birds += (life.birds - sm.birds) * 0.2;
+    sm.birds += (life.birds * (1 - 0.9 * weather.snow) - sm.birds) * 0.2;
 
-    const weather = useWeatherStore.getState();
-    audioManager.ambience.setWeather(weather.rain, weather.sheltered);
+    audioManager.ambience.setWeather(weather.rain, weather.sheltered, weather.snow);
     audioManager.ambience.setScene({
       daylight,
       dawn,

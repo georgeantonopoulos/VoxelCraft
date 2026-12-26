@@ -5,6 +5,8 @@ import { groundAtlas } from '../logic/groundAtlas';
 import { chunkDataManager } from '@core/terrain/ChunkDataManager';
 import { swardWear } from '../logic/swardWear';
 import { tracks } from '../logic/tracks';
+import { sharedUniforms } from '@core/graphics/SharedUniforms';
+import { SNOWFALL } from '@features/environment/logic/snowfall';
 import { healedLand, HealedLand } from '../logic/healedLand';
 import { useGroveStore } from '@state/GroveStore';
 import { youngTrees } from '@features/flora/trees/youngTrees';
@@ -12,6 +14,7 @@ import { BiomeManager } from '../logic/BiomeManager';
 import { getTreeForBiome } from '../logic/VegetationConfig';
 import { woodShade } from '../logic/woodShade';
 import { beachMap } from '../logic/beachMap';
+import { winterMap } from '../logic/winterMap';
 
 const treesOf = (cx: number, cz: number) => chunkDataManager.getChunk(`${cx},${cz}`)?.treePositions;
 
@@ -50,16 +53,19 @@ export const SwardWearDirector: React.FC = () => {
     }
     last.current = { x, z, steps: lastStood.steps };
     swardWear.update(dt);
-    tracks.update(dt);
+    tracks.update(dt, 1 + sharedUniforms.uSnowfall.value * SNOWFALL.fills);
     woodShade.update(x, z, dt, treesOf);
     beachMap.follow(x, z);
+    winterMap.follow(x, z);
 
     const h = heal.current, fresh = h.version !== healedLand.version;
     h.wait -= dt;
     if (!fresh && h.wait > 0) return;
     h.version = healedLand.version; h.wait = HEAL_EVERY; h.step++;
     groundAtlas.heal(fresh, h.step % LOOK_EVERY === 0);
-    for (const hollow of healedLand.spreading()) {
+    const spreading = healedLand.spreading();
+    if (fresh || (spreading.length && h.step % 8 === 0)) winterMap.again(); // the boughs over it thaw too
+    for (const hollow of spreading) {
       const reached = HealedLand.front(hollow, Date.now()) - 6;
       if (reached < 10 || Math.random() > SEED_CHANCE) continue;
       const a = Math.random() * Math.PI * 2, r = 8 + Math.random() * (reached - 8), sx = hollow.x + Math.cos(a) * r, sz = hollow.z + Math.sin(a) * r;

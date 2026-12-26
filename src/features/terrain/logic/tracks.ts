@@ -102,10 +102,10 @@ export class Tracks {
     return out;
   }
 
-  /** Once a frame: the wind fills them, and the picture is refreshed when they changed. */
-  update(dt: number): void {
+  /** Once a frame: the wind fills them, falling snow `faster`, and the picture is refreshed when they changed. */
+  update(dt: number, faster = 1): void {
     this.sinceTick += dt; this.sinceShown += dt;
-    if (this.sinceTick >= TICK) { this.age(this.sinceTick); this.sinceTick = 0; }
+    if (this.sinceTick >= TICK) { this.age(this.sinceTick * faster); this.sinceTick = 0; }
     if (this.changed && this.sinceShown >= 0.1) { this.changed = false; this.sinceShown = 0; this.texture.needsUpdate = true; }
   }
 
