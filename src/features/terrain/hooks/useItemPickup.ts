@@ -428,7 +428,9 @@ export function useItemPickup({
       }
 
       const fruit = fruitAhead(origin, dir, maxDist);
-      if (fruit && fruit.t - 0.3 <= Math.min(tPhysics, tTorch, tPlaced, tLumina, tGround) && open(fruit.at)) {
+      const nearest = Math.min(tPhysics, tTorch, tPlaced, tLumina, tGround);
+      // What lies at the foot of the bush is meant when it is looked at, not the bush.
+      if (fruit && (nearest === Infinity || (fruit.off < 0.25 && fruit.t <= nearest)) && open(fruit.at)) {
         pick(fruit.bush);
         packed.addItem(ItemType.BERRIES, 1);
         take(standing(fruit.at), ItemType.BERRIES, MADE[ItemType.BERRIES].name, MADE[ItemType.BERRIES].color);

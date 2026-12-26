@@ -123,6 +123,8 @@ export const Player = ({ position = [16, 32, 16], yaw = null }: { position?: [nu
   const isFlying = useCommandStore((s) => s.flying);
   const isCrouching = useRef(false);
   const aboardLast = useRef(false);
+  /** Height of the frame before, and how long the body has pressed up against something for want of air (s). */
+  const lastSwimY = useRef(0), pressedUp = useRef(0);
   const wasJumpPressed = useRef<boolean>(false);
   const walker = useMemo(() => new Walker(JUMP_FORCE), []);
   const eye = useMemo(() => new Eye(), []);
@@ -456,12 +458,16 @@ export const Player = ({ position = [16, 32, 16], yaw = null }: { position?: [nu
       else if (shift) lift = -FLY_SPEED;
       else lift = 0;
     } else if (inWater) {
-      if (wellbeing.spent && isFullyUnderwater) {
+      // Under a roof there is no way up: then the player may look for one, downwards too.
+      const rising = (pos.y - lastSwimY.current) / Math.max(delta, 1e-3) > 0.3;
+      lastSwimY.current = pos.y;
+      pressedUp.current = wellbeing.spent && isFullyUnderwater && !rising ? pressedUp.current + delta : 0;
+      if (wellbeing.spent && isFullyUnderwater && !(shift && pressedUp.current > 0.7)) {
         // Out of air: the body goes up, whatever one wants.
         lift = SWIM_VERTICAL_SPEED * 0.85;
       } else if (jump) {
         lift = SWIM_VERTICAL_SPEED * swimMul;
-      } else if (shift && !wellbeing.spent) {
+      } else if (shift && (!wellbeing.spent || isFullyUnderwater)) {
         // The less air is left, the harder it is to go further down.
         lift = -SWIM_VERTICAL_SPEED * swimMul * (1 - 0.6 * wellbeing.breathless);
       } else {

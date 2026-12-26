@@ -127,7 +127,7 @@ export const ForageLying: React.FC<{ seed: number; worldType: string }> = ({ see
     forageLying.all = lying;
     const drawn = lying.map((l) => `${l.place.key}${l.at.position.y.toFixed(2)}`).join();
     if (drawn !== w.drawn) { w.drawn = drawn; setShown(lying); }
-    if (taken.kept.all.length > 0) return;
+    if (taken.kept.all.some((k) => !k.key.startsWith('berries:'))) return;
     camera.getWorldDirection(dir);
     const seen = lying.find((l) => inView(camera.position, dir, l.at.position, 4, 0.93));
     if (seen) tellOnce('lies', `${seen.place.kind === 'antler' ? 'An' : 'A'} ${FORAGE[seen.place.kind].name.toLowerCase()} ${seen.place.kind === 'mushroom' ? 'grows' : 'lies'} here. ${useSettingsStore.getState().inputMode === 'touch' ? 'Gather' : 'Q'} takes it up`);

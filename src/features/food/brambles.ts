@@ -14,14 +14,14 @@ export const pick = (f: Flower): void => taken.take(keyOf(f), Date.now());
 const WIDE = 0.5;
 const to = new THREE.Vector3();
 /** The bush with fruit on it that is looked at. */
-export const fruitAhead = (eye: THREE.Vector3, dir: THREE.Vector3, reach: number): { bush: Flower; t: number; at: THREE.Vector3 } | null => {
+export const fruitAhead = (eye: THREE.Vector3, dir: THREE.Vector3, reach: number): { bush: Flower; t: number; off: number; at: THREE.Vector3 } | null => {
   let best: ReturnType<typeof fruitAhead> = null, least = WIDE;
   for (const bush of meadowFlowers.near(eye.x, eye.z, reach)) {
     if (!bears(bush) || bush.age < 1) continue;
     const at = new THREE.Vector3(bush.x, bush.y + bush.tall * 0.6, bush.z), t = to.copy(at).sub(eye).dot(dir);
     if (t < 0 || t > reach) continue;
     const off = to.addScaledVector(dir, -t).length();
-    if (off < least && !isPicked(bush)) { best = { bush, t, at }; least = off; }
+    if (off < least && !isPicked(bush) && meadowFlowers.stands(bush)) { best = { bush, t, off, at }; least = off; }
   }
   return best;
 };

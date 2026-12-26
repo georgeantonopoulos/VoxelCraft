@@ -70,7 +70,7 @@ export const FishingLine: React.FC = () => {
         const out = THREE.MathUtils.clamp(steep > 0.01 && over > 0 ? over / steep : FISHING.reach, FISHING.least, FISHING.reach);
         const to = eye.clone().addScaledVector(flat, out).setY(WATER_LEVEL), way = to.clone().sub(eye), far = way.length();
         const hit = world.castRay(new rapier.Ray(eye, way.normalize()), far, true, undefined, undefined, undefined, undefined, (c) => ['terrain', 'log', 'flora_tree'].includes((c.parent()?.userData as { type?: string } | undefined)?.type ?? ''));
-        const wet = !hit && terrainRuntime.depthOfEye(to.x, WATER_LEVEL - FISHING.deep, to.z) > 0;
+        const wet = !hit && terrainRuntime.depthOfEye(to.x, WATER_LEVEL - FISHING.deep, to.z) > 0 && !terrainRuntime.isSolidAtWorld(to.x, WATER_LEVEL - FISHING.deep, to.z);
         if (hit) to.copy(eye).addScaledVector(way, hit.timeOfImpact - 0.05);
         s.from.copy(rodTip.at).applyMatrix4(camera.matrixWorld);
         line.cast(to.x, to.y, to.z, wet, waters(to.x, to.z));
