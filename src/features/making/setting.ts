@@ -20,7 +20,7 @@ const UP = new THREE.Vector3(0, 1, 0);
 const FIXED = new Set(['terrain', 'log', 'flora_tree', 'fallen_tree', 'standing_stone']);
 const REACH = 3.6;
 /** Steeper than this a round log is met from above or below, not from the side. */
-const ROUND = 0.85;
+const ROUND = 0.85, STANDS = 0.5;
 /** A beam is no deeper than this below where one looks at it (m). */
 const BEAM = 0.45;
 
@@ -43,6 +43,7 @@ export const placeOn = (item: SetItem, point: THREE.Vector3, normal: THREE.Vecto
     const lean = new THREE.Quaternion().setFromEuler(new THREE.Euler(0.05, facing, -0.04, 'YXZ'));
     return { position: point.clone(), rotation: lean, held: 'ground' };
   }
+  if (normal.y < -0.5 && item === ItemType.ANTLERS) return 'Hang them on the side of a wall';
   if (normal.y < -0.5) return { position: point.clone().addScaledVector(UP, -HOOK), rotation: turned(facing), held: 'under' };
   if (normal.y <= 0.5) {
     const out = normal.clone().setY(0).normalize();
@@ -76,13 +77,13 @@ export const setInPlace = (item: SetItem, world: World, rapier: Rapier, eye: THR
   const point = eye.clone().addScaledVector(look, hit.timeOfImpact), normal = new THREE.Vector3(hit.normal.x, hit.normal.y, hit.normal.z);
   // The logs of a wall are round: their upper curve is still the wall, and what hangs there hangs before their widest line.
   const on = hit.collider.parent()?.userData as { type?: string; id?: string } | undefined, log = on?.type === 'log' ? useLogStore.getState().logs[on.id ?? ''] : undefined;
-  if (MADE[item].use === 'hang' && log && !isBoard(log.kind) && Math.abs(normal.y) < ROUND) {
+  if (MADE[item].use === 'hang' && log && !isBoard(log.kind) && normal.y > -ROUND && normal.y < ('stands' in MADE[item] ? STANDS : ROUND)) {
     const side = Math.hypot(normal.x, normal.z);
     normal.setY(0).divideScalar(side);
     point.addScaledVector(normal, log.radius * (1 - side));
   }
   // The side of a beam with air under it: it hangs below, not on a peg.
-  if (MADE[item].use === 'hang' && normal.y >= -0.5 && normal.y < 0.7 && look.y > 0) {
+  if (MADE[item].use === 'hang' && !('flat' in MADE[item]) && normal.y >= -0.5 && normal.y < 0.7 && look.y > 0) {
     const below = point.clone().addScaledVector(normal, -0.09).addScaledVector(UP, -BEAM);
     const up = world.castRayAndGetNormal(new rapier.Ray(below, UP), BEAM + 0.05, true, undefined, undefined, undefined, undefined, (c) => FIXED.has(typeOf(c)));
     if (up && up.timeOfImpact > 0.02 && up.normal.y < -0.3) { point.copy(below).addScaledVector(UP, up.timeOfImpact); normal.set(0, -1, 0); }
@@ -120,7 +121,7 @@ export const setThingAhead = (eye: THREE.Vector3, look: THREE.Vector3, reach: nu
     const use = MADE[thing.type as SetItem].use;
     // Long things are looked at anywhere along them.
     axis.copy(UP); if (thing.rotation) axis.applyQuaternion(thing.rotation);
-    for (const along of use === 'hang' ? [-0.1, 0.05] : use === 'stand' ? [0.2, 0.5, 0.8] : [0.1, 0.35, 0.55]) {
+    for (const along of thing.type === ItemType.ANTLERS ? [0.2, 0.4, 0.6] : use === 'hang' ? [-0.1, 0.05] : use === 'stand' ? [0.2, 0.5, 0.8] : [0.1, 0.35, 0.55]) {
       const t = a.copy(thing.position).addScaledVector(axis, along).sub(eye).dot(look);
       if (t < 0 || t > reach) continue;
       const off = a.addScaledVector(look, -t).length();

@@ -173,6 +173,9 @@ const Lamp: React.FC<{ thing: EntityData }> = ({ thing }) => {
   return <Slung thing={thing}><LitLamp /><PooledPointLight ref={light} position={[0, 0, 0]} {...LAMP_LIGHT} castShadow={false} /></Slung>;
 };
 
+/** Their bough lies on the wood that was aimed at (m above where things hang by a cord). */
+const ANTLERS_UP = 0.33;
+
 /** One picture for every thing that is set: a new one will not compile without its entry here. */
 const SET: Record<SetItem, React.FC<{ thing: EntityData; full: boolean }>> = {
   [ItemType.PITCH]: ({ thing }) => <PlacedTorch position={thing.position} rotation={thing.rotation!} pitch />,
@@ -181,7 +184,7 @@ const SET: Record<SetItem, React.FC<{ thing: EntityData; full: boolean }>> = {
   [ItemType.LANTERN]: Cage,
   [ItemType.GLASSLAMP]: Lamp,
   [ItemType.HANGING]: ({ thing }) => <Slung thing={thing}><HangingMesh /></Slung>,
-  [ItemType.ANTLERS]: ({ thing }) => <group position={thing.position} quaternion={thing.rotation}><AntlersMesh /></group>,
+  [ItemType.ANTLERS]: ({ thing }) => <group position={thing.position} quaternion={thing.rotation}><group position={[0, ANTLERS_UP, 0]}><AntlersMesh /></group></group>,
 };
 
 /** Seconds between looks at what holds them, and how far off that can be told (m). */

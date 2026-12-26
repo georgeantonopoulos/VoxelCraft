@@ -307,7 +307,7 @@ export const InteractionHandler: React.FC<InteractionHandlerProps> = () => {
                 const rbTranslation = rigidBody.translation();
                 const livePosition = { x: rbTranslation.x, y: rbTranslation.y, z: rbTranslation.z };
 
-                const nearbySticks: any[] = [];
+                const nearbySticks: { id: string }[] = [], tools = new Set(state.items.filter((i) => i.customToolData).map((i) => i.id));
                 const spherePos = livePosition;
                 const sphereRadius = 1.5;
 
@@ -319,7 +319,8 @@ export const InteractionHandler: React.FC<InteractionHandlerProps> = () => {
                     const rigidBody = collider.parent();
                     if (rigidBody && (rigidBody.userData as any)?.type === ItemType.STICK) {
                       const id = (rigidBody.userData as any).id;
-                      if (id) nearbySticks.push({ id });
+                      // Not the tools that lie about, and no stick twice.
+                      if (id && !tools.has(id) && !nearbySticks.some((s) => s.id === id)) nearbySticks.push({ id });
                     }
                     return true;
                   }

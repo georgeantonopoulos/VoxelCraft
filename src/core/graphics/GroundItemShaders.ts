@@ -302,16 +302,34 @@ export const ROCK_SHADER = {
         col *= mix(0.8, 1.2, broad);
         float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));
 
-        // Moss on its back, thickest in the hollows; soil on its foot.
-        float moss = smoothstep(0.50, 0.80, smoothstep(0.1, 0.9, geo.y) * 0.55 + broad * 0.45 + (0.18 - lum) * 0.6 + (fine - 0.5) * 0.3) * uMoss;
-        col = mix(col, mix(vec3(0.026, 0.030, 0.010), vec3(0.078, 0.082, 0.026), fine), moss * 0.9);
+        // Lichen: pale crusts with a torn edge, where no moss is.
+        float mid = texture(uNoiseTexture, vOwn * 2.3 + off.yzx).r;
+        float crust = smoothstep(0.56, 0.62, mid * 0.6 + broad * 0.4 + (fine - 0.5) * 0.35) * min(1.0, uMoss * 1.6);
+        col = mix(col, mix(vec3(0.15, 0.16, 0.14), vec3(0.27, 0.28, 0.25), fine), crust * 0.6);
+
+        // Moss in cushions on its back and in the hollows, with bare rock between; soil on its foot.
+        vec3 tuft = vOwn * 3.1 + off.zxy;
+        float cushion = texture(uNoiseTexture, tuft).r;
+        float patchy = texture(uNoiseTexture, vOwn * 0.55 + off.yxz).r;
+        float thick = smoothstep(-0.1, 0.9, geo.y) * 0.26 + patchy * 0.50 + broad * 0.22 + cushion * 0.30 + (0.18 - lum) * 0.35 + (fine - 0.5) * 0.26;
+        float moss = smoothstep(0.685, 0.745, thick) * uMoss;
+        float crown = smoothstep(0.70, 0.90, thick);
+        // Dark at the torn rim, fresh on the crowns, dry and yellow where it stands proudest.
+        vec3 green = mix(vec3(0.012, 0.015, 0.004), vec3(0.052, 0.062, 0.011), clamp(fine * 0.9 + crown * 0.45 - 0.2, 0.0, 1.0));
+        green = mix(green, vec3(0.092, 0.076, 0.018), smoothstep(0.55, 0.75, mid) * crown * 0.55);
+        col = mix(col, green, moss * 0.94);
+        // How the cushions rise and fall, read from above.
+        vec3 sprigs = vOwn * 9.0 + off;
+        vec2 swell = vec2(texture(uNoiseTexture, tuft + vec3(0.05, 0.0, 0.0)).r, texture(uNoiseTexture, tuft + vec3(0.0, 0.0, 0.05)).r) - cushion;
+        vec2 sprig = vec2(texture(uNoiseTexture, sprigs + vec3(0.06, 0.0, 0.0)).g, texture(uNoiseTexture, sprigs + vec3(0.0, 0.0, 0.06)).g) - fine;
+        lean = mix(lean, tilt(vOwn.xz, swell * -5.0 - sprig * 2.2), moss * smoothstep(0.1, 0.5, geo.y));
         float soil = uEarthed * (1.0 - smoothstep(-0.055, 0.035, vFoot + (fine - 0.5) * 0.04));
         col = mix(col, vec3(0.060, 0.046, 0.032), soil * 0.75);
 
         col *= mix(1.0, 0.55, uRain * 0.8);
         csm_DiffuseColor = vec4(col, 1.0);
         csm_Roughness = clamp(mix(mix(rough, 0.96, moss), 0.32, uRain * 0.65), 0.25, 1.0);
-        vec3 N = normalize(geo + lean * uRelief * (1.0 - moss * 0.6));
+        vec3 N = normalize(geo + lean * uRelief);
         csm_FragNormal = normalize((viewMatrix * vec4(N, 0.0)).xyz);
     }
   `

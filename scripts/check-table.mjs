@@ -97,6 +97,11 @@ for (const [item, dx] of [['glasslamp', -0.15], ['flora', 0.05], ['torch', -0.5]
   check(`${item} stands on the table`, over(set.at(-1)), JSON.stringify(set));
 }
 await shot('things');
+// The stone beside the lamp and the plant: what is looked at is taken.
+await run(`const w = L.getState().logs['${table.id}'].position, s = [...window.__itemBodies].map(([, get]) => (typeof get === 'function' ? get() : get)).map((p) => p.translation()).filter((p) => Math.abs(p.x - w[0]) < 0.8 && Math.abs(p.z - w[2]) < 0.6)[0]; t.select(1); await t.goto(w[0] + 1.35, w[2] + 0.4); await t.wait(1300); t.lookAt(s.x, s.y, s.z); await t.wait(400);`);
+await page.keyboard.press('q');
+await page.waitForTimeout(900);
+check('Q takes the stone looked at, not the plant beside it', (await lies()).length === 0 && over((await things('flora')).at(-1)), JSON.stringify(await lies()));
 
 // Down on the stool.
 const eye = () => run('return t.state().position ? t.state() : null;');

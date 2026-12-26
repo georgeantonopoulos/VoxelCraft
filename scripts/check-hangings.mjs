@@ -49,6 +49,13 @@ await shot('near-antlers');
 await page.keyboard.press('q');
 await page.waitForTimeout(1500);
 check('Q takes the antlers down again', (await hung()).length === 1 && await hold('antlers'), JSON.stringify(await hung()));
+// Over the door, where the wall ends below: on the log, not under it.
+const lintel = await run(`const S = __hut.S.map((id) => L.getState().logs[id]).filter((l) => l.length > 2.5).sort((a, b) => a.position[1] - b.position[1])[0], d = L.getState().logs[__hut.door].position; await t.goto(d[0], S.position[2] + 2.2); await t.wait(1500); t.lookAt(d[0], S.position[1], S.position[2]); await t.wait(500); return S.position;`);
+await page.mouse.click(640, 360, { button: 'right' });
+await page.waitForTimeout(900);
+const over = (await hung()).find((e) => e.type === 'antlers');
+check('antlers hang over the door', over?.held === 'side' && over.at[2] > lintel[2] + 0.05, JSON.stringify([over, lintel]));
+await shot('over-door');
 await b.close();
 console.log(faults ? `${faults} faults` : 'things can be hung on a wall');
 process.exit(faults ? 1 : 0);

@@ -77,15 +77,17 @@ type Physics = ReturnType<typeof useRapier>;
 const physicsItemAhead = (world: Physics['world'], rapier: Physics['rapier'], camera: THREE.Camera, origin: THREE.Vector3, dir: THREE.Vector3, reach: number) => {
   const side = new THREE.Vector3(1, 0, 0).applyQuaternion(camera.quaternion), up = new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion);
   for (const [x, y] of [[0, 0], [NEAR_IT, 0], [-NEAR_IT, 0], [0, NEAR_IT], [0, -NEAR_IT]]) {
-    const hit = world.castRay(new rapier.Ray(origin.clone().addScaledVector(side, x).addScaledVector(up, y), dir), reach, true, undefined, undefined, undefined, undefined, isPhysicsItemCollider);
+    const hit = world.castRay(new rapier.Ray(origin.clone().addScaledVector(side, x).addScaledVector(up, y), dir), reach, true, undefined, undefined, undefined, undefined,
+      // A fire is not taken up.
+      (c) => isPhysicsItemCollider(c) && (c.parent()?.userData as { type?: ItemType }).type !== ItemType.FIRE);
     const body = hit?.collider.parent();
     if (hit && body) return { t: hit.timeOfImpact, body };
   }
   return null;
 };
-/** How far along the look a torch or plant stands that is looked straight at (Infinity: none). */
-const setAhead = (origin: THREE.Vector3, dir: THREE.Vector3, reach: number): number => {
-  let best = Infinity;
+/** The torch or plant looked straight at, and how far along the look it stands. */
+const setAhead = (origin: THREE.Vector3, dir: THREE.Vector3, reach: number): { t: number; id: string; type: ItemType; position: THREE.Vector3 } | null => {
+  let best: ReturnType<typeof setAhead> = null;
   const to = new THREE.Vector3(), axis = new THREE.Vector3();
   for (const e of useWorldStore.getState().entities.values()) {
     if (e.type !== ItemType.TORCH && e.type !== ItemType.FLORA) continue;
@@ -94,7 +96,7 @@ const setAhead = (origin: THREE.Vector3, dir: THREE.Vector3, reach: number): num
     if (e.rotation) axis.applyQuaternion(e.rotation);
     for (const along of e.type === ItemType.TORCH ? [0.08, 0.28, 0.48] : [0, 0.15]) {
       const t = to.set(p.x, p.y, p.z).addScaledVector(axis, along).sub(origin).dot(dir);
-      if (t > 0 && t < Math.min(reach, best) && to.addScaledVector(dir, -t).length() < 0.13) best = t;
+      if (t > 0 && t < Math.min(reach, best?.t ?? Infinity) && to.addScaledVector(dir, -t).length() < 0.13) best = { t, id: e.id, type: e.type, position: new THREE.Vector3(p.x, p.y, p.z) };
     }
   }
   return best;
@@ -184,9 +186,11 @@ export function useItemPickup({
       const sight = furnitureInSight(Object.values(logs.logs), origin, dir, maxDist);
       const hitLog = sight && !(logHit && logHit.timeOfImpact <= sight.leave) ? sight.piece : hitId ? logs.logs[hitId] : undefined;
       // A small thing lying on a table or before a wall is meant, not the wood behind it.
-      const physicsHit = physicsItemAhead(world, rapier, camera, origin, dir, maxDist);
       const wood = Math.min(logHit?.timeOfImpact ?? Infinity, sight?.leave ?? Infinity);
-      const small = !carrying && !!hitLog && Math.min(physicsHit?.t ?? Infinity, setAhead(origin, dir, maxDist)) < wood + 0.05;
+      const loose = physicsItemAhead(world, rapier, camera, origin, dir, maxDist), stood = setAhead(origin, dir, maxDist);
+      const small = !carrying && !!hitLog && Math.min(loose?.t ?? Infinity, stood?.t ?? Infinity) < wood + 0.05;
+      /** On a table things stand close together: there only the one looked straight at is taken. */
+      const only = !small ? null : (loose?.t ?? Infinity) <= (stood?.t ?? Infinity) ? 'loose' : 'stood';
       if (hitLog && !small && (hitLog.state === 'loose' || (!carrying && hitLog.state === 'placed'))) {
         const wasPlaced = hitLog.state === 'placed';
         if (logs.pickUp(hitLog.id)) {
@@ -250,14 +254,15 @@ export function useItemPickup({
       // 2) placed torches (WorldStore)
       // 3) generated lumina flora (chunk floraPositions)
       // 4) generated ground pickups (sticks + stones)
-      const placedId = rayHitsFlora(origin, dir, maxDist, 0.55);
-      const torchHit = rayHitsTorch(origin, dir, maxDist, 0.55);
-      const luminaHit = rayHitsGeneratedLuminaFlora(chunkDataRef.current, origin, dir, maxDist, 0.55);
-      const groundHit = rayHitsGeneratedGroundPickup(chunkDataRef.current, origin, dir, maxDist, 0.55);
+      const placedId = only ? (only === 'stood' && stood?.type === ItemType.FLORA ? stood.id : null) : rayHitsFlora(origin, dir, maxDist, 0.55);
+      const torchHit = only ? (only === 'stood' && stood?.type === ItemType.TORCH ? stood : null) : rayHitsTorch(origin, dir, maxDist, 0.55);
+      const luminaHit = only ? null : rayHitsGeneratedLuminaFlora(chunkDataRef.current, origin, dir, maxDist, 0.55);
+      const groundHit = only ? null : rayHitsGeneratedGroundPickup(chunkDataRef.current, origin, dir, maxDist, 0.55);
 
       // Physics Item Hit (Pickaxe, Shard, Stick, Stone)
       let physicsItemHit: { id: string; type: ItemType; from: Lying; t: number } | null = null;
 
+      const physicsHit = only === 'stood' ? null : loose;
       if (physicsHit) {
         const parent = physicsHit.body;
         const userData = parent.userData as { type?: ItemType; id?: string };
