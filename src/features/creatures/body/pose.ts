@@ -17,6 +17,8 @@ interface Playing { name: string; at: number; weight: number }
 export class Pose {
   /** Bones in animal space, `STRIDE` numbers each. */
   readonly now: Float32Array;
+  /** Lid closure and nostril flare, then the previous frame for motion vectors. */
+  face?: Float32Array;
   private readonly playing: Playing[] = [];
   private readonly below = new Map<number, number[]>();
   private readonly indexOf: Map<string, number>;

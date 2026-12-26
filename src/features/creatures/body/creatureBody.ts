@@ -1,3 +1,5 @@
+import { packAttributes } from '@core/render/packAttributes';
+import { stagFace, STAG_SKIN } from './stagFace';
 import * as THREE from 'three';
 import { litMaterial } from '@core/render/materials';
 import { readCreature, type CreatureFile } from './creatureFile';
@@ -14,6 +16,7 @@ import { writeBones, type Pose, type Stand } from './pose';
 export interface CreatureLook {
   /** Fish and birds: thin parts with holes in their picture, seen from both sides. */
   cutout?: boolean;
+  stagFace?: boolean;
   roughness?: number;
   /** Hair width at the skin (metres). */
   hair?: number;
@@ -29,6 +32,11 @@ export const roomFor = (capacity: number): number => Math.max(capacity * 9, capa
 const layersAt = (distance: number): number => LAYERS.find((l) => distance < l.within)?.count ?? 0;
 
 const VERTEX = /* glsl */ `
+  #ifdef STAG_FACE
+    attribute vec4 aMotion;
+    attribute vec4 aFace;
+    varying vec4 vFace;
+  #endif
   attribute vec4 aFlow;
   attribute vec2 aSkin;
   attribute vec3 aCoat;
@@ -57,6 +65,10 @@ const VERTEX = /* glsl */ `
     vec4 r1 = boneRow(aJoint.x, 1.0) * aWeight.x + boneRow(aJoint.y, 1.0) * aWeight.y + boneRow(aJoint.z, 1.0) * aWeight.z + boneRow(aJoint.w, 1.0) * aWeight.w;
     vec4 r2 = boneRow(aJoint.x, 2.0) * aWeight.x + boneRow(aJoint.y, 2.0) * aWeight.y + boneRow(aJoint.z, 2.0) * aWeight.z + boneRow(aJoint.w, 2.0) * aWeight.w;
     vec4 p = vec4(position, 1.0);
+    #ifdef STAG_FACE
+      vFace = vec4(position, aFace.x);
+      p.xy += aMotion.xy * aFace.x + aMotion.zw * aFace.y;
+    #endif
     vec3 at = vec3(dot(r0, p), dot(r1, p), dot(r2, p));
     vec3 n = normalize(vec3(dot(r0.xyz, normal), dot(r1.xyz, normal), dot(r2.xyz, normal)));
     vec3 lie = vec3(dot(r0.xyz, aFlow.xyz), dot(r1.xyz, aFlow.xyz), dot(r2.xyz, aFlow.xyz));
@@ -67,6 +79,9 @@ const VERTEX = /* glsl */ `
     vec4 l0 = boneLast(aJoint.x, 0.0) * aWeight.x + boneLast(aJoint.y, 0.0) * aWeight.y + boneLast(aJoint.z, 0.0) * aWeight.z + boneLast(aJoint.w, 0.0) * aWeight.w;
     vec4 l1 = boneLast(aJoint.x, 1.0) * aWeight.x + boneLast(aJoint.y, 1.0) * aWeight.y + boneLast(aJoint.z, 1.0) * aWeight.z + boneLast(aJoint.w, 1.0) * aWeight.w;
     vec4 l2 = boneLast(aJoint.x, 2.0) * aWeight.x + boneLast(aJoint.y, 2.0) * aWeight.y + boneLast(aJoint.z, 2.0) * aWeight.z + boneLast(aJoint.w, 2.0) * aWeight.w;
+    #ifdef STAG_FACE
+      p.xy = position.xy + aMotion.xy * aFace.z + aMotion.zw * aFace.w;
+    #endif
     csm_PositionLast = vec3(dot(l0, p), dot(l1, p), dot(l2, p)) + hair;
     #ifdef SHADOW_PASS
       if (layer > 0.0) at = vec3(0.0, -9999.0, 0.0);
@@ -87,6 +102,9 @@ const FRAGMENT = /* glsl */ `
   uniform float uGrizzle;
   uniform float uRain;
   uniform float uEyeshine;
+  #ifdef STAG_FACE
+    varying vec4 vFace;
+  #endif
   varying vec3 vAt;
   varying vec2 vSkin;
   varying vec3 vCoat;
@@ -144,6 +162,9 @@ const FRAGMENT = /* glsl */ `
         csm_Emissive = vec3(0.62, 0.95, 0.55) * uEyeshine * pow(clamp(dot(n, to), 0.0, 1.0), 5.0);
       }
       if (vCoat.z > 3.5) csm_Emissive = colour.rgb * colour.rgb * 1.15;
+      #ifdef STAG_FACE
+        ${STAG_SKIN}
+      #endif
       colour.rgb *= 1.0 - 0.35 * uRain * furry;
     #else
       csm_AO = 1.0 - vLayer.z;
@@ -161,6 +182,7 @@ export class CreatureBody {
   private readonly bonesData: Float32Array;
   private readonly ones: THREE.InstancedBufferAttribute;
   private readonly geometry = new THREE.InstancedBufferGeometry();
+  private readonly faces?: THREE.InstancedBufferAttribute;
   private readonly rows: Row[] = [];
   /** Each animal's bones as last drawn. */
   private readonly last = new WeakMap<Pose, Float32Array>();
@@ -183,6 +205,17 @@ export class CreatureBody {
     this.bones.needsUpdate = true;
 
     const defines: Record<string, string> = {};
+    if (look.stagFace) {
+      defines.STAG_FACE = '1';
+      const face = stagFace(arrays.position.data as Float32Array, arrays.coat.data as Float32Array);
+      // WebGPU guarantees eight vertex buffers. Share one for the static
+      // float attributes so that the per-instance expression fits as well.
+      g.setAttribute('position', new THREE.BufferAttribute(face.position, 3));
+      g.setAttribute('aMotion', new THREE.BufferAttribute(face.motion, 4));
+      packAttributes(g);
+      this.faces = new THREE.InstancedBufferAttribute(new Float32Array(this.ones.array.length), 4);
+      g.setAttribute('aFace', this.faces.setUsage(THREE.DynamicDrawUsage));
+    }
     if (coat) defines.COAT = '1'; else defines.CUTOUT = '1';
     const form = {
       baseMaterial: THREE.MeshStandardMaterial,
@@ -215,6 +248,8 @@ export class CreatureBody {
     let i = 0;
     const put = (row: number, layer: number, layered: number, ground: number) => {
       if (i >= most) return;
+      const face = rows[row].pose.face;
+      if (this.faces && face) this.faces.array.set(face, i * 4);
       a[i * 4] = row; a[i * 4 + 1] = layer; a[i * 4 + 2] = layered; a[i * 4 + 3] = ground; i++;
     };
     rows.sort((p, q) => p.distance - q.distance); // the nearest get their layers first
@@ -230,6 +265,7 @@ export class CreatureBody {
       put(n, 0, layers[n] ? 1 : 0, r.stand.afloat ? -1e4 : r.stand.y);
     });
     rows.forEach((r, n) => { for (let l = layers[n]; l > 0; l--) put(n, l / layers[n], 1, r.stand.afloat ? -1e4 : r.stand.y); });
+    if (this.faces && i) this.faces.needsUpdate = true;
     this.geometry.instanceCount = i;
     this.mesh.visible = i > 0;
     if (i > 0) { this.bones.needsUpdate = true; ones.needsUpdate = true; }

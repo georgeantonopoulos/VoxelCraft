@@ -98,6 +98,21 @@ const deer: Species['move'] = (pose, m) => {
   attend(pose, m, DEER_JOINTS, state === 'alert' ? 40 : 14);
 };
 
+const stag: Species['move'] = (pose, m) => {
+  deer(pose, m);
+  const { time, agent, state, speed } = m;
+  const first = !pose.face;
+  const face = (pose.face ??= new Float32Array(4));
+  face.copyWithin(2, 0, 2);
+  face[0] = Math.min(1, flick(time, agent.seed, 4.6, 0.24) * 1.18);
+  const breath = Math.sin(time * 2.4 + agent.seed * 31);
+  const sniff = state === 'alert' && speed < 0.12 ? flick(time, agent.seed + 0.21, 3.8, 0.65) : 0;
+  face[1] = 0.19 * (1 + breath) + 0.62 * sniff;
+  if (first) face.set(face.subarray(0, 2), 2);
+  // Lift the nose on the intake, without fighting the grazing clip.
+  if (state === 'alert' && speed < 0.12) pose.turn('Head', 1, 0, 0, -0.009 * breath - 0.042 * sniff);
+};
+
 const butterfly = (colours: string): Species => ({
   file: butterflyFile, colours, capacity: 24, size: [0.8, 1.1], lives: 'air', look: { cutout: true, roughness: 0.7 },
   move: (pose, { agent, dt, time }) => {
@@ -109,7 +124,7 @@ const butterfly = (colours: string): Species => ({
 
 export const SPECIES = {
   doe: { file: doeFile, colours: doeColours, capacity: 24, size: [0.86, 1.0], look: {}, move: deer },
-  stag: { file: stagFile, colours: stagColours, capacity: 12, size: [0.94, 1.08], look: { hair: 0.0019 }, move: deer },
+  stag: { file: stagFile, colours: stagColours, capacity: 12, size: [0.94, 1.08], look: { hair: 0.0019, stagFace: true }, move: stag },
   hare: {
     file: hareFile, colours: hareColours, capacity: 12, size: [0.9, 1.1], look: { hair: 0.0011 },
     move: (pose, m) => {
