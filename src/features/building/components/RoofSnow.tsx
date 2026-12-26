@@ -21,22 +21,26 @@ const VERTEX = /* glsl */ `
   varying vec3 vFacing;
   ${WINTER_GLSL}
   ${SNOW_ON_GLSL}
+  float winter;
+  /** Where little fell it lies in patches: below the board's face there is none. */
   float deep(vec2 xz, float end) {
-    float lump = snowLumps(xz * 1.1) * 0.65 + snowLumps(xz * 2.9 + 7.0) * 0.35;
-    return ${DEEP.toFixed(2)} * (0.5 + 0.8 * lump) * mix(0.45, 1.0, smoothstep(0.0, 0.22, end + (lump - 0.5) * 0.12));
+    float lump = snowLumps(xz * 1.1) * 0.65 + snowLumps(xz * 2.9 + 7.0) * 0.35, bare = max(0.0, 1.0 - winter * 1.2) * 0.75;
+    float lies = smoothstep(bare * 1.2 - 0.2, bare + 0.02, lump);
+    return (lies - 1.0) * 0.03 + lies * mix(0.35, 1.0, winter) * ${DEEP.toFixed(2)} * (0.5 + 0.8 * lump) * mix(0.45, 1.0, smoothstep(0.0, 0.22, end + (lump - 0.5) * 0.12));
   }
   void main() {
     vec3 out1 = normalize(mat3(modelMatrix) * vec3(0.0, 0.0, 1.0));
-    float up = out1.y < 0.0 ? -1.0 : 1.0, winter = winterAt(modelMatrix[3].xz) * smoothstep(0.25, 0.5, abs(out1.y)), top = step(0.0, position.z);
+    float up = out1.y < 0.0 ? -1.0 : 1.0, top = step(0.0, position.z);
+    winter = winterAt(modelMatrix[3].xz) * smoothstep(0.25, 0.5, abs(out1.y));
     vec3 flat1 = vec3(position.xy, up * ${(ROOF_THICKNESS / 2).toFixed(4)});
     vec2 xz = (modelMatrix * vec4(flat1, 1.0)).xz;
-    float h = deep(xz, aEnd) * winter;
+    float h = deep(xz, aEnd);
     // Its lower rim draws in a little, so that the edge is round.
-    csm_Position = winter < 0.05 ? vec3(0.0) : vec3(position.x, position.y * (1.0 - (1.0 - top) * 0.02), flat1.z + up * (top > 0.5 ? h : -0.004));
+    csm_Position = winter < 0.05 ? vec3(0.0) : vec3(position.x, position.y * (1.0 - (1.0 - top) * 0.02), flat1.z + up * (top > 0.5 ? h : min(h, 0.0) - 0.004));
     vec3 n = mat3(modelMatrix) * normal;
     if (abs(normal.z) > 0.5) {
       vec2 e = vec2(0.06, 0.0);
-      vec2 slope = vec2(deep(xz + e.xy, aEnd) - deep(xz - e.xy, aEnd), deep(xz + e.yx, aEnd) - deep(xz - e.yx, aEnd)) * winter / 0.12;
+      vec2 slope = vec2(deep(xz + e.xy, aEnd) - deep(xz - e.xy, aEnd), deep(xz + e.yx, aEnd) - deep(xz - e.yx, aEnd)) / 0.12;
       n = out1 * up - vec3(slope.x, 0.0, slope.y);
       // Over the edge it bends down.
       n += mat3(modelMatrix) * vec3(0.0, sign(position.y) * (1.0 - smoothstep(0.0, 0.16, aEnd)) * 0.9, 0.0);
