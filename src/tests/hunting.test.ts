@@ -51,7 +51,7 @@ describe('the fox', () => {
       if (seen.has('hunt')) { hunts++; expect(fled.hare).toBe(true); }
       if (faced) seenThrough++;
     }
-    expect(hunts).toBeGreaterThan(12);
+    expect(hunts).toBeGreaterThan(6); // about half and half
     expect(seenThrough).toBeGreaterThan(4);
   });
 

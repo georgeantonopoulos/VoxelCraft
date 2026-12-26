@@ -190,7 +190,7 @@ export const TUNING = {
   boar: { walk: 1.1, run: 7.5, alertDist: 15, fleeDist: 7, calmDist: 34, bluff: 0.6, stopShort: 2.4 },
   butterfly: { sees: 7, speed: 1.5, startle: 1.6, low: 0.45, high: 1.7, perch: 0.3 },
   /** `nerve`: how near a walker comes before it bolts; `runner`: faster than this is running; `sees`: a fox this near moves it, this far it shows itself, and how surely (a second); `off`, `slips`: how fast and how far it moves away without haste. */
-  hare: { hop: 1.5, run: 11, alertDist: 13, fleeDist: 6.5, calmDist: 32, nerve: [3, 5] as const, runner: 6.5, sees: [20, 45] as const, notices: 0.035, off: 4, slips: [10, 15] as const },
+  hare: { hop: 1.5, run: 11, alertDist: 13, fleeDist: 6.5, calmDist: 32, nerve: [3, 5] as const, runner: 6.5, sees: [20, 45] as const, notices: 0.055, off: 4, slips: [10, 15] as const },
   fish: { speed: 1.6, dart: 5.5, fleeDist: 4.5 },
   rootling: { speed: 3.4, runSpeed: 9, leadGap: 7, waitDist: 18, startDist: 10, arriveDist: 5 },
 };
