@@ -118,7 +118,7 @@ export const lookUp = (g: Group, from: Spot & { y?: number }, seconds: number, r
   const w = WAYS[g.kind].warns;
   takeNotice(g, from, rand, late);
   g.state = 'alert'; g.timer = seconds; g.leaving = false;
-  g.stamps = w ? Math.round(within(w.stamps, rand)) : 0; g.speaks = !!w && rand() < w.chance; g.next = 0.4 + rand() * 0.6;
+  g.stamps = w ? Math.round(within(w.stamps, rand)) : 0; g.speaks = !!w && rand() < w.chance; g.said = false; g.next = 0.4 + rand() * 0.6;
 };
 
 // --- 4: flight has a goal --------------------------------------------------------------------------------------
@@ -194,7 +194,7 @@ export const warn = (g: Group, mind: boolean, dt: number, world: WildlifeWorld, 
   if (!w || !a || a.lag || !g.stamps) return;
   g.next = (g.next ?? 0) - dt;
   if (!mind || g.next > 0 || a.stamp !== undefined || (a.low ?? 0) > 0) return;
-  if (g.speaks && g.stamps <= (w.again ? 3 : 1)) { world.voice?.(w.says, a, 0.2); g.speaks = !!w.again; }
+  if (g.speaks && !g.said) { world.voice?.(w.says, a, 0.2); g.said = true; }
   a.stamp = 0; g.stamps--; g.next = within(w.apart, rand);
 };
 /** What it says as it goes: once at the start, and some go on saying it while they run. */
@@ -282,7 +282,7 @@ export const onTrail = (lead: Spot, trail: Spot[], far: number): Spot => {
 
 /** 3: slows to a stand over a second or so, side on to whoever it ran from, and looks. `since`: seconds into it. */
 export const looksRound = (a: Agent, since: number, pace: number, from: Spot): { way: number; speed: number; face: boolean } => {
-  if (since < 1.2) return { way: a.yaw, speed: pace * (1 - since / 1.2), face: false };
+  if (since < 1.2) return { way: a.yaw, speed: pace * (1 - Math.max(0, since) / 1.2), face: false };
   const to = Math.atan2(from.x - a.x, from.z - a.z), off = wrap(a.yaw - to);
   return { way: to + (off < 0 ? -1 : 1) * Math.max(1.22, Math.min(1.92, Math.abs(off))), speed: 0, face: true };
 };

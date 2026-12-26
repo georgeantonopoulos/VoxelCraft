@@ -54,8 +54,8 @@ describe('wildlife behaviour', () => {
     const g = herd(3, rand);
     g.timer = 1; g.needs = { thirst: 0.9, aim: 'eat' };
     expect(until(g, 'drink', world, rand)).toBe(true);
-    let heads = 0;
-    for (let i = 0; i < 30 * 13; i++) { updateDeer(g, 1 / 30, { x: 400, y: 10, z: 400 }, world, rand); heads = Math.max(heads, g.members.filter((a) => a.head > 0.5).length); }
+    let heads = 0; // (they come down in a file now: the last is a few seconds behind the first)
+    for (let i = 0; i < 30 * 18; i++) { updateDeer(g, 1 / 30, { x: 400, y: 10, z: 400 }, world, rand); heads = Math.max(heads, g.members.filter((a) => a.head > 0.5).length); }
     expect(heads).toBe(3);
     for (const a of g.members) { expect(a.x).toBeGreaterThan(-21); expect(a.x).toBeLessThan(-17); }
     expect(g.needs.thirst).toBeLessThan(0.1);

@@ -151,7 +151,7 @@ export interface Group {
   /** What frightened them, who of them saw it first, and what they were doing until then. */
   source?: { x: number; y: number; z: number }; first?: Agent; was?: Group['state'];
   /** Stamps the first still has in it, whether it speaks, and seconds until the next. */
-  stamps?: number; speaks?: boolean; next?: number;
+  stamps?: number; speaks?: boolean; said?: boolean; next?: number;
   /** Looking back: seconds into it, how often they have gone on since the flight, and their pace then (m/s); and how long they stay jumpy. */
   back?: number; runs?: number; pace?: number; jumpy?: number;
   /** Where the first of them has walked, newest first. */
@@ -528,7 +528,8 @@ export function updateDeer(g: Group, dt: number, player: PlayerInfo, world: Wild
     if (g.called) enough(g);
     takeFlight(g, player, rand, world);
   } else if (g.state === 'flee') {
-    const done = g.timer <= 0 || there < 9;
+    // Far enough from somebody who does not come after them: they stop where one still sees them, wherever they were going.
+    const done = g.timer <= 0 || there < 9 || !!W.looksBack && !g.pace && !player.beast && pd > T.alertDist * 1.4 && (player.speed ?? 0) < 4;
     if (done && W.looksBack && pd > alertDist * 1.15) { g.state = 'lookBack'; g.back = 0; g.timer = 1.2 + within(W.looksBack.looks, rand); }
     else if (done && pd > T.calmDist) { g.state = 'alert'; g.timer = 3; g.stamps = 0; }
     // Still after them, or at the end of the open ground they ran for: on, wherever there is room now.
@@ -536,9 +537,9 @@ export function updateDeer(g: Group, dt: number, player: PlayerInfo, world: Wild
   } else if (g.state === 'lookBack' && W.looksBack) {
     if (g.timer <= 0 && pd < T.calmDist && (g.runs ?? 0) < W.looksBack.times) {
       // Not far enough yet: on at a trot, and another look from there.
-      const { way, far } = wayFrom(world, cx, cz, player, 25);
       g.runs = (g.runs ?? 0) + 1; g.state = 'flee'; g.pace = W.looksBack.pace; g.timer = 7; g.sure = 1;
-      g.tx = cx + Math.sin(way) * Math.max(8, far); g.tz = cz + Math.cos(way) * Math.max(8, far);
+      for (const a of m) a.wait = a === lead ? 0 : 0.2 + rand() * 1.3; // one by one
+      if (there < 12) { const { way, far } = wayFrom(world, cx, cz, player, 25); g.tx = cx + Math.sin(way) * Math.max(8, far); g.tz = cz + Math.cos(way) * Math.max(8, far); }
     } else if (g.timer <= 0) { g.state = 'graze'; g.timer = 8 + rand() * 10; g.jumpy = W.looksBack.jumpy; g.speaks = false; }
   } else if (pd < alertDist && g.state !== 'alert' && !(g.state === 'walk' && g.leaving)) {
     lookUp(g, player, 4 + rand() * 4, rand);
@@ -569,7 +570,7 @@ export function updateDeer(g: Group, dt: number, player: PlayerInfo, world: Wild
     g.state = 'walk'; g.leaving = false; g.tx = to.x; g.tz = to.z;
     g.timer = 8 + Math.hypot(to.x - cx, to.z - cz) / T.walk * 1.4;
     setOff(g, rand);
-  } else if (g.state === 'walk' && (g.timer <= 0 || there < (leads ? 1.5 : 3))) {
+  } else if (g.state === 'walk' && (g.timer <= 0 || there < 3)) {
     const came = g.timer > 0;
     if (!came && needs.aim === 'drink') needs.search = undefined; // no way through to that bank: look again
     g.state = g.leaving ? 'graze' : came && needs.aim === 'drink' ? 'drink' : came && needs.aim === 'shelter' ? 'rest' : 'graze';
@@ -607,11 +608,12 @@ export function updateDeer(g: Group, dt: number, player: PlayerInfo, world: Wild
     }
     // What this one does: mostly what they all do.
     let s = state;
-    if (s === 'walk' && leads && a.wait > 0) s = i ? 'graze' : 'alert'; // (the first looks where to)
+    if (s === 'walk' && leads && a.wait > 0) s = i && !g.leaving ? 'graze' : 'alert'; // (the first looks where to; nobody feeds on under the eyes of somebody they are leaving)
+    else if (s === 'flee' && g.pace && a.wait > 0) s = 'lookBack';
     else if (s === 'graze' && leads && i > 0 && Math.hypot(lead.x - a.x, lead.z - a.z) > (a.acts === 'walk' ? 5 : 8)) s = 'walk';
     else if (s === 'lie' && !a.lies) s = 'graze';
     a.acts = s === state ? undefined : s;
-    a.gaze = state !== 'walk' && (s === 'alert' || s === 'lookBack') ? g.source : undefined;
+    a.gaze = (state !== 'walk' || i > 0) && (s === 'alert' || s === 'lookBack') ? g.source : undefined;
     const busy = potter(a, g, eases && s !== 'walk' && !g.called && pd > alertDist, dt, world, rand);
     const down = lying(a, (state === 'lie' || state === 'rest') && !!a.lies && a.wait === 0 || state === 'graze' && !!a.low && a.wait > 0, dt, state === 'flee');
     if (a.lies && !down && !eases) a.lies = false;
@@ -631,7 +633,7 @@ export function updateDeer(g: Group, dt: number, player: PlayerInfo, world: Wild
       const to = state === 'walk' ? onTrail(lead, g.trail ?? [], a.behind ?? 2) : lead;
       dirX = to.x - a.x; dirZ = to.z - a.z; far = Math.hypot(dirX, dirZ);
       if (far > 0.5) desired = Math.min(T.walk * 1.35, 0.3 + far * 0.6);
-    } else if (state === 'walk' && s === 'alert') {
+    } else if (state === 'walk' && s === 'alert' && i === 0) {
       dirX = g.tx - a.x; dirZ = g.tz - a.z; face = true;
       a.gaze = { x: g.tx, y: world.groundAt(g.tx, g.tz) + 1.2, z: g.tz };
     } else if (s === 'flee' || s === 'walk') {
@@ -662,11 +664,14 @@ export function updateDeer(g: Group, dt: number, player: PlayerInfo, world: Wild
       const canSide = Math.abs(aside) > 0.35 && !wetAt(a.x - fz * side * 1.1, a.z + fx * side * 1.1);
       if (canSide) { dirX = -fz * side + (wetAhead ? 0 : ox * 0.7); dirZ = fx * side + (wetAhead ? 0 : oz * 0.7); }
       else { dirX = ox; dirZ = oz; }
-      atWater = !canSide && wetAhead;
+      // In a corner of the bank the water it can reach lies to one side: that will do, or it would pace to and fro before the rest.
+      const at = Math.atan2(ox, oz), by = canSide || wetAhead || brook ? undefined : [0.8, -0.8].find((o) => wetAt(a.x + Math.sin(at + o) * 1.7, a.z + Math.cos(at + o) * 1.7));
+      if (by !== undefined) { dirX = Math.sin(at + by); dirZ = Math.cos(at + by); }
+      atWater = !canSide && (wetAhead || by !== undefined);
       face = atWater;
       if (!atWater) desired = T.walk * 0.7;
     } else if (s === 'lookBack') {
-      const w = looksRound(a, g.back ?? 0, g.pace ?? T.run * 0.8, player);
+      const w = looksRound(a, (g.back ?? 0) - a.seed * 0.7, g.pace ?? T.run * 0.8, player);
       dirX = Math.sin(w.way); dirZ = Math.cos(w.way); desired = w.speed; face = w.face;
     } else if (s === 'alert' && g.source) {
       // Frozen, head up: only the head follows (`body/species.ts`), unless it is right behind.
@@ -828,7 +833,7 @@ export function updateHares(g: Group, dt: number, player: PlayerInfo, world: Wil
     for (const a of g.members) a.t = 0;
   } else if (g.state === 'flee') {
     const there = Math.hypot(g.tx - first.x, g.tz - first.z) < 6;
-    if ((g.timer <= 0 || there) && pd > T.alertDist * 1.5) { goes('lookBack', 1.2 + within(L.looks, rand)); g.back = 0; }
+    if ((g.timer <= 0 || there || !g.pace && !player.beast && pace < 4 && pd > T.alertDist * 1.7) && pd > T.alertDist * 1.5) { goes('lookBack', 1.2 + within(L.looks, rand)); g.back = 0; }
     else if ((g.timer <= 0 || there) && g.sure === 0) { takeFlight(g, player, rand, world); g.timer = 3 + rand() * 2; }
   } else if (g.state === 'lookBack') {
     if (g.timer <= 0 && pd < T.calmDist && (g.runs ?? 0) < L.times) {
@@ -889,7 +894,7 @@ export function updateHares(g: Group, dt: number, player: PlayerInfo, world: Wil
     } else if (down || busy) {
       a.head = 0;
     } else if (state === 'lookBack') {
-      const w = looksRound(a, g.back ?? 0, g.pace ?? T.run * 0.8, player);
+      const w = looksRound(a, (g.back ?? 0) - a.seed * 0.7, g.pace ?? T.run * 0.8, player);
       way = w.way; want = w.speed; face = w.face;
     } else if (state === 'walk') {
       way = Math.atan2(g.tx - a.x, g.tz - a.z); far = Math.hypot(g.tx - a.x, g.tz - a.z); a.head = 0; a.amp = way;
