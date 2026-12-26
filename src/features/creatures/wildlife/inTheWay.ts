@@ -116,6 +116,16 @@ const boughsOf = (type: TreeType, x: number, y: number, z: number, lx: number, l
   return out;
 };
 
+/** A trunk that leans stands out over its own foot: on a slope somebody uphill of it meets it there. What sticks out, up to 2.6 m above its foot; undefined for one that stands straight. */
+export const leanOf = (tree: Solid, y: number): Solid | undefined => {
+  const b = tree.boughs; // (its first piece is the trunk)
+  if (!b || b.length < 7 || b[4] - b[1] < 1) return undefined;
+  const at = (h: number): number => Math.min(1, Math.max(0, (y + h - b[1]) / (b[4] - b[1]))), low = at(0.8), high = at(2.6);
+  const x = b[0] + (b[3] - b[0]) * high, z = b[2] + (b[5] - b[2]) * high;
+  if (Math.hypot(x - tree.ax, z - tree.az) + b[6] < tree.r + 0.03) return undefined;
+  return { ax: b[0] + (b[3] - b[0]) * low, az: b[2] + (b[5] - b[2]) * low, bx: x, bz: z, r: b[6], low: y + 0.8, top: tree.top };
+};
+
 interface Grown { solids: Solid[]; from: readonly unknown[]; /** A tree of a kind nobody has drawn yet: its crown is not known. */ bare?: boolean }
 const chunks = new Map<number, Grown>();
 const nothing: Solid[] = [];
@@ -136,6 +146,8 @@ const grownIn = (cx: number, cz: number): Solid[] => {
     tree.boughs = boughsOf(type, ox + x, y, oz + z, x, z, scale);
     bare ||= !tree.boughs;
     solids.push(tree);
+    const lean = leanOf(tree, y);
+    if (lean) solids.push(lean);
   }
   for (let i = 0; i + 4 < (stumps?.length ?? 0); i += TREE_STRIDE) {
     const [x, y, z, type, scale] = stumps!.subarray(i, i + 5), size = felledStumpCollider(type);

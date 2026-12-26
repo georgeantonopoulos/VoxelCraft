@@ -656,7 +656,7 @@ export function updateDeer(g: Group, dt: number, player: PlayerInfo, world: Wild
       dirX = to.x - a.x; dirZ = to.z - a.z; far = Math.hypot(dirX, dirZ);
       if (far > 0.5) desired = Math.min(T.walk * 1.35, 0.3 + far * 0.6);
       else if (state === 'walk') a.acts = 'graze'; // where it should be: it takes a bite until the one before it goes on
-      if (state === 'walk' && (a.going?.held ?? 0) > 0.3 && Math.hypot(a.vx, a.vz) < 0.05 && (far < 2.6 || m.some((b) => b !== a && Math.hypot(b.x - a.x, b.z - a.z) < 3))) a.acts = 'graze'; // another of them still in its way: the same
+      if (state === 'walk' && (a.going?.rests ?? 0) > 0.3) a.acts = 'graze'; // near enough, with the one before it still standing in between: the same
     } else if (state === 'walk' && s === 'alert' && i === 0) {
       dirX = g.tx - a.x; dirZ = g.tz - a.z; face = true;
       a.gaze = { x: g.tx, y: world.groundAt(g.tx, g.tz) + 1.2, z: g.tz };

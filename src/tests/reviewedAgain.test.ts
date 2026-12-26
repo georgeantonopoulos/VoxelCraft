@@ -3,10 +3,10 @@ vi.mock('@/state/WorldDB', () => ({ saveChunkModificationsBulk: async () => {}, 
 import { WATER_LEVEL } from '@/constants';
 import { terrainRuntime } from '@features/terrain/logic/TerrainRuntime';
 import { answerCall } from '@features/creatures/wildlife/called';
-import { move, MOVERS, type Solid } from '@features/creatures/wildlife/going';
+import { gapTo, move, MOVERS, type Solid } from '@features/creatures/wildlife/going';
 import { threatTo, updateFox } from '@features/creatures/wildlife/hunting';
 import { chunkDataManager } from '@core/terrain/ChunkDataManager';
-import { depthOver, forget, keepUp } from '@features/creatures/wildlife/inTheWay';
+import { depthOver, forget, keepUp, leanOf } from '@features/creatures/wildlife/inTheWay';
 import { eventsOf, type Track } from '@/testing/animalFaults';
 import { makeAgent, updateBirds, updateBoars, updateDeer, updateHares, type Agent, type Group, type GroupKind, type PlayerInfo, type WildlifeWorld } from '@features/creatures/wildlife/wildlifeSim';
 import { lookUp } from '@features/creatures/wildlife/ways';
@@ -147,6 +147,22 @@ it('news from another herd does not lift every head for one frame', () => {
   expect(seen()).toEqual(['graze', 'graze']);
   updateBoars(g, DT, { x: 0, y: 10, z: 90, speed: 0 }, land(), rand);
   expect(seen()).toEqual(['graze', 'graze']);
+});
+
+it('a trunk that leans is in the way where it leans, for one that stands uphill of its foot', () => {
+  // As the tree the boar of the check had its snout in: foot at 21, the boar at 22.65.
+  const y = 21, tree: Solid = { ax: 0, az: 0, bx: 0, bz: 0, r: 1.62, low: y - 2, top: y + 12, boughs: new Float32Array([0, y - 0.65, 0, 1.64, y + 5.85, 1.59, 0.79]) };
+  const lean = leanOf(tree, y)!, h = (22.65 + 0.5 - (y - 0.65)) / 6.5, snout = { x: 1.64 * h + 0.75 * Math.SQRT1_2, z: 1.59 * h + 0.75 * Math.SQRT1_2 }; // 4 cm deep in the wood
+  expect(gapTo(tree, snout.x, snout.z), 'its foot does not reach there').toBeGreaterThan(0);
+  expect(gapTo(lean, snout.x, snout.z)).toBeLessThan(0);
+  expect(leanOf({ ...tree, boughs: new Float32Array([0, y - 0.65, 0, 0.2, y + 5.85, 0, 0.79]) }, y)).toBeUndefined();
+});
+
+it('one that lets it be because another stands in between feeds there, and is not said to walk', () => {
+  const a = makeAgent(0, 10, 0, 0, mulberry32(3)), world = land({ solids: (_x, _z, _r, out) => { out.length = 0; out.push({ ax: 0, az: 1.1, bx: 0, bz: 1.1, r: 0.5, low: 8, top: 14 }); return out; } });
+  for (let t = 0; t < 1.5; t += DT) move(a, MOVERS.deer, { way: Math.atan2(-a.x, 2 - a.z), far: Math.hypot(a.x, 2 - a.z), speed: 1, settles: true }, DT, world);
+  expect(Math.hypot(a.vx, a.vz)).toBe(0);
+  expect(a.going!.rests).toBeGreaterThan(0.3);
 });
 
 describe('at a run', () => {

@@ -81,6 +81,8 @@ export interface Going {
   look: number; ahead: number; wished: number;
   /** Where it was when it last got on, and for how long it has not. */
   px: number; pz: number; held: number;
+  /** Seconds it has let it be, a step or two from where it was going, because something is in between (`Wish.settles`). */
+  rests?: number;
   /** The nearest it has been to its goal, how far it is now, and for how long it has come no nearer. */
   best: number; far: number; vain: number;
   /** It cannot get there: read and cleared by `gaveUp`. */
@@ -582,6 +584,7 @@ export function move(a: Agent, m: Mover, w: Wish, dt: number, world: WildlifeWor
   if (m.swims === undefined) stand(a, v, dt, world, w.close);
 
   // Getting anywhere? If not: the other side, then harder, and in the end not at all.
+  g.rests = goes && w.settles && speed === 0 ? (g.rests ?? 0) + dt : 0;
   if (!goes || (w.settles && speed === 0)) { g.held = 0; g.px = a.x; g.pz = a.z; g.strain = Math.max(0, g.strain - dt); return; }
   if (Math.hypot(a.x - g.px, a.z - g.pz) > Math.min(0.6, 0.2 + w.speed * 0.2)) { g.px = a.x; g.pz = a.z; g.held = 0; g.strain = Math.max(0, g.strain - 0.1); }
   else {
