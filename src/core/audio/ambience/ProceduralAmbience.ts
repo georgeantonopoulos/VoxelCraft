@@ -18,7 +18,7 @@
  * Everything passes a master low-pass that closes when the camera is underwater.
  */
 
-import { playBats, playHowl, type AnimalVoice, type BatsHeard, type Howl } from './AnimalVoices';
+import { playBats, playCry, type Cry, playHowl, type AnimalVoice, type BatsHeard, type Howl } from './AnimalVoices';
 import { playBell, playChime, playWhistle, type BellStroke, type ChimeStroke } from './MadeSounds';
 import { GroveMusic, type MusicCue } from './GroveMusic';
 import { playWaterSound, type WaterSoundKind } from './WaterSounds';
@@ -408,6 +408,12 @@ export class ProceduralAmbience {
     const ctx = this.ctx;
     if (!ctx || ctx.state !== 'running' || !this.stepNoise) return;
     playBats({ ctx, out: this.muffle, reverb: this.reverbSend, noise: this.stepNoise, rand: this.rand }, h);
+  }
+  /** A deer barks, a boar huffs, a small bird warns, from where it is. */
+  cry(h: Cry): void {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== 'running' || !this.stepNoise) return;
+    playCry({ ctx, out: this.muffle, reverb: this.reverbSend, noise: this.stepNoise, rand: this.rand }, h);
   }
 
   /** Moves the listener to the camera (call every frame; cheap). */

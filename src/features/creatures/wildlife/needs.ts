@@ -1,4 +1,5 @@
 import { isFree } from './going';
+import { lookUp } from './ways';
 import type { Group, GroupKind, PlayerInfo, WildlifeWorld } from './wildlifeSim';
 
 /**
@@ -141,6 +142,9 @@ const LISTENS: Partial<Record<GroupKind, true>> = { bird: true, deer: true, hare
 /** Busy with its prey, a hunter hears nothing else (and may be in mid-leap). */
 const HUNTING: Partial<Record<Group['state'], boolean>> = { stalk: true, hunt: true, pounce: true };
 
+/** Already minding somebody in its own way. */
+const SELF: Partial<Record<Group['state'], boolean>> = { press: true, stand: true, lookBack: true };
+
 /** One group's fright (`alarm`, set by the behaviour) makes the others near it look up, or fly. */
 export const spreadAlarm = (groups: Group[], rand: Rand): void => {
   for (const g of groups) {
@@ -150,9 +154,10 @@ export const spreadAlarm = (groups: Group[], rand: Rand): void => {
     for (const o of groups) {
       if (o === g || !LISTENS[o.kind]) continue;
       const [a] = o.members;
-      if (Math.hypot(a.x - from.x, a.z - from.z) > NEEDS.alarmReach) continue;
+      const d = Math.hypot(a.x - from.x, a.z - from.z);
+      if (d > NEEDS.alarmReach) continue;
       if (o.kind === 'bird') { if (o.state === 'ground') o.startled = true; }
-      else if (o.state !== 'flee' && o.state !== 'charge' && o.state !== 'alert' && !HUNTING[o.state]) { o.state = 'alert'; o.timer = 3 + rand() * 4; }
+      else if (o.state !== 'flee' && o.state !== 'charge' && o.state !== 'alert' && !HUNTING[o.state]) { if (!SELF[o.state]) lookUp(o, { x: from.x, y: from.y + 1, z: from.z }, 3 + rand() * 4, rand, d / 30); }
     }
   }
 };

@@ -28,7 +28,7 @@ const clamp = (x: number, a: number, b: number) => Math.min(b, Math.max(a, x));
 const smooth = (x: number) => { const k = clamp(x, 0, 1); return k * k * (3 - 2 * k); };
 /** 0..1, always the same for the same animal and turn. */
 const chance = (seed: number, n: number) => { const s = Math.sin(seed * 78.233 + n * 12.9898) * 43758.5453; return s - Math.floor(s); };
-const CALM = new Set(['graze', 'rest', 'drink', 'wait', 'walk', 'howl']);
+const CALM = new Set(['graze', 'rest', 'drink', 'wait', 'walk', 'howl', 'lie']);
 
 /** A joint that is turned by a muscle: it gathers way and comes to rest, it never snaps. */
 class Eased {
@@ -71,7 +71,9 @@ export class Manner {
     this.wet = clamp(this.wet + ((m.rain ?? 0) > 0.15 ? dt / 20 : -dt / 90), 0, 1);
 
     // ---- where it looks ----
-    const at = parts.notices[state === 'alert' || state === 'shadow' ? 1 : 0], minds = watch.distance < at && Math.abs(watch.angle) < 2.5 && speed < 3 && head < 0.4 && state !== 'rest';
+    const gaze = agent.gaze, to = gaze ? Math.atan2(gaze.x - agent.x, gaze.z - agent.z) - agent.yaw : 0;
+    const seen = gaze ? { distance: Math.hypot(gaze.x - agent.x, gaze.z - agent.z), angle: Math.atan2(Math.sin(to), Math.cos(to)), up: gaze.y - agent.y - 0.6 } : watch;
+    const at = gaze ? Infinity : parts.notices[state === 'alert' || state === 'shadow' ? 1 : 0], minds = seen.distance < at && Math.abs(seen.angle) < 2.5 && speed < 3 && head < 0.4 && state !== 'rest' && !agent.habit;
     this.glance -= dt;
     if (this.glance <= 0) {
       const n = ++this.glances, r = chance(seed, n);
@@ -82,7 +84,7 @@ export class Manner {
     }
     let yaw = this.lookAt * (0.9 - 0.55 * clamp(speed / 2, 0, 1)) * (1 - run), up = this.lookUp * (1 - run);
     if (this.atOther && m.other && m.other.distance < 16 && Math.abs(m.other.angle) < 1.7) { yaw = m.other.angle; up = clamp(m.other.up / Math.max(2, m.other.distance), -0.3, 0.25); }
-    if (minds) { yaw = watch.angle; up = Math.atan2(watch.up, Math.max(2, watch.distance)); }
+    if (minds) { yaw = seen.angle; up = Math.atan2(seen.up, Math.max(2, seen.distance)); }
     if (head > 0.4 || agent.call !== undefined) { yaw *= 0.15; up = 0; }
     const lying = walker?.lying ?? 0, asleep = this.curl;
     // The head goes into a turn before the body does.
@@ -94,7 +96,7 @@ export class Manner {
     // ---- small things ----
     if (agent.habit) { this.does = agent.habit.what; this.since = agent.habit.t; this.much = Math.min(1, this.much + dt / 0.35); this.told = true; }
     else if (this.told) { this.since += dt; this.much = Math.max(0, this.much - dt / 0.35); if (!this.much) this.told = false; }
-    else if (agent.watch === undefined) { // nobody says what it does: it does as it likes
+    else if (agent.watch === undefined && !agent.led) { // nobody says what it does: it does as it likes
       this.since += dt;
       if (this.much > 0 || this.since < this.lasts) this.much = clamp(this.much + (this.since < this.lasts && this.still ? dt : -dt) / 0.35, 0, 1);
       this.next -= dt * (1 + 3 * this.wet);
@@ -140,6 +142,14 @@ export class Manner {
           const near = m.other && m.other.distance < 2 && Math.abs(m.other.angle) > 0.5 ? m.other.angle : undefined, lick = Math.sin(t * 5.2);
           if (near !== undefined) bends(clamp(near, -2.2, 2.2) * e, 0.1 * e); else bends(side * 3 * e, 0.95 * e);
           pose.turn(parts.head, 1, 0, 0, (0.1 - 0.16 * lick) * e);
+          break;
+        }
+        case 'greet': { // nose to nose; the younger makes itself small, the older stands tall
+          const near = m.other && m.other.distance < 2.6 ? clamp(m.other.angle, -0.9, 0.9) : 0, small = seed < 0.5;
+          bends(near * e, (small ? 0.35 : -0.05) * e);
+          walker.bow = (small ? 0.42 : 0) * e;
+          pose.turn(parts.head, 1, 0, 0, (small ? -0.5 : 0.18) * e); pose.turn(parts.head, 0, 0, 1, (small ? 0.35 : 0.08) * Math.sin(t * 3) * e);
+          if (parts.tail) pose.turn(parts.tail[0], 0, 1, 0, 0.4 * Math.sin(t * 13) * e);
           break;
         }
         case 'wash': { // sits up and draws both paws down over its face

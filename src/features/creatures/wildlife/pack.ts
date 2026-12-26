@@ -1,5 +1,6 @@
 import { gaveUp, isFree, move, MOVERS, openWay } from './going';
 import { after } from './hunting';
+import { lying, onTrail, potter, settle } from './ways';
 import { wariness } from './needs';
 import { takeFlight, updateDeer, type Agent, type Group, type PlayerInfo, type WildlifeWorld } from './wildlifeSim';
 
@@ -50,6 +51,8 @@ const away = (a: { x: number; z: number }, b: { x: number; z: number }): number 
 
 const newMind = (rand: Rand): PackMind => ({ song: 20 + rand() * 60, leave: 20 + rand() * 40, bored: rand() * 8, trail: [], side: rand() < 0.5 ? -1 : 1, moving: false, blocked: false, shy: 0 });
 
+export { onTrail };
+
 /** Whom each of them minds while it moves: the pack, and the player. */
 interface Among { mates: Agent[]; player: PlayerInfo }
 
@@ -62,20 +65,9 @@ const stand = (a: Agent, dt: number, world: WildlifeWorld, { mates, player }: Am
 /** To a place, no faster than `speed`, slowing as it gets there. False when there is no way. */
 const goTo = (a: Agent, x: number, z: number, speed: number, dt: number, world: WildlifeWorld, among: Among): boolean => {
   const d = Math.hypot(x - a.x, z - a.z);
-  if (d < 0.35) { stand(a, dt, world, among); return true; }
+  if (d < 0.35 || (a.low ?? 0) > 0.3) { stand(a, dt, world, among); return true; }
   move(a, MOVERS.wolf, { way: Math.atan2(x - a.x, z - a.z), far: d, speed: Math.min(speed, 0.4 + d), quick: speed > 5, mates: among.mates, shun: [among.player] }, dt, world);
   return !gaveUp(a);
-};
-
-/** The place `far` metres back along the first wolf's trail. */
-export const onTrail = (lead: { x: number; z: number }, trail: { x: number; z: number }[], far: number): { x: number; z: number } => {
-  let from = lead, left = far;
-  for (const p of trail) {
-    const d = away(from, p);
-    if (d >= left && d > 0) { const k = left / d; return { x: from.x + (p.x - from.x) * k, z: from.z + (p.z - from.z) * k }; }
-    left -= d; from = p;
-  }
-  return from;
 };
 
 /** A dry way `far` metres off from somebody (or a fire): straight away where the land lets them, else round the water. */
@@ -113,11 +105,15 @@ const file = (m: Agent[], mind: PackMind, dt: number, world: WildlifeWorld, amon
 };
 
 /** Standing about: a step here, a sniff there, never far from the first. */
-const mill = (m: Agent[], dt: number, world: WildlifeWorld, rand: Rand, among: Among): void => {
+const mill = (g: Group, m: Agent[], dt: number, world: WildlifeWorld, rand: Rand, among: Among): void => {
   const [lead] = m;
   for (let i = 1; i < m.length; i++) {
     const a = m[i];
-    a.t -= dt;
+    a.t -= dt; a.wait = Math.max(0, (a.wait ?? 0) - dt);
+    // Some lie down when the first does, and each has its own small things to do.
+    const busy = potter(a, g, true, dt, world, rand), rests = (g.state === 'lie' || g.state === 'rest') && !!a.lies;
+    a.acts = rests || g.state === 'graze' ? undefined : 'graze';
+    if (lying(a, rests && a.wait === 0, dt) || busy || rests) { a.spot = undefined; a.head = 0; stand(a, dt, world, among, rests && a.turn !== undefined && !a.low ? { x: a.x + Math.sin(a.turn), z: a.z + Math.cos(a.turn) } : undefined, 0.3); continue; }
     if (a.t <= 0) {
       a.t = 2 + rand() * 4;
       const far = away(a, lead) > 7, turn = rand() * Math.PI * 2, r = 1.5 + rand() * 3;
@@ -200,13 +196,15 @@ export function updatePack(g: Group, dt: number, player: PlayerInfo, world: Wild
   if (g.state !== 'howl') for (const a of m) a.t = Math.min(a.t, 6); // singing leaves long waits behind
 
   // --- How each of them moves ---
+  if (g.state !== 'graze' && g.state !== 'lie' && g.state !== 'rest') for (const a of m) { a.habit = undefined; a.acts = undefined; if (a.low && g.state !== 'howl') lying(a, false, dt, g.state === 'flee' || g.state === 'hunt'); }
   mind.blocked = false;
-  if (g.state === 'graze' || g.state === 'walk' || g.state === 'drink' || g.state === 'rest') {
+  if (g.state === 'graze' || g.state === 'walk' || g.state === 'drink' || g.state === 'rest' || g.state === 'lie') {
     // The first goes about like any animal with needs; they never stay long.
     const before = g.state;
     g.members = [lead];
     updateDeer(g, dt, player, world, rand, WALKS);
     g.members = m;
+    if (g.state !== before && (g.state === 'lie' || g.state === 'rest')) settle(g, rand);
     if (before === 'walk' && (g.state as string) === 'graze') g.timer = Math.min(g.timer, 3 + rand() * 5);
     if (g.state === 'walk') file(m, mind, dt, world, among);
     else if (g.state === 'drink' && lead.vx === 0) for (let i = 1; i < m.length; i++) {
@@ -216,7 +214,7 @@ export function updatePack(g: Group, dt: number, player: PlayerInfo, world: Wild
       if (Math.hypot(x - a.x, z - a.z) > 0.35) goTo(a, x, z, WOLF.walk, dt, world, among);
       else { stand(a, dt, world, among, { x: a.x + Math.sin(lead.yaw), z: a.z + Math.cos(lead.yaw) }, 0.15); if (a.vx === 0) a.head = 1; }
     } else if (g.state === 'drink') file(m, mind, dt, world, among);
-    else mill(m, dt, world, rand, among);
+    else mill(g, m, dt, world, rand, among);
   } else if (g.state === 'alert') {
     for (const a of m) { stand(a, dt, world, among, player); a.head = 0; }
   } else if (g.state === 'howl') {

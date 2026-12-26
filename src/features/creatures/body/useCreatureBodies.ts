@@ -91,7 +91,7 @@ export const useCreatureBodies = () => {
           walker.step(a, dt, size, ground);
         }
         watch.distance = distance; watch.angle = angle(a, dx, dz); watch.up = playerState.y - a.y - 0.6;
-        species.move(pose, { agent: a, state: g.state, dt, time, speed, watch, other: walker && nearestTo(a, groups), rain, walker });
+        species.move(pose, { agent: a, state: a.acts ?? g.state, dt, time, speed, watch, other: walker && nearestTo(a, groups), rain, walker });
 
         if (species.lives === 'water') body.add(pose, { x: a.x, y: a.y, z: a.z, yaw: a.yaw, size, pitch: a.pitch, afloat: true }, distance);
         else if (species.lives === 'air') body.add(pose, { x: a.x, y: a.y, z: a.z, yaw: a.yaw, size, pitch: a.pitch, roll: a.roll, afloat: !a.sat || a.spot?.high }, distance);

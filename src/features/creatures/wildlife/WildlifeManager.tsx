@@ -30,6 +30,7 @@ import { updatePack } from './pack';
 import { freeSpot, moverOf } from './going';
 import { depthOver, forget, groundUnder, keepUp, solidsNear, waterOver } from './inTheWay';
 import { updatePike } from './pike';
+import { woodShade } from '@features/terrain/logic/woodShade';
 import { groundAtlas } from '@features/terrain/logic/groundAtlas';
 import type { Agent } from './wildlifeSim';
 import { swardWear } from '@features/terrain/logic/swardWear';
@@ -186,6 +187,7 @@ const answers = new Set<ReturnType<typeof setTimeout>>();
 /** A howl is heard from where the wolf stands; an answer from far away, a while later. */
 const heard: NonNullable<WildlifeWorld['voice']> = (what, from, seconds) => {
   const howl = (x: number, y: number, z: number, seed: number, lasts: number) => window.dispatchEvent(new CustomEvent('vc-audio-howl', { detail: { x, y, z, seed, seconds: lasts, away: Math.hypot(x - playerState.x, z - playerState.z) } }));
+  if (what === 'bark' || what === 'huff' || what === 'seep') { window.dispatchEvent(new CustomEvent('vc-audio-animal', { detail: { what, x: from.x, y: from.y, z: from.z, seed: from.seed } })); return; }
   if (what === 'howl') { howl(from.x, from.y, from.z, from.seed, seconds); return; }
   const way = Math.random() * Math.PI * 2, far = 190 + Math.random() * 60;
   for (let i = 0; i < 3; i++) {
@@ -261,7 +263,7 @@ export const WildlifeManager: React.FC<{ enabled: boolean }> = ({ enabled }) => 
     };
     w.weed = (x, z) => meadowFlowers.weedAt(x, z);
     w.pollinated = (f, rand) => { meadowFlowers.setSeed(f, rand); };
-    w.perches = findPerches; w.plantSeed = (type, x, z) => { youngTrees.sow(type, x, z, 'bird'); }; w.cover = findCover; w.food = foodAt; w.graze = grazeAt; w.eaten = (x, z) => swardWear.at(x, z).eaten; w.conditions = { daylight: 1, rain: 0 }; w.fire = fireNear; w.voice = heard;
+    w.perches = findPerches; w.plantSeed = (type, x, z) => { youngTrees.sow(type, x, z, 'bird'); }; w.cover = findCover; w.food = foodAt; w.graze = grazeAt; w.wooded = (x, z) => woodShade.at(x, z); w.eaten = (x, z) => swardWear.at(x, z).eaten; w.conditions = { daylight: 1, rain: 0 }; w.fire = fireNear; w.voice = heard;
     // The rootling walks right beside the player: stand it on the real terrain
     // collider (digs included). The 1 m analytic grid sat it up to half a metre
     // into slopes. A hit far above the creature is a roof overhead: ignore it.
@@ -303,7 +305,7 @@ export const WildlifeManager: React.FC<{ enabled: boolean }> = ({ enabled }) => 
   useEffect(() => {
     wildlifeInSight.all = () => {
       const r = rootling.current, out: Seen[] = r.active ? [{ page: 'rootling', state: r.mode, agent: r.agent }] : [];
-      for (const g of groups.current) for (const agent of g.members) out.push({ page: g.kind, state: g.state, agent });
+      for (const g of groups.current) for (const agent of g.members) out.push({ page: g.kind, state: agent.acts ?? g.state, agent });
       return out;
     };
     return () => { wildlifeInSight.all = () => []; };

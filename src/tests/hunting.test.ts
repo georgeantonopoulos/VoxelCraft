@@ -28,26 +28,31 @@ const run = (seed: number, seconds: number, hunger: number, count = 1, wet?: (x:
   fox.needs = { thirst: 0, aim: 'eat' };
   for (let i = 1; i < count; i++) hares.members.push(makeAgent(26 + i * 2, 10, i * 3, 0, rand));
   const world = makeWorld(hares, wet), seen = new Set<string>(), fled = { hare: false };
-  let nearest = Infinity;
+  let nearest = Infinity, faced = false;
   for (let i = 0; i < seconds / DT; i++) {
     updateFox(fox, DT, far, world, rand);
     updateHares(hares, DT, threatTo(hares, [fox, hares], far), world, rand);
     spreadAlarm([fox, hares], rand);
     seen.add(fox.state);
+    faced ||= hares.state === 'stand';
     fled.hare ||= hares.state === 'flee';
     for (const h of hares.members) nearest = Math.min(nearest, Math.hypot(fox.members[0].x - h.x, fox.members[0].z - h.z));
   }
-  return { fox, hares, seen, fled, nearest };
+  return { fox, hares, seen, fled, nearest, faced };
 };
 
 describe('the fox', () => {
   it('hungry, creeps up on a hare and chases it; the hare runs', () => {
-    for (const seed of [1, 2, 3, 4, 5]) {
-      const { seen, fled } = run(seed, 120, 0.9);
+    // Some it never gets near: the hare has seen it, stands up and shows it that it has.
+    let hunts = 0, seenThrough = 0;
+    for (let seed = 1; seed <= 20; seed++) {
+      const { seen, fled, faced } = run(seed, 120, 0.9);
       expect(seen.has('stalk'), `seed ${seed} stalks`).toBe(true);
-      expect(seen.has('hunt'), `seed ${seed} hunts`).toBe(true);
-      expect(fled.hare).toBe(true);
+      if (seen.has('hunt')) { hunts++; expect(fled.hare).toBe(true); }
+      if (faced) seenThrough++;
     }
+    expect(hunts).toBeGreaterThan(12);
+    expect(seenThrough).toBeGreaterThan(4);
   });
 
   it('never runs through a hare: not one of three, not with their backs to a lake', () => {

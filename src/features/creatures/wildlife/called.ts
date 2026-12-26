@@ -6,6 +6,7 @@
  * after dark a pack of wolves howls back, or an owl. Nobody comes twice in a
  * row: they have looked, and it was only you. Pure, like the rest of the behaviour.
  */
+import { lookUp } from './ways';
 import { takeFlight, type Group, type WildlifeWorld } from './wildlifeSim';
 
 export const CALLED = {
@@ -46,9 +47,9 @@ export const answerCall = (groups: readonly Group[], from: { x: number; z: numbe
     if (packs.length) { for (const p of packs) if (p.g.pack) p.g.pack.song = 0; out.push({ who: 'wolves', x: packs[0].x, z: packs[0].z, away: 0 }); }
     else if (birdland > 0) { const a = rand() * Math.PI * 2, d = 30 + rand() * 25; out.push({ who: 'owl', x: from.x + Math.cos(a) * d, z: from.z + Math.sin(a) * d, away: d }); }
   }
-  for (const herd of within('deer', CALLED.deer)) if (herd.g.state === 'graze' || herd.g.state === 'walk' || herd.g.state === 'rest') {
+  for (const herd of within('deer', CALLED.deer)) if (herd.g.state === 'graze' || herd.g.state === 'walk' || herd.g.state === 'rest' || herd.g.state === 'lie') {
     call(herd.g);
-    herd.g.state = 'alert'; herd.g.timer = 2.2 + rand();
+    lookUp(herd.g, from, 2.2 + rand(), rand);
   }
   return out;
 };
@@ -70,7 +71,7 @@ export const hearBell = (groups: readonly Group[], from: { x: number; y: number;
       if (g.pack) { g.pack.bored = Math.max(g.pack.bored, BELL.shy); g.pack.leave = Math.max(g.pack.leave, 30); }
     } else if (g.kind === 'deer' || g.kind === 'boar' || g.kind === 'hare') {
       if (d < BELL.starts) takeFlight(g, ringer, rand, world);
-      else if (d < BELL.looks && (g.state === 'graze' || g.state === 'walk')) { g.state = 'alert'; g.timer = 2 + rand() * 2; }
+      else if (d < BELL.looks && (g.state === 'graze' || g.state === 'walk' || g.state === 'lie')) lookUp(g, from, 2 + rand() * 2, rand);
     }
   }
 };

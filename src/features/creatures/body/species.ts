@@ -88,11 +88,11 @@ const deer = (parts: Parts): Species['move'] => (pose, m) => {
   mannerOf(agent).feeds(m);
   const run = clamp((speed - 4) / 4, 0, 1);
   if (speed > 0.12) pose.play('stand', dt, { fade: 0.35 });
-  else if (state === 'alert') pose.play('stand', dt, { fade: 0.35 });
+  else if (state === 'alert' || state === 'lookBack') pose.play('stand', dt, { fade: 0.35 });
   else if (!lies && (state === 'graze' || (state === 'drink' && agent.head > 0.3)) && (watch === undefined ? Math.sin(time * 0.11 + agent.seed * 40) > -0.55 : watch >= 0)) pose.play('graze', dt, { fade: 0.7, rate: 0.75, start: 0.02 });
   else pose.play(!lies && (watch !== undefined || Math.sin(time * 0.07 + agent.seed * 90) > 0) ? 'look' : 'idle', dt, { fade: 0.8, start: agent.seed });
   // In flight the tail goes up, and everyone behind sees the white; at a gallop the neck reaches forward.
-  mannerOf(agent).live(pose, m, parts, state === 'flee' ? 1.9 : state === 'alert' ? 0.55 : 0, 0.3 * run + 0.1 * clamp(speed, 0, 1) - (state === 'alert' && speed < 0.12 ? 0.06 : 0));
+  mannerOf(agent).live(pose, m, parts, state === 'flee' ? 1.9 : state === 'lookBack' ? 1.2 : state === 'alert' ? 0.55 : 0, 0.3 * run + 0.1 * clamp(speed, 0, 1) - ((state === 'alert' || state === 'lookBack') && speed < 0.12 ? 0.06 : 0));
 };
 
 const stagMoves = deer(DEER);
@@ -146,7 +146,7 @@ export const SPECIES = {
     move: (pose, m) => {
       const { speed, dt, state, agent, time } = m, up = m.walker?.settled ?? speed < 0.1;
       if (!up || agent.down || agent.stand || (agent.habit && agent.habit.what !== 'scratch' && agent.habit.what !== 'groom')) pose.play('stand', dt, { fade: 0.15 });
-      else if (state === 'alert' || (agent.watch ?? 0) < 0) pose.play('look', dt, { fade: 0.3 });
+      else if (state === 'alert' || state === 'lookBack' || (agent.watch ?? 0) < 0) pose.play('look', dt, { fade: 0.3 });
       else pose.play('idle', dt, { fade: 0.3, start: agent.seed, rate: 0.8 + 0.2 * Math.sin(time * 0.3) });
       mannerOf(agent).live(pose, m, HARE);
     },
@@ -247,7 +247,7 @@ export const SPECIES = {
       if (agent.sat || state === 'ground') {
         if (speed > 0.2 || Math.abs(agent.vy) > 0.2) pose.play('hop', dt, { fade: 0.06 });
         else if (agent.head > 0.5) pose.play('peck', dt, { fade: 0.12, start: agent.seed });
-        else pose.play(Math.sin(time * 0.31 + nap) > -0.4 ? 'look' : 'stand', dt, { fade: 0.2, start: agent.seed });
+        else pose.play((agent.watch ?? 0) < 0 || Math.sin(time * 0.31 + nap) > -0.4 ? 'look' : 'stand', dt, { fade: 0.2, start: agent.seed });
       } else if (state === 'landing' && speed < 3.4) pose.play('land', dt, { fade: 0.15, start: agent.seed });
       // Small birds fly in bursts: a run of wing beats, then a short glide.
       else if (agent.amp < 0.3 || (agent.amp < 0.8 && Math.sin(time * 2.6 + nap) > 0.35)) pose.play('glide', dt, { fade: 0.12, start: agent.seed });

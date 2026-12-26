@@ -1,4 +1,5 @@
 import { gaveUp, isLeaping, isRounding, leap, move, MOVERS, openWay } from './going';
+import { lying } from './ways';
 import { updateDeer, type Agent, type Group, type GroupKind, type PlayerInfo, type WildlifeWorld } from './wildlifeSim';
 
 /**
@@ -20,6 +21,8 @@ export const FOX = {
   mouse: 0.45,
   /** This near it snaps, misses and pulls up; then it lets hares be for a while (metres, seconds). */
   snap: 1.8, leave: 40,
+  /** Looked in the face by its prey, it gives up after so long (s). */
+  shame: 2.5,
   /** How fast it can pull up behind something it does not want to touch (m/s2). */
   pullUp: 9,
 };
@@ -49,6 +52,9 @@ export function updateFox(g: Group, dt: number, player: PlayerInfo, world: Wildl
   g.hunger = Math.min(1, (g.hunger ?? rand()) + dt / FOX.hungerEvery);
   g.leave = Math.max(0, (g.leave ?? 0) - dt);
   const away = Math.hypot(player.x - fox.x, player.z - fox.z);
+
+  // Busy, it neither scratches nor lies.
+  if (g.state === 'pounce' || g.state === 'stalk' || g.state === 'hunt') { fox.habit = undefined; fox.trunk = undefined; fox.acts = undefined; fox.gaze = undefined; if (lying(fox, false, dt, true) && fox.low! > 0.3) { move(fox, MOVERS.fox, { way: fox.yaw, speed: 0 }, dt, world); return; } }
 
   if (g.state === 'pounce') {
     g.timer -= dt;
@@ -83,6 +89,9 @@ export function updateFox(g: Group, dt: number, player: PlayerInfo, world: Wildl
       if (g.state === 'hunt') g.hunger = Math.max(0, g.hunger - 0.2);
       g.spared = prey ?? undefined;
       g.state = 'graze'; g.timer = 4 + rand() * 6; g.leave = FOX.leave;
+    } else if (g.state === 'stalk' && (prey.stand ?? 0) > 0.5 && (g.seen = (g.seen ?? 0) + dt) > FOX.shame) {
+      // It has been seen, and knows it.
+      g.state = 'graze'; g.timer = 4 + rand() * 6; g.leave = FOX.leave * 0.5; g.seen = 0;
     } else {
       fox.head = 0; fox.pitch = 0;
       const pace = g.state === 'hunt' ? Math.min(FOX.run, after(prey, near - FOX.snap * 0.6, FOX.pullUp)) : near > 16 ? FOX.walk * 1.6 : 0.75;

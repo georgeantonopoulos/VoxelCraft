@@ -14,10 +14,14 @@ export interface Doings {
   stamp?: number;
   /** 0..1 up on the hind legs (hares). */
   stand?: number;
+  /** What it looks at, if that is not the player. */
+  gaze?: { x: number; y: number; z: number };
+  /** Its small habits are given to it (`habit`): it has none of its own accord. */
+  led?: boolean;
   /** A small habit and the seconds into it; it ends when the field goes. */
   habit?: { what: Habit; t: number };
 }
-export type Habit = 'scratch' | 'shake' | 'groom' | 'wash' | 'rub' | 'stretch';
+export type Habit = 'scratch' | 'shake' | 'groom' | 'wash' | 'rub' | 'stretch' | 'greet';
 
 export const STAMP = { strikes: 0.42, lasts: 0.6 };
 

@@ -83,7 +83,9 @@ export const runThrough = (kind: GroupKind | 'rootling', seed: number, seconds: 
         if (Math.abs(a.y - w.y) > 0.12 + moved * 1.6) t.steps++;
         if (Math.abs(world.groundAt(a.x, a.z) - world.groundAt(w.x, w.z)) > 0.3 + moved * 2.5) t.cliffs++;
         // Wants to be elsewhere and gets nowhere, for more than a second.
-        const wants = g.state === 'flee' || g.state === 'walk' && Math.hypot(g.tx - a.x, g.tz - a.z) > 6 || kind === 'rootling' && guide.mode === 'lead';
+        // (Who waits its turn, or gets to its feet first, says so in `acts`; who follows wants to be with the first.)
+        const does = a.acts ?? g.state, to = a === lead || kind === 'wolf' ? { x: g.tx, z: g.tz } : lead;
+        const wants = does === 'flee' || does === 'walk' && Math.hypot(to.x - a.x, to.z - a.z) > 6 || kind === 'rootling' && guide.mode === 'lead';
         if (!wants || Math.hypot(a.x - w.px, a.z - w.pz) > 0.4) { w.px = a.x; w.pz = a.z; w.since = 0; } else { w.since += DT; if (w.since > 1) t.stuck += DT; }
         Object.assign(w, { x: a.x, y: a.y, z: a.z, yaw: a.yaw, v });
       } else was.set(a, { x: a.x, y: a.y, z: a.z, yaw: a.yaw, v, px: a.x, pz: a.z, since: 0, wished: 0 });

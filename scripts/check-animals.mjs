@@ -100,7 +100,7 @@ const inPage = () => {
       if (!rows.has(a.species)) rows.set(a.species, drawn(a.species));
       let row = null, near = 0.8;
       for (const r of rows.get(a.species)) { const d = Math.hypot(r.x - a.x, r.z - a.z); if (d < near) { near = d; row = r; } }
-      const state = kind === 'rootling' ? life.rootling().mode : g.state;
+      const state = kind === 'rootling' ? life.rootling().mode : a.acts ?? g.state; // (one that waits its turn, or has not noticed yet, goes nowhere)
       const free = kind === 'fish' || (kind === 'bird' && !(state === 'ground' && !a.spot?.high));
       const here = Math.abs(chunk(a.x) - chunk(me.x)) < 2 && Math.abs(chunk(a.z) - chunk(me.z)) < 2;
       const air = free ? null : kind === 'bird' ? (Math.abs(a.vy) > 0.2 ? 0.05 : 0) : a.air ?? 0;
@@ -122,7 +122,7 @@ const inPage = () => {
       }
       const goal = kind === 'rootling' ? (state === 'lead' ? Math.hypot(life.rootling().targetX - a.x, life.rootling().targetZ - a.z) : null)
         : kind === 'hare' ? (state === 'flee' ? 30 : null)
-        : kind === 'wolf' && state === 'walk' && a !== g.members[0] ? Math.hypot(g.members[0].x - a.x, g.members[0].z - a.z) // in file: some wait for others to pass
+        : (kind === 'wolf' || kind === 'deer' || kind === 'boar') && state === 'walk' && a !== g.members[0] ? Math.hypot(g.members[0].x - a.x, g.members[0].z - a.z) // in file: some wait for others to pass
         : (state === 'flee' || state === 'walk' || (kind === 'wolf' && state === 'hunt')) && kind !== 'bird' ? Math.hypot(g.tx - a.x, g.tz - a.z) : null;
       return { t: now, dt, x: a.x, y, z: a.z, yaw: a.yaw, state, air, goal, inside, ground, depth: ground === null ? (kind === 'fish' ? 1 : -1) : SEA - ground, feet, v: Math.hypot(a.vx, a.vz) };
     });
