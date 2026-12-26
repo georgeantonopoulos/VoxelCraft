@@ -17,7 +17,7 @@ import { standsSolid } from '@core/physics/staticBodies';
 import { PlacedTorch } from '@features/interaction/components/PlacedTorch';
 import { playerState } from '@core/player/PlayerState';
 import { tellOnce } from './atHand';
-import { AntlersMesh, Bough, CageMesh, ChimeMesh, HangingMesh, LitLamp, MarkerMesh } from './MadeMeshes';
+import { AntlersMesh, BellMesh, Bough, CageMesh, ChimeMesh, HangingMesh, LitLamp, MarkerMesh } from './MadeMeshes';
 import { flickerAt } from '@features/interaction/components/Campfire';
 import { HOOK, LAMP_LIGHT, WALL_ROOM, isSet, type SetItem, MADE } from './makings';
 import { noFireflies, stillHeld } from './setting';
@@ -187,6 +187,7 @@ const SET: Record<SetItem, React.FC<{ thing: EntityData; full: boolean }>> = {
   [ItemType.GLASSLAMP]: Lamp,
   [ItemType.HANGING]: ({ thing }) => <Slung thing={thing}><HangingMesh /></Slung>,
   [ItemType.ANTLERS]: ({ thing }) => <group position={thing.position} quaternion={thing.rotation}><group position={[0, ANTLERS_UP, 0]}><AntlersMesh /></group></group>,
+  [ItemType.BELL]: ({ thing }) => <Slung thing={thing}><BellMesh id={thing.id} /></Slung>,
 };
 
 /** Seconds between looks at what holds them, and how far off that can be told (m). */

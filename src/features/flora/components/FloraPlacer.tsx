@@ -12,6 +12,7 @@ import { isPointerCaptured } from '@core/input/pointerCapture';
 import { useRapier } from '@react-three/rapier';
 import { isAsleep } from '@features/rest/sleep';
 import { woodAhead } from '@features/making/setting';
+import { bellAhead } from '@features/making/bell';
 import { usesBuildPiece } from '@features/building/useBuildPiece';
 import { PooledPointLight, type VirtualPointLight } from '@core/graphics/PointLightPool';
 
@@ -170,8 +171,9 @@ export const FloraPlacer: React.FC = () => {
                 const now = performance.now();
                 if (now - lastPlaceTime.current < 200) return; // Debounce
                 emitDebug('placement attempt');
-                // A door swings, a bed is lain down on: the torch stays in the hand.
-                if (usesBuildPiece(world, rapier, camera.position, new Vector3(0, 0, -1).applyQuaternion(camera.quaternion))) return;
+                // A door swings, a bed is lain down on, a bell rings: the torch stays in the hand.
+                const ahead = new Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
+                if (usesBuildPiece(world, rapier, camera.position, ahead) || bellAhead(world, rapier, camera.position, ahead)) return;
 
                 raycaster.setFromCamera(new Vector2(0, 0), camera);
                 // Optimize: instead of whole-scene traversal, just find top-level terrain or physics groups

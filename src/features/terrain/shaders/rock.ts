@@ -11,6 +11,12 @@ export const ROCK_GLSL = /* glsl */ `
     return texture(uNoiseTexture, vec3(y * 0.05, far)).r * 0.65 + texture(uNoiseTexture, vec3(y * 0.17 + 0.4, far.yx + 0.3)).g * 0.35;
   }
 
+  // Bends the lines of blocks: about -0.25..0.25, turning over some seven metres where p is in metres.
+  // Waves, not the noise map: that has seams, along which every crack jumped aside.
+  vec3 wander(vec3 p) {
+    vec3 a = p.yzx * 0.83 + p.zxy * 0.37 + vec3(0.4, 2.1, 4.4);
+    return 0.16 * sin(a + 1.4 * sin(p.zxy * 0.59 + vec3(1.7, 0.2, 3.1))) + 0.09 * sin(p.xyz * 1.9 + a.zxy * 1.3);
+  }
   vec3 blockHash(vec3 c) {
     c = mod(c, 97.0);
     vec3 q = fract(c * vec3(0.1031, 0.1030, 0.0973));

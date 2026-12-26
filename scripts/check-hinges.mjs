@@ -1,4 +1,4 @@
-// Makes a pair of hinges, then a blade, the way a player does: two nuggets laid in a campfire
+// Makes a pair of hinges, then a blade, then a bell, the way a player does: two nuggets laid in a campfire
 // with a right click, waited for, beaten with a stone. Real clicks, and what
 // the game says at each step.
 //   node scripts/check-hinges.mjs [out dir] [url]
@@ -47,6 +47,16 @@ await page.waitForTimeout(500);
 const blade = await run(`const i = __inventoryStore.getState(); return { blades: i.getItemCount('blade'), copper: __materials.getState().copper, hinges: __materials.getState().hinges, said: __said };`);
 console.log(blade.said.map((s) => `  ${s}`).join('\n'));
 console.log(`blades ${blade.blades}, copper ${blade.copper}, hinges ${blade.hinges}`);
+// Four: a bell.
+await run(`__said.length = 0; t.give('copper:4'); await t.frames(3);`);
+for (let k = 0; k < 3; k++) await click('right', 800);
+await shot('8-four');
+await page.waitForTimeout(8500);
+for (let k = 0; k < 9; k++) { await click('left', 650); if (k >= 5 && k < 8) await shot(`9-bell-${k}`); }
+await page.waitForTimeout(500);
+const bell = await run(`const i = __inventoryStore.getState(); return { bells: i.getItemCount('bell'), copper: __materials.getState().copper, said: __said };`);
+console.log(bell.said.map((s) => `  ${s}`).join('\n'));
+console.log(`bells ${bell.bells}, copper ${bell.copper}`);
 // A shut door before the fire, copper in the pouch again: the click is the door's.
 const door = await run(`t.give('copper:2'); __said.length = 0;
   const y = t.camera().yaw, dx = -Math.sin(y), dz = -Math.cos(y), p = t.player(), x = p.x + dx * 0.95, z = p.z + dz * 0.95;
@@ -56,4 +66,4 @@ await click('right', 900);
 const opened = await run(`return { open: !!__logStore.getState().logs.d1.open, laid: __said.some((s) => /coals/.test(s)) };`);
 console.log(`looking at: ${door} | the door ${opened.open ? 'opened' : 'STAYED SHUT'}${opened.laid ? ', THE COPPER WENT THROUGH IT' : ''} | stones kept: ${kept} of 2`);
 await browser.close();
-process.exit(blade.blades === 1 && blade.copper === 0 && blade.hinges === 1 && end.hinges === 1 && end.copper === 0 && kept === 2 && opened.open && !opened.laid && !errors ? 0 : 1);
+process.exit(bell.bells === 1 && bell.copper === 0 && blade.blades === 1 && blade.copper === 0 && blade.hinges === 1 && end.hinges === 1 && end.copper === 0 && kept === 2 && opened.open && !opened.laid && !errors ? 0 : 1);

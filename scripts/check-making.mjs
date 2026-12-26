@@ -1,7 +1,7 @@
 // Plays what can be made of finds the way a player does, with real keys and clicks:
 // takes finds up where they lie, cuts a pine for resin, makes each thing on the stump,
 // sets it up, sees what it does, and takes it back.
-//   node scripts/check-making.mjs [out dir] [url] [shovel|finds|resin|torch|marker|chime|cage|whistle|save|back|touch|pages ...]
+//   node scripts/check-making.mjs [out dir] [url] [shovel|finds|resin|torch|marker|chime|cage|whistle|bell|save|back|touch|pages ...]
 import { chromium } from 'playwright-core';
 import { lay, makeByHand, take } from './stump.mjs';
 import { mkdirSync, readFileSync } from 'node:fs';
@@ -252,6 +252,39 @@ const parts = {
     await g.click('right', 3000);
     const night = await answers();
     ok(night.length > 0, `at night something answers (${night})`);
+    await g.close();
+  },
+
+  /** Hung under the beam, rung with the same click; wolves hear it. (Beaten in the fire: check-hinges.mjs.) */
+  bell: async () => {
+    const g = await open('test=making');
+    await g.run(`t.give('bell:1'); window.__tolls = []; addEventListener('vc-audio-bell', (e) => __tolls.push(e.detail));`);
+    await g.hold('bell');
+    await g.shot('bell-held');
+    await g.click('left', 260);
+    await g.shot('bell-rung-in-hand');
+    ok(await g.run('return __tolls.length') === 1 && await g.has('bell') === 1, 'left click rings it in the hand');
+    await g.run(`const b = __logStore.getState().logs['mk-beam'].position; await t.goto(b[0], b[2] + 1.2); await t.wait(600); t.lookAt(b[0] + 0.02, b[1] - 0.12, b[2]); await t.frames(20);`);
+    await g.click('right');
+    const [mine] = await g.set('bell');
+    ok(mine?.held === 'under' && await g.has('bell') === 0, `right click hangs it (${mine?.held})`);
+    if (mine) {
+      await g.run(`t.lookAt(${mine.x}, ${mine.y}, ${mine.z}); await t.wait(900);`);
+      await g.shot('bell-hung');
+      await g.click('right', 260);
+      await g.shot('bell-swings');
+      const last = await g.run('return __tolls.at(-1)');
+      ok(await g.run('return __tolls.length') === 2 && Math.hypot(last.x - mine.x, last.y - mine.y, last.z - mine.z) < 0.01, 'right click on it rings it where it hangs');
+      const peak = await g.run(`const s = __audioManager.ambience.getStats?.(); return s ? 'audio is on' : 'no audio';`);
+      console.log(`       ${peak}`);
+      const wolves = await g.run(`t.setTime(23); await t.wait(1500); const p = t.player(); __wildlife.hold([0, 1, 2].map((i) => ({ kind: 'wolf', x: p.x + i * 2, z: p.z - 40, yaw: 0 }))); __wildlife.release(); await t.wait(1500); const far = () => { const g = __wildlife.groups.find((g) => g.kind === 'wolf'); return g ? Math.round(Math.min(...g.members.map((a) => Math.hypot(a.x - p.x, a.z - p.z)))) : 999; }; const was = far(); return was;`);
+      await g.click('right', 300);
+      const now = await g.run(`await t.wait(14000); const p = t.player(), g = __wildlife.groups.find((g) => g.kind === 'wolf'); return g ? Math.round(Math.min(...g.members.map((a) => Math.hypot(a.x - p.x, a.z - p.z)))) : 999;`);
+      ok(now > wolves + 12, `wolves go when it rings (${wolves} m off, then ${now} m)`);
+      await g.key('q', 1200);
+      ok(await g.has('bell') === 1, 'Q takes it down');
+    }
+    console.log((await g.run('return __said')).map((s) => `       ${s}`).join('\n'));
     await g.close();
   },
 

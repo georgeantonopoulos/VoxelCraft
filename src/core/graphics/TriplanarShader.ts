@@ -207,13 +207,13 @@ export const triplanarFragmentShader = `
     // Broken into blocks along its beds, large ones and, close by, small ones in them.
     vec3 bent = vec3(p.x, y, p.z);
     if (dist < 110.0) {
-      vec3 w1 = texture(uNoiseTexture, p * 0.085).rgb - 0.5, w2 = texture(uNoiseTexture, p * 0.61 + 0.2).rgb - 0.5;
+      vec3 w1 = wander(p), w2 = wander(p * 6.1 + 2.0);
       float grime = texture(uNoiseTexture, p * 0.21 + 0.6).g;
       vec3 q = bent + w1 * vec3(0.7, 0.35, 0.7) + w2 * vec3(0.16, 0.10, 0.16);
       broken(q, face, vec3(2.6, 0.95, 2.3), 0.85 * (1.0 - smoothstep(60.0, 110.0, dist)), grime, col, n, ao);
       if (dist < 32.0) {
-        vec3 w3 = texture(uNoiseTexture, p * 2.3 + 0.4).rgb - 0.5;
-        float shattered = smoothstep(0.36, 0.60, texture(uNoiseTexture, p * 0.11 + 0.8).b); // some faces are whole
+        vec3 w3 = wander(p * 21.0 + 5.0);
+        float shattered = smoothstep(-0.10, 0.08, wander(p * 0.6 + 9.0).y); // some faces are whole
         broken(q + w3 * vec3(0.07, 0.035, 0.07), face, vec3(0.62, 0.19, 0.55), 0.7 * mix(0.25, 1.0, shattered) * (1.0 - smoothstep(14.0, 32.0, dist)), grime + 0.1, col, n, ao);
       }
     }

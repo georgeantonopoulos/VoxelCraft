@@ -15,6 +15,7 @@ import { FORAGE_TUNING, placesIn, type ForageLand } from '@features/making/forag
 import { FORAGE, FORAGE_KINDS, MADE, MADE_ITEMS, MAKINGS, isSet, madeKey, missing, oneOf, type AtHand } from '@features/making/makings';
 import { placeOn, setThingAhead } from '@features/making/setting';
 import { Wounds, WOUND } from '@features/making/resin';
+import { WORKS } from '@features/building/logic/smithing';
 import { pull } from '@features/making/wind';
 
 const src = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
@@ -38,8 +39,9 @@ describe('the table of finds and makings', () => {
       expect(getItemMetadata(item)?.name).toBe(MADE[item].name);
       expect(AGAINST_WATER).toHaveProperty(item);
       expect(weightOf(item)).toBe(MADE[item].weight);
-      expect(MAKINGS.filter((m) => m.gives === item), item).toHaveLength(1);
-      expect(MAKINGS.find((m) => m.gives === item)!.next, `${item} does not say what to do next`).toContain('{use}');
+      // Either the stump makes it or the fire does.
+      expect(MAKINGS.filter((m) => m.gives === item), item).toHaveLength(item in WORKS ? 0 : 1);
+      if (!(item in WORKS)) expect(MAKINGS.find((m) => m.gives === item)!.next, `${item} does not say what to do next`).toContain('{use}');
       expect(existsSync(new URL(`../assets/items/${item}.webp`, import.meta.url)), `picture of ${item}: node scripts/hyperreal/item-pictures.mjs ${item}`).toBe(true);
     }
   });

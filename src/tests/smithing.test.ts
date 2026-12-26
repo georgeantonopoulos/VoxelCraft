@@ -43,6 +43,20 @@ describe('hinges from copper in a campfire', () => {
     expect(s.work).toBe('hinges');
   });
 
+  it('with four nuggets the next step is a bell, and then it begins again', () => {
+    const s = new Smithing();
+    expect(s.lay('a', 40)).toBe('laid');
+    expect([s.lay('a', 40), s.work, s.copper]).toEqual(['added', 'blade', 3]);
+    expect([s.lay('a', 40), s.work, s.copper]).toEqual(['added', 'bell', 4]);
+    expect([s.lay('a', 40), s.work, s.copper]).toEqual(['taken', 'hinges', 2]);
+    s.lay('a', 40); s.lay('a', 40); s.warm(100);
+    for (let i = 1; i < WORKS.bell.blows; i++) expect(s.strike()).toBe('beaten');
+    expect(s.strike()).toBe('done');
+    const few = new Smithing();
+    few.lay('a', 2);
+    expect(few.lay('a', 2)).toBe('already');
+  });
+
   it('a blade does what a flint does in every place but a saw, and better', () => {
     const tool = (attachments: CustomTool['attachments']): CustomTool => ({ id: 'tool_x', baseType: ItemType.STICK, attachments });
     const F = ItemType.SHARD, C = ItemType.BLADE;

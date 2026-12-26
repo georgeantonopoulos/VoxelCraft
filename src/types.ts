@@ -204,7 +204,9 @@ export enum ItemType {
   /** Knotted cord with feathers and shells, for a wall. */
   HANGING = 'hanging',
   /** A pair of shed antlers, for a wall. */
-  ANTLERS = 'antlers'
+  ANTLERS = 'antlers',
+  /** Beaten out of copper in the fire: rung by hand. */
+  BELL = 'bell'
 }
 
 export interface ActivePhysicsItem {

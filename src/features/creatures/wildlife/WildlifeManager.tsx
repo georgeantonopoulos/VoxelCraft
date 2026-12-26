@@ -1,5 +1,5 @@
 import { flameInHand, flames } from '@features/making/fires';
-import { answerCall } from './called';
+import { answerCall, hearBell } from './called';
 import { GIFT } from '@features/grove/gifts';
 import { FLOWERS } from '@features/flora/flowers/flowerKinds';
 import { headOf, meadowFlowers } from '@features/flora/flowers/meadowFlowers';
@@ -331,8 +331,11 @@ export const WildlifeManager: React.FC<{ enabled: boolean }> = ({ enabled }) => 
         window.dispatchEvent(new CustomEvent('vc-audio-bird', { detail: { pan: side * 0.85, night: who === 'owl', after: 1.5 + rand() * 1.1, loudness: 0.75 + 0.6 / (1 + away / 25) } }));
       }
     };
+    // The bell: wolves go, and a rootling that has something to show comes at once.
+    const rung = (e: Event) => { hearBell(groups.current, (e as CustomEvent<{ x: number; y: number; z: number }>).detail, rand); rootlingCooldown.current = Math.min(rootlingCooldown.current, 3); };
     window.addEventListener('vc-audio-whistle', blown);
-    return () => window.removeEventListener('vc-audio-whistle', blown);
+    window.addEventListener('vc-audio-bell', rung);
+    return () => { window.removeEventListener('vc-audio-whistle', blown); window.removeEventListener('vc-audio-bell', rung); };
   }, [world, rand]);
 
   useEffect(() => () => {

@@ -44,7 +44,7 @@ export const revealCopper = (find: CopperFind, at: THREE.Vector3, dir: THREE.Vec
   mats.add('copper', 1);
   mats.add('mined', 1);
   if (first) {
-    useGroveStore.getState().announce({ kind: 'discovery', title: 'Copper', detail: 'Soft metal in the rock, for hinges and blades' });
+    useGroveStore.getState().announce({ kind: 'discovery', title: 'Copper', detail: 'Soft metal in the rock, for hinges, blades and bells' });
   }
-  window.dispatchEvent(new CustomEvent('vc-hud-note', { detail: { text: useMaterialsStore.getState().copper === WORKS.hinges.copper ? 'Two copper nuggets: heat them in a campfire to make hinges. Three make a blade' : `A copper nugget, ${useMaterialsStore.getState().copper} in your pouch` } }));
+  window.dispatchEvent(new CustomEvent('vc-hud-note', { detail: { text: useMaterialsStore.getState().copper === WORKS.hinges.copper ? 'Two copper nuggets: heat them in a campfire to make hinges. Three make a blade, four a bell' : `A copper nugget, ${useMaterialsStore.getState().copper} in your pouch` } }));
 };

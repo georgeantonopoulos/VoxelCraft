@@ -6,7 +6,7 @@
  * after dark a pack of wolves howls back, or an owl. Nobody comes twice in a
  * row: they have looked, and it was only you. Pure, like the rest of the behaviour.
  */
-import type { Group } from './wildlifeSim';
+import { takeFlight, type Group } from './wildlifeSim';
 
 export const CALLED = {
   /** How far it carries (m). */
@@ -51,6 +51,28 @@ export const answerCall = (groups: readonly Group[], from: { x: number; z: numbe
     herd.g.state = 'alert'; herd.g.timer = 2.2 + rand();
   }
   return out;
+};
+
+export const BELL = {
+  /** How far wolves hear it, how near others start at it, and how far off they lift their heads (m). */
+  wolves: 130, starts: 22, looks: 60,
+  /** Seconds a pack that heard it leaves people alone. */
+  shy: 240,
+};
+/** A bell is rung: a pack turns and goes, whoever stands right by it runs, others lift their heads. */
+export const hearBell = (groups: readonly Group[], from: { x: number; y: number; z: number }, rand: () => number): void => {
+  const ringer = { ...from, speed: 0 };
+  for (const g of groups) {
+    const m = middle(g), d = Math.hypot(m.x - from.x, m.z - from.z);
+    if (g.kind === 'wolf') {
+      if (d > BELL.wolves) continue;
+      takeFlight(g, ringer, rand);
+      if (g.pack) { g.pack.bored = Math.max(g.pack.bored, BELL.shy); g.pack.leave = Math.max(g.pack.leave, 30); }
+    } else if (g.kind === 'deer' || g.kind === 'boar' || g.kind === 'hare') {
+      if (d < BELL.starts) takeFlight(g, ringer, rand);
+      else if (d < BELL.looks && (g.state === 'graze' || g.state === 'walk')) { g.state = 'alert'; g.timer = 2 + rand() * 2; }
+    }
+  }
 };
 
 /** Time passes for a called group; it has come, or given up. */

@@ -40,6 +40,38 @@ export function playChime(v: AnimalVoice, s: ChimeStroke): void {
   knock.start(t, rand() * 0.4); knock.stop(t + 0.03);
 }
 
+export interface BellStroke { x: number; y: number; z: number; loudness: number }
+/** A folded sheet of copper: its tones quarrel a little, the low one stays longest. Over the lowest, how loud, how long (s). */
+const COPPER = [[1, 1, 1.5], [1.51, 0.62, 1.05], [2.28, 0.5, 0.7], [2.94, 0.3, 0.42], [4.17, 0.22, 0.24], [5.86, 0.12, 0.12]] as const;
+/** When the clapper meets a side as the bell swings out, and how hard (s, 0..1). */
+const TOLLS = [[0.06, 1], [0.5, 0.8], [0.96, 0.55], [1.43, 0.32], [1.9, 0.14]] as const;
+export function playBell(v: AnimalVoice, s: BellStroke): void {
+  const { ctx, rand } = v, t = ctx.currentTime + 0.01, out = placed(v, s, 5, 0.075 * s.loudness, 2.2), low = 486;
+  let last: OscillatorNode | null = null;
+  TOLLS.forEach(([at, hard], k) => {
+    // One side of it sounds a shade higher than the other.
+    const side = k % 2 ? 1.013 : 1, from = t + at + rand() * 0.012;
+    COPPER.forEach(([over, loud, rings], i) => {
+      const o = ctx.createOscillator(), env = ctx.createGain(), lasts = rings * (0.9 + rand() * 0.2) * (0.6 + 0.4 * hard);
+      o.frequency.value = low * over * side;
+      env.gain.setValueAtTime(0, from);
+      // Struck softly, the high tones hardly wake.
+      env.gain.linearRampToValueAtTime(loud * hard ** (1 + i * 0.25), from + 0.002);
+      env.gain.exponentialRampToValueAtTime(0.0001, from + lasts);
+      o.connect(env).connect(out.into);
+      // The lowest tone of the last toll outlasts all others.
+      if (i === 0) last = o;
+      o.start(from); o.stop(k === TOLLS.length - 1 && i === 0 ? t + 4 : from + lasts + 0.02);
+    });
+    const knock = ctx.createBufferSource(), f = ctx.createBiquadFilter(), env = ctx.createGain();
+    knock.buffer = v.noise; f.type = 'bandpass'; f.frequency.value = 2100; f.Q.value = 1.4;
+    env.gain.setValueAtTime(0.7 * hard, from); env.gain.exponentialRampToValueAtTime(0.0001, from + 0.022);
+    knock.connect(f).connect(env).connect(out.into);
+    knock.start(from, rand() * 0.4); knock.stop(from + 0.03);
+  });
+  if (last) (last as OscillatorNode).onended = out.end;
+}
+
 /** Seconds one call lasts. */
 export const WHISTLE_SECONDS = 0.95;
 /** Two notes, the second falling: breath over the edge of a short tube, a little unsteady. */

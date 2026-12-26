@@ -36,7 +36,7 @@ const CHECKS = [
   script('campfire', 50, 'check-campfire', ['OUT', H]),
   script('hinges', 60, 'check-hinges', ['OUT', H]),
   script('blade', 110, 'check-blade', ['OUT', H]),
-  ...[['shovel', 'finds'], ['resin', 'torch', 'marker'], ['chime', 'cage', 'whistle'], ['save', 'back'], ['touch', 'pages']]
+  ...[['shovel', 'finds'], ['resin', 'torch', 'marker', 'bell'], ['chime', 'cage', 'whistle'], ['save', 'back'], ['touch', 'pages']]
     .map((parts) => script(`making-${parts[0]}`, 110, 'check-making', ['OUT', H, ...parts])),
   script('map', 150, 'check-map', ['OUT', H]),
   ...['1337:DEFAULT', '4242:DEFAULT', '77:DEFAULT', '1337:FROZEN', '9:LUSH'].map((w) => script(`green-${w.replace(':', '-')}`, 70, 'check-green', [U, 'OUT', w])),

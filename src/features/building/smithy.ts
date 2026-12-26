@@ -4,7 +4,7 @@ import { useSettingsStore } from '@state/SettingsStore';
 import { emitSpark } from '@features/interaction/components/SparkSystem';
 import { useInventoryStore } from '@/state/InventoryStore';
 import { ItemType } from '@/types';
-import { Smithing, WORKS } from './logic/smithing';
+import { Smithing, WORKS, nextWork } from './logic/smithing';
 
 /** Copper on its way to being something: the one piece of work there is, and where it lies in the world. */
 export const smithing = new Smithing();
@@ -17,15 +17,17 @@ const touch = () => useSettingsStore.getState().inputMode === 'touch';
 export const tellOfSmithing = (): void => note(`${touch() ? 'Look at the fire and tap Use' : 'Right click the fire'} to lay your copper in it`);
 export const tellItGlows = (): void => note('It glows. Strike it with a stone');
 
+const NUMBER = ['No', 'One', 'Two', 'Three', 'Four'];
 /** Right click on a fire. Returns whether the click was for the copper. */
 export const layCopper = (fire: string, side: number, emptyHand: boolean): boolean => {
   const { copper } = useMaterialsStore.getState();
   const was = smithing.lay(fire, copper, side);
   if (was === 'laid' || was === 'added' || was === 'taken') {
     const again = touch() ? 'Tap Use again' : 'Right click again';
-    if (was === 'added') note(`Three nuggets: a blade. Wait until they glow. (${again} takes the third out)`);
-    else if (copper >= WORKS.blade.copper) note(`Two nuggets: a pair of hinges. ${again} adds a third, for a blade`);
-    else note('The copper lies in the coals. Wait until it glows');
+    const { work } = smithing, next = nextWork(work, copper), so = `${NUMBER[smithing.copper]} nuggets: ${WORKS[work].name}.`;
+    if (next === work) note('The copper lies in the coals. Wait until it glows');
+    else if (WORKS[next].copper > smithing.copper) note(`${so} ${again} adds one more, for ${WORKS[next].name}`);
+    else note(`${so} Wait until they glow. (${again} leaves only two in)`);
     window.dispatchEvent(new CustomEvent('vc-audio-play', { detail: { soundId: 'rock_hit', options: { pitch: 1.9, volume: 0.35 } } }));
     return true;
   }
@@ -47,6 +49,11 @@ export const beatCopper = (hammer: boolean): void => {
   if (smithing.work === 'blade') {
     useInventoryStore.getState().addItem(ItemType.BLADE, 1);
     note('A copper blade. Tie it to a stick where a flint would go: trees fall in half the blows');
+    return;
+  }
+  if (smithing.work === 'bell') {
+    useInventoryStore.getState().addItem(ItemType.BELL, 1);
+    note(`A copper bell. ${touch() ? 'Tap Hang' : 'Right click'} to hang it from a beam, a wall or a trunk, and once more to ring it`);
     return;
   }
   mats.add('hinges', 1);

@@ -179,7 +179,7 @@ const PAGES: Page[] = [
     image: doorImg,
     notes: [
       <>Copper runs in veins through the rock below the soil. Look for green streaks on a cave wall, a cliff or the side of a pit, and strike there.</>,
-      <>Right click a campfire to lay two nuggets in it. When they glow, strike them with a stone: a pair of hinges. With those, a long log makes a door at the bench. A third nugget (right click again) makes a blade instead, to tie to a stick like a flint.</>,
+      <>Right click a campfire to lay two nuggets in it. When they glow, strike them with a stone: a pair of hinges. With those, a long log makes a door at the bench. A third nugget (right click again) makes a <em>blade</em>, to tie to a stick like a flint; a fourth a <em>bell</em>, to hang up and ring.</>,
       <>Stand the door beside a doorway log: it hangs from it. Right click swings it.</>,
     ],
   },

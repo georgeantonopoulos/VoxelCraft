@@ -3,6 +3,7 @@ import { kilns } from '@features/kiln/kilns';
 import { alight } from '@features/kiln/kiln';
 import { rafts } from '@features/raft/rafts';
 import { setInPlace } from '@features/making/setting';
+import { HAND, bellAhead, ringBell } from '@features/making/bell';
 import { blowWhistle } from '@features/making/whistle';
 import { terrainRuntime } from '@features/terrain/logic/TerrainRuntime';
 import { isEdge } from '@features/crafting/CraftingData';
@@ -405,6 +406,7 @@ export const InteractionHandler: React.FC<InteractionHandlerProps> = () => {
 
         if (isEdge(selectedItem)) { cutFibre(); return; }
         if (selectedItem === ItemType.WHISTLE) { blowWhistle(); return; }
+        if (selectedItem === ItemType.BELL) { ringBell(HAND, camera.position.clone().addScaledVector(look, 0.6)); return; }
 
         // 2. Tool Interaction (Standard or Custom Tool)
         if (capabilities && (capabilities.canChop || capabilities.canSmash || capabilities.canDig || capabilities.canSaw)) {
@@ -462,6 +464,8 @@ export const InteractionHandler: React.FC<InteractionHandlerProps> = () => {
         if (fire && layCopper(fire.id, fire.side, !selectedItem)) return;
         if (ropes.use(camera.position, look)) return;
         if (rafts.use(world, rapier, camera.position, look, selectedItem)) return;
+        const bell = bellAhead(world, rapier, camera.position, look);
+        if (bell) { ringBell(bell.id, bell.position); return; }
         // Empty-handed use of a build: swing a door, return to a workbench.
         if (tryUseBuildPiece(world, rapier, camera.position.clone(), new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion), !inventorySlots[selectedSlotIndex])) return;
         // A hook is thrown, its rope running out behind it. (At one's feet it is laid down like any tool.)

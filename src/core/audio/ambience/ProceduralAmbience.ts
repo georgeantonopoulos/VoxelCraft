@@ -19,7 +19,7 @@
  */
 
 import { playBats, playHowl, type AnimalVoice, type BatsHeard, type Howl } from './AnimalVoices';
-import { playChime, playWhistle, type ChimeStroke } from './MadeSounds';
+import { playBell, playChime, playWhistle, type BellStroke, type ChimeStroke } from './MadeSounds';
 import { GroveMusic, type MusicCue } from './GroveMusic';
 import { playWaterSound, type WaterSoundKind } from './WaterSounds';
 
@@ -394,6 +394,8 @@ export class ProceduralAmbience {
   }
   /** One shell knocks on another, where the chime hangs. */
   chime(s: ChimeStroke): void { const v = this.voice(); if (v) playChime(v, s); }
+  /** The copper bell is rung, where it hangs. */
+  bell(s: BellStroke): void { const v = this.voice(); if (v) playBell(v, s); }
   /** The player blows the antler whistle. */
   whistle(): void { const v = this.voice(); if (v) playWhistle(v); }
   /** A bird (at night an owl) sings back after so many seconds, from the left (-1) or right (1). */

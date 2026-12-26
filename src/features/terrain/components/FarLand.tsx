@@ -78,7 +78,7 @@ const FRAGMENT = /* glsl */ `
       float y = bedLevel(vAt), hard = smoothstep(0.40, 0.60, bedAt(vAt, y));
       vec3 face = bare * bedTone(vAt, y, hard) / 0.55 * mix(1.0, 0.55, rockStain(vAt) * 0.7);
       vec3 n = N; float open = 1.0;
-      broken(vec3(vAt.x, y, vAt.z) + (texture(uNoiseTexture, vAt * 0.03).rgb - 0.5) * vec3(3.0, 1.2, 3.0), N, vec3(8.0, 2.6, 7.0), 0.8 * (1.0 - smoothstep(260.0, 520.0, dist)), texture(uNoiseTexture, vAt * 0.045 + 0.6).g, face, n, open);
+      if (dist < 520.0) broken(vec3(vAt.x, y, vAt.z) + wander(vAt * 0.35) * vec3(3.0, 1.2, 3.0), N, vec3(8.0, 2.6, 7.0), 0.8 * (1.0 - smoothstep(260.0, 520.0, dist)), texture(uNoiseTexture, vAt * 0.045 + 0.6).g, face, n, open);
       bare = mix(bare, face * mix(1.0, open, 0.5), rock);
       N = normalize(mix(N, n, rock));
     }

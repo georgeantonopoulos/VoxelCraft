@@ -11,6 +11,7 @@ import { ItemType } from '@/types';
 import { forageGeometry, forageMaterial, whistleGeometry } from './forageShapes';
 import { BagMesh, GlassLampMesh, LAMP_FLAME } from '@features/kiln/glassware';
 import { TorchFlame } from '@features/interaction/components/TorchFlame';
+import { CLAPPER, HAND, bellGeometry, bellMaterial, clapperGeometry, sinceRung, swingAt } from './bell';
 import { cordMaterial, cordOf, winding } from './cord';
 import { rolledShape } from '@features/rope/ladderShapes';
 import { HOOK, type ForageKind, type MadeItem } from './makings';
@@ -274,6 +275,25 @@ export const LadderMesh: React.FC = () => (
 /** Burning, but without the light it gives: that belongs to where it hangs, or to the hand. */
 export const LitLamp: React.FC = () => <GlassLampMesh><TorchFlame position={[0, LAMP_FLAME, 0]} width={0.11} height={0.17} phase={3.3} /></GlassLampMesh>;
 
+// --- The bell ----------------------------------------------------------------
+
+/** Hangs from its hook; a pull swings it, and its clapper comes after. */
+export const BellMesh: React.FC<{ id?: string }> = ({ id = HAND }) => {
+  const bell = useRef<THREE.Group>(null), clapper = useRef<THREE.Mesh>(null);
+  useFrame(() => {
+    if (!bell.current || !clapper.current) return;
+    const since = sinceRung(id), lean = swingAt(since);
+    bell.current.rotation.x = lean;
+    clapper.current.rotation.x = THREE.MathUtils.clamp((swingAt(since - 0.14) - lean) * 1.1, -0.2, 0.2);
+  });
+  return (
+    <group position={[0, HOOK, 0]}><group ref={bell}>
+      <mesh geometry={bellGeometry()} material={bellMaterial()} position={[0, -HOOK, 0]} castShadow receiveShadow />
+      <mesh ref={clapper} geometry={clapperGeometry()} material={bellMaterial()} position={[0, -CLAPPER, 0]} castShadow receiveShadow />
+    </group></group>
+  );
+};
+
 /** One mesh for every made thing: a new one will not compile without its entry here. */
 export const MADE_MESHES: Record<MadeItem, React.FC> = {
   [ItemType.PITCH]: () => <group position={[0, -0.35, 0]}><TorchModel length={0.6} pitch /></group>,
@@ -288,6 +308,7 @@ export const MADE_MESHES: Record<MadeItem, React.FC> = {
   // In the hand they would hide the way.
   [ItemType.HANGING]: () => <HangingMesh scale={0.62} />,
   [ItemType.ANTLERS]: () => <AntlersMesh scale={0.6} />,
+  [ItemType.BELL]: () => <BellMesh />,
 };
 
 export const MadeMesh: React.FC<{ item: MadeItem }> = ({ item }) => {
