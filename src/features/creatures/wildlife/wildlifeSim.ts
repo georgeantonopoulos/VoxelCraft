@@ -111,6 +111,8 @@ export interface Agent extends Doings {
   acts?: Group['state'];
   /** Seconds until the news reaches it; until it follows (or lies down); and how far behind the first it goes (m). */
   lag?: number; wait?: number; behind?: number;
+  /** Cut off from the others, by a river say: seconds it still feeds where it is before it tries again, and how often it has tried. */
+  apart?: number; tried?: number;
   /** One of those that lie down; how far down it is, 0..1. */
   lies?: boolean; low?: number;
   /** Small habits (`ways.ts`): seconds until the next and how long this one lasts, kept still by another's, the trunk it means to rub against, wet, just got up. */
@@ -164,6 +166,8 @@ export interface Group {
   hides?: boolean;
   /** Hares: how near they let somebody come (m); foxes: seconds they have been looked at. */
   nerve?: number; seen?: number;
+  /** Hares: seconds until they mind a fox again that they have looked at, and that does nothing. */
+  heeds?: number;
   /** Seconds until they think again about which way to run. */
   sure?: number;
   /** Birds: someone else's fright reached them. */
@@ -180,7 +184,7 @@ export interface RootlingState {
   lost?: number;
 }
 
-export interface PlayerInfo { x: number; y: number; z: number; /** Horizontal speed (m/s), if known. */ speed?: number; /** An animal, not the player. */ beast?: boolean; /** Share of the usual distance at which animals mind them while they walk quietly (default 1). */ softly?: number; }
+export interface PlayerInfo { x: number; y: number; z: number; /** Horizontal speed (m/s), if known. */ speed?: number; /** An animal, not the player. */ beast?: boolean; /** It creeps up on something, or runs after it. */ hunts?: boolean; /** Share of the usual distance at which animals mind them while they walk quietly (default 1). */ softly?: number; }
 
 type Rand = () => number;
 
@@ -189,8 +193,8 @@ export const TUNING = {
   deer: { walk: 1.3, run: 9.5, alertDist: 24, fleeDist: 14, calmDist: 45 },
   boar: { walk: 1.1, run: 7.5, alertDist: 15, fleeDist: 7, calmDist: 34, bluff: 0.6, stopShort: 2.4 },
   butterfly: { sees: 7, speed: 1.5, startle: 1.6, low: 0.45, high: 1.7, perch: 0.3 },
-  /** `nerve`: how near a walker comes before it bolts; `runner`: faster than this is running; `sees`: a fox this near moves it, this far it shows itself, and how surely (a second); `off`, `slips`: how fast and how far it moves away without haste. */
-  hare: { hop: 1.5, run: 11, alertDist: 13, fleeDist: 6.5, calmDist: 32, nerve: [3, 5] as const, runner: 6.5, sees: [20, 45] as const, notices: 0.055, off: 4, slips: [10, 15] as const },
+  /** `nerve`: how near a walker comes before it bolts; `runner`: faster than this is running; `sees`: a fox this near moves it, this far it shows itself, and how surely (a second); `off`, `slips`: how fast and how far it moves away without haste; `heeds`: seconds until it minds the same fox again, if that does nothing. */
+  hare: { hop: 1.5, run: 11, alertDist: 13, fleeDist: 6.5, calmDist: 32, nerve: [3, 5] as const, runner: 6.5, sees: [20, 45] as const, notices: 0.055, off: 4, slips: [10, 15] as const, heeds: [30, 60] as const },
   fish: { speed: 1.6, dart: 5.5, fleeDist: 4.5 },
   rootling: { speed: 3.4, runSpeed: 9, leadGap: 7, waitDist: 18, startDist: 10, arriveDist: 5 },
 };
@@ -461,7 +465,8 @@ export function updateBirds(g: Group, dt: number, player: PlayerInfo, world: Wil
 export function takeFlight(g: Group, player: PlayerInfo, rand: Rand, world?: WildlifeWorld, not?: number): void {
   const n = g.members.length, cx = g.members.reduce((s, a) => s + a.x, 0) / n, cz = g.members.reduce((s, a) => s + a.z, 0) / n;
   // Known to one, then to the next; who is running already runs on.
-  if (g.state !== 'flee') { takeNotice(g, player, rand); g.runs = 0; }
+  if (g.state !== 'flee') takeNotice(g, player, rand);
+  if (g.state !== 'flee' || g.pace) g.runs = 0;
   g.state = 'flee'; g.alarm = true; g.timer = 6 + rand() * 3;
   g.sure = 1; g.pace = undefined; g.leaving = false;
   let { way, far } = !world ? { way: Math.atan2(cx - player.x, cz - player.z), far: 60 } : runTo(g, cx, cz, player, world, rand, not) ?? wayFrom(world, cx, cz, player, 60, not);
@@ -505,10 +510,11 @@ const freshest = (a: Agent, turn: number, world: WildlifeWorld, rand: Rand): num
 export function updateDeer(g: Group, dt: number, player: PlayerInfo, world: WildlifeWorld, rand: Rand, T: { walk: number; run: number; alertDist: number; fleeDist: number; calmDist: number } = TUNING.deer): void {
   g.timer -= dt;
   const m = g.members;
-  let cx = 0, cz = 0;
-  for (const a of m) { cx += a.x; cz += a.z; }
-  cx /= m.length; cz /= m.length;
-  const pd = Math.hypot(player.x - cx, player.z - cz);
+  // The herd is where those are that are together; one cut off counts for itself.
+  let cx = 0, cz = 0, n = 0, pd = Infinity;
+  for (const a of m) if (a.tried) pd = Math.min(pd, Math.hypot(player.x - a.x, player.z - a.z)); else { cx += a.x; cz += a.z; n++; }
+  cx /= n; cz /= n;
+  pd = Math.min(pd, Math.hypot(player.x - cx, player.z - cz));
 
   const needs = g.needs ??= newNeeds(rand), W = WAYS[g.kind], [lead] = m, leads = !!W.follows && m.length > 1;
   hearing(g, dt);
@@ -531,7 +537,8 @@ export function updateDeer(g: Group, dt: number, player: PlayerInfo, world: Wild
   // Herd decisions.
   g.sure = Math.max(0, (g.sure ?? 0) - dt);
   const chased = (player.speed ?? 0) > 2.5 && pd < alertDist, there = Math.hypot(g.tx - (leads && g.state === 'walk' ? lead.x : cx), g.tz - (leads && g.state === 'walk' ? lead.z : cz));
-  if (g.state !== 'flee' && (pd < fleeDist || g.state === 'lookBack' && chased) && g.sure === 0) {
+  // (On at a trot after the look back, somebody who comes after them makes them run at once.)
+  if (g.state === 'flee' && g.pace ? pd < fleeDist || chased : g.state !== 'flee' && (pd < fleeDist || g.state === 'lookBack' && chased) && g.sure === 0) {
     if (g.called) enough(g);
     takeFlight(g, player, rand, world);
   } else if (g.state === 'flee') {
@@ -551,8 +558,9 @@ export function updateDeer(g: Group, dt: number, player: PlayerInfo, world: Wild
   } else if (pd < alertDist && g.state !== 'alert' && !(g.state === 'walk' && g.leaving)) {
     lookUp(g, player, 4 + rand() * 4, rand);
   } else if (g.state === 'alert' && g.timer <= 0 && g.called) {
-    const to = towards(g, cx, cz);
-    if (to && dryWay(cx, cz, to.x, to.z, world)) { g.state = 'walk'; g.leaving = false; g.tx = to.x; g.tz = to.z; g.timer = CALLED.comes; setOff(g, rand); }
+    // By the place of the one that leads, as `there` goes: by the middle of the herd they had come and not come, sixteen times a second.
+    const { x, z } = leads ? lead : { x: cx, z: cz }, to = towards(g, x, z);
+    if (to && dryWay(x, z, to.x, to.z, world)) { g.state = 'walk'; g.leaving = false; g.tx = to.x; g.tz = to.z; g.timer = CALLED.comes; setOff(g, rand); }
     // They have come, or cannot: a long look, and it is over.
     else { g.timer = 9 + rand() * 5; enough(g); }
   } else if (g.state === 'walk' && g.called && there < 3) {
@@ -615,9 +623,10 @@ export function updateDeer(g: Group, dt: number, player: PlayerInfo, world: Wild
     }
     // What this one does: mostly what they all do.
     let s = state;
-    if (s === 'walk' && leads && a.wait > 0) s = i && !g.leaving ? 'graze' : 'alert'; // (the first looks where to; nobody feeds on under the eyes of somebody they are leaving)
+    if (a.apart && (a.apart = Math.max(0, a.apart - dt)) > 0 && (s === 'walk' || s === 'drink')) s = 'graze'; // cut off: it feeds where it is
+    else if (s === 'walk' && leads && a.wait > 0) s = i && !g.leaving ? 'graze' : 'alert'; // (the first looks where to; nobody feeds on under the eyes of somebody they are leaving)
     else if (s === 'flee' && g.pace && a.wait > 0) s = 'lookBack';
-    else if (s === 'graze' && leads && i > 0 && Math.hypot(lead.x - a.x, lead.z - a.z) > (a.acts === 'walk' ? 5 : 8)) s = 'walk';
+    else if (s === 'graze' && !a.apart && leads && i > 0 && Math.hypot(lead.x - a.x, lead.z - a.z) > (a.acts === 'walk' ? 5 : 8)) s = 'walk';
     else if (s === 'lie' && !a.lies) s = 'graze';
     a.acts = s === state ? undefined : s;
     a.gaze = (state !== 'walk' || i > 0) && (s === 'alert' || s === 'lookBack') ? g.source : undefined;
@@ -641,6 +650,7 @@ export function updateDeer(g: Group, dt: number, player: PlayerInfo, world: Wild
       dirX = to.x - a.x; dirZ = to.z - a.z; far = Math.hypot(dirX, dirZ);
       if (far > 0.5) desired = Math.min(T.walk * 1.35, 0.3 + far * 0.6);
       else if (state === 'walk') a.acts = 'graze'; // where it should be: it takes a bite until the one before it goes on
+      if (state === 'walk' && far < 2.6 && a.going?.side && Math.hypot(a.vx, a.vz) < 0.05) a.acts = 'graze'; // near enough, with the one before it still standing in between: the same
     } else if (state === 'walk' && s === 'alert' && i === 0) {
       dirX = g.tx - a.x; dirZ = g.tz - a.z; face = true;
       a.gaze = { x: g.tx, y: world.groundAt(g.tx, g.tz) + 1.2, z: g.tz };
@@ -706,6 +716,9 @@ export function updateDeer(g: Group, dt: number, player: PlayerInfo, world: Wild
   // No way there for half of them: somewhere else, then.
   // Where one leads, it is that one who has to find it.
   const lost = lostOnTheWay(g, dt);
+  // One that cannot get to the others stays on its own side a while, longer each time, instead of walking up and down the bank.
+  if (leads) for (const a of m) if (a.tried && Math.hypot(lead.x - a.x, lead.z - a.z) < 8) { a.tried = undefined; a.apart = 0; }
+  if (leads) for (const a of m) if (a !== lead && g.lost!.who.get(a) === 0 && (g.state === 'walk' || g.state === 'graze' || g.state === 'drink') && !dryWay(a.x, a.z, lead.x, lead.z, world)) { a.tried = (a.tried ?? 0) + 1; a.apart = Math.min(4, a.tried) * (25 + rand() * 20); }
   if (lost * 2 >= m.length || leads && g.state === 'walk' && g.lost?.who.has(lead)) {
     g.lost = undefined;
     if (g.state === 'walk') g.timer = 0;
@@ -838,11 +851,15 @@ export function updateHares(g: Group, dt: number, player: PlayerInfo, world: Wil
   if (g.state === 'graze') g.fed += dt;
   g.jumpy = Math.max(0, (g.jumpy ?? 0) - dt);
   g.sure = Math.max(0, (g.sure ?? 0) - dt);
+  g.heeds = Math.max(0, (g.heeds ?? 0) - dt);
 
   const goes = (to: Group['state'], seconds: number): void => { g.state = to; g.timer = seconds; };
-  if (g.state !== 'flee' && (pd < bolts || player.beast && pace > 5 && pd < T.sees[0] * 1.3 && (g.state === 'stand' || g.state === 'walk') || g.state === 'lookBack' && pace > 2.5 && pd < T.alertDist)) {
+  const trots = g.state === 'flee' && !!g.pace, cornered = g.state === 'alert' && g.sure > 0;
+  if (cornered) { /* at bay: it has looked, there is no way out, and it looks again when `sure` has run out */ }
+  else if ((g.state !== 'flee' || trots) && (pd < bolts || player.beast && pace > 5 && pd < T.sees[0] * 1.3 && (g.state === 'stand' || g.state === 'walk') || (g.state === 'lookBack' || trots) && pace > 2.5 && pd < T.alertDist)) {
     takeFlight(g, player, rand, world);
-    g.timer = 3 + rand() * 2; g.nerve = undefined;
+    if ((g.state as string) === 'flee') g.timer = 3 + rand() * 2;
+    g.nerve = undefined;
     for (const a of g.members) a.t = 0;
   } else if (g.state === 'flee') {
     const there = Math.hypot(g.tx - first.x, g.tz - first.z) < 6;
@@ -862,11 +879,11 @@ export function updateHares(g: Group, dt: number, player: PlayerInfo, world: Wil
     // Somebody who only stands there: it slips away in the end.
     else if (g.timer <= 0 && pace < 0.5) { slipOff(g, player, world, rand, T.slips); g.leaving = true; }
   } else if (player.beast && (g.state === 'stand' || g.state === 'walk')) {
-    // Seen: it shows itself, and a hunter that knows it is seen has nothing to hope for.
-    if (pd > T.sees[1] + 5) goes('graze', 0);
+    // Seen: it shows itself, and a hunter that knows it is seen has nothing to hope for. One that only lies there or goes its way is soon old news.
+    if (pd > T.sees[1] + 5 || g.state === 'stand' && g.timer <= 0 && !player.hunts && pd > T.sees[0]) { goes('graze', 0); g.heeds = within(T.heeds, rand); }
     else if (g.state === 'walk' ? g.timer <= 0 || Math.hypot(g.tx - first.x, g.tz - first.z) < 2 : false) goes('stand', 6);
     else if (g.state === 'stand' && pd < T.sees[0] && g.sure === 0) slipOff(g, player, world, rand, T.slips);
-  } else if (player.beast && pd < T.sees[1] && (g.state === 'graze' || g.state === 'lie') && rand() < dt * T.notices * (g.members.some((a) => (a.watch ?? 0) < 0) ? 2 : 0.6) * (pace > 1 ? 1 : 0.4)) {
+  } else if (player.beast && pd < T.sees[1] && (!g.heeds || pd < T.sees[0] || player.hunts) && (g.state === 'graze' || g.state === 'lie') && rand() < dt * T.notices * (g.members.some((a) => (a.watch ?? 0) < 0) ? 2 : 0.6) * (pace > 1 ? 1 : 0.4)) {
     takeNotice(g, player, rand); goes('stand', 6);
   } else if (g.state === 'walk' || g.state === 'stand') {
     if (g.state === 'stand' || g.timer <= 0 || Math.hypot(g.tx - first.x, g.tz - first.z) < 2) { goes('graze', 0); g.leaving = false; for (const a of g.members) a.t = 0; }

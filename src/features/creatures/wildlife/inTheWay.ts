@@ -277,7 +277,7 @@ export const keepUp = (dt: number, px: number, pz: number): void => {
     const cx = Math.floor(key / 65536) - 32768, cz = (key % 65536) - 32768;
     if (Math.abs((cx + 0.5) * SPAN - px) > FAR * 1.5 || Math.abs((cz + 0.5) * SPAN - pz) > FAR * 1.5) { tiles.delete(key); continue; }
     const now = versionOf(cx, cz);
-    if (now !== tile.version) { tile.version = now; tile.h.fill(NaN); }
+    if (now !== tile.version) { tile.version = now; tile.h.fill(NaN); tile.sea.fill(0); }
   }
   lastKey = NaN; last = null;
 };

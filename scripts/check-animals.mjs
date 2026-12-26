@@ -1,5 +1,5 @@
 // Do the animals move like animals? Puts every kind down in a wood, on a hillside, by a river and among
-// walls, lets them go about, then runs at them, and records each of them in every drawn frame: where it is,
+// walls, lets them go about, then runs at them (in the open two hunt, and once somebody only stands there and blows the whistle), and records each of them in every drawn frame: where it is,
 // where its feet are drawn, what is solid around it. What counts as a fault, and why, stands in
 // src/testing/animalFaults.ts (pure, tested in animalFaults.test.ts).
 //   node scripts/check-animals.mjs <out dir> [url] [wood hill river yard hunt] [deer hare boar bird fish fox wolf rootling]
@@ -19,6 +19,8 @@ const ROUNDS = [
 ];
 /** And two hunts, with nobody else about: who is hungry, whom it has seen, and how far off that one is (m). */
 const HUNTS = [{ fox: ['fox'], hare: ['hare', 'hare'], hunt: 11 }, { wolf: ['wolf', 'wolf', 'wolf'], deer: ['stag', 'doe'], hunt: 24 }];
+/** Then somebody stands quite still and blows the antler whistle, near deer, and near hares with a fox asleep 30 m from them: long enough to see who stares, and who cannot decide. */
+const QUIET = { hare: ['hare', 'hare'], fox: ['fox'], deer: ['stag', 'doe', 'doe'], quiet: { hare: [40, 25], fox: [40, 55], deer: [-6, 42] }, lasts: 22 };
 const KINDS = ROUNDS.flatMap((r) => Object.keys(r));
 for (const r of rest) if (!PLACES[r] && !KINDS.includes(r)) { console.log(`no place and no animal is called ${r}`); process.exit(1); }
 const places = rest.filter((r) => PLACES[r]).length ? rest.filter((r) => PLACES[r]) : Object.keys(PLACES);
@@ -132,7 +134,7 @@ const inPage = () => {
         : kind === 'hare' ? (state === 'flee' ? 30 : null)
         : (kind === 'wolf' || kind === 'deer' || kind === 'boar') && state === 'walk' && a !== g.members[0] ? Math.hypot(g.members[0].x - a.x, g.members[0].z - a.z) // in file: some wait for others to pass
         : (state === 'flee' || state === 'walk' || (kind === 'wolf' && state === 'hunt')) && kind !== 'bird' ? Math.hypot(g.tx - a.x, g.tz - a.z) : null;
-      return { t: now, dt, x: a.x, y, z: a.z, yaw: a.yaw, state, air, goal, inside, ground, depth: ground === null ? (kind === 'fish' ? 1 : -1) : SEA - ground, feet, v: Math.hypot(a.vx, a.vz) };
+      return { t: now, dt, x: a.x, y, z: a.z, yaw: a.yaw, state, air, goal, inside, ground, depth: ground === null ? (kind === 'fish' ? 1 : -1) : SEA - ground, feet, v: Math.hypot(a.vx, a.vz), habit: a.habit?.what, habitFor: a.habit?.t };
     });
   };
 
@@ -148,6 +150,15 @@ const inPage = () => {
       if (!wet && (trees.some((q) => Math.hypot(q.x - px, q.z - pz) < 1.3) || [0.2, 0.6, 1].some((h) => [0, 0.8, -0.8].some((d) => solidAt(px + d, y + h, pz) || solidAt(px, y + h, pz + d))))) continue;
       taken.push({ x: px, z: pz });
       return { x: px, z: pz, y };
+    }
+    return null;
+  };
+
+  /** Ankle-deep water, as near as there is, far enough from whoever stands there to feed in peace. */
+  const shallow = (me) => {
+    for (let r = 2; r < 45; r += 0.7) for (let k = 0; k < 16; k++) {
+      const x = middle.x + Math.cos(k * 0.393 + r) * r, z = middle.z + Math.sin(k * 0.393 + r) * r, y = dbg.rayDown(x, 200, z, 260);
+      if (y !== null && y < SEA - 0.1 && y > SEA - 0.2 && Math.hypot(x - me.x, z - me.z) > 27 && steep(x, z) < 0.6 && !solidAt(x, y + 0.6, z)) { taken.push({ x, z }); return { x, z, y }; }
     }
     return null;
   };
@@ -176,14 +187,17 @@ const inPage = () => {
       return { slope: +slope(c.x, c.z).toFixed(2), trees: trees.filter((q) => Math.hypot(q.x - c.x, q.z - c.z) < 25).length };
     },
     /** Put them down in a ring, leave them be, run at them: every sample of every one. */
-    async play({ hunt, ...round }, calm, chase) {
+    async play({ hunt, quiet, lasts, shallows, ...round }, calm, chase) {
       taken.length = 0;
-      const start = { x: middle.x + Math.sin(from) * 26, z: middle.z + Math.cos(from) * 26 }, at = (p) => t.teleport(p.x, Math.max(SEA, t.groundAt(p.x, p.z)) + 1.2, p.z);
+      if (quiet) { calm = lasts; chase = 0; }
+      const start = quiet ? { ...middle } : { x: middle.x + Math.sin(from) * 26, z: middle.z + Math.cos(from) * 26 }, at = (p) => t.teleport(p.x, Math.max(SEA, t.groundAt(p.x, p.z)) + 1.2, p.z);
       const groups = Object.entries(round), list = [];
+      let wading = null;
       groups.forEach(([kind, who], i) => {
-        const way = from + 1.2 + (i / groups.length) * Math.PI * 2, out = hunt ? hunt * i : 8, cx = middle.x + Math.sin(hunt ? from + 1.57 : way) * out, cz = middle.z + Math.cos(hunt ? from + 1.57 : way) * out;
+        const way = from + 1.2 + (i / groups.length) * Math.PI * 2, out = hunt ? hunt * i : 8;
+        const [cx, cz] = quiet ? [middle.x + quiet[kind][0], middle.z + quiet[kind][1]] : [middle.x + Math.sin(hunt ? from + 1.57 : way) * out, middle.z + Math.cos(hunt ? from + 1.57 : way) * out];
         for (const species of who) {
-          const p = free(cx, cz, kind === 'fish');
+          const p = (shallows === species && !wading && (wading = shallow(start))) || free(cx, cz, kind === 'fish');
           if (p) list.push({ kind, x: p.x, z: p.z, yaw: way + 1.3 + list.length, pose: { species, seed: (list.length * 0.37 + 0.2) % 1, t: 0.5 + list.length * 0.3, y: kind === 'fish' ? SEA - 0.8 : p.y } });
         }
       });
@@ -200,13 +214,18 @@ const inPage = () => {
       at(start); t.lookAt(middle.x, t.groundAt(middle.x, middle.z), middle.z);
       await t.frames(20);
       life.release();
+      // The one in the water feeds there, and the others by it: nothing calls them out before they are run at.
+      if (wading) for (const g of all) if (g.kind === 'deer') { g.state = 'graze'; g.timer = calm; g.members.sort((a, b) => Math.hypot(a.x - wading.x, a.z - wading.z) - Math.hypot(b.x - wading.x, b.z - wading.z)); }
+      if (quiet) { const fox = all.find((g) => g.kind === 'fox'); if (fox) Object.assign(fox, { state: 'lie', timer: 99, fed: 0 }); }
       if (hungry) Object.assign(hungry, { hunger: 1, leave: 0, state: 'stalk', timer: 45 });
       look();
       const tracks = cast.map(({ name, kind, agent }) => ({ name, kind, species: agent.species, seed: agent.seed, samples: [] }));
       const began = last, me = { ...start };
       let after = middle, chosen = 0;
+      let blown = !quiet;
       while (last - began < calm + chase) {
         const was = last;
+        if (!blown && last - began > 1) { blown = true; window.dispatchEvent(new CustomEvent('vc-audio-whistle')); }
         await t.frames(1);
         look().forEach((s, i) => tracks[i].samples.push(s));
         if (hungry) { // along beside them, near enough for the land there to be solid, too far to matter to them
@@ -228,7 +247,7 @@ const inPage = () => {
         if (d > 0.5) { me.x += ((after.x - me.x) / d) * step; me.z += ((after.z - me.z) / d) * step; }
         at(me); t.lookAt(after.x, t.groundAt(after.x, after.z) + 0.6, after.z);
       }
-      return tracks;
+      return { tracks, waded: !!wading, came: quiet ? cast.filter((c) => c.kind === 'deer').map((c) => Math.hypot(c.agent.x - me.x, c.agent.z - me.z)) : null };
     },
     /** Put the worst moment back, or several of them side by side, and stand where it can be seen. */
     async show(kind, species, seed, moments) {
@@ -277,12 +296,15 @@ for (const place of places) {
   await page.evaluate(inPage);
   const where = await page.evaluate((p) => window.__watch.choose(p), place), here = [];
   const wanted = new Set();
-  for (const round of place === 'hunt' ? HUNTS : ROUNDS) {
-    const cast = Object.fromEntries(Object.entries(round).filter(([k]) => k === 'hunt' || kinds.includes(k) && (k !== 'fish' || place === 'river')));
-    const who = Object.keys(cast).filter((k) => k !== 'hunt');
+  let waded = false, came = null;
+  for (const round of place === 'hunt' ? [...HUNTS, QUIET] : ROUNDS) {
+    const cast = Object.fromEntries(Object.entries(round).filter(([k]) => ['hunt', 'quiet', 'lasts'].includes(k) || kinds.includes(k) && (k !== 'fish' || place === 'river')));
+    const who = Object.keys(cast).filter((k) => KINDS.includes(k));
+    if (place === 'river' && cast.deer) cast.shallows = 'doe';
     if (!who.length || (cast.hunt && who.length < 2)) continue;
     who.forEach((k) => wanted.add(k));
-    here.push(...await page.evaluate(([c, a, b]) => window.__watch.play(c, a, b), [cast, CALM, CHASE]));
+    const played = await page.evaluate(([c, a, b]) => window.__watch.play(c, a, b), [cast, CALM, CHASE]);
+    here.push(...played.tracks); waded ||= played.waded; came ??= played.came;
   }
   const frames = here.length ? here[0].samples.length / (CALM + CHASE) : 0;
   console.log(`\n${place}: ${where.trees} trees within 25 m, slope ${where.slope}, ${here.length} animals, ${frames.toFixed(0)} frames a second`);
@@ -298,6 +320,8 @@ for (const place of places) {
     console.log(`${ran && fled ? 'ok  ' : 'FAIL'} ${kind} ${ran ? 'runs after' : 'does not run after'} the ${prey}, which ${fled ? 'flees' : 'stays'}`);
     if (!ran || !fled) unseen++;
   }
+  if (place === 'river' && wanted.has('deer')) { console.log(waded ? 'ok   one of the deer stood in the shallows' : 'FAIL there were no shallows for a deer to stand in'); if (!waded) unseen++; }
+  if (came?.length) { const near = Math.min(...came); console.log(`${near < 32 ? 'ok  ' : 'FAIL'} whistled for, the deer ${near < 32 ? 'came' : 'did not come'} (${came.map((d) => d.toFixed(0)).join(', ')} m)`); if (near >= 32) unseen++; }
   // The worst moment of every fault, unless an earlier place had a worse one.
   const worst = {};
   // A hare or a bird that is altogether inside something makes no picture: there a larger one goes first.
@@ -306,7 +330,7 @@ for (const place of places) {
     if (best[fault] && best[fault].worst * 1.5 > e.worst) continue;
     const s = track.samples, copies = { fox: 2, wolf: 5, rootling: 1 }[track.kind] ?? 5;
     const spots = ['jump', 'jolt', 'snap'].includes(fault) ? [e.at - 1, e.at, e.at + 1].slice(0, copies)
-      : ['slides', 'stuck', 'spin', 'shakes', 'skates'].includes(fault) ? Array.from({ length: copies }, (_, i) => Math.round(e.from + ((e.to - e.from) * i) / Math.max(1, copies - 1))) : [e.at];
+      : ['slides', 'stuck', 'spin', 'shakes', 'skates', 'dithers', 'fidgets'].includes(fault) ? Array.from({ length: copies }, (_, i) => Math.round(e.from + ((e.to - e.from) * i) / Math.max(1, copies - 1))) : [e.at];
     const file = `${out}/${fault}.png`;
     await page.evaluate(([k, sp, seed, m]) => window.__watch.show(k, sp, seed, m), [track.kind, track.species, track.seed, [...new Set(spots)].filter((i) => s[i]).map((i) => s[i])]);
     await page.screenshot({ path: file });

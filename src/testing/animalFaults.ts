@@ -24,6 +24,8 @@ export interface Sample {
   /** Height of the ground under its middle, and depth of the water there (below 0: dry). */
   ground: number | null; depth: number;
   feet: Foot[];
+  /** What it is busy with on the side, and how long already (s). */
+  habit?: string; habitFor?: number;
 }
 export interface Track { name: string; kind: string; samples: Sample[] }
 
@@ -64,15 +66,22 @@ export const LIMITS = {
   stuck: 0.35, stuckFor: 1.5, arrived: 5,
   /** The foot that carries slips over the ground by more than this share of the body's own pace. */
   skates: 0.4, skatesFrom: 0.6, bears: 0.025,
+  /** It does something else so many times in a second: three can be right (it looks up, understands, runs); an animal that goes on so cannot make up its mind. */
+  changes: 4,
+  /** The longest it stands up and stares, presses itself flat, or stands with its head up (s): then a real one has gone, or gone on feeding. (Pressed, a hare waits longest: until whoever stands there leaves, or it slips away.) */
+  holds: { stand: 18, press: 32, alert: 30 } as Record<string, number>,
+  /** The same small habit begun so many times within so many seconds: one shakes the water off once. */
+  fidgets: 3, fidgetsIn: 12,
 };
 
 /** In a trot or a run, a frame or two of a fault is not seen; a jump is. Seconds a fault has to last to count. */
-const LASTS = { solid: 0.05, sunk: 0.12, floats: 0.12, jump: 0, jolt: 0, snap: 0, spin: 0, shakes: 0, slides: 0.25, stuck: 0, wet: 0.3, climbs: 0, skates: 0.3 } as const;
+const LASTS = { solid: 0.05, sunk: 0.12, floats: 0.12, jump: 0, jolt: 0, snap: 0, spin: 0, shakes: 0, slides: 0.25, stuck: 0, wet: 0.3, climbs: 0, skates: 0.3, dithers: 0, stares: 0, fidgets: 0 } as const;
 export type Fault = keyof typeof LASTS;
 export const FAULTS = Object.keys(LASTS) as Fault[];
 export const SAYS: Record<Fault, string> = {
   solid: 'body inside a trunk, stone or wall', sunk: 'feet in the ground', floats: 'feet above the ground', jump: 'jumps from one place to another', jolt: 'stops or starts dead', snap: 'turns in one jerk',
   spin: 'spins on the spot', shakes: 'shakes to and fro', slides: 'slides sideways', stuck: 'wants to go and gets nowhere', wet: 'walks in deep water (fish: out of it)', climbs: 'goes up walls', skates: 'feet slip over the ground',
+  dithers: 'cannot make up its mind', stares: 'stands and stares for good', fidgets: 'shakes or scratches without end',
 };
 /** How much of the time it is watched an animal may show a fault (0: never). The eye forgives a foot now and then where the ground breaks, nothing else. */
 export const ALLOWED: Partial<Record<Fault, number>> = { sunk: 0.02, floats: 0.02, skates: 0.1 };
@@ -91,6 +100,8 @@ export const judge = ({ kind, samples: s }: Track): Record<Fault, Float32Array> 
   const walks = kind !== 'fish' && kind !== 'bird';
   /** The first sample no older than `seconds` before i. */
   const since = (i: number, seconds: number): number => { let k = i; while (k > 0 && s[i].t - s[k - 1].t <= seconds) k--; return k; };
+  const turns: number[] = [], begun: { what: string; t: number }[] = [];
+  let held = 0;
   let shook: number[] = [], lastTurn = 0, lastVx = 0, lastVz = 0, jumped = true, aloft = 0;
 
   for (let i = 0; i < n; i++) {
@@ -111,6 +122,15 @@ export const judge = ({ kind, samples: s }: Track): Record<Fault, Float32Array> 
       aloft = over > L.afloat ? aloft + dt : 0;
       out.floats[i] = v < able.bounds ? over / L.afloat : Math.max(over / (L.afloat + able.tuck), aloft / L.aloft);
     } else aloft = 0;
+
+    // --- its mind ---
+    if (a.state !== b.state) { turns.push(a.t); held = 0; } else held += a.dt;
+    while (turns.length && a.t - turns[0] >= 1) turns.shift();
+    out.dithers[i] = turns.length / (L.changes + 1) * 1.01;
+    out.stares[i] = held / (L.holds[a.state] ?? Infinity);
+    if (a.habit && (a.habit !== b.habit || (a.habitFor ?? 0) < (b.habitFor ?? 0))) begun.push({ what: a.habit, t: a.t });
+    while (begun.length && a.t - begun[0].t > L.fidgetsIn) begun.shift();
+    out.fidgets[i] = begun.filter((h) => h.what === a.habit).length / (L.fidgets + 1) * 1.01;
 
     // --- jumps ---
     const level = far / (able.run * dt + L.leap);

@@ -232,7 +232,8 @@ export const potter = (a: Agent, g: Group, calm: boolean, dt: number, world: Wil
   if (!small || !every) return false;
   if (a.holds) a.holds = Math.max(0, a.holds - dt);
   // Wet: from the sky, or from what it has waded through.
-  if ((world.conditions?.rain ?? 0) > 0.15 || (world.depthAt?.(a.x, a.z) ?? -1) > 0.05) a.soaked = true;
+  const wades = (world.depthAt?.(a.x, a.z) ?? -1) > 0.05;
+  if (wades || (world.conditions?.rain ?? 0) > 0.15) a.soaked = true;
   if (!calm) { a.habit = undefined; a.trunk = undefined; a.rested = false; a.holds = 0; a.small = Math.max(a.small ?? 0, 4); return false; }
   if (a.habit) {
     a.habit.t += dt;
@@ -244,7 +245,7 @@ export const potter = (a: Agent, g: Group, calm: boolean, dt: number, world: Wil
   const begin = (what: Habit, lasts: number): true => { a.habit = { what, t: 0 }; a.lasts = lasts; return true; };
   a.small = (a.small ?? within(every, rand) * rand()) - dt;
   if (Math.hypot(a.vx, a.vz) > 0.1) return false; // not in mid-step
-  const owed = Object.entries(small).find(([, s]) => (s.after === 'lying' && a.rested) || (s.after === 'wet' && a.soaked && (world.conditions?.rain ?? 0) < 0.05)) as [Habit, Small] | undefined;
+  const owed = Object.entries(small).find(([, s]) => (s.after === 'lying' && a.rested) || (s.after === 'wet' && a.soaked && !wades && (world.conditions?.rain ?? 0) < 0.05)) as [Habit, Small] | undefined;
   if (owed) { if (owed[1].after === 'lying') a.rested = false; else a.soaked = false; return begin(owed[0], within(owed[1].lasts, rand)); }
   if (a.small > 0 || a.holds) return !!a.holds;
   // One of them, by how often it is seen; what it needs has to be there.

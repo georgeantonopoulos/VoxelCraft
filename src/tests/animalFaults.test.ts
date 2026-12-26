@@ -58,6 +58,15 @@ describe('faults in how an animal moves', () => {
     expect(found(track('fish', 1, () => ({ depth: -0.2, air: null, ground: null, feet: [] })))).toEqual(['wet']);
     expect(found(track('boar', 2, (t) => { const y = 10 + 2 * t; return { z: t, y, ground: y, feet: feet(t, y) }; }))).toEqual(['climbs']);
   });
+  it('one that cannot make up its mind, stares for good, or shakes itself without end', () => {
+    const does = (seconds: number, at: (t: number) => Partial<Sample>) => found(track('deer', seconds, (t) => ({ goal: null, ...at(t) })));
+    expect(does(3, (t) => ({ state: Math.floor(t * 16) % 2 ? 'walk' : 'alert' }))).toEqual(['dithers']);
+    expect(does(4, (t) => ({ state: t < 1 ? 'graze' : t < 1.3 ? 'alert' : t < 1.6 ? 'graze' : 'flee', goal: 3 }))).toEqual([]);
+    expect(does(40, () => ({ state: 'press' }))).toEqual(['stares']);
+    expect(does(40, () => ({ state: 'graze' }))).toEqual([]);
+    expect(does(8, (t) => ({ state: 'graze', habit: 'shake', habitFor: t % 0.8 }))).toEqual(['fidgets']);
+    expect(does(8, (t) => ({ state: 'graze', ...(t < 0.8 ? { habit: 'shake', habitFor: t } : {}) }))).toEqual([]);
+  });
   it('feet that slip while they carry', () => {
     expect(found(track('deer', 2, (t) => ({ z: 1.3 * t })))).toEqual(['skates']); // its one foot rides along with it
   });

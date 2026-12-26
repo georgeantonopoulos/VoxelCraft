@@ -113,7 +113,7 @@ export function updateFox(g: Group, dt: number, player: PlayerInfo, world: Wildl
   if (prey) {
     if (g.state !== 'walk' || g.needs?.aim === 'drink') return;
     if (waterBetween(fox, prey, world)) g.leave = FOX.leave;
-    else { g.state = 'stalk'; g.timer = 45; }
+    else { g.state = 'stalk'; g.timer = 45; g.seen = 0; }
   } else if (g.state === 'graze' && g.timer < 3 && rand() < dt * 0.5 && (world.food?.('hare', fox.x, fox.z) ?? 1) > 0.4) {
     g.state = 'pounce'; g.timer = 1.1 + rand() * 1.4;
   }
@@ -132,7 +132,7 @@ export const threatTo = (herd: Group, groups: Group[], player: PlayerInfo): Play
     if (!fears.includes(g.kind) || g.kind === 'pike' && g.state !== 'strike') continue; // nobody sees a pike until it comes
     for (const f of g.members) {
       const d = to(f.x, f.z);
-      if (d < near) { near = d; best = { x: f.x, y: f.y, z: f.z, speed: Math.hypot(f.vx, f.vz), beast: true }; }
+      if (d < near) { near = d; best = { x: f.x, y: f.y, z: f.z, speed: Math.hypot(f.vx, f.vz), beast: true, hunts: g.state === 'stalk' || g.state === 'hunt' }; }
     }
   }
   return best;

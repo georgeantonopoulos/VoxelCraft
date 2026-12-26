@@ -91,7 +91,7 @@ export interface Going {
   /** At the last look there was no way on either side. */
   boxed?: boolean;
   /** In the air: over what, and how fast. */
-  leap?: { over: Solid | null; v: number };
+  leap?: { over: Solid | null; v: number; /** How fast it leaves: up to that within a tenth of a second. */ to: number };
   /** On its way out of something that came to stand where it was. */
   out?: { x: number; z: number };
   near: Solid[]; shuns: Solid[];
@@ -106,6 +106,8 @@ const PATIENCE = 16;
 /** The deepest hole it gets out of by itself, up a wall it would never take otherwise (m). */
 const CLAMBERS = 2.5;
 const G = 9.8;
+/** What its hind legs give it as it leaps, and what it can take when it runs up against something after all (m/s2): over in a tenth of a second, yet not within one frame. */
+const THRUST = 130, BUMP = 70;
 /** Ways round something, from the straight one outwards, up to and past turning back. */
 const ROUND = [0.12, 0.26, 0.42, 0.62, 0.85, 1.1, 1.4, 1.7, 2.05, 2.45, 2.9, 3.4, 3.9, 4.4];
 const wrap = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a));
@@ -233,7 +235,7 @@ const roomInBend = (a: Agent, m: Mover, g: Going, bend: number, v: number, world
   const step = Math.max(0.12, v * 0.075), turn = (Math.min(m.turn, m.grip / v) * step) / v;
   let x = a.x, z = a.z, yaw = a.yaw, left = Math.abs(bend);
   for (let d = step; d < v * 0.5 + step; d += step) {
-    const by = Math.min(turn, left);
+    const by = Math.min(turn, (left * 5 * step) / v); // it straightens up as `move` does: a wider bend than the tightest
     left -= by; yaw += Math.sign(bend) * by;
     x += Math.sin(yaw) * step; z += Math.cos(yaw) * step;
     if (barredAt(m, x, z, world)) return Math.max(0, d - step - m.r);
@@ -248,6 +250,15 @@ const landsWell = (a: Agent, m: Mover, g: Going, over: Solid, sx: number, sz: nu
   // Nothing taller between here and there, nor where it comes down.
   for (const s of g.near) if (s !== over && minds(s, a.y, m.tall + 1) && meets(s, a.x, a.z, sx, sz, s.r + m.r) < d + m.nose + 0.5) return false;
   return true;
+};
+
+/** Metres until its nose is against something solid, or its feet before ground they do not take, on the way it is pointing; `reach` when nothing is that near. */
+const touches = (a: Agent, m: Mover, g: Going, reach: number, world: WildlifeWorld): number => {
+  const sx = Math.sin(a.yaw), sz = Math.cos(a.yaw);
+  let room = reach;
+  for (const s of g.near) if (minds(s, a.y, m.tall)) room = Math.min(room, Math.max(0, meets(s, a.x, a.z, sx, sz, m.r * 0.7 + s.r) - m.nose));
+  for (let d = 0.25; d <= room; d += 0.25) if (shut(m, g, a.x + sx * (d - 0.25), a.z + sz * (d - 0.25), a.x + sx * d, a.z + sz * d, world)) return d - 0.25;
+  return room;
 };
 
 /** Looks about and settles on a way. */
@@ -357,7 +368,7 @@ export const isLeaping = (a: Agent): boolean => !!a.going?.leap;
 
 /** Off the ground, at this speed up and on. `move` brings it down again. */
 export const leap = (a: Agent, up: number, on: number, over: Solid | null = null): void => {
-  (a.going ??= begin(a)).leap = { over, v: on };
+  (a.going ??= begin(a)).leap = { over, v: Math.min(on, Math.hypot(a.vx, a.vz)), to: on };
   a.air = 0.001; a.vy = up;
 };
 
@@ -401,6 +412,8 @@ const place = (a: Agent, m: Mover, g: Going, ox: number, oz: number, oyaw: numbe
 /** One moment of a walker's (or a fish's) way. */
 export function move(a: Agent, m: Mover, w: Wish, dt: number, world: WildlifeWorld): void {
   if (!(dt > 0)) return;
+  // A long frame is two short ones: at a run it would be past its turn, or against the trunk, before it looked again.
+  if (dt > 0.022 && Math.hypot(a.vx, a.vz) > 3) { move(a, m, w, dt / 2, world); move(a, m, w, dt / 2, world); return; }
   const g = a.going ??= begin(a);
   const x0 = a.x, z0 = a.z, yaw0 = a.yaw;
   let v = Math.hypot(a.vx, a.vz);
@@ -409,9 +422,9 @@ export function move(a: Agent, m: Mover, w: Wish, dt: number, world: WildlifeWor
     a.vy -= G * dt;
     a.air = (a.air ?? 0) + a.vy * dt;
     a.turnRate = 0;
-    v = g.leap.v;
+    v = g.leap.v = Math.min(g.leap.to, g.leap.v + THRUST * dt);
     a.x += Math.sin(a.yaw) * v * dt; a.z += Math.cos(a.yaw) * v * dt;
-    if (barredAt(m, a.x, a.z, world) && !barredAt(m, x0, z0, world) || !place(a, m, g, x0, z0, yaw0)) { a.x = x0; a.z = z0; v = g.leap.v = 0; }
+    if (barredAt(m, a.x, a.z, world) && !barredAt(m, x0, z0, world) || !place(a, m, g, x0, z0, yaw0)) { a.x = x0; a.z = z0; v = g.leap.v = g.leap.to = 0; }
     a.vx = Math.sin(a.yaw) * v; a.vz = Math.cos(a.yaw) * v;
     const y = world.groundAt(a.x, a.z);
     a.air += a.y - y; a.y = y; // the ground may fall away under a leap: its height in the world goes on in one line
@@ -465,8 +478,8 @@ export function move(a: Agent, m: Mover, w: Wish, dt: number, world: WildlifeWor
       const bend = wrap(g.way - a.yaw), reach = clamp(v * 0.5 + (v * v) / (2 * m.brake) + 1.5, 2, 14);
       g.ahead = Math.abs(bend) < 0.02 && g.side === 0 ? 99 : roomTo(a, m, g, a.yaw, reach, world);
       // In a bend it is not where its nose points now that it will run into something.
-      if (v > 1.5 && Math.abs(bend) > 0.15) g.ahead = Math.min(g.ahead, roomInBend(a, m, g, bend, v, world));
-      if (deepIn(a, m, g)) { seekOut(a, m, g, world); if (g.out) return; }
+      if (v > 1.5 && Math.abs(bend) > 0.04) g.ahead = Math.min(g.ahead, roomInBend(a, m, g, bend, v, world));
+      if (v < 1.5 && deepIn(a, m, g)) seekOut(a, m, g, world); // (at a run it comes out by itself, or is stopped first: `place` lets it no deeper)
       // It is there, but for a trunk.
       if (w.settles && (w.far ?? 9) < 2.6 && g.side !== 0) g.round += 5;
     } else g.ahead -= v * dt;
@@ -511,10 +524,12 @@ export function move(a: Agent, m: Mover, w: Wish, dt: number, world: WildlifeWor
       // From where the middle of the leap is over the middle of the thing.
       if (!over || d + m.r + MARGIN + s.r > over.long / 2 + v * dt || !landsWell(a, m, g, s, sx, sz, d + s.r + m.r + MARGIN + over.long / 2, world)) continue;
       leap(a, over.up, over.pace, s);
-      a.vx = sx * over.pace; a.vz = sz * over.pace;
       return move(a, m, w, dt, world); // off in this very frame: one without a step looks like running into something
     }
   }
+
+  // Seen too late, a trunk or a bank stops it hard; but its legs take the last half metre, not its nose.
+  if (v > 3) v = Math.min(v, Math.max(Math.sqrt(2 * BUMP * touches(a, m, g, (v * v) / (2 * BUMP) + v * dt, world)), v - (BUMP + 60) * dt));
 
   // On its feet, in steps too short to pass through anything.
   const sx = Math.sin(a.yaw), sz = Math.cos(a.yaw), long = v * dt, steps = g.near.length ? Math.max(1, Math.ceil(long / 0.14)) : 1;
@@ -531,9 +546,11 @@ export function move(a: Agent, m: Mover, w: Wish, dt: number, world: WildlifeWor
   }
 
   // Turning on the spot beside a wall pushes it off that wall: at the pace of a step, however quick the turn.
-  const least = 0.58 * dt, shoved = long > 0.35 * dt ? 0 : Math.hypot(a.x - x0, a.z - z0);
+  const least = 0.58 * dt;
+  let shoved = long > 0.35 * dt ? 0 : Math.hypot(a.x - x0, a.z - z0);
   if (shoved > least) {
     const k = least / shoved;
+    shoved = least;
     a.x = x0 + (a.x - x0) * k; a.z = z0 + (a.z - z0) * k; a.yaw = wrap(yaw0 + wrap(a.yaw - yaw0) * k); a.turnRate *= k;
   }
 
@@ -545,12 +562,12 @@ export function move(a: Agent, m: Mover, w: Wish, dt: number, world: WildlifeWor
     const by = Math.min((keep - d) * Math.min(1, soft * dt), fast * dt), t = d > 1e-3 ? 0 : a.seed * 6.3;
     ex += (d > 1e-3 ? dx / d : Math.sin(t)) * by; ez += (d > 1e-3 ? dz / d : Math.cos(t)) * by;
   };
-  // At a run it can give way in its stride; standing, by a step to the side and no more.
-  const gives = Math.max(0.5, v * 0.28);
+  // At a run it can give way in its stride; standing, by a step to the side and no more, however many push: one shoved along faster than it can step slides.
+  const on = Math.max(0, ((a.x - x0) * sx + (a.z - z0) * sz) / dt), gives = Math.min(Math.max(0.5, v * 0.28), Math.max(0.58 - on, on * 0.5));
   if (w.mates && !w.still) for (const b of w.mates) if (b !== a) ease(b.x, b.z, m.room * 2, gives, 4); // the nearer the more: all at once, it would be out and back in again, frame by frame
-  const push = Math.hypot(ex, ez), top = gives * dt;
-  if (push > top) { ex *= top / push; ez *= top / push; }
   for (let i = 0; i < people; i++) { const s = g.shuns[i]; ease(s.ax, s.az, s.r + m.r, 1); }
+  const push = Math.hypot(ex, ez), top = Math.max(0, gives * dt - shoved);
+  if (push > top) { ex *= top / push; ez *= top / push; }
   if (ex !== 0 || ez !== 0) {
     const x = a.x, z = a.z;
     a.x += ex; a.z += ez;
