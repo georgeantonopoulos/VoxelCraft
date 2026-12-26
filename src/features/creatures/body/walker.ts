@@ -307,7 +307,7 @@ export class Walker {
         const lies = to.free ? 0 : (f.y - this.groundY) / size + Math.tan(this.slope) * (z - dx * sy - dz * cy); // on the ground as it lies there, not as if it were level
         // On its haunch: the leg below comes out on the other side, the one above lies along the belly.
         const x = l.fore ? l.sole[0] * 0.9 : frame.lies === 'cattle' ? l.sole[0] * (l.side === this.haunch ? 0.5 : 1.15) : l.sole[0] * 1.35;
-        to.x += (x - to.x) * w; to.z += (z - to.z) * w; to.y += (up + lies + 0.12 * h * Math.sin(Math.PI * w) * (dogs ? 0.3 : 1) - to.y) * w;
+        to.x += (x - to.x) * w; to.z += (z - to.z) * w; to.y += (up + lies + 0.12 * h * Math.sin(Math.PI * w) * (dogs || l.fore ? 0.3 : 1) - to.y) * w;
         if (this.curl && l.fore) { // asleep: the forepaws drawn in under the breast, wherever the ring has taken it
           const c = Math.abs(this.curl), k = l.bones[0] * STRIDE, a = 1.6 * this.curl;
           to.x += (now[k] + 0.14 * h * Math.sin(a) - to.x) * c; to.z += (now[k + 2] + 0.14 * h * Math.cos(a) - to.z) * c; to.turn = a * c;
