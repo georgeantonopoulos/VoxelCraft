@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { readCreature } from '@features/creatures/body/creatureFile';
 import { GAITS, Round, dutyOf, strideOf } from '@features/creatures/body/gait';
 import { STAMP, stampAt, type Doings } from '@features/creatures/body/doings';
-import { Pose } from '@features/creatures/body/pose';
+import { Pose, writeBones } from '@features/creatures/body/pose';
 import { SPECIES, type Species, type SpeciesName } from '@features/creatures/body/species';
 import { Walker } from '@features/creatures/body/walker';
 import { makeAgent, type Agent } from '@features/creatures/wildlife/wildlifeSim';
@@ -189,5 +189,47 @@ describe('what the simulation may ask of a body', () => {
       expect([w.shake, w.roll, w.bow, w.rear].every((v) => Math.abs(v) < 0.01), `${name} ${what}`).toBe(true);
       expect(w.paws.every((p) => p.share < 0.01)).toBe(true);
     }
+  });
+
+  /** The body after `seconds` of being told something, and the lowest point of its trunk's middle. */
+  const told = (name: SpeciesName, how: (a: Told) => void, seconds: number, state = 'graze') => {
+    const file = load(name), species: Species = SPECIES[name], pose = new Pose(file), agent = makeAgent(0, 0, 0, 0, () => 0.5) as Told, walker = new Walker(file, species.frame!, 0.5), out = new Float32Array(file.bones.length * 12);
+    agent.yaw = 0; agent.seed = 0.5; how(agent);
+    for (let t = 0; t < seconds; t += DT) {
+      if (agent.habit) agent.habit.t = t;
+      walker.step(agent, DT, 1, () => 0);
+      species.move(pose, { agent, state, dt: DT, time: t, speed: 0, watch: { distance: 99, angle: 0, up: 0 }, walker });
+      writeBones(file, pose.now, walker.carry(pose), out, 0, pose.swell);
+    }
+    const { position, joint, weight } = file.arrays, P = position.data, hips = walker.legs[0]!, front = walker.legs[1]!, limbs = new Set(walker.legs.flatMap((l) => (l ? [...l.bones, ...l.foot] : [])));
+    let low = Infinity;
+    for (let v = 0; v < P.length / 3; v++) {
+      if (Math.abs(P[v * 3]) > 0.03 || P[v * 3 + 2] < hips.hip[2] || P[v * 3 + 2] > front.hip[2] || limbs.has(joint.data[v * 4])) continue;
+      let y = 0;
+      for (let k = 0; k < 4; k++) { const b = joint.data[v * 4 + k] * 12 + 4; y += (weight.data[v * 4 + k] / 255) * (out[b] * P[v * 3] + out[b + 1] * P[v * 3 + 1] + out[b + 2] * P[v * 3 + 2] + out[b + 3]); }
+      low = Math.min(low, y);
+    }
+    return { pose, walker, low };
+  };
+  it('who lies rests on a full belly: on the ground, not above it and not under it', () => {
+    for (const name of ['doe', 'stag', 'boar'] as const) expect(Math.abs(told(name, (a) => { a.down = 1; }, 6).low), name).toBeLessThan(0.05);
+  });
+  it('scratching, the foot comes to the head', () => {
+    for (const name of ['doe', 'stag', 'hare', 'fox', 'wolf'] as const) {
+      const { pose, walker } = told(name, (a) => { a.habit = { what: 'scratch', t: 0 }; }, 3), i = walker.paws.findIndex((p) => p.share > 0.9), foot = walker.legs[i]!.foot[0] * 7, head = pose.place(name === 'fox' || name === 'wolf' ? 'b_Head' : 'Head')!;
+      expect(Math.hypot(pose.now[foot] - head[0], pose.now[foot + 1] - head[1], pose.now[foot + 2] - head[2]) / walker.height, name).toBeLessThan(0.45);
+    }
+  });
+  it('a hare lays its ears back the faster it goes', () => {
+    /** How the ear is turned against the head. */
+    const ear = (speed: number): number[] => {
+      const file = load('hare'), pose = new Pose(file), species: Species = SPECIES.hare, agent = makeAgent(0, 0, 0, 0, () => 0.5), walker = new Walker(file, species.frame!, 0.5), at = (n: string) => pose.bone(n) * 7 + 3;
+      agent.yaw = 0; agent.vx = 0; agent.vz = speed;
+      for (let t = 0; t < 3; t += DT) { agent.z += speed * DT; walker.step(agent, DT, 1, () => 0); species.move(pose, { agent, state: speed > 4 ? 'flee' : 'walk', dt: DT, time: t, speed, watch: { distance: 99, angle: 0, up: 0 }, walker }); }
+      const h = at('Head'), q = at('Ear_L'), [a, b, c, d] = [-pose.now[h], -pose.now[h + 1], -pose.now[h + 2], pose.now[h + 3]], [x, y, z, w] = pose.now.subarray(q, q + 4);
+      return [d * x + a * w + b * z - c * y, d * y - a * z + b * w + c * x, d * z + a * y - b * x + c * w, d * w - a * x - b * y - c * z];
+    };
+    const sits = ear(0), back = (q: number[]) => 2 * Math.acos(Math.min(1, Math.abs(q.reduce((n, v, k) => n + v * sits[k], 0)))), hops = back(ear(1.5)), runs = back(ear(11));
+    expect(hops).toBeGreaterThan(0.4); expect(runs).toBeGreaterThan(hops + 0.3);
   });
 });

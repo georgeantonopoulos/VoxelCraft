@@ -92,6 +92,32 @@ class Joints:
             w += (around / near - w) * 0.6 * (1 - stays)
         self.full = w[place]
 
+    def trunk(self, legs, spine, even=False):
+        """The belly and the breast hang on the back, not on the legs: a leg that folds would pull them up like an empty bag.
+        `legs`: (upper bone, lower bone, all its bones, way, belly): way +1 behind (the trunk lies ahead of it), -1 in front,
+        and how low the trunk hangs there (m). `spine`: bones of the back from the rump on; `even`: their own borders are
+        hard and are laid anew."""
+        x, y, z = np.abs(self.P[:, 0]), self.P[:, 1], self.P[:, 2]
+        at = [self.at(b) for b in spine]
+        where = np.array([self.rest[i][2] for i in at])
+        # Each bone of the back holds the skin from its own joint to the next: full in the middle of that.
+        mids = np.append((where[:-1] + where[1:]) / 2, where[-1] + 0.05)
+        share = np.stack([np.interp(z, mids, np.eye(len(at))[k]) for k in range(len(at))], 1)
+        if even:
+            held = self.full[:, at].sum(1, keepdims=True)
+            self.full[:, at] = held * share
+        for upper, lower, bones, way, low in legs:
+            a, b = self.rest[self.at(upper)][:3], self.rest[self.at(lower)][:3]
+            h = a[1]
+            # The front edge of the thigh (the back edge of the upper arm): beyond it is flank.
+            edge = np.interp(y, [b[1], a[1]], [b[2] + way * 0.085 * h, a[2] + way * 0.10 * h])
+            own = smooth(0.07 * h, -0.05 * h, (z - edge) * way) * smooth(0.25, 0.75, x / np.abs(b[0]))
+            own = np.maximum(own, smooth(low - 0.005 * h, low - 0.05 * h, y))  # below the belly there is only leg
+            for i in (self.at(n) for n in bones):
+                gone = self.full[:, i] * (1 - own)
+                self.full[:, i] -= gone
+                self.full[:, at] += gone[:, None] * share
+
     def ordered(self):
         """Parents before children (as the game turns them), and the four strongest bones of each point."""
         order, left = [], list(range(len(self.names)))
@@ -167,6 +193,21 @@ def boar(j):
         j.split(low, f'{leg}.hoof', to, 1 - smooth(0.05, 0.10, y))
 
 
+def named(*names):
+    """The bones of a leg by side (0, 1) and number from the top."""
+    return lambda side, k: names[k].replace('?', 'LR'[side])
+
+
+HIND, FORE = named('Backleg_?', 'Stifle_?', 'Backleg_?.001'), named('Frontleg_?', 'Elbow_?', 'Frontleg_?.001')
+BACK = ['Hip', 'Backbone', 'Loin', 'Backbone.001', 'Backbone.002']
+# Whose trunk needs it: the legs (names, way, height of the belly there), and the bones of the back.
+TRUNKS = {
+    'doe': ([(HIND, 1, 0.65), (FORE, -1, 0.69)], BACK),
+    'stag': ([(HIND, 1, 0.64), (FORE, -1, 0.69)], BACK),
+    'boar': ([(named('body_?.001', 'body_?.003', 'body_?.002'), 1, 0.31), (named('body.001_?.001', 'body.001_?.003', 'body.001_?.002'), -1, 0.355)], ['body', 'body.001', 'body.002'], True),
+}
+
+
 def add(kind, F, *skeleton):
     j = Joints(*skeleton)
     if kind in ('doe', 'stag'):
@@ -175,5 +216,10 @@ def add(kind, F, *skeleton):
         canine(j, kind == 'fox')
     elif kind == 'boar':
         boar(j)
-    j.soften(F, lambda n: any(k in n for k in ('ead', 'Jaw', 'Eye', 'Ear', 'nose', 'hoof', '02', '03', 'ail') if not (k in ('02', '03') and ('Spine' in n or 'Leg' in n or 'body' in n))) or n.endswith('leg_L.002') or n.endswith('leg_R.002'), 7 if kind in ('fox', 'wolf') else 5)
+    keep = lambda n: any(k in n for k in ('ead', 'Jaw', 'Eye', 'Ear', 'nose', 'hoof', '02', '03', 'ail') if not (k in ('02', '03') and ('Spine' in n or 'Leg' in n or 'body' in n))) or n.endswith('leg_L.002') or n.endswith('leg_R.002')
+    j.soften(F, keep, 7 if kind in ('fox', 'wolf') else 5)
+    if kind in TRUNKS:  # after the smoothing, which spreads the hold of the legs; then a little of it over the new borders
+        legs, *back = TRUNKS[kind]
+        j.trunk([(f(s, 0), f(s, 1), [f(s, k) for k in range(3)], way, low) for f, way, low in legs for s in (0, 1)], *back)
+        j.soften(F, keep, 3)
     return j.ordered()

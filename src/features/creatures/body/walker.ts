@@ -51,7 +51,7 @@ export class Walker {
   readonly legs: (Leg | null)[];
   readonly feet: Foot[];
   /** Hips above the ground, hips to shoulders, and how low the belly hangs (metres, at size 1). */
-  readonly height: number; readonly trunk: number; readonly belly: number;
+  readonly height: number; readonly trunk: number; readonly belly: number; readonly brisket: number;
   /** Speed (m/s), its change, and how fast it turns (radians per second, + to its left): eased. */
   speed = 0; push = 0; turning = 0;
   /** The way the body faces. It follows the simulation, but not in jerks. */
@@ -60,11 +60,14 @@ export class Walker {
   bend = 0; nose = 0;
   /** 0 stands .. 1 lies; half-way a dog sits. `down` asks for it. */
   lying = 0; down = 0;
-  /** A foot lifted for something else than walking: which, how far it is given to that, and where to (animal space). */
   /** Paws that are busy: a place in the body, or from the bone `on` as it ends up. */
   readonly paws = Array.from({ length: 4 }, () => ({ share: 0, x: 0, y: 0, z: 0, heel: 0.5, on: -1 }));
   /** 0..1 up on its hind legs; 0..1 its chest let down to stretch; and tipped over sideways (radians). */
   rear = 0; bow = 0; roll = 0;
+  /** Shoulders one way and rump the other (radians); 0..1 rolled up asleep, to its left (+) or right. */
+  swing = 0; curl = 0;
+  /** The haunch it lies on: 1 its left, -1 its right. */
+  readonly haunch: number;
   /** Shifts of weight: to its left, and the hips alone (metres at size 1); shaking (radians). */
   sway = 0; shake = 0;
   private slope = 0; private side = 0; private groundY = 0; private sink = 0; private planted = 1;
@@ -74,9 +77,9 @@ export class Walker {
   private readonly to: Reach = { x: 0, y: 0, z: 0, heel: 0, turn: 0, swing: 0, free: false };
   private readonly out: Stand = { x: 0, y: 0, z: 0, yaw: 0, size: 1 };
 
-  constructor(readonly file: CreatureFile, readonly frame: Frame, private readonly seed = 0) {
+  constructor(readonly file: CreatureFile, readonly frame: Frame, seed = 0) {
     const shape = shapeOf(file, frame);
-    this.stand = shape.stand; this.legs = shape.legs; this.height = shape.height; this.trunk = shape.trunk; this.midZ = shape.midZ; this.belly = shape.belly;
+    this.stand = shape.stand; this.legs = shape.legs; this.height = shape.height; this.trunk = shape.trunk; this.midZ = shape.midZ; this.belly = shape.belly; this.brisket = shape.brisket; this.haunch = seed > 0.5 ? 1 : -1;
     this.round = new Round(GAITS[frame.gait], seed, frame.reach);
     this.feet = this.legs.map(() => ({ down: true, x: 0, y: 0, z: 0, yaw: 0, fx: 0, fy: 0, fz: 0, fyaw: 0, from: 0, s: 0, tx: 0, ty: 0, tz: 0, ax: 1e9, az: 1e9 }));
   }
@@ -179,7 +182,7 @@ export class Walker {
 
     // Down it goes in its own time; up in a hurry when there is one.
     const want = still && !loose ? this.down : 0;
-    this.lying = want > this.lying ? Math.min(want, this.lying + dt / (this.frame.lies === 'hare' ? 0.35 : 3.2)) : Math.max(want, this.lying - dt / (speed > 0.3 ? 0.45 : 1.9));
+    this.lying = want > this.lying ? Math.min(want, this.lying + dt / (this.frame.lies === 'hare' ? 0.35 : this.frame.lies === 'dog' && this.lying < 0.5 ? 1.8 : 3.2)) : Math.max(want, this.lying - dt / (speed > 0.3 ? 0.45 : 1.9));
     this.planted = this.frame.sits ? toward(this.planted, still && !restless && !this.lying && this.rear < 0.02 ? 0 : 1, dt, 0.07) : 1;
   }
   private pace = 0; private dive = 0; private eased = 0; private x0 = 0; private z0 = 0; private last = 0;
@@ -220,9 +223,10 @@ export class Walker {
     const beat = (a: number, b: number) => (round.once * (Math.cos(this.beat(a)) + Math.cos(this.beat(b))) + round.twice * (Math.cos(2 * this.beat(a)) + Math.cos(2 * this.beat(b)))) * 0.5 * h * go;
     let hips = beat(0, 2), chest = four ? beat(1, 3) : hips;
     if (t > 0) {
-      const flat = this.belly - 0.02 * h, hare = frame.lies === 'hare';
+      const flat = this.belly - 0.02 * h, low = this.brisket - 0.02 * h, hare = frame.lies === 'hare';
       hips -= hare ? 0.5 * h * t : dogs ? Math.max(0.66 * h, flat) * ramp(t, 0, 0.5) : flat * ramp(t, 0.35, 1);
-      chest -= hare ? 0.55 * h * t : flat * (dogs ? ramp(t, 0.5, 1) : ramp(t, 0, 0.6));
+      chest -= hare ? 0.55 * h * t : low * (dogs ? 0.88 * ramp(t, 0.5, 1) : ramp(t, 0, 0.6));
+      if (this.curl) { const c = 0.13 * h * Math.abs(this.curl); hips -= c; chest -= c; }
     }
     chest -= this.bow * 0.42 * h;
     const effort = clamp(this.push * 0.012, -0.09, 0.08) * (1 - t);
@@ -231,7 +235,12 @@ export class Walker {
     pose.turnAll(1, 0, 0, -this.nose, 0, 0.8 * h * this.planted, this.midZ); // sitting, about the ground it sits on
     if (this.rear > 0) pose.moveAll(0, this.rear * 0.1 * h, -this.rear * 0.3 * this.trunk); // over its hind feet
     // Into the turn, as far as its speed asks for; a little with the ground; and shaking off the rain.
-    const lean = clamp((this.turning * this.speed) / 9.81, -0.5, 0.5) * 0.7 + this.side * 0.3 + t * 0.1 * (this.seed > 0.5 ? 1 : -1) + this.roll;
+    const lean = clamp((this.turning * this.speed) / 9.81, -0.5, 0.5) * 0.7 + this.side * 0.3 + this.roll;
+    // Lying, it rolls onto one haunch; the breast stays upright on its keel.
+    const over = frame.lies === 'cattle' ? 0.24 * this.haunch * ramp(t, 0.5, 1) : dogs ? 0.12 * this.haunch * ramp(t, 0.5, 1) * (1 - Math.abs(this.curl)) : 0;
+    if (over) { pose.turnAll(0, 0, 1, -over, 0, this.belly + 0.1 * h, 0); for (const j of frame.spine) pose.turn(j, 0, 0, 1, (0.85 * over) / n); }
+    if (this.swing) pose.turnAll(0, 1, 0, this.swing, 0, 0, this.midZ);
+    if (this.curl) for (const j of frame.spine) pose.turn(j, 0, 1, 0, (1.6 * this.curl) / n);
     pose.turnAll(0, 0, 1, -lean, 0, 0, 0);
     if (this.shake) {
       pose.turnAll(0, 0, 1, this.shake, 0, 0.8 * h, 0);
@@ -265,6 +274,8 @@ export class Walker {
         const glide = clamp(dz * 0.14, -0.09 * h, 0.09 * h) * (loose ? 0 : 1 - t);
         now[l.bones[0] * STRIDE + 2] += glide;
       }
+      // Folded under it, thigh and elbow sink into the flank.
+      if (t > 0 && frame.lies === 'cattle') now[l.bones[0] * STRIDE] -= l.side * 0.045 * h * ramp(t, 0.3, 1);
       const dx = (f.x - out.x) / size, dz = (f.z - out.z) / size;
       to.x = dx * cy - dz * sy; to.z = dx * sy + dz * cy; to.y = (f.y - this.groundY) / size;
       to.turn = nearest(f.yaw - this.yaw); to.swing = 0; to.heel = 0; to.free = !f.down || loose;
@@ -285,9 +296,15 @@ export class Walker {
       }
       if (t > 0) {
         const w = l.fore ? (dogs ? ramp(t, 0.5, 0.95) : ramp(t, 0, 0.5)) : dogs ? ramp(t, 0, 0.45) : ramp(t, 0.35, 0.95);
-        const z = l.fore ? l.hip[2] + (dogs ? 0.5 : 0.02) * h : l.hip[2] + (dogs ? 0.42 : 0.34) * h + (frame.lies === 'hare' && l.fore ? 0.3 * h : 0), up = dogs || frame.lies === 'hare' ? 0 : l.fore ? 0.05 * h : 0.015 * h;
-        to.x += (l.sole[0] * (l.fore ? 0.9 : 1.35) - to.x) * w; to.z += (z - to.z) * w; to.y += (up + 0.12 * h * Math.sin(Math.PI * w) * (dogs ? 0.3 : 1) - to.y) * w;
-        to.heel += ((dogs || frame.lies === 'hare' ? 0 : l.fore ? 1.75 : 0.25) - to.heel) * w; to.turn *= 1 - w; to.swing = Math.max(to.swing, dogs ? 0 : w);
+        const z = l.fore ? l.hip[2] + (dogs ? 0.5 - 0.3 * Math.abs(this.curl) : 0.02) * h : l.hip[2] + (dogs ? 0.42 : 0.34) * h + (frame.lies === 'hare' && l.fore ? 0.3 * h : 0), up = dogs || frame.lies === 'hare' ? 0 : l.fore ? 0.05 * h : 0.015 * h;
+        // On its haunch: the leg below comes out on the other side, the one above lies along the belly.
+        const x = l.fore ? l.sole[0] * 0.9 : frame.lies === 'cattle' ? l.sole[0] * (l.side === this.haunch ? 0.5 : 1.15) : l.sole[0] * 1.35;
+        to.x += (x - to.x) * w; to.z += (z - to.z) * w; to.y += (up + 0.12 * h * Math.sin(Math.PI * w) * (dogs ? 0.3 : 1) - to.y) * w;
+        if (this.curl && l.fore) { // asleep: the forepaws drawn in under the breast, wherever the ring has taken it
+          const c = Math.abs(this.curl), k = l.bones[0] * STRIDE, a = 1.6 * this.curl;
+          to.x += (now[k] + 0.14 * h * Math.sin(a) - to.x) * c; to.z += (now[k + 2] + 0.14 * h * Math.cos(a) - to.z) * c; to.turn = a * c;
+        }
+        to.heel += ((dogs || frame.lies === 'hare' ? 0 : l.fore ? 1.75 : 0.25) - to.heel) * w; if (!this.curl) to.turn *= 1 - w; to.swing = Math.max(to.swing, dogs ? 0 : w);
       }
       if (this.rear > 0 && l.fore) { // forepaws hang before the chest
         const w = this.rear, k = l.bones[0] * STRIDE;
@@ -307,7 +324,7 @@ export class Walker {
 const STRIDE = 7;
 const H = { x: 0, z: 0 };
 
-interface Shape { stand: Float32Array; legs: (Leg | null)[]; height: number; trunk: number; midZ: number; belly: number }
+interface Shape { stand: Float32Array; legs: (Leg | null)[]; height: number; trunk: number; midZ: number; /** Lowest skin of the trunk behind and in front. */ belly: number; brisket: number }
 const shapes = new WeakMap<CreatureFile, Shape>();
 
 /** What a skeleton is like, read once for all animals of a kind. */
@@ -320,11 +337,15 @@ const shapeOf = (file: CreatureFile, frame: Frame): Shape => {
   else file.bones.forEach((b, i) => stand.set(b.rest, i * STRIDE));
   const legs = frame.legs.map((l) => (l ? readLeg(file, stand, l) : null)), there = legs.filter((l): l is Leg => !!l);
   const height = there.reduce((h, l) => h + l.hip[1], 0) / there.length, back = legs[0]!.hip[2], front = (legs[1] ?? legs[0]!).hip[2];
-  // The belly: the lowest skin that hangs on the back.
-  const ribs = new Set([...frame.spine, frame.chest].map((n) => file.bones.findIndex((b) => b.name === n))), { position, joint } = file.arrays;
-  let belly = height;
-  for (let v = 0; v < position.data.length / 3; v++) if (ribs.has(joint.data[v * 4])) belly = Math.min(belly, position.data[v * 3 + 1]);
-  const shape = { stand, legs, height, trunk: Math.max(0.3 * height, front - back), midZ: (front + back) / 2, belly };
+  // Belly and brisket: the lowest skin along the middle, from hips to shoulders, that is not a leg's.
+  const { position, joint } = file.arrays, P = position.data, limbs = new Set(there.flatMap((l) => [...l.bones, ...l.foot])), aside = 0.4 * Math.abs(legs[0]!.sole[0]), midZ = (front + back) / 2;
+  let belly = height, brisket = height;
+  for (let v = 0; v < P.length / 3; v++) {
+    const y = P[v * 3 + 1], z = P[v * 3 + 2];
+    if (Math.abs(P[v * 3]) > aside || z < back || z > front || limbs.has(joint.data[v * 4])) continue;
+    if (z < midZ) belly = Math.min(belly, y); else brisket = Math.min(brisket, y);
+  }
+  const shape = { stand, legs, height, trunk: Math.max(0.3 * height, front - back), midZ, belly, brisket };
   shapes.set(file, shape);
   return shape;
 };

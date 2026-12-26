@@ -111,13 +111,13 @@ const stag: Species['move'] = (pose, m) => {
   if (state === 'alert' && speed < 0.12) pose.turn('Head', 1, 0, 0, -0.009 * breath - 0.042 * sniff);
 };
 
-const HARE: Parts = { neck: ['Neck'], head: 'Head', ears: ['Ear_L', 'Ear_R'], chest: 'Spine.001', breath: [0.9, 4], deep: 0.014, notices: [0, 0], earsBack: 0.45 };
-const BOAR: Parts = { neck: ['body.002'], head: 'head', ears: ['Ear_L', 'Ear_R'], tail: ['tail.001', 'tail.002'], chest: 'body.001', breath: [0.35, 1.7], deep: 0.014, notices: [8, 24], earsBack: 0.4, rests: { head: 0.42 } };
+const HARE: Parts = { neck: ['Neck'], head: 'Head', ears: ['Ear_L', 'Ear_R'], chest: 'Spine.001', breath: [0.9, 4], deep: 0.014, notices: [0, 0], streams: true, scratches: true };
+const BOAR: Parts = { neck: ['body.002'], head: 'head', ears: ['Ear_L', 'Ear_R'], tail: ['tail.001', 'tail.002'], chest: 'body.001', breath: [0.35, 1.7], deep: 0.014, notices: [8, 24], earsBack: 0.4, rests: { head: 0.24 } };
 const DOG: Parts = {
   neck: ['b_Neck'], head: 'b_Head', ears: ['Ear_L', 'Ear_R'], tail: ['b_Tail01', 'b_Tail02', 'b_Tail03'], jaw: 'b_Jaw', chest: 'b_Spine03', breath: [0.4, 3], deep: 0.013,
-  notices: [12, 34], scratches: true, pants: true, earsBack: 0.5, rests: { tail: 1.5 },
+  notices: [12, 34], scratches: true, pants: true, earsBack: 0.5, rests: { head: 0.55, tail: 1.25 },
 };
-const WOLF: Parts = { ...DOG, notices: [16, 75] };
+const WOLF: Parts = { ...DOG, notices: [16, 75], rests: { head: 0.45, tail: 1.8 } };
 const DOG_FRAME: Frame = {
   legs: (['Left', 'Right'] as const).flatMap((s) => [hind(`b_${s}Leg01`, `b_${s}Leg02`, `b_${s}Foot01`, `b_${s}Foot02`), { ...fore(`b_${s}UpperArm`, `b_${s}ForeArm`, `b_${s}Hand01`, `b_${s}Hand02`), stands: [0.7, -0.7, -0.2], swings: [0.5, -0.85, 0.9] }]),
   gait: 'canine', spine: ['b_Spine01', 'b_Spine02', 'b_Spine03'], chest: 'b_Spine03', lies: 'dog',
@@ -145,7 +145,7 @@ export const SPECIES = {
     },
     move: (pose, m) => {
       const { speed, dt, state, agent, time } = m, up = m.walker?.settled ?? speed < 0.1;
-      if (!up || agent.down || agent.stand || agent.habit) pose.play('stand', dt, { fade: 0.15 });
+      if (!up || agent.down || agent.stand || (agent.habit && agent.habit.what !== 'scratch' && agent.habit.what !== 'groom')) pose.play('stand', dt, { fade: 0.15 });
       else if (state === 'alert' || (agent.watch ?? 0) < 0) pose.play('look', dt, { fade: 0.3 });
       else pose.play('idle', dt, { fade: 0.3, start: agent.seed, rate: 0.8 + 0.2 * Math.sin(time * 0.3) });
       mannerOf(agent).live(pose, m, HARE);
