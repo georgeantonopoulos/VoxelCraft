@@ -10,6 +10,7 @@ import { ItemPicture } from '@ui/grove/ItemPicture';
 import { POUCH_PICTURES } from '@ui/grove/Pouch';
 import { wanting, type Laid, type OnTheWood } from './stump';
 import type { Making } from './makings';
+import { HingePair } from './HingePair';
 
 /** What lies on the stump, and what comes of it (rules: `stump.ts`). The finished thing is the game's own, in the stage; what it is made of are its pictures. */
 
@@ -20,11 +21,13 @@ export const ThingPicture: React.FC<{ thing: Laid; className?: string }> = ({ th
 
 /** Where the finished things stand in the stage, and how much of it the window's height shows (camera 2.5 off, 45 degrees). */
 const APART = 0.46, UP = 0.3, TALL = 5 * Math.tan(Math.PI / 8);
+/** So many to choose from that they need the whole wood: each says itself what it is for, and the paper beside them is away. */
+export const tellsItself = (wood: OnTheWood): boolean => wood.becomes.length > 2;
 const across = (i: number, n: number): number => (i - (n - 1) / 2) * 2 * APART;
 
 const box = new THREE.Box3(), size = new THREE.Vector3(), mid = new THREE.Vector3();
 /** Any thing, large or small, comes together to the same size and turns slowly. */
-const Finished: React.FC<{ item: ItemType; x: number }> = ({ item, x }) => {
+const Finished: React.FC<{ item: Laid; x: number }> = ({ item, x }) => {
   const place = useRef<THREE.Group>(null), thing = useRef<THREE.Group>(null), age = useRef(0), fit = useRef(0);
   useFrame((_, dt) => {
     const p = place.current, t = thing.current;
@@ -47,7 +50,7 @@ const Finished: React.FC<{ item: ItemType; x: number }> = ({ item, x }) => {
   });
   return (
     <group position={[x, UP, 0]}><group rotation={[0.35, 0, 0]}><group ref={place} scale={1e-3}><group ref={thing}>
-      <UniversalTool item={item} isThumbnail />
+      {item === 'hinges' ? <HingePair /> : <UniversalTool item={item as ItemType} isThumbnail />}
     </group></group></group></group>
   );
 };
@@ -74,21 +77,22 @@ const Pile: React.FC<{ part: OnTheWood['parts'][number]; onPress: () => void }> 
 };
 
 /** The layer over the stage: piles, faint shapes, and the names to take things up by. */
-export const StumpWood: React.FC<{ wood: OnTheWood; onLay: (t: Laid) => void; onTakeBack: (t: Laid) => void; onTake: (m: Making) => void }> = ({ wood, onLay, onTakeBack, onTake }) => (
-  <div className="stump-wood" data-testid="stump-wood">
+export const StumpWood: React.FC<{ wood: OnTheWood; onLay: (t: Laid) => void; onTakeBack: (t: Laid) => void; onTake: (m: Making) => void }> = ({ wood, onLay, onTakeBack, onTake }) => {
+  const many = tellsItself(wood);
+  return <div className="stump-wood" data-testid="stump-wood">
     {wood.becomes.map((b, i) => (
       <button key={b.making.gives} type="button" className="stump-made" data-made={b.making.gives} data-ready={b.ready} disabled={!b.ready} onClick={() => onTake(b.making)}
         style={{ left: `calc(50% + ${(across(i, wood.becomes.length) / TALL) * 100}vh)`, top: `${50 - (UP / TALL) * 100}%` }}>
         <span className="stump-made-place">{!b.ready && <ThingPicture thing={b.making.gives} />}</span>
         <span className="stump-name">{nameOf(b.making.gives)}</span>
-        <span className="stump-word">{b.ready ? 'Take it up' : b.lacks.join(', ')}</span>
+        <span className="stump-word" data-does={many}>{!b.ready ? b.lacks.join(', ') : many ? b.making.does : 'Take it up'}</span>
       </button>
     ))}
     <div className="stump-parts" data-alone={!wood.becomes.length} data-ready={wood.becomes.some((b) => b.ready)}>
       {wood.parts.map((p) => <Pile key={p.thing} part={p} onPress={() => { if (p.laid) onTakeBack(p.thing); else if (p.have > 0) onLay(p.thing); }} />)}
     </div>
-  </div>
-);
+  </div>;
+};
 
 /** What was picked up goes with the pointer until it is laid down. */
 export const InHand: React.FC<{ thing: Laid | null }> = ({ thing }) => {

@@ -4,8 +4,7 @@ import { FORAGE_KINDS, type ForageKind } from '@features/making/makings';
 /**
  * The builder's pouch: small things that are never held in the hand, only
  * used up in making. Copper nuggets come out of veins in the rock when
- * digging; two of them, heated in a campfire and beaten with a stone, are a
- * pair of hinges (smithing.ts), which a door hangs on. Saved per world seed (`vc-materials-v1-<seed>`), bound by
+ * digging; what is made of them on the stump is in makings.ts. Saved per world seed (`vc-materials-v1-<seed>`), bound by
  * LogsLayer alongside the logs.
  */
 export interface Materials extends Record<ForageKind, number> {

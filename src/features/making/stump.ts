@@ -21,10 +21,11 @@ export const partsOf = (m: Making, at: AtHand): Part[] => [
   ...(m.from ?? []).map(({ item, n }) => ({ thing: item, n, have: at.pack(item) })),
   ...(Object.entries(m.of) as [MaterialId, number][]).map(([id, n]) => ({ thing: id, n, have: at.pouch(id) })),
   ...(m.carved ? [{ thing: ItemType.SHARD, n: 1, have: at.edge ? 1 : 0 }] : []),
+  ...(m.beaten ? [{ thing: ItemType.STONE, n: 1, have: at.pack(ItemType.STONE) }] : []),
 ];
 
 const KINDS = new Map<Making, ReadonlySet<Laid>>(MAKINGS.map((m) => [m, new Set<Laid>([
-  ...(m.from ?? []).map((f) => f.item), ...(Object.keys(m.of) as MaterialId[]), ...(m.carved ? [ItemType.SHARD] : []),
+  ...(m.from ?? []).map((f) => f.item), ...(Object.keys(m.of) as MaterialId[]), ...(m.carved ? [ItemType.SHARD] : []), ...(m.beaten ? [ItemType.STONE] : []),
 ])]));
 export const kindsOf = (m: Making): ReadonlySet<Laid> => KINDS.get(m)!;
 
@@ -42,6 +43,9 @@ export const layOn = (laid: readonly Laid[], thing: Laid): Laid[] => {
 
 /** What would go with what lies there. */
 export const goesWith = (laid: readonly Laid[]): ReadonlySet<Laid> => new Set(towards(laid).flatMap((m) => [...kindsOf(m)]).filter((k) => !laid.includes(k)));
+
+/** Beside a stick this is only of use bound to it. */
+export const onlyBinds = (thing: Laid): boolean => STICK_SLOTS.some((s) => s.allowedItems.includes(thing as ItemType)) && !towards([ItemType.STICK, laidAs(thing)]).length;
 
 /** Is this of any use on the stump as it is: bound to the stick, or laid beside what lies there? */
 export const fits = (thing: Laid, laid: readonly Laid[], attached: Readonly<Record<string, ItemType>>): boolean => {

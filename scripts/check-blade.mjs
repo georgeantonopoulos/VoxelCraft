@@ -2,7 +2,7 @@
 // two to a stick on the stump, fells the same tree with flint and with copper,
 // digs the same ground with both, cuts grass with the bare blade, throws it and
 // takes it up again.
-// (Making the blade in the fire: check-hinges.mjs.)
+// (Making the blade: check-hinges.mjs.)
 //   node scripts/check-blade.mjs [out dir] [url]
 import { chromium } from 'playwright-core';
 import { takeTool } from './stump.mjs';

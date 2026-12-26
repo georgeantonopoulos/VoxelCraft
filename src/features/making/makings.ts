@@ -60,7 +60,6 @@ export const MADE = {
   [ItemType.GLASSLAMP]: { name: 'Glass lamp', color: '#ffd79a', use: 'hang', heldLike: ItemType.STONE, weight: 0.4, water: 0.8, body: [0.07, 0.11, 0.07], stands: true },
   [ItemType.HANGING]: { name: 'Knotted hanging', color: '#c9b288', use: 'hang', heldLike: ItemType.STONE, weight: 0.3, water: 0.8, body: [0.2, 0.1, 0.05], flat: true },
   [ItemType.ANTLERS]: { name: 'Antlers', color: '#c7ab82', use: 'hang', heldLike: ItemType.STONE, weight: 0.6, water: 1.3, body: [0.2, 0.18, 0.07], flat: true },
-  // Not made on the stump but in the fire (building/logic/smithing.ts).
   [ItemType.BELL]: { name: 'Copper bell', color: '#c9764a', use: 'hang', heldLike: ItemType.STONE, weight: 0.5, water: 3, body: [0.06, 0.08, 0.045] },
 } as const satisfies Partial<Record<ItemType, Made>>;
 export type MadeItem = keyof typeof MADE;
@@ -86,13 +85,16 @@ export const LAMP_LIGHT = { color: '#ffb867', intensity: 1.15, distance: 13, dec
 export const hasFlame = (item: unknown): boolean => isTorch(item) || item === ItemType.GLASSLAMP;
 
 export interface Making {
-  gives: ItemType;
+  /** Into the pack, or into the pouch. */
+  gives: ItemType | MaterialId;
   /** From the pouch. */
   of: Partial<Record<MaterialId, number>>;
   /** From the pack. */
   from?: readonly { item: ItemType; n: number }[];
   /** A cutting edge has to be at hand; it is kept. */
   carved?: boolean;
+  /** Of hot copper: a stone to beat it with, which is kept, and a fire burning close by. */
+  beaten?: boolean;
   /** Why one would want it. */
   does: string;
   /** Said once it is in the hand. `{use}` is the right click, or the touch button. */
@@ -123,10 +125,16 @@ export const MAKINGS: readonly Making[] = [
     does: 'For the wall over the door or the bed', next: '{use} hangs them on a wall' },
   { gives: ItemType.WHISTLE, of: { antler: 1 }, carved: true,
     does: 'Animals answer, or come near', next: '{use} blows it. Then stand still and wait' },
+  { gives: 'hinges', of: { copper: 2 }, beaten: true,
+    does: 'A door hangs on them', next: 'The hinges are in your pouch. A long log on the bench makes the door' },
+  { gives: ItemType.BLADE, of: { copper: 3 }, beaten: true,
+    does: 'Cuts twice as well as a flint', next: 'Tie it to a stick where a flint would go: trees fall in half the blows' },
+  { gives: ItemType.BELL, of: { copper: 4 }, beaten: true,
+    does: 'Keeps wolves away, and may call a rootling', next: '{use} hangs it from a beam, a wall or a trunk. Once more rings it' },
 ];
 
 /** What is in the pouch and the pack, as far as making goes. */
-export interface AtHand { pouch: (id: MaterialId) => number; pack: (item: ItemType) => number; edge: boolean }
+export interface AtHand { pouch: (id: MaterialId) => number; pack: (item: ItemType) => number; edge: boolean; /** One burns close by. */ fire: boolean }
 
 const PLURAL: Partial<Record<MaterialId, string>> = { fibre: 'fibre', resin: 'resin', feather: 'feathers', shell: 'shells', antler: 'antlers', copper: 'copper', hinges: 'hinges', sand: 'sand', earth: 'earth', glass: 'glass' };
 export const amountOf = (id: MaterialId, n: number): string => `${n} ${n === 1 ? id : PLURAL[id] ?? id}`;
@@ -146,5 +154,7 @@ export const missing = (m: Making, at: AtHand): string[] => {
     if (lack > 0) out.push(have > 0 ? `${lack} more ${item}${lack > 1 ? 's' : ''}` : someOf(item, n));
   }
   if (m.carved && !at.edge) out.push('a flint to carve with');
+  if (m.beaten && !at.pack(ItemType.STONE)) out.push('a stone to beat it with');
+  if (m.beaten && !at.fire) out.push('a burning fire beside you');
   return out;
 };

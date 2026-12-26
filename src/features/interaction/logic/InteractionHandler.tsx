@@ -34,7 +34,8 @@ import { isHook } from '@features/rope/rope';
 import { ropes } from '@features/rope/ropes';
 import { ladders } from '@features/rope/ladders';
 import { cutGrass, stripBark } from '@features/rope/fibre';
-import { beatCopper, layCopper, smithing } from '@features/building/smithy';
+import { useMaterialsStore } from '@/state/MaterialsStore';
+import { COPPER_WORDS } from '@features/making/atHand';
 
 /** Horizontal distance from the eye at which thrown items spawn (capsule radius 0.4 + item size). */
 const THROW_SPAWN_CLEARANCE = 0.8;
@@ -274,14 +275,6 @@ export const InteractionHandler: React.FC<InteractionHandlerProps> = () => {
           }
         }
 
-        // Copper in the fire looked at: the blow is for that. (A stick still takes a light from it.)
-        if (smithing.fire && selectedItem !== ItemType.STICK && aimedFire()?.id === smithing.fire) {
-          const hammer = selectedItem === ItemType.STONE || capabilities.canSmash;
-          if (hammer) swing();
-          window.setTimeout(() => { if (smithing.fire) beatCopper(hammer); }, STRIKE_CONTACT_MS);
-          return;
-        }
-
         // 1. Fire Creation (Holding Stone) - Check FIRST to prevent SMASH action when fire-starting
         // FIX: Fire creation must be checked before setting SMASH action to prevent damage
         // from being applied to the target rock during fire-starting attempts
@@ -461,7 +454,7 @@ export const InteractionHandler: React.FC<InteractionHandlerProps> = () => {
         if (fire && selectedItem === ItemType.BAG) { kilns.begin(fire.id, fire.ground, camera.position); return; }
         // Poured from here, the earth would land behind it.
         if (selectedItem === ItemType.BAG && (aimedHearth('kiln', 5) || aimedHearth(ItemType.FIRE, 5))) { window.dispatchEvent(new CustomEvent('vc-hud-note', { detail: { text: 'A step closer' } })); return; }
-        if (fire && layCopper(fire.id, fire.side, !selectedItem)) return;
+        if (fire && (!selectedItem || selectedItem === ItemType.STONE) && useMaterialsStore.getState().copper > 1) { window.dispatchEvent(new CustomEvent('vc-hud-note', { detail: { text: COPPER_WORDS() } })); return; }
         if (ropes.use(camera.position, look)) return;
         if (rafts.use(world, rapier, camera.position, look, selectedItem)) return;
         const bell = bellAhead(world, rapier, camera.position, look);

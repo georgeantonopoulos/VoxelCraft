@@ -166,6 +166,7 @@
 .stump-made-place img { width: 21vh; height: 21vh; object-fit: contain; opacity: 0.3; filter: grayscale(0.7) brightness(1.7); }
 .stump-name { font-size: 28px; line-height: 1.1; opacity: 0.75; }
 .stump-word { font-size: 18px; line-height: 1.2; font-style: italic; opacity: 0.85; white-space: nowrap; }
+.stump-word[data-does="true"] { white-space: normal; text-wrap: balance; max-width: 30vh; min-height: 2.4em; }
 .stump-wood .stump-made[data-ready="false"] { pointer-events: none; } /* the wood behind it takes what is laid */
 .stump-made[data-ready="true"] { cursor: pointer; }
 .stump-made[data-ready="true"] .stump-name { opacity: 1; }

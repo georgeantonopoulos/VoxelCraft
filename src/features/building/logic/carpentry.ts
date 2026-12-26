@@ -9,7 +9,7 @@ import { BED_SIZE, STOOL_SIZE, TABLE_SIZE } from './pieces';
  * What can be shaped at the workbench (pure rules; CarpentryInterface shows
  * them). A cut takes the workpiece on the bench and turns it into new pieces
  * (and sometimes pouch materials). Cutting across needs a saw; hewing,
- * notching and splitting need an axe; hinges are beaten from copper at a fire (smithing.ts).
+ * notching and splitting need an axe; hinges are made of copper on the stump (makings.ts).
  */
 
 export interface CarpentryTools { saw: boolean; axe: boolean }
@@ -174,7 +174,7 @@ export function missingFor(cut: Cut, piece: LogData, tools: CarpentryTools, mate
   if (cut.lengths && cut.lengths.length === 0) return 'Too short to cut';
   if (n.axe && !tools.axe) return 'Needs a flint axe';
   if (needsSawFor(cut, opts) && !tools.saw) return 'Needs a flint saw';
-  if (n.hinges && materials.hinges < n.hinges) return 'Needs a pair of hinges: heat two copper nuggets in a campfire, then hammer them with a stone';
+  if (n.hinges && materials.hinges < n.hinges) return 'Needs a pair of hinges: lay copper and a stone on the stump, beside a burning fire';
   if (n.glass && materials.glass < n.glass) return `Needs ${n.glass} lumps of glass: melt sand in a clay kiln`;
   if (n.fibre && materials.fibre < n.fibre) return `Needs ${n.fibre} handfuls of fibre: cut long grass with a flint`;
   return null;

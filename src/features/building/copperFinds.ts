@@ -6,7 +6,7 @@ import { COPPER_COLOR, COPPER_TRACE_COLOR, Prospect, type CopperFind } from './l
 import type { MaterialType } from '@/types';
 import { note } from '@core/log/gameLog';
 import { veinStrengthInDig } from './logic/copperVeins';
-import { WORKS } from './logic/smithing';
+import { COPPER_WORDS } from '@features/making/atHand';
 import { showNugget } from './components/NuggetFlight';
 import { useHudPresence } from '@/state/HudPresenceStore';
 
@@ -46,5 +46,5 @@ export const revealCopper = (find: CopperFind, at: THREE.Vector3, dir: THREE.Vec
   if (first) {
     useGroveStore.getState().announce({ kind: 'discovery', title: 'Copper', detail: 'Soft metal in the rock, for hinges, blades and bells' });
   }
-  window.dispatchEvent(new CustomEvent('vc-hud-note', { detail: { text: useMaterialsStore.getState().copper === WORKS.hinges.copper ? 'Two copper nuggets: heat them in a campfire to make hinges. Three make a blade, four a bell' : `A copper nugget, ${useMaterialsStore.getState().copper} in your pouch` } }));
+  window.dispatchEvent(new CustomEvent('vc-hud-note', { detail: { text: useMaterialsStore.getState().copper === 2 ? `Two copper nuggets. ${COPPER_WORDS()}` : `A copper nugget, ${useMaterialsStore.getState().copper} in your pouch` } }));
 };

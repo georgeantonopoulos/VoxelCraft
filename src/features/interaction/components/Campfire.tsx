@@ -11,7 +11,8 @@ import { getNoiseTexture } from '@core/memory/sharedResources';
 import { PooledPointLight, type VirtualPointLight } from '@core/graphics/PointLightPool';
 import { TorchFlame } from './TorchFlame';
 import { sharedUniforms } from '@core/graphics/SharedUniforms';
-import { CopperInFire } from '@features/building/components/CopperInFire';
+import { useMaterialsStore } from '@/state/MaterialsStore';
+import { COPPER_WORDS, tellOnce } from '@features/making/atHand';
 
 /**
  * A campfire: a ring of field stones, branches leaning together over a bed of
@@ -25,6 +26,7 @@ const BRANCHES = 5;
 const EMBERS = 18;
 const SMOKE = 10;
 const RING = 0.47;
+const scratch = new THREE.Vector3();
 /** The body it rides on is 0.4 m high; its middle is the origin outside. */
 const GROUND = -0.2;
 
@@ -260,11 +262,6 @@ export const Campfire: React.FC<{ id?: string; intensity?: number; color?: strin
     };
   }), []);
 
-  const ring = useMemo(() => stones.map((s) => {
-    s.geo.computeBoundingBox();
-    return { angle: Math.atan2(s.pos[2], s.pos[0]), top: s.pos[1] + s.geo.boundingBox!.max.y * s.s[1] };
-  }), [stones]);
-
   const branch = useMemo(() => createGroundStickGeometry(true), []);
   const branches = useMemo(() => Array.from({ length: BRANCHES }, (_, i) => {
     const a = (i / BRANCHES) * Math.PI * 2 + hash(i + 20) * 0.4;
@@ -277,7 +274,13 @@ export const Campfire: React.FC<{ id?: string; intensity?: number; color?: strin
     return { q, base, len: 0.52 + hash(i + 22) * 0.12, thick: 0.026 + hash(i + 23) * 0.012, material: looks().branches[i % 2] };
   }), []);
 
-  useFrame((state) => {
+  const looked = useRef(0), here = useRef<THREE.Group>(null);
+  useFrame((state, delta) => {
+    // Near a fire with copper in the pouch: once, what to do with it.
+    if (id && (looked.current += delta) > 0.5) {
+      looked.current = 0;
+      if (useMaterialsStore.getState().copper > 1 && here.current && here.current.getWorldPosition(scratch).distanceTo(state.camera.position) < 3.4) tellOnce('copper-by-fire', COPPER_WORDS());
+    }
     // The light and the coals breathe with the flames.
     const flicker = flickerAt(state.clock.elapsedTime);
     if (lightRef.current) lightRef.current.intensity = intensity * flicker;
@@ -285,7 +288,7 @@ export const Campfire: React.FC<{ id?: string; intensity?: number; color?: strin
   });
 
   return (
-    <group position={[0, GROUND, 0]}>
+    <group ref={here} position={[0, GROUND, 0]}>
       {stones.map((s, i) => (
         <mesh key={`s${i}`} geometry={s.geo} material={s.material} position={s.pos} rotation={s.rot} scale={s.s} castShadow receiveShadow />
       ))}
@@ -296,7 +299,6 @@ export const Campfire: React.FC<{ id?: string; intensity?: number; color?: strin
         </group>
       ))}
       {FLAMES.map((f, i) => <TorchFlame key={`f${i}`} position={f.at} width={f.width} height={f.height} phase={i * 7.31 + 1.7} />)}
-      <CopperInFire fire={id} stones={ring} ring={RING} />
       <FireAir />
       <PooledPointLight ref={lightRef} position={[0, 0.62, 0]} intensity={intensity} distance={10} color={color} decay={2} />
     </group>

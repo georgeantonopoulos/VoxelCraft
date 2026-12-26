@@ -69,8 +69,8 @@ const body = (): THREE.BufferGeometry => {
 };
 
 const once = <T,>(make: () => T): (() => T) => { let made: T | null = null; return () => (made ??= make()); };
-/** The sheet with its folded seams and rivets, as it comes off the stone. */
-export const sheetGeometry = once(() => {
+/** The sheet with its folded seams and rivets. */
+const sheetGeometry = once(() => {
   const parts = [body()], Z = v(0, 0, 1);
   for (const s of [-1, 1]) {
     // One edge laps over the other down each narrow side.

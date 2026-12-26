@@ -124,7 +124,7 @@ describe('carpentry', () => {
 
   it('a door costs a pair of hinges and a long log', () => {
     const door = cutsFor(log).find((c) => c.id === 'door')!;
-    expect(missingFor(door, log, tools, none)).toMatch(/hinges.*campfire/);
+    expect(missingFor(door, log, tools, none)).toMatch(/hinges.*stump.*fire/);
     expect(missingFor(door, log, tools, { hinges: 1, glass: 0, fibre: 0 })).toBeNull();
     expect(missingFor(door, piece({ length: 1.5 }), tools, { hinges: 1, glass: 0, fibre: 0 })).toMatch(/long/);
     expect(applyCut(log, door).pieces[0]).toMatchObject({ kind: 'door', length: DOOR_HEIGHT });

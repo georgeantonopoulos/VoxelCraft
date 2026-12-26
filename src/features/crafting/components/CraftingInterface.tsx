@@ -9,7 +9,7 @@ import { useInventoryStore } from '@/state/InventoryStore';
 import { useMaterialsStore } from '@/state/MaterialsStore';
 import { STICK_SLOTS, slotTurn } from '../CraftingData';
 import { FinishedThings, InHand, StumpWood } from '@features/making/StumpWood';
-import { layOn, onTheWood, towards, laidAs, type Laid } from '@features/making/stump';
+import { layOn, onlyBinds, onTheWood, towards, laidAs, type Laid } from '@features/making/stump';
 import { atHand, make } from '@features/making/atHand';
 import { amountOf, type Making } from '@features/making/makings';
 import { StumpPaper } from './StumpPaper';
@@ -209,7 +209,7 @@ export const CraftingInterface: React.FC = () => {
   const handleLay = (thing: Laid) => {
     if (performance.now() - boundAt.current < 300) return;
     setDraggedItem(null);
-    if (thing !== ItemType.STICK && !towards([laidAs(thing)]).length) {
+    if (thing !== ItemType.STICK && (!towards([laidAs(thing)]).length || (stickShows && onlyBinds(thing)))) {
       window.dispatchEvent(new CustomEvent('vc-hud-note', { detail: { text: stickShows ? 'That is bound to a glowing point of the stick' : 'Lay a stick on the wood first, then bind it on' } }));
       return;
     }

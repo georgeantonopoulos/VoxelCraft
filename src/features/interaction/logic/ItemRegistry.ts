@@ -42,7 +42,7 @@ export const ITEM_REGISTRY: Record<ItemType, ItemMetadata> = {
         icon: stickImg,
     },
     [ItemType.SHARD]: {
-        name: 'Shard',
+        name: 'Flint',
         color: '#aaaaaa',
         isStackable: true,
         stateKey: 'shardCount',

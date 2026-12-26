@@ -4,7 +4,7 @@ import { useMaterialsStore } from '@/state/MaterialsStore';
 import { useSettingsStore } from '@state/SettingsStore';
 import { ItemType, type CustomTool } from '@/types';
 import { Paper } from '@ui/grove/Carved';
-import { nameOf } from '@features/making/StumpWood';
+import { nameOf, tellsItself } from '@features/making/StumpWood';
 import { amountOf } from '@features/making/makings';
 import type { OnTheWood } from '@features/making/stump';
 import { isHook, ROPE } from '@features/rope/rope';
@@ -61,6 +61,7 @@ export const StumpPaper: React.FC<{ wood: OnTheWood; bareStick: boolean }> = ({ 
   const attached = useCraftingStore((s) => s.attachedItems), inHand = useCraftingStore((s) => s.draggedItem);
   const tap = useSettingsStore((s) => s.inputMode === 'touch') ? 'Tap' : 'Click';
   const say = (title: string, text: React.ReactNode) => <><h2>{title}</h2><p className="mt-2 text-[16.5px] leading-snug">{text}</p></>;
+  if (tellsItself(wood)) return null;
   return (
     <Paper plain className="work-note left-6 w-[300px]">
       {Object.keys(attached).length > 0 ? <ToolNote attached={attached} />

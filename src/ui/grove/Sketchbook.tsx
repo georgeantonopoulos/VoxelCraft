@@ -179,7 +179,7 @@ const PAGES: Page[] = [
     image: doorImg,
     notes: [
       <>Copper runs in veins through the rock below the soil. Look for green streaks on a cave wall, a cliff or the side of a pit, and strike there.</>,
-      <>Right click a campfire to lay two nuggets in it. When they glow, strike them with a stone: a pair of hinges. With those, a long log makes a door at the bench. A third nugget (right click again) makes a <em>blade</em>, to tie to a stick like a flint; a fourth a <em>bell</em>, to hang up and ring.</>,
+      <>Press C beside a burning fire and lay copper and a stone on the stump: two nuggets make <em>hinges</em>, three a <em>blade</em> to tie to a stick like a flint, four a <em>bell</em> to hang up and ring. With hinges, a long log makes a door at the bench.</>,
       <>Stand the door beside a doorway log: it hangs from it. Right click swings it.</>,
     ],
   },
@@ -281,7 +281,7 @@ const MadeList: React.FC<{ of: (item: MadeItem) => boolean }> = ({ of }) => (
     {MAKINGS.filter((m) => isMade(m.gives) && of(m.gives)).map((m) => (
       <div key={m.gives} className="flex items-center gap-2.5">
         <Pic of={m.gives as MadeItem} />
-        <span><b className="font-semibold">{MADE[m.gives as MadeItem].name}</b>, of {[...(m.from ?? []).map(({ item, n }) => someOf(item, n)), ...Object.entries(m.of).map(([id, n]) => amountOf(id as MaterialId, n ?? 0)), ...(m.carved ? ['a flint to carve it'] : [])].join(' and ')}. {m.does}.</span>
+        <span><b className="font-semibold">{MADE[m.gives as MadeItem].name}</b>, of {[...(m.from ?? []).map(({ item, n }) => someOf(item, n)), ...Object.entries(m.of).map(([id, n]) => amountOf(id as MaterialId, n ?? 0)), ...(m.carved ? ['a flint to carve it'] : []), ...(m.beaten ? ['a stone to beat it with, by a fire'] : [])].join(' and ')}. {m.does}.</span>
       </div>
     ))}
   </div>
