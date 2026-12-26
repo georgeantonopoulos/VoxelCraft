@@ -167,6 +167,10 @@ export const SPECIES = {
       pose.turn('body.002', 1, 0, 0, feeds * (0.3 + 0.05 * push));
       pose.turn('head', 1, 0, 0, feeds * (0.42 + 0.1 * push + 0.02 * Math.sin(s * 19)));
       pose.turn('head', 0, 1, 0, feeds * 0.22 * Math.sin(s * 1.3));
+      // Carried low as it is, its head shows in the grass only when it lifts it.
+      const over = mannerOf(agent).over(m);
+      pose.turn('body.002', 1, 0, 0, -0.36 * over);
+      pose.turn('head', 1, 0, 0, -0.2 * over);
     },
   },
   fox: {

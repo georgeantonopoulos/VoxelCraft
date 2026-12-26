@@ -221,12 +221,18 @@ function ground(a: Agent, world: WildlifeWorld): number {
 /** Give every bird of the flock its own place to land: branches of a tree near the goal, else open ground. */
 function chooseSpots(g: Group, world: WildlifeWorld, rand: Rand, high = false): boolean {
   const branches = high || rand() < (wantsCover(world) ? 1 : 0.75) ? world.perches?.(g.tx, g.tz, g.members.length, rand) ?? [] : [];
+  let bx = branches[0]?.x ?? g.tx, bz = branches[0]?.z ?? g.tz;
+  // Seeds are picked where the grass is short: in long grass they would not see who comes, nor be seen.
+  if (!branches.length && world.food) for (let k = 0, best = world.food('bird', bx, bz); k < 8; k++) {
+    const w = rand() * Math.PI * 2, x = g.tx + Math.cos(w) * (3 + k), z = g.tz + Math.sin(w) * (3 + k), thick = world.food('bird', x, z);
+    if (thick < best - 0.08) { best = thick; bx = x; bz = z; }
+  }
   g.members.forEach((a, i) => {
     a.sat = false;
     const b = branches[i];
     if (b) { a.spot = { ...b, high: true }; return; }
     const dir = rand() * Math.PI * 2, r = 0.6 + Math.sqrt(rand()) * 2.6;
-    const x = (branches[0]?.x ?? g.tx) + Math.cos(dir) * r, z = (branches[0]?.z ?? g.tz) + Math.sin(dir) * r;
+    const x = bx + Math.cos(dir) * r, z = bz + Math.sin(dir) * r;
     a.spot = { x, y: world.groundAt(x, z), z, high: false };
   });
   // Not into a trunk, a wall or a boulder.

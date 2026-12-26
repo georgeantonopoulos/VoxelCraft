@@ -49,7 +49,7 @@ export class Manner {
   /** What it is busy with, how long, how fully (0..1), and whether it was told to. */
   private does: Habit = 'shake'; private since = 9; private lasts = 0; private much = 0; private told = false; private next = 12; private fidgets = 0;
   private readonly up = new Eased(); private readonly nibble = new Eased(); private watched = 9;
-  private wet = 0; private curl = 0;
+  private wet = 0; private curl = 0; private readonly high = new Eased();
 
   constructor(private readonly seed: number) { this.next = 6 + seed * 25; this.lungs = seed * 9; }
 
@@ -59,6 +59,12 @@ export class Manner {
     if (agent.watch === undefined) return (this.nibble.at = agent.head);
     this.watched = agent.watch < 0 ? this.watched + dt : 0;
     return clamp(this.nibble.to(agent.watch < 0 ? 0 : agent.head, dt, 6), 0, 1);
+  }
+
+  /** How far it holds its head up to see over the grass, eased (0..1). */
+  over(m: Moment): number {
+    const s = m.state, up = m.speed < 0.5 && !m.agent.down && ((m.agent.watch ?? 0) < 0 || s === 'alert' || s === 'lookBack');
+    return clamp(this.high.to(up ? 1 : 0, m.dt, 5), 0, 1);
   }
 
   /** Before the walker carries the pose. `raise`: how far the tail is up; `bow`: the head lowered on purpose (radians). */

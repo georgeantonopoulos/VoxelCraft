@@ -157,6 +157,7 @@ const foodAt: NonNullable<WildlifeWorld['food']> = (kind, x, z) => {
   if (kind === 'boar') return findCover(x, z, 7) ? 1 : 0.35;
   const o = groundAtlas.at(x, z), land = BiomeManager.getBiomeAt(x, z);
   const grass = o < 0 ? 0.5 : 0.2 + 0.8 * groundAtlas.data[o + 1] * (1 - swardWear.at(x, z).eaten);
+  if (kind === 'bird') return grass * (1 - 0.8 * woodShade.at(x, z)); // how thick it stands: under crowns it is thin
   return land === 'SNOW' || land === 'ICE_SPIKES' ? Math.max(0.45, grass) : grass; // lichen, and mice, under the snow
 };
 
@@ -169,7 +170,7 @@ const grazeAt: NonNullable<WildlifeWorld['graze']> = (kind, x, z, dt) => {
 };
 
 /** Hooves and paws leave their tracks in long grass: how wide, and how flat. */
-const HOOVES: Partial<Record<GroupKind, { reach: number; most: number }>> = { deer: { reach: 0.05, most: 0.45 }, boar: { reach: 0.15, most: 0.6 }, fox: { reach: 0, most: 0.3 }, wolf: { reach: 0.05, most: 0.45 } };
+const HOOVES: Partial<Record<GroupKind, { reach: number; most: number; /** How far out a lying body presses the grass (m). */ bed?: number }>> = { deer: { reach: 0.05, most: 0.45, bed: 0.6 }, boar: { reach: 0.15, most: 0.6, bed: 0.65 }, fox: { reach: 0, most: 0.3, bed: 0.3 }, wolf: { reach: 0.05, most: 0.45, bed: 0.55 } };
 
 /** The feet of everyone who walks, by animal. */
 const feet = new WeakMap<Agent, Feet>();
@@ -464,6 +465,8 @@ export const WildlifeManager: React.FC<{ enabled: boolean }> = ({ enabled }) => 
       if (h) for (const a of g.members) if (!a.air) {
         const step = Math.hypot(a.vx, a.vz) * dt;
         if (step > 0.004) swardWear.tread(a.x, a.z, a.vx, a.vz, h.reach, step * 0.8, h.most);
+        // Who lies has a bed: pressed flat by the body, it lets one see who is in it, and is still there when they have gone.
+        else if (a.low === 1 && h.bed) for (const by of [-0.35, 0.35]) swardWear.tread(a.x + Math.sin(a.yaw) * by, a.z + Math.cos(a.yaw) * by, Math.sin(a.yaw), Math.cos(a.yaw), h.bed, dt * 0.5, 0.92);
       }
       const gait = (GAITS as Partial<Record<GroupKind, (typeof GAITS)[keyof typeof GAITS]>>)[g.kind];
       if (gait) for (const a of g.members) if (!a.air || g.kind === 'hare') {
