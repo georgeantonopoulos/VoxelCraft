@@ -28,6 +28,7 @@ export const useCreatureBodies = () => {
     const ready = new Map<string, Body>();
     const poses = new WeakMap<Agent, Pose>();
     const walkers = new WeakMap<Agent, Walker>();
+    const settled = new WeakMap<Agent, number>();
     const watch = { distance: 0, angle: 0, up: 0 }, other = { distance: 0, angle: 0, up: 0 };
     let time = 0;
 
@@ -60,6 +61,15 @@ export const useCreatureBodies = () => {
       // Far below what lies around it: a ray may slip between two triangles of the land and find a cave. A hand's breadth on it does not.
       if (y !== null && y < about - 0.6) y = Math.max(y, world.surfaceAt(x + 0.05, z + 0.03, about) ?? y);
       return y ?? world.groundAt(x, z);
+    };
+    /** What a bird knows of the ground is its height metre by metre; on a crooked slope it would sit a hand's breadth above the grass. Close by it is drawn on the ground itself. */
+    const onGround = (a: Agent, distance: number, dt: number, world: WildlifeWorld): number => {
+      const has = settled.get(a) ?? 0, known = a.sat && !a.spot?.high && distance < NEAR ? world.groundAt(a.x, a.z) : null;
+      const felt = known === null ? null : world.surfaceAt?.(a.x, a.z, known) ?? null, want = felt === null || Math.abs(felt - known!) > 0.6 ? 0 : felt - known!;
+      if (has === 0 && want === 0) return 0;
+      const now = has + Math.max(-0.8 * dt, Math.min(0.8 * dt, want - has));
+      settled.set(a, now);
+      return now;
     };
     /** Who stands nearest to it, whatever it is. */
     const nearestTo = (a: Agent, groups: Drawn[]): typeof other => {
@@ -94,7 +104,7 @@ export const useCreatureBodies = () => {
         species.move(pose, { agent: a, state: a.acts ?? g.state, dt, time, speed, watch, other: walker && nearestTo(a, groups), rain, walker });
 
         if (species.lives === 'water') body.add(pose, { x: a.x, y: a.y, z: a.z, yaw: a.yaw, size, pitch: a.pitch, afloat: true }, distance);
-        else if (species.lives === 'air') body.add(pose, { x: a.x, y: a.y, z: a.z, yaw: a.yaw, size, pitch: a.pitch, roll: a.roll, afloat: !a.sat || a.spot?.high }, distance);
+        else if (species.lives === 'air') body.add(pose, { x: a.x, y: a.y + onGround(a, distance, dt, world), z: a.z, yaw: a.yaw, size, pitch: a.pitch, roll: a.roll, afloat: !a.sat || a.spot?.high }, distance);
         else if (walker) body.add(pose, walker.carry(pose), distance);
       }
       for (const { body } of ready.values()) body.end();
