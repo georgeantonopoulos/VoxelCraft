@@ -1,3 +1,4 @@
+import { isAsleep } from '@features/rest/sleep';
 import { isBoard, pieceHalfDepth, ruleOf } from '@features/building/logic/pieces';
 import { LAMP_LIGHT, MADE, isMade, isTorch } from '@features/making/makings';
 import { PooledPointLight } from '@core/graphics/PointLightPool';
@@ -494,7 +495,8 @@ export const FirstPersonTools: React.FC = () => {
         positionZ += impactKick.current * 0.06;
         rotationX += impactKick.current * 0.10;
 
-        const leftHandShown = isTorch(selectedItem) && !carriedLog;
+        const laidDown = isAsleep(); // what one holds is put aside for the night
+        const leftHandShown = isTorch(selectedItem) && !carriedLog && !laidDown;
         torchProgress.current = THREE.MathUtils.lerp(torchProgress.current, leftHandShown ? 1 : 0, (leftHandShown ? 2.2 : 2.8) * delta);
         if (torchRef.current) {
             const ease = torchProgress.current * torchProgress.current * (3 - 2 * torchProgress.current);
@@ -524,7 +526,7 @@ export const FirstPersonTools: React.FC = () => {
         // Raise only once the shown item is the wanted one; otherwise lower
         // (quickly when another item is waiting), then swap out of view.
         const switching = shownRight !== wantedRight;
-        const rightHandShown = !!shownRight && !switching;
+        const rightHandShown = !!shownRight && !switching && !laidDown;
         const rate = rightHandShown ? (rightItemProgress.current < 0.5 ? 5.0 : 3.2) : (switching && wantedRight ? 10.0 : 3.0);
         rightItemProgress.current = THREE.MathUtils.lerp(rightItemProgress.current, rightHandShown ? 1 : 0, Math.min(1, rate * delta));
         if (switching && rightItemProgress.current < 0.06 && !swapPending.current) {
