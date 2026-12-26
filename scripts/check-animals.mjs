@@ -97,6 +97,7 @@ const inPage = () => {
 
   let cast = []; // { name, kind, agent, group }
   let last = 0;
+  const bodyWas = new WeakMap(); // where each one's body was a moment ago: two that brush past one another must not be taken for each other
   const look = () => {
     const now = window.__three.clock.elapsedTime, dt = Math.min(0.05, now - last), me = t.player();
     last = now;
@@ -107,9 +108,9 @@ const inPage = () => {
       const d = Math.hypot(r.x - a.x, r.z - a.z);
       if (d >= 0.8) continue;
       const [k, f] = r.feet.length === 4 ? [r.feet.slice(0, 2), r.feet.slice(2)] : [], way = f ? Math.atan2(f[0][0] + f[1][0] - k[0][0] - k[1][0], f[0][2] + f[1][2] - k[0][2] - k[1][2]) - a.yaw : 0;
-      pairs.push({ a, r, cost: d + 0.15 * (1 - Math.cos(way)) });
+      pairs.push({ a, r, cost: d + 0.15 * (1 - Math.cos(way)) + (bodyWas.has(a) ? Math.min(1, Math.hypot(r.x - bodyWas.get(a).x, r.y - bodyWas.get(a).y, r.z - bodyWas.get(a).z)) : 0) });
     }
-    for (const { a, r } of pairs.sort((p, q) => p.cost - q.cost)) if (!mine.has(a) && !used.has(r)) { mine.set(a, r); used.add(r); }
+    for (const { a, r } of pairs.sort((p, q) => p.cost - q.cost)) if (!mine.has(a) && !used.has(r)) { mine.set(a, r); used.add(r); bodyWas.set(a, r); }
     return cast.map(({ kind, agent: a, group: g }) => {
       const row = mine.get(a) ?? null;
       const state = kind === 'rootling' ? life.rootling().mode : a.acts ?? g.state; // (one that waits its turn, or has not noticed yet, goes nowhere)
