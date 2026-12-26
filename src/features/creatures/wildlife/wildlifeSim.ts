@@ -30,6 +30,8 @@ export interface WildlifeWorld {
   groundAt(x: number, z: number): number;
   /** Water surface height, or null when the column is dry. */
   waterAt(x: number, z: number): number | null;
+  /** The nearest brook within `reach` metres of its edge: a place in the middle of it. Brooks are stepped over, and drunk from. */
+  brook?(x: number, z: number, reach: number): { x: number; z: number } | null;
   /** Up to `n` places on branches of a tree near (x, z), if there is one with room. */
   perches?(x: number, z: number, n: number, rand: Rand): { x: number; y: number; z: number; tree?: number }[];
   /** A seed of this kind of tree falls here. */
@@ -438,8 +440,9 @@ export function updateDeer(g: Group, dt: number, player: PlayerInfo, world: Wild
       // First its own place along the bank, then down to the water, facing it.
       const wx = needs.water.x - g.tx, wz = needs.water.z - g.tz, wl = Math.hypot(wx, wz) + 1e-3, fx = wx / wl, fz = wz / wl;
       const aside = (i - (m.length - 1) / 2) * 2.3 - ((a.z - g.tz) * fx - (a.x - g.tx) * fz), side = Math.sign(aside);
-      const wetAhead = world.waterAt(a.x + fx * 1.1, a.z + fz * 1.1) !== null;
-      const canSide = Math.abs(aside) > 0.35 && world.waterAt(a.x - fz * side * 1.1, a.z + fx * side * 1.1) === null;
+      const wetAt = (x: number, z: number) => world.waterAt(x, z) !== null || !!world.brook?.(x, z, 0);
+      const wetAhead = wetAt(a.x + fx * 1.1, a.z + fz * 1.1);
+      const canSide = Math.abs(aside) > 0.35 && !wetAt(a.x - fz * side * 1.1, a.z + fx * side * 1.1);
       if (canSide) { dirX = -fz * side + (wetAhead ? 0 : fx * 0.7); dirZ = fx * side + (wetAhead ? 0 : fz * 0.7); }
       else { dirX = fx; dirZ = fz; }
       atWater = !canSide && wetAhead;

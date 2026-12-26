@@ -155,6 +155,8 @@ export class ProceduralAmbience {
   private leaves!: GainNode;
   private leafEmitters: LeafEmitter[] = [];
   private water!: GainNode;
+  /** The nearest stretch of a brook, where it is; `lively` 0..1 is how steeply it falls there. */
+  private brook!: { panner: PannerNode; level: GainNode; drops: GainNode; body: BiquadFilterNode; at: { x: number; y: number; z: number; lively: number } | null; next: number };
   private waterFilter!: BiquadFilterNode;
   private cicadas!: GainNode;
   private caveDrone!: GainNode;
@@ -269,6 +271,22 @@ export class ProceduralAmbience {
     wobble.connect(wobbleDepth).connect(this.waterFilter.frequency); wobble.start();
     this.loop(pink, 0.97).connect(this.waterFilter).connect(this.water).connect(this.muffle);
     this.water.connect(this.reverbSend);
+
+    // A brook: a thin rush of water, and in it the many small bubbles that make it murmur.
+    {
+      const panner = ctx.createPanner();
+      panner.panningModel = 'HRTF'; panner.distanceModel = 'inverse'; panner.refDistance = 2; panner.rolloffFactor = 1.3; panner.maxDistance = 60;
+      const level = ctx.createGain(); level.gain.value = 0;
+      const body = ctx.createBiquadFilter(); body.type = 'bandpass'; body.frequency.value = 900; body.Q.value = 0.6;
+      const high = ctx.createBiquadFilter(); high.type = 'bandpass'; high.frequency.value = 2600; high.Q.value = 0.8;
+      const thin = ctx.createGain(); thin.gain.value = 0.35;
+      const drops = ctx.createGain();
+      this.loop(pink, 1.08).connect(body).connect(level);
+      this.loop(white, 0.9).connect(high).connect(thin).connect(level);
+      drops.connect(level);
+      level.connect(panner).connect(this.muffle);
+      this.brook = { panner, level, drops, body, at: null, next: 0 };
+    }
 
     // Cicadas: a narrow noise band with fast amplitude modulation.
     this.cicadas = ctx.createGain();
@@ -436,6 +454,36 @@ export class ProceduralAmbience {
     }
   }
 
+  /** The brook that is heard: its nearest place, or none. */
+  setBrook(at: { x: number; y: number; z: number; lively: number } | null): void {
+    const b = this.brook, ctx = this.ctx;
+    if (!ctx || !b) return;
+    // It follows the walker along the bank; where there was none it is there at once, and swells.
+    for (const k of ['x', 'y', 'z'] as const) if (at) {
+      const p = k === 'x' ? b.panner.positionX : k === 'y' ? b.panner.positionY : b.panner.positionZ;
+      if (b.at) p.setTargetAtTime(at[k], ctx.currentTime, 0.25); else { p.cancelScheduledValues(ctx.currentTime); p.setValueAtTime(at[k], ctx.currentTime); }
+    }
+    b.at = at;
+  }
+
+  /** A tenth of a second of a brook's bubbles: each rings for a moment and rises as it closes. */
+  private murmur(t: number, lively: number): void {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    const rate = 14 + 22 * lively;
+    if (this.brook.next < t) this.brook.next = t;
+    while (this.brook.next < t + 0.12) {
+      const at = this.brook.next, r = this.rand(), f = 420 * Math.pow(5.2, this.rand()), long = 0.02 + 9 / f + 0.03 * this.rand();
+      const osc = ctx.createOscillator(), g = ctx.createGain();
+      osc.frequency.setValueAtTime(f, at); osc.frequency.exponentialRampToValueAtTime(f * (1.08 + 0.35 * r), at + long);
+      const loud = 0.9 * r * r * Math.min(1, 700 / f);
+      g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(loud, at + 0.004); g.gain.exponentialRampToValueAtTime(0.0006, at + long);
+      osc.connect(g).connect(this.brook.drops);
+      osc.start(at); osc.stop(at + long + 0.01);
+      this.brook.next += -Math.log(1 - this.rand()) / rate;
+    }
+  }
+
   setScene(scene: Partial<AmbienceScene>): void {
     if (this.locked) return;
     Object.assign(this.scene, scene);
@@ -493,6 +541,7 @@ export class ProceduralAmbience {
       running: this.ctx?.state ?? 'stopped',
       scene: { ...this.scene },
       gust: this.gust,
+      brook: this.brook?.at ?? null,
       leafEmitters: this.leafEmitters.map((e) => ({
         tree: e.key,
         level: +e.level.gain.value.toFixed(4),
@@ -536,6 +585,12 @@ export class ProceduralAmbience {
     const swell = s.sea ? 0.55 + 0.45 * Math.sin(this.seaPhase) : 1;
     this.water.gain.setTargetAtTime(0.16 * s.water * swell * hush, t, s.sea ? 0.8 : 0.5);
     this.waterFilter.Q.setTargetAtTime(s.sea ? 0.5 : 1.1, t, 1);
+    const run = this.brook;
+    run.level.gain.setTargetAtTime(run.at ? (0.10 + 0.10 * run.at.lively) * outside : 0, t, run.at ? 0.5 : 0.8);
+    if (run.at && outside > 0.02) {
+      run.body.frequency.setTargetAtTime(700 + 500 * run.at.lively + 350 * this.rand(), t, 0.2);
+      this.murmur(t, run.at.lively);
+    }
 
     this.cicadas.gain.setTargetAtTime(0.012 * outside * s.heat * s.daylight * s.foliage, t, 1.5);
     this.caveDrone.gain.setTargetAtTime(0.05 * s.underground, t, 1.5);

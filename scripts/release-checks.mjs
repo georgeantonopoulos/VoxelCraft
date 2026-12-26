@@ -59,6 +59,7 @@ const CHECKS = [
   script('ladder', 80, 'check-ladder', ['OUT', H], { weight: 2 }),
   script('ladder-9', 45, 'check-ladder', ['OUT', H, 'climb', '9'], { weight: 2 }),
   script('raft', 60, 'check-raft', ['OUT', H], { weight: 2 }),
+  script('brook', 60, 'check-brook', ['OUT', H], { weight: 2 }),
   script('climb-view', 45, 'check-climb-view', ['OUT', H, '42'], { weight: 2 }),
   script('see-through', 45, 'check-see-through', ['OUT', H]),
   ...[1, 2, 3].map((n) => script(`scenes-${n}`, 150, 'scene', ['all', '--share', `${n}/3`, '--url', H, '--out', 'OUT'])),

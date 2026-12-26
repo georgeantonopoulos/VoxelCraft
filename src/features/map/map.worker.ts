@@ -1,9 +1,14 @@
 import { initializeNoise } from '@core/math/noise';
 import { BiomeManager, type WorldType } from '@features/terrain/logic/BiomeManager';
+import { brooks, type Brook } from '@features/terrain/logic/brooks';
+import { seekMouths } from '@features/terrain/logic/caveMouths';
+import { tunnelAt } from '@features/terrain/logic/terrainService';
 import { drawTile, type Tile } from './land';
 
+seekMouths(tunnelAt);
+
 export type MapMessage =
-  | { type: 'CONFIGURE'; payload: { seed: number; worldType: WorldType } }
+  | { type: 'CONFIGURE'; payload: { seed: number; worldType: WorldType; found: [string, readonly Brook[]][]; shut: string[] } }
   | { type: 'TILE'; payload: { x: number; z: number } };
 /** Always sent, or the sheet would wait for it forever. */
 export interface MapReply { x: number; z: number; tile: Tile; error?: string }
@@ -16,6 +21,8 @@ self.onmessage = (e: MessageEvent<MapMessage>) => {
     BiomeManager.reinitialize(msg.payload.seed);
     initializeNoise(msg.payload.seed);
     BiomeManager.setWorldType(msg.payload.worldType);
+    for (const [k, list] of msg.payload.found) brooks.found.set(k, list);
+    brooks.shut = new Set(msg.payload.shut);
     return;
   }
   const { x, z } = msg.payload;

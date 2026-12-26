@@ -2,8 +2,10 @@ import { WATER_LEVEL } from '@/constants';
 import { hash01 } from '@core/math/noise';
 import { BiomeManager } from './BiomeManager';
 import { BARREN, BIOME_IDS } from './biomeIds';
+import { awayFrom, mouthsAt } from './caveMouths';
 import { columnInfo } from './terrainShape';
 import { rollTreeCell, TREE_CELL } from './treePlacement';
+import { TreeType } from './VegetationConfig';
 
 /**
  * Brooks: they spring on a slope and run down to the river or the sea, where the
@@ -95,7 +97,7 @@ const trunksNear = (x: number, z: number, reach: number): { x: number; z: number
   const from = (v: number) => Math.floor((v + 2) / TREE_CELL) * TREE_CELL - 2, out: { x: number; z: number; r: number }[] = [];
   for (let tz = from(z - reach); tz <= z + reach; tz += TREE_CELL) for (let tx = from(x - reach); tx <= x + reach; tx += TREE_CELL) {
     const tree = rollTreeCell(tx, tz);
-    if (tree) out.push({ x: tx + tree.offX, z: tz + tree.offZ, r: 0.75 });
+    if (tree) out.push({ x: tx + tree.offX, z: tz + tree.offZ, r: (tree.kind === TreeType.JUNGLE ? 1.9 : 0.75) * tree.size });
   }
   return out;
 };
@@ -140,8 +142,11 @@ const course = (cells: P[]): P[] | null => {
   return p;
 };
 
+/** Never on the doorstep of a cave (a worker that asks has to look for mouths itself: `seekMouths`). */
+const atCave = (x: number, z: number): boolean => mouthsAt(x, z).some((m) => awayFrom(m, x, z) < 8);
+
 /** The brooks whose mouths lie in one square. */
-export const findBrooks = (cx: number, cz: number, taken: (x: number, z: number) => boolean = () => false): Brook[] => {
+export const findBrooks = (cx: number, cz: number): Brook[] => {
   const { cell, round, step } = BROOK, n = (cell + round * 2) / step, x0 = cx * cell - round, z0 = cz * cell - round;
   const H = new Float32Array(n * n);
   let top = -Infinity, low = Infinity;
@@ -181,7 +186,7 @@ export const findBrooks = (cx: number, cz: number, taken: (x: number, z: number)
     if (stop >= 0) way = way.slice(0, stop);
     if (way.length * step < BROOK.least) continue;
     const p = course(way.reverse());
-    if (!p || p.length < BROOK.least || heightAt(p[0].x, p[0].z) - WATER_LEVEL < BROOK.fall * 0.6 || p.some((q) => taken(q.x, q.z))) continue;
+    if (!p || p.length < BROOK.least || heightAt(p[0].x, p[0].z) - WATER_LEVEL < BROOK.fall * 0.6 || p.some((q) => atCave(q.x, q.z))) continue;
     mouths.push(cells[1]);
     const points = new Float32Array(p.length * STRIDE);
     p.forEach((q, i) => {
@@ -203,6 +208,9 @@ export const BANK = 2;
 export class Brooks {
   private readonly squares = new Map<string, { x: number; z: number; half: number; brook: Brook; i: number }[]>();
   private list: readonly Brook[] = [];
+  /** What was found in each square that was looked at, `x,z`; the map asks for it. And the brooks that stay away because somebody lives there. */
+  readonly found = new Map<string, readonly Brook[]>();
+  shut: ReadonlySet<string> = new Set();
   /** Grows with every brook that is found. */
   version = 0;
   get all(): readonly Brook[] { return this.list; }

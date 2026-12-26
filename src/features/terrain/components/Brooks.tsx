@@ -71,12 +71,14 @@ export const Brooks: React.FC<{ seed: number | undefined; worldType: string }> =
   const [close, setClose] = useState<readonly Brook[]>([]);
   const material = useMemo(() => createBrookMaterial(), []);
   useEffect(() => () => material.dispose(), [material]);
-  const work = useRef({ found: new Map<string, Brook[]>(), looking: false, frames: 0, wait: 0, ids: '', ask: null as ((x: number, z: number) => void) | null });
+  const work = useRef({ looking: false, frames: 0, wait: 0, ids: '', ask: null as ((x: number, z: number) => void) | null });
 
   useEffect(() => {
     if (seed === undefined || worldType === WorldType.SKY_ISLANDS) return;
     const w = work.current, release = met.bind(seed, worldType);
-    Object.assign(w, { found: new Map(), looking: false, frames: 0, wait: 0, ids: '' });
+    brooks.found.clear();
+    brooks.shut = new Set(met.all.filter((m) => m.dry).map((m) => m.id));
+    Object.assign(w, { looking: false, frames: 0, wait: 0, ids: '' });
     const worker = new Worker(new URL('../workers/brooks.worker.ts', import.meta.url), { type: 'module' });
     const send = (m: BrooksMessage) => worker.postMessage(m);
     send({ type: 'CONFIGURE', payload: { seed, worldType: worldType as WorldType } });
@@ -91,13 +93,14 @@ export const Brooks: React.FC<{ seed: number | undefined; worldType: string }> =
           return { id: b.id, gen: GEN_VERSION, dry: homes.some((h) => one.near(h.x, h.z, CLEAR) !== null) };
         })]);
       }
-      const run = data.brooks.filter((b) => !met.all.some((m) => m.id === b.id && m.dry));
-      w.found.set(`${data.x},${data.z}`, run);
+      brooks.shut = new Set(met.all.filter((m) => m.dry).map((m) => m.id));
+      const run = data.brooks.filter((b) => !brooks.shut.has(b.id));
+      brooks.found.set(`${data.x},${data.z}`, run);
       w.looking = false; w.wait = 0;
       if (run.length) brooks.set([...brooks.all, ...run]);
     };
     w.ask = (x, z) => { w.looking = true; send({ type: 'LOOK', payload: { x, z } }); };
-    return () => { worker.terminate(); w.ask = null; release(); brooks.set([]); setClose([]); };
+    return () => { worker.terminate(); w.ask = null; release(); brooks.found.clear(); brooks.set([]); setClose([]); };
   }, [seed, worldType]);
 
   useFrame(({ camera }, delta) => {
@@ -109,7 +112,7 @@ export const Brooks: React.FC<{ seed: number | undefined; worldType: string }> =
       let least = SOUGHT, at: [number, number] | null = null;
       for (let j = cz - reach; j <= cz + reach; j++) for (let i = cx - reach; i <= cx + reach; i++) {
         const far = Math.hypot(Math.max(i * cell - x, x - (i + 1) * cell, 0), Math.max(j * cell - z, z - (j + 1) * cell, 0));
-        if (far < least && !w.found.has(`${i},${j}`)) { least = far; at = [i, j]; }
+        if (far < least && !brooks.found.has(`${i},${j}`)) { least = far; at = [i, j]; }
       }
       if (at) w.ask(...at);
     }

@@ -3,6 +3,7 @@ import { WATER_LEVEL } from '@/constants';
 import { initializeNoise } from '@core/math/noise';
 import { BiomeManager, WorldType } from '@features/terrain/logic/BiomeManager';
 import { BANK, BROOK, Brooks, findBrooks, STRIDE, type Brook } from '@features/terrain/logic/brooks';
+import { makeAgent, updateDeer, type Group, type WildlifeWorld } from '@features/creatures/wildlife/wildlifeSim';
 import { columnInfo } from '@features/terrain/logic/terrainShape';
 import { rollTreeCell, TREE_CELL } from '@features/terrain/logic/treePlacement';
 
@@ -66,5 +67,20 @@ describe('brooks', () => {
     expect(set.near(1.2, 0.9)?.i).toBe(1);
     land(5, WorldType.CHAOS);
     for (const b of round()) for (const p of pts(b)) expect(['DESERT', 'RED_DESERT', 'SNOW', 'ICE_SPIKES']).not.toContain(BiomeManager.getBiomeAt(p.x, p.z));
+  });
+
+  it('thirsty deer go to the nearest brook and drink at its edge, facing the water', () => {
+    const set = new Brooks();
+    set.set([{ id: 'a', points: new Float32Array(Array.from({ length: 80 }, (_, i) => [30, i - 40, 0.7]).flat()) }]);
+    let s = 7;
+    const rand = () => (s = (s * 16807) % 2147483647) / 2147483647;
+    const world: WildlifeWorld = { groundAt: () => 10, waterAt: () => null, habitat: () => 1, brook: (x, z, reach) => set.near(x, z, reach) };
+    const g: Group = { kind: 'deer', state: 'graze', timer: 1, tx: 0, ty: 10, tz: 0, needs: { thirst: 0.95, aim: 'eat' }, members: [0, 1, 2].map((i) => makeAgent(i * 2, 10, i, 0, rand)) };
+    let drank = false;
+    for (let t = 0; t < 120 && !drank; t += 1 / 30) {
+      updateDeer(g, 1 / 30, { x: 200, y: 10, z: 200 }, world, rand);
+      drank = g.state === 'drink' && g.members.every((a) => Math.abs((set.near(a.x, a.z, 9)?.edge ?? 9) - 0.7) < 0.7 && Math.sin(a.yaw) > 0.7);
+    }
+    expect(drank).toBe(true);
   });
 });

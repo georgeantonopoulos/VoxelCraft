@@ -33,6 +33,7 @@ import { groundAtlas } from '@features/terrain/logic/groundAtlas';
 import type { Agent } from './wildlifeSim';
 import { swardWear } from '@features/terrain/logic/swardWear';
 import { Feet, GAITS, tracks } from '@features/terrain/logic/tracks';
+import { brooks } from '@features/terrain/logic/brooks';
 import { healedLand } from '@features/terrain/logic/healedLand';
 
 /**
@@ -240,6 +241,7 @@ function createWorld(): WildlifeWorld & { clear: () => void } {
   return {
     groundAt,
     waterAt: (x, z) => (groundAt(x, z) < WATER_LEVEL - 0.3 ? WATER_LEVEL : null),
+    brook: (x, z, reach) => brooks.near(x, z, reach),
     habitat: (kind, x, z) => {
       const depth = WATER_LEVEL - groundAt(x, z), here = KINDS[kind].suits(BiomeManager.getBiomeAt(x, z), depth);
       const life = here < 1 ? healedLand.at(x, z) : 0;

@@ -427,7 +427,7 @@ export const WATER_FRAGMENT = /* glsl */ `
     float spread = rough + mix(0.00003, 0.00015, smoothstep(0.006, 0.05, px));
     float D = exp((hn2 - 1.0) / (hn2 * 2.0 * spread)) / (2.0 * PI * spread * hn2 * hn2);
     float Fh = 0.02 + 0.98 * pow(1.0 - max(dot(V, H), 0.0), 5.0);
-    vec3 glitter = uKeyLight * daylight * min(D * Fh / (4.0 * max(cosV, 0.12)), 60.0) * smoothstep(-0.01, 0.04, sun.y) * (1.0 - bank.a);
+    vec3 glitter = uKeyLight * daylight * min(D * Fh / (4.0 * max(cosV, 0.12)), 60.0) * smoothstep(-0.01, 0.04, sun.y) * (1.0 - bank.a) * (1.0 - 0.97 * uOvercast); // no disc to mirror behind clouds
 
     #ifdef BROOK
       water = min(water, exact) - 0.045 * surfNoise(xz * 3.1) + 0.018 * surfNoise(xz * 9.0) - 0.012; // ragged at its edge

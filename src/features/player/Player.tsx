@@ -23,6 +23,8 @@ import { onLeaves } from '@features/terrain/logic/fallenLeaves';
 import { onPebbles } from '@features/terrain/logic/beaches';
 import { terrainRuntime } from '@features/terrain/logic/TerrainRuntime';
 import { addWaterRipple } from '@core/graphics/waterRipples';
+import { brooks } from '@features/terrain/logic/brooks';
+import { groundAtlas } from '@features/terrain/logic/groundAtlas';
 import { emitImpact } from '@features/interaction/components/ImpactFX';
 import { usePlayerInput } from './usePlayerInput';
 import { useWorldStore } from '@/state/WorldStore';
@@ -47,6 +49,12 @@ const scratchUp = new THREE.Vector3(0, 1, 0);
 const withCover = <S,>(surface: S, x: number, feet: number, z: number): S | 'leaves' | 'stone' => {
   if (surface === 'grass' && onLeaves(x, feet, z)) return 'leaves';
   return surface === 'sand' && onPebbles(x, feet, z) ? 'stone' : surface;
+};
+/** Ankle deep in a brook (on the ground, not on a bridge over it). */
+const inBrook = (x: number, feet: number, z: number): boolean => {
+  if (brooks.at(x, z) < 0.53) return false;
+  const o = groundAtlas.at(x, z);
+  return o >= 0 && Math.abs(groundAtlas.data[o] - feet) < 0.5;
 };
 /** Surface family for footstep sounds (null = nothing solid underfoot). */
 const footstepSurface = (m: MaterialType | null): 'grass' | 'dirt' | 'sand' | 'stone' | 'snow' | null => {
@@ -550,7 +558,9 @@ export const Player = ({ position = [16, 32, 16], yaw = null }: { position?: [nu
         if (inWater || walker.grounded) hand.footfall = Math.min(1, horizSpeed / PLAYER_SPEED);
         const halfHeight = isCrouching.current ? CAPSULE_HALF_HEIGHT_CROUCHED : CAPSULE_HALF_HEIGHT_NORMAL;
         const feetY = pos.y - halfHeight - CAPSULE_RADIUS;
-        const surface = inWater ? 'water' : walker.grounded
+        const ankleDeep = !inWater && walker.grounded && inBrook(pos.x, feetY, pos.z);
+        if (ankleDeep) addWaterRipple(pos.x, pos.z, 0.5);
+        const surface = inWater || ankleDeep ? 'water' : walker.grounded
           ? (footstepSurface(terrainRuntime.getMaterialAtWorld(pos.x, feetY - 0.35, pos.z))
             ?? footstepSurface(terrainRuntime.getMaterialAtWorld(pos.x, feetY - 1.0, pos.z)))
           : null;
@@ -558,7 +568,7 @@ export const Player = ({ position = [16, 32, 16], yaw = null }: { position?: [nu
           const loudness = Math.min(1, (isCrouching.current ? 0.35 : 0.75) * Math.min(1, horizSpeed / PLAYER_SPEED) * (0.6 + 0.4 * underLoad.tread(heft)));
           if (surface === 'water') {
             // Wading: a splash, bubbles and the drag of the leg, heavier the deeper it is.
-            window.dispatchEvent(new CustomEvent('vc-audio-water', { detail: { kind: 'wade', depth: THREE.MathUtils.clamp(waterAtFeet / 1.1, 0, 1), loudness: loudness * 1.2 } }));
+            window.dispatchEvent(new CustomEvent('vc-audio-water', { detail: { kind: 'wade', depth: ankleDeep ? 0 : THREE.MathUtils.clamp(waterAtFeet / 1.1, 0, 1), loudness: loudness * 1.2 } }));
           } else {
             window.dispatchEvent(new CustomEvent('vc-audio-footstep', { detail: { surface: withCover(surface, pos.x, feetY, pos.z), loudness } }));
             printBoot(pos, feetY, scratchForward, Math.floor(strides.current) % 2 ? 1 : -1, isCrouching.current ? 0.7 : 0.85 + 0.15 * underLoad.tread(heft));
