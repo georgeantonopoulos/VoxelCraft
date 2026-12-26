@@ -20,7 +20,7 @@ export interface Wish {
   /** Share of all the arms can take that is in them (0..1). */
   heft?: number;
   /** Hanging on a rope from here (for the middle of the body), no further away than `free`. */
-  rope?: { x: number; y: number; z: number; free: number };
+  rope?: { x: number; y: number; z: number; free: number; /** The arms haul in slack no faster (m/s). */ haul?: number };
   /** Pulled up with the arms: no face is too steep. */
   steep?: boolean;
   /** A speed given all at once: letting go of a rope with a push. */
@@ -92,7 +92,7 @@ export class Walker {
     if (far > rope.free) {
       const nx = rx / far, ny = ry / far, nz = rz / far;
       // Hauled in no faster than arms can.
-      const back = Math.min(far - rope.free, 4 * dt + Math.max(0, v.x * nx + v.y * ny + v.z * nz) * dt);
+      const back = Math.min(far - rope.free, (rope.haul ?? 4) * dt + Math.max(0, v.x * nx + v.y * ny + v.z * nz) * dt);
       dx -= nx * back; dy -= ny * back; dz -= nz * back;
       const away = v.x * nx + v.y * ny + v.z * nz;
       if (away > 0) { v.x -= nx * away; v.y -= ny * away; v.z -= nz * away; }
@@ -172,10 +172,20 @@ export class Eye {
   private dipSpeed = 0;
   private stride = 0;
   private walk = 0;
+  /** The same in every direction, while climbing. */
+  private readonly trail = new THREE.Vector3();
+  private readonly drag = new THREE.Vector3();
   readonly offset = new THREE.Vector3();
 
+  /** What the body did this frame, not yet taken in: it is spread over the frame, or uneven frames would shake the view. */
+  private readonly back = new THREE.Vector3();
+  private down = 0;
+
   /** The body moved by `dy` without the eye having had time to follow. */
-  shift(dy: number): void { this.lag = THREE.MathUtils.clamp(this.lag - dy, -0.6, 0.6); }
+  shift(dy: number): void { this.down -= dy; }
+
+  /** The body went by `-back` by fits and starts: the eye comes after it smoothly. */
+  follow(back: THREE.Vector3): void { this.back.add(back); }
 
   /** `heft`: the load in the arms (0..1); the knees give more under it. */
   land(speed: number, heft = 0): void { if (speed > 3) this.dipSpeed -= Math.min(2.2, speed * 0.13) * (1 + 0.5 * heft); }
@@ -185,7 +195,16 @@ export class Eye {
 
   /** `phase` counts strides: the eye is lowest as each foot comes down (whole numbers). */
   step(dt: number, speed: number, grounded: boolean, phase: number, sideX: number, sideZ: number, heft = 0): THREE.Vector3 {
-    this.lag *= Math.exp(-dt / 0.065);
+    const parts = Math.max(1, Math.ceil(dt / 0.004)), slow = Math.exp(-dt / parts / 0.065), ease = Math.exp(-dt / parts / 0.07);
+    for (let i = 0; i < parts; i++) {
+      this.lag = THREE.MathUtils.clamp(this.lag + this.down / parts, -0.6, 0.6) * slow;
+      // Eased twice, so that not even the speed jumps.
+      this.trail.addScaledVector(this.back, 1 / parts).clampLength(0, 0.45);
+      this.drag.multiplyScalar(ease).addScaledVector(this.trail, 1 - ease);
+      this.trail.multiplyScalar(ease);
+    }
+    this.down = 0;
+    this.back.set(0, 0, 0);
     // A stiff, well damped spring, solved in small parts.
     for (let left = dt; left > 0; left -= 0.008) {
       const h = Math.min(left, 0.008);
@@ -196,6 +215,6 @@ export class Eye {
     this.stride = phase;
     const up = -0.017 * Math.cos(this.stride * Math.PI * 2) * this.walk;
     const side = 0.011 * Math.sin(this.stride * Math.PI) * this.walk;
-    return this.offset.set(sideX * side, this.lag + this.dip + up, sideZ * side);
+    return this.offset.set(sideX * side, this.lag + this.dip + up, sideZ * side).add(this.trail).add(this.drag);
   }
 }

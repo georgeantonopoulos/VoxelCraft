@@ -19,7 +19,7 @@
  */
 
 import { playBats, playHowl, type AnimalVoice, type BatsHeard, type Howl } from './AnimalVoices';
-import { playChime, playWhistle, type ChimeStroke } from './MadeSounds';
+import { playBell, playChime, playWhistle, type BellStroke, type ChimeStroke } from './MadeSounds';
 import { GroveMusic, type MusicCue } from './GroveMusic';
 import { playWaterSound, type WaterSoundKind } from './WaterSounds';
 
@@ -63,7 +63,7 @@ export interface LeafSource {
 
 export type FootstepSurface = 'grass' | 'dirt' | 'sand' | 'stone' | 'snow' | 'leaves' | 'water';
 /** Woodworking sounds: a saw stroke, a trunk sawn through, an axe biting a log, a log splitting open. */
-export type WoodworkSound = 'saw' | 'sawDone' | 'split' | 'splitDone' | 'fell' | 'crash' | 'leaves' | 'copper' | 'rope';
+export type WoodworkSound = 'saw' | 'sawDone' | 'split' | 'splitDone' | 'fell' | 'crash' | 'leaves' | 'copper' | 'rope' | 'clay' | 'sand' | 'glass' | 'heart' | 'gasp' | 'shiver' | 'growl' | 'bite' | 'sizzle';
 
 interface StepVoice {
   filter: BiquadFilterType;
@@ -150,10 +150,13 @@ export class ProceduralAmbience {
   private rainFilter!: BiquadFilterNode;
   private rainLevel = 0;
   private rainSheltered = false;
+  private snowLevel = 0;
   private nextRainTapAt = 0;
   private leaves!: GainNode;
   private leafEmitters: LeafEmitter[] = [];
   private water!: GainNode;
+  /** The nearest stretch of a brook, where it is; `lively` 0..1 is how steeply it falls there. */
+  private brook!: { panner: PannerNode; level: GainNode; drops: GainNode; body: BiquadFilterNode; at: { x: number; y: number; z: number; lively: number } | null; next: number };
   private waterFilter!: BiquadFilterNode;
   private cicadas!: GainNode;
   private caveDrone!: GainNode;
@@ -269,6 +272,22 @@ export class ProceduralAmbience {
     this.loop(pink, 0.97).connect(this.waterFilter).connect(this.water).connect(this.muffle);
     this.water.connect(this.reverbSend);
 
+    // A brook: a thin rush of water, and in it the many small bubbles that make it murmur.
+    {
+      const panner = ctx.createPanner();
+      panner.panningModel = 'HRTF'; panner.distanceModel = 'inverse'; panner.refDistance = 2; panner.rolloffFactor = 1.3; panner.maxDistance = 60;
+      const level = ctx.createGain(); level.gain.value = 0;
+      const body = ctx.createBiquadFilter(); body.type = 'bandpass'; body.frequency.value = 900; body.Q.value = 0.6;
+      const high = ctx.createBiquadFilter(); high.type = 'bandpass'; high.frequency.value = 2600; high.Q.value = 0.8;
+      const thin = ctx.createGain(); thin.gain.value = 0.35;
+      const drops = ctx.createGain();
+      this.loop(pink, 1.08).connect(body).connect(level);
+      this.loop(white, 0.9).connect(high).connect(thin).connect(level);
+      drops.connect(level);
+      level.connect(panner).connect(this.muffle);
+      this.brook = { panner, level, drops, body, at: null, next: 0 };
+    }
+
     // Cicadas: a narrow noise band with fast amplitude modulation.
     this.cicadas = ctx.createGain();
     this.cicadas.gain.value = 0;
@@ -375,6 +394,8 @@ export class ProceduralAmbience {
   }
   /** One shell knocks on another, where the chime hangs. */
   chime(s: ChimeStroke): void { const v = this.voice(); if (v) playChime(v, s); }
+  /** The copper bell is rung, where it hangs. */
+  bell(s: BellStroke): void { const v = this.voice(); if (v) playBell(v, s); }
   /** The player blows the antler whistle. */
   whistle(): void { const v = this.voice(); if (v) playWhistle(v); }
   /** A bird (at night an owl) sings back after so many seconds, from the left (-1) or right (1). */
@@ -435,6 +456,36 @@ export class ProceduralAmbience {
     }
   }
 
+  /** The brook that is heard: its nearest place, or none. */
+  setBrook(at: { x: number; y: number; z: number; lively: number } | null): void {
+    const b = this.brook, ctx = this.ctx;
+    if (!ctx || !b) return;
+    // It follows the walker along the bank; where there was none it is there at once, and swells.
+    for (const k of ['x', 'y', 'z'] as const) if (at) {
+      const p = k === 'x' ? b.panner.positionX : k === 'y' ? b.panner.positionY : b.panner.positionZ;
+      if (b.at) p.setTargetAtTime(at[k], ctx.currentTime, 0.25); else { p.cancelScheduledValues(ctx.currentTime); p.setValueAtTime(at[k], ctx.currentTime); }
+    }
+    b.at = at;
+  }
+
+  /** A tenth of a second of a brook's bubbles: each rings for a moment and rises as it closes. */
+  private murmur(t: number, lively: number): void {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    const rate = 14 + 22 * lively;
+    if (this.brook.next < t) this.brook.next = t;
+    while (this.brook.next < t + 0.12) {
+      const at = this.brook.next, r = this.rand(), f = 420 * Math.pow(5.2, this.rand()), long = 0.02 + 9 / f + 0.03 * this.rand();
+      const osc = ctx.createOscillator(), g = ctx.createGain();
+      osc.frequency.setValueAtTime(f, at); osc.frequency.exponentialRampToValueAtTime(f * (1.08 + 0.35 * r), at + long);
+      const loud = 0.9 * r * r * Math.min(1, 700 / f);
+      g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(loud, at + 0.004); g.gain.exponentialRampToValueAtTime(0.0006, at + long);
+      osc.connect(g).connect(this.brook.drops);
+      osc.start(at); osc.stop(at + long + 0.01);
+      this.brook.next += -Math.log(1 - this.rand()) / rate;
+    }
+  }
+
   setScene(scene: Partial<AmbienceScene>): void {
     if (this.locked) return;
     Object.assign(this.scene, scene);
@@ -492,6 +543,7 @@ export class ProceduralAmbience {
       running: this.ctx?.state ?? 'stopped',
       scene: { ...this.scene },
       gust: this.gust,
+      brook: this.brook?.at ?? null,
       leafEmitters: this.leafEmitters.map((e) => ({
         tree: e.key,
         level: +e.level.gain.value.toFixed(4),
@@ -513,7 +565,9 @@ export class ProceduralAmbience {
     // Gusts: slow random walk toward new targets.
     if (this.rand() < 0.03) this.gustTarget = 0.25 + this.rand() * 0.75;
     this.gust += (this.gustTarget - this.gust) * 0.04;
-    const wind = outside * (0.25 + 0.75 * s.exposure) * (0.4 + 0.6 * this.gust);
+    // Falling snow swallows sound: everything far off grows quiet, and there is a hiss as of nothing at all.
+    const hush = 1 - 0.55 * this.snowLevel;
+    const wind = outside * (0.25 + 0.75 * s.exposure) * (0.4 + 0.6 * this.gust) * hush;
 
     this.windLow.gain.setTargetAtTime(0.09 * wind * (0.4 + s.exposure), t, tc);
     this.windHigh.gain.setTargetAtTime(0.04 * wind * (0.2 + s.exposure), t, tc);
@@ -531,8 +585,14 @@ export class ProceduralAmbience {
     // Water: sea swells slowly, rivers babble steadily.
     this.seaPhase += 0.1 * 0.09 * Math.PI * 2;
     const swell = s.sea ? 0.55 + 0.45 * Math.sin(this.seaPhase) : 1;
-    this.water.gain.setTargetAtTime(0.16 * s.water * swell, t, s.sea ? 0.8 : 0.5);
+    this.water.gain.setTargetAtTime(0.16 * s.water * swell * hush, t, s.sea ? 0.8 : 0.5);
     this.waterFilter.Q.setTargetAtTime(s.sea ? 0.5 : 1.1, t, 1);
+    const run = this.brook;
+    run.level.gain.setTargetAtTime(run.at ? (0.10 + 0.10 * run.at.lively) * outside : 0, t, run.at ? 0.5 : 0.8);
+    if (run.at && outside > 0.02) {
+      run.body.frequency.setTargetAtTime(700 + 500 * run.at.lively + 350 * this.rand(), t, 0.2);
+      this.murmur(t, run.at.lively);
+    }
 
     this.cicadas.gain.setTargetAtTime(0.012 * outside * s.heat * s.daylight * s.foliage, t, 1.5);
     this.caveDrone.gain.setTargetAtTime(0.05 * s.underground, t, 1.5);
@@ -568,8 +628,9 @@ export class ProceduralAmbience {
 
     // Rain bed and the odd heavier drop; a roof overhead dulls it to a patter.
     const rain = this.rainLevel * outside;
-    this.rainBed.gain.setTargetAtTime(0.07 * rain * (this.rainSheltered ? 0.75 : 1), t, 0.8);
-    this.rainFilter.frequency.setTargetAtTime(this.rainSheltered ? 1300 : 3200, t, 0.5);
+    const snow = this.snowLevel * outside * (this.rainSheltered ? 0 : 1);
+    this.rainBed.gain.setTargetAtTime(0.07 * rain * (this.rainSheltered ? 0.75 : 1) + 0.006 * snow, t, 0.8);
+    this.rainFilter.frequency.setTargetAtTime(this.rainSheltered ? 1300 : snow > rain ? 6500 : 3200, t, 0.5);
     if (t >= this.nextRainTapAt) {
       if (rain > 0.05 && s.underwater < 0.5) this.rainTap(t + 0.02, rain);
       this.nextRainTapAt = t + (rain > 0.05 ? (0.05 + this.rand() * 0.25) / (0.3 + rain) : 1);
@@ -672,7 +733,8 @@ export class ProceduralAmbience {
   }
 
   /** Rain level (0..1) and whether the player has a roof overhead. */
-  setWeather(rain: number, sheltered: boolean): void {
+  setWeather(rain: number, sheltered: boolean, snow = 0): void {
+    this.snowLevel = Math.max(0, Math.min(1, snow));
     this.rainLevel = Math.max(0, Math.min(1, rain));
     this.rainSheltered = sheltered;
   }
@@ -811,6 +873,39 @@ export class ProceduralAmbience {
       // Twisted fibre taking a weight: a dry creak in little slips, a brush of the hand along it.
       for (let i = 0, at = t; i < 3; i++, at += 0.05 + this.rand() * 0.05) creak(at, 330 * j(), 250 * j(), 0.07, 0.028 * L);
       noise(t, 0.16 * j(), 'bandpass', 1500 * j(), 2300 * j(), 0.9, 0.045 * L);
+    } else if (kind === 'heart') {
+      // One's own, felt more than heard: two soft knocks.
+      thump(t, 62, 38, 0.16, 0.3 * L);
+      thump(t + 0.17, 54, 34, 0.2, 0.2 * L);
+    } else if (kind === 'gasp') {
+      // Air drawn in through an open mouth, and let go again.
+      noise(t, 0.42 * j(), 'bandpass', 900 * j(), 2100 * j(), 1.1, 0.13 * L);
+      noise(t + 0.5, 0.6 * j(), 'bandpass', 1300 * j(), 560, 0.9, 0.075 * L);
+    } else if (kind === 'shiver') {
+      // A breath that trembles on its way out.
+      for (let i = 0; i < 7; i++) noise(t + i * 0.085 * j(), 0.07, 'bandpass', (1500 - i * 90) * j(), 900, 1.2, (0.05 - i * 0.005) * L);
+    } else if (kind === 'growl') {
+      // An empty stomach: low, turning over twice.
+      creak(t, 58 * j(), 96 * j(), 0.55, 0.09 * L); thump(t + 0.05, 95 * j(), 70, 0.5, 0.06 * L);
+      creak(t + 0.5, 92 * j(), 48 * j(), 0.7, 0.07 * L); thump(t + 0.6, 82 * j(), 52, 0.6, 0.05 * L);
+    } else if (kind === 'bite') {
+      // Bitten into, and chewed.
+      for (const [at, g] of [[0, 1], [0.34, 0.6], [0.62, 0.5], [0.92, 0.35]] as const) { noise(t + at * j(), 0.07, 'bandpass', 1700 * j(), 800, 1.1, 0.1 * g * L); noise(t + at + 0.02, 0.05, 'lowpass', 500, 300, 0.8, 0.09 * g * L); }
+    } else if (kind === 'sizzle') {
+      // Fat and water in the embers: a hiss that dies down, spitting.
+      noise(t, 1.5, 'highpass', 3600, 5200, 0.7, 0.05 * L);
+      for (let i = 0; i < 16; i++) noise(t + Math.random() * 1.5, 0.012, 'bandpass', 3000 + Math.random() * 3200, 2600, 2.5, (0.05 + Math.random() * 0.09) * L);
+    } else if (kind === 'clay') {
+      // Wet earth slapped on by the handful, and smoothed over.
+      for (let i = 0, at = t; i < 3; i++, at += 0.17 * j()) { thump(at, 130 * j(), 62, 0.09, 0.09 * L); noise(at, 0.07, 'lowpass', 1100 * j(), 420, 0.8, 0.10 * L); }
+      noise(t + 0.55, 0.3, 'bandpass', 900 * j(), 620, 0.9, 0.035 * L);
+    } else if (kind === 'sand') {
+      // Poured: a hiss that thins out.
+      noise(t, 0.75, 'bandpass', 3600 * j(), 5200 * j(), 0.6, 0.045 * L);
+      noise(t + 0.1, 0.4, 'highpass', 6000 * j(), 5200, 0.5, 0.02 * L);
+    } else if (kind === 'glass') {
+      // Two lumps touch: high, short, a little apart.
+      for (const [at, f] of [[0, 2650], [0.09, 3120], [0.21, 2380]] as const) { thump(t + at, f * j(), f * 0.99, 0.28, 0.028 * L); thump(t + at, f * 2.7 * j(), f * 2.68, 0.1, 0.012 * L); }
     } else if (kind === 'crash') {
       // The trunk lands, limbs snap under it, the leaves wash down after.
       thump(t, 92, 30, 0.7, 0.5 * L);

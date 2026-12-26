@@ -73,6 +73,13 @@ export const seekWater = (needs: Needs, x: number, z: number, world: WildlifeWor
   if (!s || Math.hypot(s.x - x, s.z - z) > (s.bank ? 12 : 30)) s = needs.search = { x, z, turn: rand() * Math.PI * 2, r: 0, bank: null };
   if (s.bank || s.r >= NEEDS.waterReach) return;
   s.r += 4;
+  // A brook as near as this ring is as good as a river.
+  const brook = world.brook?.(s.x, s.z, s.r);
+  if (brook) {
+    const far = Math.hypot(s.x - brook.x, s.z - brook.z) || 1, stop = Math.min(3.5, far) / far;
+    s.bank = { x: brook.x + (s.x - brook.x) * stop, z: brook.z + (s.z - brook.z) * stop, water: { x: brook.x, z: brook.z } };
+    return;
+  }
   s.bank = bankAt(s.x, s.z, s.r, s.turn, world);
 };
 

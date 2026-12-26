@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { initializeNoise } from '@core/math/noise';
 import { WATER_LEVEL } from '@/constants';
-import { BeachMap } from '@features/terrain/logic/beachMap';
+import { beachMap as map } from '@features/terrain/logic/beachMap';
 import { beachAt, beachTint, onPebbles, type Beach } from '@features/terrain/logic/beaches';
 import { BiomeManager } from '@features/terrain/logic/BiomeManager';
 import { columnInfo, metresToRiver } from '@features/terrain/logic/terrainShape';
@@ -54,11 +54,11 @@ describe('beaches', () => {
   });
 
   it('reach the shaders through a map that follows the player and forgets the last world', () => {
-    const map = new BeachMap(), off = (x: number, z: number) => {
+    const off = (x: number, z: number) => {
       const b = beachAt((Math.floor(x / 16) + 0.5) * 16, (Math.floor(z / 16) + 0.5) * 16);
       return Math.max(...map.read(x, z).map((v, i) => Math.abs(v - [b.pebble, b.tone, b.coarse, b.sea][i])));
     };
-    map.follow(500, -300);
+    for (let f = 0; f < 200; f++) map.follow(500, -300);
     for (const [x, z] of [[500, -300], [100, 100], [900, -700]]) expect(off(x, z)).toBeLessThan(0.01);
     // Walking: the new edge comes in over some frames, wrapped round.
     for (let x = 500; x <= 1100; x += 8) for (let f = 0; f < 16; f++) map.follow(x, -300);

@@ -1,11 +1,23 @@
+import { MaterialType } from '@/types';
+
 /**
  * How much one blow takes and where rock may be set down. Pure rules; the cut itself is `TerrainService.scoop`.
  */
 
-/** Metres of soft ground a plain pickaxe takes in one blow. */
+/** Metres a tool of power 1 takes in one blow of the ground it is made for (`powerIn`). */
 const BITE = 0.7;
 /** Rock thinner than this behind the blow goes with it: a crust that thin is neither ground nor hole. */
 const CRUST = 0.6;
+
+/** What a shovel goes into. All else is rock, or as hard (ice). */
+const SOFT: ReadonlySet<MaterialType> = new Set([MaterialType.DIRT, MaterialType.GRASS, MaterialType.JUNGLE_GRASS, MaterialType.SAND, MaterialType.RED_SAND, MaterialType.CLAY, MaterialType.SNOW]);
+export const isSoft = (material: MaterialType): boolean => SOFT.has(material);
+
+/** Strength of a blow in this ground: a shovel is for the soft and does nothing to rock; a pick is for rock and goes half as deep in the soft. */
+export const powerIn = (digs: 'soft' | 'rock', power: number, material: MaterialType): number => {
+  if (digs === 'soft') return isSoft(material) ? power * 1.96 : 0;
+  return isSoft(material) ? Math.min(1.96, power) / 4 : power;
+};
 
 /** The ball `scoop` cuts with (m). */
 export const SCOOP_RADIUS = 1.05;

@@ -1,3 +1,4 @@
+import { findBrooks, STRIDE } from '@features/terrain/logic/brooks';
 import { mouthsNear } from '@features/terrain/logic/caveMouths';
 import { tunnelAt } from '@features/terrain/logic/terrainService';
 import { useCommandStore } from '@/state/CommandStore';
@@ -8,7 +9,8 @@ import { beachAt } from '@features/terrain/logic/beaches';
 import { columnInfo } from '@features/terrain/logic/terrainShape';
 import { TreeType } from '@features/terrain/logic/VegetationConfig';
 import { rollTreeCell, TREE_CELL } from '@features/terrain/logic/treePlacement';
-import { findRing, type StoneRing } from '@features/terrain/logic/stoneRings';
+import { findHeart } from '@features/heart/heartPlace';
+import { findRing, treesRound, type StoneRing } from '@features/terrain/logic/stoneRings';
 import { findNearestGroveCenter } from '@features/grove/hollowSense';
 import { chunkDataManager } from '@core/terrain/ChunkDataManager';
 import { terrainRuntime } from '@features/terrain/logic/TerrainRuntime';
@@ -17,6 +19,8 @@ import { useLogStore, type LogData } from '@/state/LogStore';
 import { usePhysicsItemStore } from '@/state/PhysicsItemStore';
 import { ItemType } from '@/types';
 import { useWorldStore } from '@/state/WorldStore';
+import { newKiln } from '@features/kiln/kiln';
+import { Kiln, kilns, useKilns } from '@features/kiln/kilns';
 import { HOOK, type ForageKind } from '@features/making/makings';
 import { lyingQuat, uprightQuat } from '@features/building/logic/pieceFrame';
 import type { WeatherPhase } from '@/state/WeatherStore';
@@ -132,6 +136,25 @@ const nearestLoadedHollow = (x: number, z: number): THREE.Vector3 | null => {
       const d = (hx - x) ** 2 + (hz - z) ** 2;
       if (d < bestD) { bestD = d; best = new THREE.Vector3(hx, packed[i + 1], hz); }
     }
+  }
+  return best;
+};
+
+/** The nearest level place without a trunk or a bough to build into. */
+const clearOfTrees = (from: { x: number; z: number }): { x: number; z: number } => {
+  const trees: [number, number][] = [];
+  for (const key of chunkDataManager.getLoadedKeys()) {
+    const chunk = chunkDataManager.getChunk(key), tp = chunk?.treePositions;
+    if (chunk && tp) for (let i = 0; i + 4 < tp.length; i += 5) trees.push([tp[i] + chunk.cx * CHUNK_SIZE_XZ, tp[i + 2] + chunk.cz * CHUNK_SIZE_XZ]);
+  }
+  let best = { x: from.x, z: from.z }, bestScore = Infinity;
+  for (let dx = -28; dx <= 28; dx += 2) for (let dz = -28; dz <= 28; dz += 2) {
+    const x = from.x + dx, z = from.z + dz, near = Math.min(20, ...trees.map(([tx, tz]) => Math.hypot(tx - x, tz - z)));
+    const hs = [[0, 0], [-1.6, -1.6], [1.6, -1.6], [-1.6, 1.6], [1.6, 1.6], [0, 1.6], [0, -1.6]].map(([a, b]) => TerrainService.getHeightAt(x + a, z + b));
+    const slope = Math.max(...hs) - Math.min(...hs);
+    if (Math.min(...hs) < WATER_LEVEL + 1.5) continue;
+    const score = slope * 20 + Math.max(0, 7 - near) * 4 + Math.hypot(dx, dz) * 0.05;
+    if (score < bestScore) { bestScore = score; best = { x, z }; }
   }
   return best;
 };
@@ -284,6 +307,17 @@ export const SCENARIOS: Record<string, Scenario> = {
     description: 'On a river bank looking across the water (current, ripples).',
     spawn: () => shoreSpot(true),
   },
+  brook: {
+    description: 'Beside a brook, a third of the way up from its mouth, looking up along it.',
+    spawn: () => {
+      const found = [[0, 0], [-1, 0], [0, -1], [-1, -1]].flatMap(([x, z]) => findBrooks(x, z));
+      const p = found.sort((a, b) => b.points.length - a.points.length)[0]?.points;
+      if (!p) return null;
+      const n = p.length / STRIDE, at = (i: number) => ({ x: p[i * STRIDE], z: p[i * STRIDE + 1] }), i = Math.floor(n * 0.66), a = at(i), b = at(i - 9);
+      const yaw = Math.atan2(-(b.x - a.x), -(b.z - a.z));
+      return { x: a.x + Math.cos(yaw) * 1.7, z: a.z - Math.sin(yaw) * 1.7, yaw: yaw + 0.2, pitch: -0.32 };
+    },
+  },
   afloat: {
     description: 'On a river bank; logs, boards, sticks, an axe head and stones have just been dropped in. `__afloat()` tells where each is now.',
     // At the water's edge: down the bank from the river scene.
@@ -350,6 +384,22 @@ export const SCENARIOS: Record<string, Scenario> = {
       };
       (window as unknown as { __pike: typeof put }).__pike = put;
       put();
+    },
+  },
+  heart: {
+    description: 'Before the great dead tree. `__heart.hollows(7)`, `.light(0..6)`, `.skip()` play its waking.',
+    spawn: () => {
+      const at = findHeart();
+      if (!at) return null;
+      // From where no tree and no rise stands before it.
+      let least = Infinity, best = { x: at.x, z: at.z + 36 };
+      for (let i = 0; i < 24; i++) {
+        const x = at.x + Math.cos(i * 0.2618) * 36, z = at.z + Math.sin(i * 0.2618) * 36, h = TerrainService.getHeightAt(x, z);
+        let hidden = h < WATER_LEVEL + 1 ? 99 : Math.abs(h - at.y);
+        for (const t of [0.5, 0.7, 0.85, 1]) hidden += 6 * treesRound(at.x + (x - at.x) * t, at.z + (z - at.z) * t, 6, 9) + Math.max(0, TerrainService.getHeightAt(at.x + (x - at.x) * t, at.z + (z - at.z) * t) - h - 1) * 3;
+        if (hidden < least) { least = hidden; best = { x, z }; }
+      }
+      return { ...best, yaw: yawToward(best.x, best.z, at.x, at.z), pitch: 0.2 };
     },
   },
   stones: {
@@ -486,11 +536,21 @@ export const SCENARIOS: Record<string, Scenario> = {
       for (let i = 0; i < 60 && !nearest(); i++) await t.wait(250);
       const c = nearest();
       if (!c) throw new Error('no bats near the start');
-      const go = async (where: 'roost' | 'crack' = 'roost') => {
+      const go = async (where: 'roost' | 'crack' | 'over' = 'roost') => {
         if (where === 'crack') {
           const at = c.way[c.crack >= 0 ? c.crack : c.way.length - 1];
           await t.goto(at.x + 1.8, at.z + 3.4);
           t.lookAt(at.x, at.y + 0.3, at.z);
+          return;
+        }
+        // Standing over it, looking down into the slot.
+        if (where === 'over' && c.crack >= 0) {
+          const at = c.way[c.crack];
+          await t.goto(at.x + 6, at.z);
+          t.fly(true);
+          t.teleport(at.x + 0.5, at.y + 1.1, at.z + 0.7);
+          await t.wait(700);
+          t.lookAt(at.x, at.y, at.z);
           return;
         }
         // On the floor under them, a step to the side.
@@ -507,6 +567,14 @@ export const SCENARIOS: Record<string, Scenario> = {
       };
       (window as unknown as { __roost: typeof go }).__roost = go;
       await go();
+    },
+  },
+  crack: {
+    description: 'Standing over the split rock the bats come out of, looking down into it.',
+    time: 14,
+    setup: async (t) => {
+      await SCENARIOS.bats.setup?.(t);
+      await (window as unknown as { __roost: (where: string) => Promise<void> }).__roost('over');
     },
   },
   night: {
@@ -534,6 +602,22 @@ export const SCENARIOS: Record<string, Scenario> = {
       __forage?.lay('feather', p.x - 0.5, p.z - 1.7, 0.5); __forage?.lay('antler', p.x + 0.35, p.z - 2.0, 0.4);
       __forage?.lay('shell', p.x - 0.1, p.z - 1.5, 1.2); __forage?.lay('shell', p.x + 0.08, p.z - 1.42, 2.6, true);
       await t.wait(1500);
+    },
+  },
+  kiln: {
+    description: 'Three kilns side by side: one round of wall, two, and a closed one that burns white hot with sand in it (the kiln in the middle of the view is the closed one). A bag of sand and earth, sticks.',
+    time: 17.5,
+    give: ['bag', 'sand:6', 'earth:6', 'stick:6', 'shovel'],
+    spawn: () => searchOut(400, 6, (x, z) => (BiomeManager.getBiomeAt(x, z) === 'THE_GROVE' || BiomeManager.getBiomeAt(x, z) === 'PLAINS') && TerrainService.getHeightAt(x, z) > WATER_LEVEL + 2
+      && DIRS.every((a) => Math.abs(TerrainService.getHeightAt(x + Math.cos(a) * 4, z + Math.sin(a) * 4) - TerrainService.getHeightAt(x, z)) < 0.4) && sees(x, z, x, z - 5) ? { x, z, yaw: 0, pitch: -0.24 } : null),
+    setup: async (t) => {
+      const p = t.player(), at = (dx: number, dz: number) => new THREE.Vector3(p.x + dx, t.groundAt(p.x + dx, p.z + dz), p.z + dz);
+      const { all } = kilns;
+      if (!all.length) useKilns.setState({ list: [
+        new Kiln('k-one', at(-2.1, -3.4), 0.5, { ...newKiln(), built: 1 }), new Kiln('k-two', at(2.2, -3.6), -0.5, { ...newKiln(), built: 2, heat: 0.3 }),
+        new Kiln('k-hot', at(0, -2.9), 0.15, { built: 3, fuel: 400, heat: 1, sand: 4, melt: 0.3, glass: 0 }),
+      ] });
+      await t.wait(1200);
     },
   },
   fire: {
@@ -702,8 +786,7 @@ export const SCENARIOS: Record<string, Scenario> = {
       return lo > WATER_LEVEL + 2 && hi - lo < 0.3 ? { x, z } : null;
     }),
     setup: async (t) => {
-      const p = t.player();
-      const center = { x: p.x, z: p.z };
+      const center = clearOfTrees(t.player());
       await buildLogHut(t, center);
       // Stop flying, then stand outside the doorway (south).
       useCommandStore.setState({ flying: false });

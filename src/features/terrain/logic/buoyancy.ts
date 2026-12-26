@@ -1,4 +1,5 @@
 import { MADE, MADE_ITEMS, type MadeItem } from '@features/making/makings';
+import { RAFT } from '@features/raft/raft';
 import type { Collider, RigidBody } from '@dimforge/rapier3d-compat';
 
 /**
@@ -10,13 +11,16 @@ import type { Collider, RigidBody } from '@dimforge/rapier3d-compat';
 
 /** Weight for the same room taken up, against water (1). Below: it floats, with that share of it under. */
 export const AGAINST_WATER = {
-  log: 0.62, fallen_tree: 0.7,
+  log: 0.62, raft: 0.62, fallen_tree: 0.7,
   stick: 0.6, flora: 0.7,
   stone: 2.5, shard: 2.5, blade: 8.9,
   /** Stone heads on wooden handles: they would go down, but a tool lost for good is no fun. */
   axe: 0.55, pickaxe: 0.55,
   ...(Object.fromEntries(MADE_ITEMS.map((i) => [i, MADE[i].water])) as Record<MadeItem, number>),
 } satisfies Record<string, number>;
+
+/** What is made to go along its own length (+Y in the body): the share of the drag it feels that way. */
+export const GLIDES: Readonly<Record<string, number>> = { raft: RAFT.glide };
 
 /** Collider density of stone where wood has rapier's own 1. */
 export const STONE_WEIGHT = AGAINST_WATER.stone / AGAINST_WATER.log;
@@ -78,6 +82,7 @@ export interface Water { surface: number | null; vx: number; vz: number }
 /** One step of water on a body. Returns how much of it is under, 0..1. */
 export function floatStep(body: RigidBody, pieces: readonly Piece[], against: number, gravity: number, dt: number, water: (x: number, z: number) => Water): number {
   const o = body.translation(), q = body.rotation(), mass = body.mass();
+  const glide = GLIDES[(body.userData as { type?: string } | undefined)?.type ?? ''] ?? 1, [kx, , kz] = turned(q, 0, 1, 0);
   // All pieces are felt first and pushed after: each push changes the speed the next would read.
   const pushes: [number, number, number, { x: number; y: number; z: number }][] = [];
   let under = 0;
@@ -93,7 +98,8 @@ export function floatStep(body: RigidBody, pieces: readonly Piece[], against: nu
     const m = mass * p.share, v = body.velocityAtPoint(at), vx = v.x - w.vx, vy = v.y, vz = v.z - w.vz;
     // Thin and light things are stopped sooner by the same water.
     const slow = Math.min(0.7, (1.1 + 0.45 * Math.hypot(vx, vy, vz) / (against * Math.max(tall, 0.05))) * wet * dt);
-    pushes.push([-vx * slow * m, (gravity * dt * wet / against - vy * slow) * m, -vz * slow * m, at]);
+    const along = (vx * kx + vz * kz) * (1 - glide);
+    pushes.push([-(vx - kx * along) * slow * m, (gravity * dt * wet / against - vy * slow) * m, -(vz - kz * along) * slow * m, at]);
   }
   for (const [x, y, z, at] of pushes) body.applyImpulseAtPoint({ x, y, z }, at, true);
   return under;

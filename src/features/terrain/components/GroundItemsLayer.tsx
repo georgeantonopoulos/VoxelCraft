@@ -1,6 +1,8 @@
-import React, { useMemo, useRef, useLayoutEffect, useEffect } from 'react';
+import { crowds, troop } from '@core/render/crowd';
+import { ballOf, chunkCorner, placedAt, reachOf } from '@core/render/troops';
+import React, { useEffect, useMemo } from 'react';
 import * as THREE from 'three';
-import { MESH_Y_OFFSET, CHUNK_SIZE_XZ, CHUNK_SIZE_Y } from '@/constants';
+import { CHUNK_SIZE_XZ } from '@/constants';
 import { useRapier } from '@react-three/rapier';
 import { useStaticBodies, type StaticThing } from '@core/physics/staticBodies';
 import { RockVariant } from '@features/terrain/logic/GroundItemKinds';
@@ -46,6 +48,8 @@ const UP = new THREE.Vector3(0, 1, 0);
 
 const LARGE_ROCK_STRIDE = 6; // x, y, z, radius, variant, seed
 
+type Corner = readonly [number, number, number];
+
 const isHiddenY = (y: number): boolean => y < -9999;
 
 export const GroundItemsLayer: React.FC<{
@@ -55,7 +59,10 @@ export const GroundItemsLayer: React.FC<{
   largeRockData?: Float32Array;
   collidersEnabled: boolean;
   chunkKey: string;
-}> = React.memo(({ drySticks, jungleSticks, rockDataBuckets, largeRockData, collidersEnabled, chunkKey }) => {
+  /** Where the chunk's corner lies; worked out from its key. */
+  corner?: Corner;
+}> = React.memo(({ drySticks, jungleSticks, rockDataBuckets, largeRockData, collidersEnabled, chunkKey, corner }) => {
+  const at = useMemo(() => corner ?? chunkCorner(chunkKey), [corner, chunkKey]);
   // Boulders: drawn as soon as the land is, solid once somebody can reach them.
   const boulders = useMemo(() => {
     const groups = new Map<string, { variant: RockVariant; shape: number; places: THREE.Matrix4[] }>();
@@ -102,8 +109,8 @@ export const GroundItemsLayer: React.FC<{
   }, []);
   return (
     <group>
-      {!!drySticks?.length && <GroundItemBatch geometry={stickGeometry} data={drySticks} material={getGroundItemMaterial(DRY_BRANCH)} />}
-      {!!jungleSticks?.length && <GroundItemBatch geometry={stickGeometry} data={jungleSticks} material={getGroundItemMaterial(DAMP_BRANCH)} />}
+      {!!drySticks?.length && <GroundItemBatch kind="dry" geometry={stickGeometry} data={drySticks} look={DRY_BRANCH} at={at} />}
+      {!!jungleSticks?.length && <GroundItemBatch kind="damp" geometry={stickGeometry} data={jungleSticks} look={DAMP_BRANCH} at={at} />}
 
       {rockDataBuckets && Object.entries(rockDataBuckets).map(([key, data]) => {
         const variant = Number(key) as RockVariant;
@@ -111,84 +118,44 @@ export const GroundItemsLayer: React.FC<{
         return (
           <GroundItemBatch
             key={`rocks-${variant}`}
+            kind={`rocks-${variant}`}
+            at={at}
             geometry={createStoneGeometry(false, variant + 1, true)}
             data={data}
-            material={getGroundItemMaterial({ stone: { color: STONE_COLOR[variant], moss: MOSS_ON[variant], zoom: 0.7, instanced: true, vary: true, earthed: 1 } })}
+            look={{ stone: { color: STONE_COLOR[variant], moss: MOSS_ON[variant], zoom: 0.7, instanced: true, vary: true, earthed: 1 } }}
           />
         );
       })}
 
-      {boulders.map((group) => <Boulders key={`${group.variant}-${group.shape}`} {...group} />)}
+      {boulders.map((group) => <Boulders key={`${group.variant}-${group.shape}`} {...group} at={at} />)}
     </group>
   );
 });
 
-const Boulders: React.FC<{ variant: RockVariant; shape: number; places: THREE.Matrix4[] }> = ({ variant, shape, places }) => {
-  const mesh = useRef<THREE.InstancedMesh>(null);
-  const geometry = createLargeRockGeometry(shape);
-  const material = getGroundItemMaterial({ stone: { color: STONE_COLOR[variant], moss: Math.max(0.25, MOSS_ON[variant]), zoom: 2.2 } });
-  useLayoutEffect(() => {
-    places.forEach((place, i) => mesh.current?.setMatrixAt(i, place));
-    if (mesh.current) { mesh.current.instanceMatrix.needsUpdate = true; mesh.current.computeBoundingSphere(); }
-  }, [places]);
-  return <instancedMesh ref={mesh} args={[geometry, material, places.length]} castShadow receiveShadow />;
+const BOULDER_LOOK = (variant: RockVariant): Look => ({ stone: { color: STONE_COLOR[variant], moss: Math.max(0.25, MOSS_ON[variant]), zoom: 2.2 } });
+
+const Boulders: React.FC<{ variant: RockVariant; shape: number; places: THREE.Matrix4[]; at: Corner }> = ({ variant, shape, places, at }) => {
+  useEffect(() => {
+    const geometry = createLargeRockGeometry(shape), rows = new Float32Array(places.length * 16);
+    places.forEach((place, i) => place.toArray(rows, i * 16));
+    const placed = placedAt(rows, at), reach = reachOf(geometry);
+    return crowds.join(`boulder:${variant}:${shape}`, () => ({ layout: 'matrix', cost: 'boulders', parts: [{ geometry, material: getGroundItemMaterial(BOULDER_LOOK(variant)) }] }),
+      troop(placed, 16, (i, out, o) => ballOf(placed, i * 16, reach, out, o)));
+  }, [places, variant, shape, at]);
+  return null;
 };
 
-const GroundItemBatch: React.FC<{
-  geometry: THREE.BufferGeometry;
-  data: Float32Array;
-  material: THREE.Material;
-}> = ({ geometry, data, material }) => {
-  const meshRef = useRef<THREE.InstancedMesh>(null);
-  const count = data.length / 7;
+const LYING = { aInstancePos: 3, aInstanceNormal: 3, aSeed: 1 };
+/** No stick or stone reaches further from where it lies (m). */
+const LYING_REACH = 1.2;
 
-  const instGeo = useMemo(() => {
-    const g = new THREE.InstancedBufferGeometry();
-    g.index = geometry.index;
-    g.attributes.position = geometry.attributes.position;
-    g.attributes.normal = geometry.attributes.normal;
-    g.attributes.uv = geometry.attributes.uv;
-
-    // Conservative bounds covering the whole chunk column. The old -40..40 Y box
-    // culled sticks/rocks on high terrain (surface reaches ~85).
-    const minY = MESH_Y_OFFSET - 5;
-    const maxY = MESH_Y_OFFSET + CHUNK_SIZE_Y + 5;
-    g.boundingBox = new THREE.Box3(
-      new THREE.Vector3(-2, minY, -2),
-      new THREE.Vector3(34, maxY, 34)
-    );
-    g.boundingSphere = g.boundingBox.getBoundingSphere(new THREE.Sphere());
-    return g;
-  }, [geometry]);
-
-  useLayoutEffect(() => {
-    if (!meshRef.current) return;
-    const interleaved = new THREE.InstancedInterleavedBuffer(data, 7);
-    instGeo.instanceCount = data.length / 7;
-    instGeo.setAttribute('aInstancePos', new THREE.InterleavedBufferAttribute(interleaved, 3, 0));
-    instGeo.setAttribute('aInstanceNormal', new THREE.InterleavedBufferAttribute(interleaved, 3, 3));
-    instGeo.setAttribute('aSeed', new THREE.InterleavedBufferAttribute(interleaved, 1, 6));
-
-    // Ensure the mesh knows the count has changed if it's already mounted
-    if (meshRef.current) {
-      meshRef.current.instanceMatrix.needsUpdate = true;
-    }
-  }, [data, instGeo]);
-
+const GroundItemBatch: React.FC<{ kind: string; geometry: THREE.BufferGeometry; data: Float32Array; look: Look; at: Corner }> = ({ kind, geometry, data, look, at }) => {
   useEffect(() => {
-    return () => {
-      instGeo.dispose();
-    };
-  }, [instGeo]);
-
-  return (
-    <instancedMesh
-      ref={meshRef}
-      args={[instGeo, material, count]}
-      castShadow
-      receiveShadow
-      frustumCulled={true}
-      material={material}
-    />
-  );
+    const rows = data.slice();
+    for (let i = 0; i < rows.length; i += 7) { rows[i] += at[0]; rows[i + 1] += at[1]; rows[i + 2] += at[2]; }
+    return crowds.join(`lying:${kind}`, () => ({ layout: LYING, cost: 'stones and sticks', parts: [{ geometry, material: getGroundItemMaterial(look) }] }),
+      troop(rows, 7, (i, out, o) => { out[o] = rows[i * 7]; out[o + 1] = rows[i * 7 + 1]; out[o + 2] = rows[i * 7 + 2]; out[o + 3] = LYING_REACH; }));
+    // The look goes with the kind.
+  }, [kind, geometry, data, at]);
+  return null;
 };

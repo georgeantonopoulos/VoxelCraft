@@ -3,20 +3,33 @@ import { useFrame } from '@react-three/fiber';
 import { useWeatherStore, WEATHER_PHASES, NEXT_PHASE, PHASE_TARGETS, showerStrength, type WeatherPhase } from '@/state/WeatherStore';
 import { sharedUniforms } from '@core/graphics/SharedUniforms';
 import { useGroveStore } from '@/state/GroveStore';
+import { playerState } from '@core/player/PlayerState';
+import { BiomeManager } from '@features/terrain/logic/BiomeManager';
+import { paceOf, snowShare } from '@features/environment/logic/snowfall';
 
 /**
  * Headless: advances the weather phases and eases overcast/rain toward the
  * phase targets (clouds gather over about a minute; rain builds and fades
  * over about half a minute). Writes shared uniforms every frame and the store
- * a few times a second. The first rain in a world is announced once.
+ * a few times a second. In cold country it falls as snow (logic/snowfall.ts).
+ * The first rain and the first snow are announced once.
  * Debug: window.__weather.set('rain' | 'clear' | 'gathering' | 'clearing').
  */
-const RAIN_TOLD_KEY = 'vc-rain-told-v1';
+const RAIN_TOLD_KEY = 'vc-rain-told-v1', SNOW_TOLD_KEY = 'vc-snow-told-v1';
+/** Says what it means that it falls, the first time ever. */
+const tellOnce = (key: string, title: string, detail: string): void => {
+  try {
+    if (window.localStorage.getItem(key)) return;
+    window.localStorage.setItem(key, '1');
+  } catch { /* storage unavailable: tell anyway */ }
+  useGroveStore.getState().announce({ kind: 'discovery', title, detail });
+};
 
 const pick = ([a, b]: [number, number]) => a + Math.random() * (b - a);
 
 export const WeatherDirector: React.FC = () => {
-  const levels = useRef({ overcast: useWeatherStore.getState().overcast, rain: useWeatherStore.getState().rain, sync: 0 });
+  /** `rain` is all that falls, `share` how much of it as snow (below 0: not asked yet). */
+  const levels = useRef({ overcast: useWeatherStore.getState().overcast, rain: useWeatherStore.getState().rain + useWeatherStore.getState().snow, sync: 0, share: -1, cold: 0, asked: 0, x: 0, z: 0 });
 
   useEffect(() => {
     const api = {
@@ -36,17 +49,17 @@ export const WeatherDirector: React.FC = () => {
       get: () => useWeatherStore.getState(),
     };
     (window as unknown as { __weather?: typeof api }).__weather = api;
-    return () => { delete (window as unknown as { __weather?: typeof api }).__weather; };
+    return () => {
+      delete (window as unknown as { __weather?: typeof api }).__weather;
+      // The weather stays with the land that is left: the next one is not seen through its snow.
+      sharedUniforms.uOvercast.value = sharedUniforms.uRain.value = sharedUniforms.uSnowfall.value = 0;
+      useWeatherStore.setState({ phase: 'clear', remaining: pick(WEATHER_PHASES.clear), heavy: 1, overcast: 0, rain: 0, snow: 0 });
+    };
   }, []);
 
-  // First rain in a world: say what it means, once.
   useEffect(() => useWeatherStore.subscribe((s, prev) => {
-    if (s.phase !== 'rain' || prev.phase === 'rain') return;
-    try {
-      if (window.localStorage.getItem(RAIN_TOLD_KEY)) return;
-      window.localStorage.setItem(RAIN_TOLD_KEY, '1');
-    } catch { /* storage unavailable: tell anyway */ }
-    useGroveStore.getState().announce({ kind: 'discovery', title: 'Rain', detail: 'A heavy rain puts out fires and torches in the open' });
+    if (s.rain > 0.1 && prev.rain <= 0.1) tellOnce(RAIN_TOLD_KEY, 'Rain', 'A heavy rain puts out fires and torches in the open');
+    if (s.snow > 0.1 && prev.snow <= 0.1) tellOnce(SNOW_TOLD_KEY, 'Snow', 'It covers every track, yours too');
   }), []);
 
   // The countdown lives here (writing the store every frame would re-render
@@ -58,23 +71,31 @@ export const WeatherDirector: React.FC = () => {
     const c = clock.current;
     const w = useWeatherStore.getState();
     if (w.phase !== c.phase && w.remaining !== c.remaining) { c.phase = w.phase; c.remaining = w.remaining; c.heavy = w.heavy; } // set externally (debug)
-    c.remaining -= dt;
+    const l = levels.current;
+    l.asked -= dt;
+    // Set down somewhere else (the start, a long fall home): the weather there, at once.
+    const far = Math.hypot(playerState.x - l.x, playerState.z - l.z) > 40;
+    if (far) l.share = -1;
+    if (l.asked <= 0 || far) { l.asked = 1; l.x = playerState.x; l.z = playerState.z; l.cold = snowShare(BiomeManager.getGround(playerState.x, playerState.z).climate.temp); }
+    l.share = l.share < 0 ? l.cold : l.share + (l.cold - l.share) * (1 - Math.exp(-dt / 5));
+    c.remaining -= dt * paceOf(c.phase, l.share);
     if (c.remaining <= 0) {
       c.phase = NEXT_PHASE[c.phase];
       c.remaining = pick(WEATHER_PHASES[c.phase]);
       if (c.phase === 'rain') c.heavy = showerStrength(Math.random());
     }
     const target = PHASE_TARGETS[c.phase];
-    const l = levels.current;
     const step = (cur: number, to: number, perSecond: number) => cur + Math.sign(to - cur) * Math.min(Math.abs(to - cur), perSecond * dt);
     l.overcast = step(l.overcast, target.overcast, 1 / 40);
     l.rain = step(l.rain, target.rain * c.heavy, 1 / 25);
     sharedUniforms.uOvercast.value = l.overcast;
-    sharedUniforms.uRain.value = l.rain;
+    const snow = l.rain * l.share, rain = l.rain - snow;
+    sharedUniforms.uRain.value = rain;
+    sharedUniforms.uSnowfall.value = snow;
     l.sync += dt;
     if (c.phase !== w.phase || l.sync > 0.25) {
       l.sync = 0;
-      useWeatherStore.setState({ phase: c.phase, remaining: c.remaining, heavy: c.heavy, overcast: l.overcast, rain: l.rain });
+      useWeatherStore.setState({ phase: c.phase, remaining: c.remaining, heavy: c.heavy, overcast: l.overcast, rain, snow });
     }
   });
 

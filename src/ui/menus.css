@@ -145,13 +145,8 @@
 .worn-paper .grove-choice svg { filter: brightness(0.35) saturate(1.4); }
 .work-actions { position: absolute; left: 0; right: 0; bottom: 142px; display: flex; align-items: center; justify-content: center; gap: calc(var(--menu) * 2); pointer-events: none; }
 .work-actions-between { left: 370px; right: 410px; bottom: 116px; flex-wrap: wrap; row-gap: 4px; }
-/* The tool lies slanting across the middle: its lower end is on the left. */
-.work-actions-beside { left: 43%; justify-content: flex-start; }
 .work-actions > * { pointer-events: auto; margin-top: 0; }
 .work-actions .carved-sign { width: max(220px, calc(var(--menu) * 38)); }
-.work-note .work-note-sign { width: 100%; margin-top: 10px; }
-.work-note .work-note-sign .carved-word { font-size: 21px; }
-.work-note-finds .work-note-sign { margin-top: 6px; }
 .work-actions .carved-word { font-size: max(20px, calc(var(--menu) * 4)); }
 
 @media (max-width: 1080px) {
@@ -160,7 +155,61 @@
 @media (max-width: 780px) {
   .work-note { left: 10px; right: 10px; width: auto; bottom: auto; top: 10px; margin: 0; max-height: 34%; }
   .work-note ~ .work-note { top: auto; bottom: 200px; }
-  .work-actions-beside { left: 0; justify-content: center; }
+}
+
+/* --- The stump: things laid on the wood (features/making/StumpWood.tsx) --- */
+
+.stump-wood { position: absolute; inset: 0; pointer-events: none; font-family: var(--font-display); color: #ecdcb2; text-shadow: 0 1px 3px #000, 0 0 10px #000; }
+.stump-wood button { pointer-events: auto; }
+.stump-made { position: absolute; width: 34vh; translate: -50% -17vh; display: flex; flex-direction: column; align-items: center; cursor: default; }
+.stump-made-place { width: 34vh; height: 33vh; display: grid; place-items: center; }
+.stump-made-place img { width: 21vh; height: 21vh; object-fit: contain; opacity: 0.3; filter: grayscale(0.7) brightness(1.7); }
+.stump-name { font-size: 28px; line-height: 1.1; opacity: 0.75; }
+.stump-word { font-size: 18px; line-height: 1.2; font-style: italic; opacity: 0.85; white-space: nowrap; }
+.stump-word[data-does="true"] { white-space: normal; text-wrap: balance; max-width: 30vh; min-height: 2.4em; }
+.stump-wood .stump-made[data-ready="false"] { pointer-events: none; } /* the wood behind it takes what is laid */
+.stump-made[data-ready="true"] { cursor: pointer; }
+.stump-made[data-ready="true"] .stump-name { opacity: 1; }
+.stump-made[data-ready="true"]:is(:hover, :focus-visible) { outline: none; color: #fff3cf; }
+.stump-made[data-ready="true"]:is(:hover, :focus-visible) .stump-word { text-decoration: underline; text-underline-offset: 0.25em; }
+.stump-made[data-ready="true"] .stump-made-place { border-radius: 50%; background: radial-gradient(closest-side, rgba(255, 206, 128, 0.2), transparent); animation: stump-warm 900ms ease both; }
+@keyframes stump-warm { from { opacity: 0; scale: 0.5; } to { opacity: 1; scale: 1; } }
+
+.stump-parts { position: absolute; left: 340px; right: 340px; bottom: 172px; display: flex; justify-content: center; align-items: flex-end; gap: 34px; transition: scale 500ms ease, opacity 500ms ease; }
+.stump-parts[data-alone="true"] { bottom: 45%; scale: 1.35; }
+.stump-pile { display: flex; flex-direction: column; align-items: center; gap: 2px; cursor: pointer; }
+.stump-pile[data-laid="false"][data-short="true"] { cursor: default; }
+.stump-pile-things { display: flex; }
+.stump-thing { width: 88px; height: 88px; }
+.stump-thing + .stump-thing { margin-left: -50px; }
+.stump-thing img { width: 100%; height: 100%; object-fit: contain; opacity: 0.28; filter: grayscale(0.8) brightness(1.8); transition: filter 200ms ease; }
+.stump-thing[data-there="true"] { animation: stump-laid 320ms cubic-bezier(0.3, 1.3, 0.5, 1) both; }
+.stump-thing[data-there="true"] img { opacity: 1; filter: brightness(1.55) contrast(1.06) drop-shadow(0 5px 4px rgba(0, 0, 0, 0.8)); }
+.stump-pile:is(:hover, :focus-visible) { outline: none; }
+.stump-pile:is(:hover, :focus-visible) .stump-thing[data-there="true"] img { filter: brightness(1.9) drop-shadow(0 7px 5px rgba(0, 0, 0, 0.8)); }
+@keyframes stump-laid { from { opacity: 0; scale: 1.5; } to { opacity: 1; scale: 1; } }
+.stump-in-hand { position: fixed; left: -34px; top: -34px; width: 68px; height: 68px; z-index: 70; pointer-events: none; filter: drop-shadow(0 12px 9px rgba(0, 0, 0, 0.7)); }
+.stump-in-hand img { width: 100%; height: 100%; object-fit: contain; }
+
+@media (max-width: 1080px) { .stump-parts { left: 12px; right: 12px; gap: 16px; } }
+@media (max-height: 640px) { .stump-thing { width: 48px; height: 48px; } .stump-thing + .stump-thing { margin-left: -27px; } .stump-parts { bottom: 150px; } }
+.stump-foot { flex-direction: column; gap: 6px; }
+.stump-tool { display: flex; flex-direction: column; align-items: center; color: #ecdcb2; font-family: var(--font-display); text-shadow: 0 1px 3px #000, 0 0 10px #000; }
+.stump-tool[data-ready="true"] { cursor: pointer; }
+.stump-tool[data-ready="true"] .stump-name { opacity: 1; }
+.stump-tool[data-ready="true"]:is(:hover, :focus-visible) { outline: none; color: #fff3cf; }
+.stump-tool[data-ready="true"]:is(:hover, :focus-visible) .stump-word { text-decoration: underline; text-underline-offset: 0.25em; }
+/* A phone on its side: what is made, what it is made of and the rack one under the other, the way out in the corner. */
+@media (max-height: 480px) {
+  .stump-made { translate: -50% -20vh; }
+  .stump-made-place { height: 28vh; }
+  .stump-made-place img { width: 18vh; height: 18vh; }
+  .stump-name { font-size: 18px; line-height: 1; white-space: nowrap; }
+  .stump-word { font-size: 14px; line-height: 1.1; }
+  .stump-parts { bottom: 104px; }
+  .stump-parts .stump-name { font-size: 15px; }
+  .stump-foot { bottom: 104px; }
+  .stump-foot .menu-back { position: fixed; right: 14px; top: 8px; padding: 10px 12px; }
 }
 
 /* --- Settings --- */

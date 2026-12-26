@@ -84,6 +84,7 @@ export async function prepareTestWorld(test: ResolvedTest): Promise<void> {
   try {
     window.localStorage.setItem('vc-controls-seen-v1', '1');
     window.localStorage.setItem('vc-rain-told-v1', '1');
+    window.localStorage.setItem('vc-snow-told-v1', '1');
   } catch { /* storage blocked */ }
   if (test.params.keep) return;
   if (listWorlds().some((w) => w.seed === test.seed)) {

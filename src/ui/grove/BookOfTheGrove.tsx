@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { isPointerCaptured } from '@core/input/pointerCapture';
-import { HOLLOWS_FOR_HEART, VERSES } from '@features/grove/story';
+import { HOLLOWS_FOR_HEART, VERSES, WAKING } from '@features/grove/story';
 import { GIFTS } from '@features/grove/gifts';
 import { useGroveStore } from '@state/GroveStore';
 import { useSettingsStore } from '@/state/SettingsStore';
@@ -16,7 +16,9 @@ export const BookOfTheGrove: React.FC = () => {
   const open = useSketchbookStore((s) => s.open && s.paper === 'verses');
   const setOpen = useSketchbookStore((s) => s.setOpen);
   const awake = useGroveStore((s) => s.progression.stats.hollowsRestored);
-  const known = Math.min(awake, VERSES.length);
+  const heart = useGroveStore((s) => s.heart.woken > 0);
+  const pages = heart ? [...VERSES, WAKING] : VERSES;
+  const known = heart ? pages.length : Math.min(awake, VERSES.length);
   const [page, setPage] = useState(0);
 
   // Opens at the newest verse.
@@ -36,7 +38,7 @@ export const BookOfTheGrove: React.FC = () => {
       }
       if (!reading) return;
       if (e.code === 'Escape') st.setOpen(false);
-      else if (e.code === 'ArrowRight' || e.code === 'KeyD') setPage((p) => Math.min(VERSES.length - 1, p + 1));
+      else if (e.code === 'ArrowRight' || e.code === 'KeyD') setPage((p) => Math.min((useGroveStore.getState().heart.woken ? VERSES.length : VERSES.length - 1), p + 1));
       else if (e.code === 'ArrowLeft' || e.code === 'KeyA') setPage((p) => Math.max(0, p - 1));
     };
     window.addEventListener('keydown', onKey);
@@ -45,7 +47,7 @@ export const BookOfTheGrove: React.FC = () => {
 
   if (!open) return null;
   const close = () => setOpen(false);
-  const verse = page < known ? VERSES[page] : null;
+  const verse = page < known ? pages[page] : null;
   const left = HOLLOWS_FOR_HEART - known;
   return (
     <WornPage label="The Book of the Grove" onClose={close}>
@@ -75,15 +77,15 @@ export const BookOfTheGrove: React.FC = () => {
       <div className="flex items-center justify-between font-display text-[15px] italic">
         <button disabled={page === 0} className="opacity-80 hover:opacity-100 disabled:opacity-25" onClick={() => setPage(page - 1)}>‹ back</button>
         <div className="flex gap-1.5">
-          {VERSES.map((v, i) => (
+          {pages.map((v, i) => (
             <button key={v.title} aria-label={`Page ${i + 1}`} onClick={() => setPage(i)} className="h-2 w-2 rounded-full border border-[#3a2a1b]/60"
               style={{ background: i === page ? '#3a2a1b' : i < known ? 'rgba(58,42,27,0.35)' : 'transparent' }} />
           ))}
         </div>
-        <button disabled={page === VERSES.length - 1} className="opacity-80 hover:opacity-100 disabled:opacity-25" onClick={() => setPage(page + 1)}>next ›</button>
+        <button disabled={page === pages.length - 1} className="opacity-80 hover:opacity-100 disabled:opacity-25" onClick={() => setPage(page + 1)}>next ›</button>
       </div>
       <p className="mt-3 text-center font-display text-[14px] italic opacity-65">
-        {left > 0 ? `${left} ${left === 1 ? 'hollow still sleeps' : 'hollows still sleep'} between you and the Heart.` : 'Seven hollows are singing.'}
+        {left > 0 ? `${left} ${left === 1 ? 'hollow still sleeps' : 'hollows still sleep'} between you and the Heart.` : heart ? 'The Heart is awake.' : 'Seven hollows are singing.'}
       </p>
     </WornPage>
   );

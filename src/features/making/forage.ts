@@ -7,6 +7,7 @@ import type { ForageKind } from './makings';
 /**
  * Where finds lie, and why: feathers under the boughs birds sit on, mussel
  * shells at the water's edge, shed antlers under the trees where deer rest.
+ * Mushrooms come up beside the trunks.
  * (Resin is not here: a pine gives it where it is cut, `wounds.ts`.)
  * Pure rules, one chunk at a time: the same seed always lays them in the same
  * places. A place that was emptied gets something new after a while, somewhere
@@ -31,6 +32,8 @@ export const FORAGE_TUNING = {
   shells: 3, shellChance: 0.85,
   /** Metres above the water where it leaves shells, and how near the water has to be. */
   shore: [0.05, 0.75] as [number, number], reach: 4,
+  /** Mushrooms stand two or three together by the foot of a tree. */
+  mushroomChance: 0.34, mushrooms: 3,
   /** One antler in a block of this many chunks a side. */
   antlerBlock: 3,
 };
@@ -50,7 +53,7 @@ const pickTree = (trees: Float32Array, cx: number, cz: number, salt: number, fit
 export const placesIn = (cx: number, cz: number, land: ForageLand, times: (key: string) => number): ForagePlace[] => {
   const T = FORAGE_TUNING, out: ForagePlace[] = [];
   const lay = (kind: ForageKind, key: string, x: number, z: number, n: number): void => {
-    out.push({ key, kind, x, z, turn: hash01(x, n, z, 9310) * Math.PI * 2, over: hash01(x, n, z, 9311) < 0.45 });
+    out.push({ key, kind, x, z, turn: hash01(x, n, z, 9310) * Math.PI * 2, over: kind !== 'mushroom' && hash01(x, n, z, 9311) < 0.45 });
   };
 
   if (land.trees) {
@@ -61,6 +64,13 @@ export const placesIn = (cx: number, cz: number, land: ForageLand, times: (key: 
       const a = hash01(tree.x, salt, tree.z, 9303) * Math.PI * 2, r = 1 + hash01(tree.x, salt, tree.z, 9304) * 1.5;
       const x = tree.x + Math.cos(a) * r, z = tree.z + Math.sin(a) * r;
       if (land.height(x, z) > WATER_LEVEL + 0.1) lay('feather', key, x, z, n);
+    }
+    const ring = `mushroom:${cx},${cz}`, by = pickTree(land.trees, cx, cz, 77, (type, size) => type !== TreeType.CACTUS && type !== TreeType.PALM && size >= 0.8);
+    if (by && hash01(cx, 77, cz, 9314) < T.mushroomChance) for (let i = 0; i < T.mushrooms; i++) {
+      // Close together on one side of the trunk, clear of its roots.
+      const key = `${ring}:${i}`, n = times(key), a = hash01(by.x, 77, by.z, 9315) * Math.PI * 2 + n * 2.4 + (i - 1) * 0.16, r = 1.35 + hash01(by.x, n * 8 + i, by.z, 9316) * 0.5;
+      const x = by.x + Math.cos(a) * r, z = by.z + Math.sin(a) * r;
+      if (land.height(x, z) > WATER_LEVEL + 0.4) lay('mushroom', key, x, z, n);
     }
     const B = T.antlerBlock, bx = Math.floor(cx / B), bz = Math.floor(cz / B), key = `antler:${bx},${bz}`, n = times(key);
     const here = Math.floor(hash01(bx, n, bz, 9305) * B * B);

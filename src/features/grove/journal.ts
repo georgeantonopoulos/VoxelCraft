@@ -1,5 +1,6 @@
 import type { Agent } from '@features/creatures/wildlife/wildlifeSim';
 import { SavedList } from '@state/savedList';
+import type { Print } from '@features/terrain/logic/tracks';
 import { WATER_LEVEL } from '@/constants';
 
 /**
@@ -18,6 +19,8 @@ export interface Deed {
   /** What stands there until then: where to look. */
   hint: string;
   when: (s: Sight) => boolean;
+  /** Read from the ground instead, off one of these prints; can be known before the animal itself is met. */
+  prints?: readonly Print[];
 }
 
 export interface JournalPage {
@@ -34,6 +37,8 @@ export interface JournalPage {
 }
 
 const eats = (s: Sight) => s.state === 'graze' && s.agent.head > 0.6;
+/** What its tracks tell. */
+const track = (seen: string, ...prints: Print[]): Deed => ({ id: 'track', seen, hint: 'Look for its tracks in snow or sand.', when: () => false, prints });
 const inState = (...states: string[]) => (s: Sight) => states.includes(s.state);
 
 export const ANIMAL_PAGES = {
@@ -44,6 +49,7 @@ export const ANIMAL_PAGES = {
       { id: 'drink', seen: 'Comes down to the water when it is thirsty.', hint: 'Follow one until it is thirsty.', when: inState('drink') },
       { id: 'rest', seen: 'Stands under the trees at night and in the rain.', hint: 'Where does it go when it rains?', when: inState('rest') },
       { id: 'flee', seen: 'Bolts when you come too near, and takes the others along.', hint: 'Come too close, once.', when: inState('flee') },
+      track('Two narrow slots side by side, set down lightly, left and right.', 'hoof'),
     ],
   },
   hare: {
@@ -53,6 +59,7 @@ export const ANIMAL_PAGES = {
       { id: 'eat', seen: 'Crops the grass short where it feeds.', hint: 'Keep still and let it feed.', when: eats },
       { id: 'still', seen: 'Freezes first and hopes you have not seen it.', hint: 'Let it notice you.', when: inState('alert') },
       { id: 'flee', seen: 'Runs in a zigzag, so nothing can follow.', hint: 'What does it do when it is found out?', when: inState('flee') },
+      track('Two small round prints, and in front of them two long ones. The hind feet land first.', 'hareHind', 'hareFore'),
     ],
   },
   boar: {
@@ -62,6 +69,7 @@ export const ANIMAL_PAGES = {
       { id: 'root', seen: 'Digs for roots and acorns with its snout.', hint: 'Watch it at its meal.', when: eats },
       { id: 'drink', seen: 'Comes down to the water with the others.', hint: 'It gets thirsty too.', when: inState('drink') },
       { id: 'charge', seen: 'Rushes at those who come too near, to scare them off.', hint: 'It has a warning for those who come too near.', when: inState('charge') },
+      track('Broad, blunt hooves, with two small claws pressed in behind them.', 'boar'),
     ],
   },
   fox: {
@@ -71,6 +79,7 @@ export const ANIMAL_PAGES = {
       { id: 'stalk', seen: 'Creeps up on a hare, belly to the ground.', hint: 'Watch it when hares are about.', when: inState('stalk') },
       { id: 'hunt', seen: 'Runs after hares and never seems to catch one.', hint: 'See how the hunt ends.', when: inState('hunt') },
       { id: 'pounce', seen: 'Listens for mice, then leaps and comes down nose first.', hint: 'It eats smaller things as well.', when: (s) => s.state === 'pounce' && (s.agent.air ?? 0) > 0.15 },
+      track('Small neat paws, one before the other, as if along a string.', 'fox'),
     ],
   },
   wolf: {
@@ -81,6 +90,7 @@ export const ANIMAL_PAGES = {
       { id: 'howl', seen: 'One begins to howl at dusk, and the others join in.', hint: 'Stay near until the light goes.', when: (s) => s.agent.call !== undefined },
       { id: 'shadow', seen: 'Follows you in the dark to see who you are. Fire keeps it away.', hint: 'What does it do when you walk at night?', when: inState('shadow') },
       { id: 'hunt', seen: 'Runs after deer until it is spent, and mostly goes hungry.', hint: 'Watch them when deer are about.', when: inState('hunt') },
+      track('A paw as broad as a hand, claws and all. One trail may be five of them.', 'wolf'),
     ],
   },
   bird: {
@@ -142,6 +152,7 @@ export const FLOWER_PAGES = {
   brittlebush: { ...flower('Brittlebush', 'Its leaves wear a coat of white felt against the sun.', 'A silvery bush with yellow flowers, in the desert.'), notIn: NO_DESERT },
   needlegrass: { ...flower('Needlegrass', 'Looks dead. It is only waiting for rain.', 'Dry tufts, where nothing else will grow.'), notIn: NO_DESERT },
   ribbonweed: { ...flower('Ribbon weed', 'It always shows which way the water runs. Small fish hide in it, and so does the pike.', 'Long green leaves, under water.'), notIn: ['SKY_ISLANDS'] },
+  bramble: flower('Bramble', 'It keeps its fruit behind thorns, and shares it with everybody.', 'Dark berries, where the wood ends.'),
   fern: flower('Fern', 'No flowers at all. It likes the shade more than the sun.', 'Green and feathered, under trees.'),
 } satisfies Record<string, JournalPage>;
 
@@ -156,6 +167,15 @@ export const PLACE_PAGES = {
       { id: 'night', seen: 'At night they are the palest thing on the hill.', hint: 'Come back after dark.', when: inState('night') },
     ],
     notIn: ['SKY_ISLANDS'],
+  },
+  heart: {
+    name: 'The Heart', near: 140, hint: 'In every land one tree is older than the land. You will see it from far off.',
+    about: 'Seven trunks grown into one. No leaf on it, and no moss of this age.',
+    deeds: [
+      { id: 'close', seen: 'Put your hand on the bark. It is not as cold as dead wood should be.', hint: 'Go up to it.', when: inState('close') },
+      { id: 'lit', seen: 'Give one root light, and one limb remembers.', hint: 'It is listening for seven hollows.', when: inState('lit') },
+      { id: 'awake', seen: 'It is in leaf. The whole land is a little louder.', hint: 'Seven roots, seven lights.', when: inState('awake') },
+    ],
   },
 } satisfies Record<string, JournalPage>;
 
@@ -223,6 +243,15 @@ export const newsOf = (page: string, sight: Sight): { deed?: Deed } | null => {
   if (!journal.met(page)) return {};
   const deed = p.deeds.find((d) => !journal.saw(page, d.id) && d.when(sight));
   return deed ? { deed } : null;
+};
+
+/** Whose print it is, and the line it has to tell, if that is not written yet. */
+export const readPrint = (print: Print): { page: string; deed: Deed } | null => {
+  for (const [page, p] of Object.entries<JournalPage>(ANIMAL_PAGES)) {
+    const deed = p.deeds.find((d) => d.prints?.includes(print));
+    if (deed) return journal.saw(page, deed.id) ? null : { page, deed };
+  }
+  return null;
 };
 
 /** Whether a thing is looked at: near enough, and close to the middle of the view (`dir` is a unit vector). */

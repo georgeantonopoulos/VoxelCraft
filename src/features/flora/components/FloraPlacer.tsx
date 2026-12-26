@@ -9,6 +9,11 @@ import { PlacedTorch } from '@features/interaction/components/PlacedTorch';
 import { ItemType } from '@/types';
 import { frameProfiler } from '@core/utils/FrameProfiler';
 import { isPointerCaptured } from '@core/input/pointerCapture';
+import { useRapier } from '@react-three/rapier';
+import { isAsleep } from '@features/rest/sleep';
+import { woodAhead } from '@features/making/setting';
+import { bellAhead } from '@features/making/bell';
+import { usesBuildPiece } from '@features/building/useBuildPiece';
 import { PooledPointLight, type VirtualPointLight } from '@core/graphics/PointLightPool';
 
 function isTextInputTarget(target: EventTarget | null): boolean {
@@ -19,6 +24,7 @@ function isTextInputTarget(target: EventTarget | null): boolean {
 
 export const FloraPlacer: React.FC = () => {
     const { camera, scene, raycaster } = useThree();
+    const { world, rapier } = useRapier();
 
     const addEntity = useWorldStore(s => s.addEntity);
     const floraEntities = useWorldStore(s => s.entities);
@@ -149,6 +155,7 @@ export const FloraPlacer: React.FC = () => {
 
         const place = () => {
             emitDebug('place');
+            if (isAsleep()) return;
 
             const state = useGameStore.getState();
             const selectedItem = state.inventorySlots[state.selectedSlotIndex];
@@ -164,6 +171,9 @@ export const FloraPlacer: React.FC = () => {
                 const now = performance.now();
                 if (now - lastPlaceTime.current < 200) return; // Debounce
                 emitDebug('placement attempt');
+                // A door swings, a bed is lain down on, a bell rings: the torch stays in the hand.
+                const ahead = new Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
+                if (usesBuildPiece(world, rapier, camera.position, ahead) || bellAhead(world, rapier, camera.position, ahead)) return;
 
                 raycaster.setFromCamera(new Vector2(0, 0), camera);
                 // Optimize: instead of whole-scene traversal, just find top-level terrain or physics groups
@@ -191,12 +201,15 @@ export const FloraPlacer: React.FC = () => {
                 // Filter for terrain
                 const terrainHit = intersects.find(hit => isTerrain(hit.object));
 
-                if (terrainHit) {
+                // A wall, a table or a trunk before the ground: it goes there, not through it.
+                const wood = woodAhead(world, rapier, camera.position, raycaster.ray.direction, Math.min(terrainHit?.distance ?? Infinity, 6));
+
+                if (terrainHit || wood) {
                     emitDebug('terrainHit found');
                     // Face normal is in local space; transform it to world space for correct placement orientation.
-                    const localNormal = terrainHit.face?.normal?.clone() || new Vector3(0, 1, 0);
-                    const normalMatrix = new Matrix3().getNormalMatrix(terrainHit.object.matrixWorld);
-                    const worldNormal = localNormal.applyMatrix3(normalMatrix).normalize();
+                    const worldNormal = wood ? wood.normal : (terrainHit!.face?.normal?.clone() || new Vector3(0, 1, 0))
+                        .applyMatrix3(new Matrix3().getNormalMatrix(terrainHit!.object.matrixWorld)).normalize();
+                    const point = wood ? wood.point : terrainHit!.point;
 
                     // Create stable refs/IDs for new entities
                     const id = Math.random().toString(36).substr(2, 9);
@@ -205,14 +218,15 @@ export const FloraPlacer: React.FC = () => {
                         // Its foot sits on the surface and it points away from it; on a wall it leans up.
                         const axis = worldNormal.clone();
                         if (Math.abs(axis.y) < 0.6) axis.add(new Vector3(0, 1, 0)).normalize();
-                        const pos = terrainHit.point.clone().add(worldNormal.clone().multiplyScalar(0.02));
+                        const pos = point.clone().add(worldNormal.clone().multiplyScalar(0.02));
                         const rotation = new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), axis);
 
                         addEntity({
                             id,
                             type: ItemType.TORCH,
                             position: pos,
-                            rotation
+                            rotation,
+                            ...(wood ? { held: worldNormal.y > 0.5 ? 'ground' as const : 'side' as const } : {}),
                         });
                         emitDebug(`Placed Torch id=${id}`);
                         emitGroveEvent({ type: 'torch-placed' });
@@ -221,7 +235,7 @@ export const FloraPlacer: React.FC = () => {
                         state.setSelectedSlotIndex(0);
                     } else {
                         // Set down just off the ground; let go of clear of a wall or ceiling, it falls.
-                        const pos = terrainHit.point.clone().add(worldNormal.clone().multiplyScalar(worldNormal.y > 0.5 ? 0.06 : 0.35));
+                        const pos = point.clone().add(worldNormal.clone().multiplyScalar(worldNormal.y > 0.5 ? 0.06 : 0.35));
                         if (worldNormal.y > 0.5) pos.y += 0.24;
 
                         const bodyRef = React.createRef<any>();
@@ -255,7 +269,7 @@ export const FloraPlacer: React.FC = () => {
             document.removeEventListener('mousedown', handleDown, opts);
             window.removeEventListener('vc-touch-action', handleTouch);
         };
-    }, [camera, scene, raycaster, addEntity, debugMode]);
+    }, [camera, scene, raycaster, addEntity, debugMode, world, rapier]);
 
     return (
         <>

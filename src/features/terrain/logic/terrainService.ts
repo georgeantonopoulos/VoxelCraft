@@ -1,5 +1,5 @@
 
-import { CHUNK_SIZE_XZ, CHUNK_SIZE_Y, PAD, TOTAL_SIZE_XZ, TOTAL_SIZE_Y, WATER_LEVEL, ISO_LEVEL, MESH_Y_OFFSET, SNAP_EPSILON } from '@/constants';
+import { CHUNK_SIZE_XZ, CHUNK_SIZE_Y, PAD, TOTAL_SIZE_XZ, TOTAL_SIZE_Y, WATER_LEVEL, ISO_LEVEL, MESH_Y_OFFSET, BED_TOP, SNAP_EPSILON } from '@/constants';
 import { noise as noise3D, hash01, noiseToUniform } from '@core/math/noise';
 import { MaterialType, ChunkMetadata } from '@/types';
 import { BiomeManager, getCaveSettings, WorldType } from './BiomeManager';
@@ -29,7 +29,7 @@ import { TreeType } from './VegetationConfig';
 import { MAX_TREES_PER_CHUNK, TREE_CELL, rollTreeCell, treeRank, treeScale, treeSink, treeSlopeLimit, treeVariety } from './treePlacement';
 import { ChunkModification } from '@/state/WorldDB';
 import { SCOOP_RADIUS } from './digging';
-import { awayFrom, floorUnder, inTheWayOf, mouthsAt, mouthsNear, passageAt, type CaveAt, type CaveMouth } from './caveMouths';
+import { awayFrom, floorUnder, inTheWayOf, mouthsAt, mouthsNear, passageAt, rocksAt, type CaveAt, type CaveMouth } from './caveMouths';
 
 /** Within a few metres of a river's edge. */
 const isRiverBank = (x: number, z: number): boolean => {
@@ -406,7 +406,7 @@ export class TerrainService {
                             const veinNoise = noise3D(wx * 0.15, wy * 0.15, wz * 0.15);
 
                             // FIX: Ensure bedrock exists at the bottom even in Lumina Depths
-                            if (wy <= MESH_Y_OFFSET + 4) {
+                            if (wy <= BED_TOP) {
                                 material[idx] = MaterialType.BEDROCK;
                             } else if (luminaNoise > 0.0) {
                                 material[idx] = MaterialType.OBSIDIAN;
@@ -445,7 +445,7 @@ export class TerrainService {
                             const soilDepth = 6.0 + soilNoise * 3.0; // depth of surface soil
                             const depth = (surfaceHeight + overhang) - wy;
 
-                            if (wy <= MESH_Y_OFFSET + 4) {
+                            if (wy <= BED_TOP) {
                                 material[idx] = MaterialType.BEDROCK;
                             } else if (wall < 2.4 + soilNoise * 1.4) {
                                 // A cave opens where rock comes out of the land.
@@ -1127,6 +1127,31 @@ export class TerrainService {
             }
         }
 
+        // What fell from the rock face over a cave mouth lies at its foot. Settled on the land as it was made:
+        // on dug ground, one that found no room at first would turn up in what was built there since.
+        const lowestUnder = (lx: number, lz: number, r: number): [number, number] => {
+            let low = Infinity, high = -Infinity;
+            for (let s = 0; s < 9; s++) {
+                const out = s ? r * 0.8 : 0, a = (s / 8) * Math.PI * 2;
+                const top = findTopSurfaceAtLocalXZ(lx + Math.cos(a) * out, lz + Math.sin(a) * out);
+                if (top) { low = Math.min(low, top.worldY); high = Math.max(high, top.worldY); }
+            }
+            return [low, high];
+        };
+        const fallenRocks: [number, number, number, number, RockVariant, number][] = [];
+        for (const m of mouths) {
+            for (const { x, z, r, seed } of rocksAt(m)) {
+                const lx = x - worldOffsetX, lz = z - worldOffsetZ;
+                if (lx < 0 || lz < 0 || lx >= CHUNK_SIZE_XZ || lz >= CHUNK_SIZE_XZ) continue;
+                const [low, high] = lowestUnder(lx, lz, r);
+                if (high - low > r * 2 || low < WATER_LEVEL) continue;
+                let clear = true;
+                for (let t = 0; t < treeCandidates.length; t += TREE_STRIDE) if (Math.hypot(treeCandidates[t] - lx, treeCandidates[t + 2] - lz) < r + 1.2) clear = false;
+                const { climate } = columnInfo(x, z), dry = climate.temp > 0.45 && climate.humid < -0.1;
+                if (clear) fallenRocks.push([lx, low + 0.05, lz, r, dry ? RockVariant.MOUNTAIN : RockVariant.MOSSY, seed]);
+            }
+        }
+
         // --- 4. Apply Persistence Modifications ---
         if (modifications && modifications.length > 0) {
             for (const mod of modifications) {
@@ -1394,6 +1419,11 @@ export class TerrainService {
             }
         }
 
+        // 5.4 The rocks at a cave mouth: added last, so that nothing else shifts for them; sunk with ground that was dug from under them.
+        for (const [lx, y, lz, r, variant, seed] of fallenRocks) {
+            largeRockCandidates.push(lx, Math.min(y, (findTopSurfaceAtLocalXZ(lx, lz)?.worldY ?? y) + 0.05), lz, r, variant, seed);
+        }
+
         const metadata: ChunkMetadata = {
             wetness,
             mossiness
@@ -1656,6 +1686,8 @@ export class TerrainService {
         density: Float32Array, material: Uint8Array, wetness: Uint8Array | undefined,
         at: { x: number, y: number, z: number }, bite: number, cx: number, cz: number,
         fill?: { material: MaterialType; keepOff: (x: number, y: number, z: number) => number },
+        /** Only this ground gives way: a shovel leaves the rock beside the earth standing. */
+        gives?: (material: MaterialType) => boolean,
     ): boolean {
         const R = TerrainService.SCOOP_RADIUS, reach = R + 1.3;
         const hx = at.x + PAD, hy = at.y - MESH_Y_OFFSET + PAD, hz = at.z + PAD;
@@ -1671,7 +1703,7 @@ export class TerrainService {
             if (fill) next = Math.max(old, ISO_LEVEL + Math.min(R - dist, fill.keepOff(wx, wy, wz)));
             else {
                 const hardness = old > ISO_LEVEL ? MATERIAL_HARDNESS[material[idx]] ?? 1 : 1;
-                if (hardness <= 0) continue;
+                if (hardness <= 0 || (gives && old > ISO_LEVEL && !gives(material[idx]))) continue;
                 next = Math.min(old, ISO_LEVEL + dist - (R - bite * (1 - Math.sqrt(hardness))));
             }
             if (Math.abs(next - ISO_LEVEL) < 0.001) next = ISO_LEVEL + (fill ? 0.001 : -0.001);

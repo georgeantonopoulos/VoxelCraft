@@ -14,6 +14,8 @@ interface WeatherState {
   remaining: number;
   overcast: number;
   rain: number;
+  /** What falls as snow instead, where it is cold (logic/snowfall.ts). */
+  snow: number;
   /** How heavy the present shower gets (showerStrength). */
   heavy: number;
   /** The player has cover overhead (RainFX checks a few times a second). */
@@ -27,6 +29,7 @@ export const useWeatherStore = create<WeatherState>((set) => ({
   remaining: 360,
   overcast: 0,
   rain: 0,
+  snow: 0,
   heavy: 1,
   sheltered: false,
   setPhase: (phase, seconds) => set({ phase, remaining: seconds }),

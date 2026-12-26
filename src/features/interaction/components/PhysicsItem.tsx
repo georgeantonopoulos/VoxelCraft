@@ -1,9 +1,8 @@
 import { MADE, isMade } from '@features/making/makings';
-import React, { useRef, useEffect, useMemo, Suspense } from 'react';
+import React, { useRef, useEffect, useMemo } from 'react';
 import { useFrame } from '@react-three/fiber';
 import { physicsItemBodies } from '@/state/physicsItemBodies';
 import { RigidBody, RapierRigidBody, CapsuleCollider, ConvexHullCollider, CuboidCollider, useRapier } from '@react-three/rapier';
-import { PositionalAudio } from '@react-three/drei';
 import * as THREE from 'three';
 import { usePhysicsItemStore } from '@state/PhysicsItemStore';
 import { useInventoryStore } from '@state/InventoryStore';
@@ -13,7 +12,7 @@ import { terrainRuntime } from '@features/terrain/logic/TerrainRuntime';
 import { PLAIN_AXE, PLAIN_PICKAXE, UniversalTool } from './UniversalTool';
 import { createStoneGeometry } from '@core/items/ItemGeometry';
 import { STONE_WEIGHT } from '@features/terrain/logic/buoyancy';
-import { STICK_SLOTS } from '@features/crafting/CraftingData';
+import { SAW_EDGE_SLOTS, STICK_SLOTS } from '@features/crafting/CraftingData';
 import { setBurn, updateBurns } from '@core/graphics/burns';
 
 const FIRE_HALF_HEIGHT = 0.2;
@@ -22,8 +21,9 @@ import { Campfire } from './Campfire';
 import { emitSpark } from './SparkSystem';
 import { useEntityHistoryStore } from '@/state/EntityHistoryStore';
 
-// Fire sound URL for spatial audio
-import fireUrl from '@/assets/sounds/fire.mp3?url';
+import { FireSound } from './FireSound';
+import { PooledPointLight } from '@core/graphics/PointLightPool';
+import { LAMP_LIGHT } from '@features/making/makings';
 
 interface PhysicsItemProps {
   item: ActivePhysicsItem;
@@ -278,6 +278,8 @@ export const PhysicsItem: React.FC<PhysicsItemProps> = ({ item }) => {
     return tool ? STICK_SLOTS.filter((slot) => tool.attachments[slot.id] && !slot.id.startsWith('edge')).map((slot) => slot.position) : [];
   }, [item.customToolData, item.type]);
 
+  const saws = SAW_EDGE_SLOTS.some((id) => item.customToolData?.attachments[id]);
+
   // Thrown, it turns over in the air: end over end, the way it flies; a stone a little askew.
   const spin = useMemo((): [number, number, number] => {
     const [x, , z] = item.velocity, speed = Math.hypot(...item.velocity);
@@ -305,6 +307,7 @@ export const PhysicsItem: React.FC<PhysicsItemProps> = ({ item }) => {
       ref={rigidBody}
       position={item.position}
       rotation={item.isPlanted ? [0, 0, 0] : undefined}
+      quaternion={item.isPlanted ? undefined : item.rotation}
       colliders={false}
       type={(item.isPlanted || item.isAnchored || isFire) ? "fixed" : "dynamic"}
       ccd={!(item.isPlanted || item.isAnchored)}
@@ -321,6 +324,8 @@ export const PhysicsItem: React.FC<PhysicsItemProps> = ({ item }) => {
           {onHandle && <CapsuleCollider args={[0.43, 0.045]} />}
           {/* What is lashed to it keeps a tool from rolling, and it lies on its side. */}
           {heads.map((at, i) => <CuboidCollider key={i} args={[0.09, 0.07, 0.035]} density={STONE_WEIGHT} position={at} />)}
+          {/* The teeth of a saw: without them it rolled until they were in the wood. */}
+          {saws && <CuboidCollider args={[0.04, 0.19, 0.012]} density={STONE_WEIGHT} position={[-0.075, 0.01, 0]} />}
           {/* Matches the flake (22 x 10 x 4 cm), so it lies flat instead of half-sunk. */}
           {item.type === ItemType.SHARD && <CuboidCollider args={[0.045, 0.11, 0.02]} density={STONE_WEIGHT} />}
           {item.type === ItemType.BLADE && <CuboidCollider args={[0.045, 0.1, 0.008]} density={STONE_WEIGHT * 3} />}
@@ -328,6 +333,7 @@ export const PhysicsItem: React.FC<PhysicsItemProps> = ({ item }) => {
           {isMade(item.type) && <CuboidCollider args={[...MADE[item.type].body]} />}
 
           <UniversalTool item={item.customToolData || item.type} />
+          {item.type === ItemType.GLASSLAMP && <PooledPointLight {...LAMP_LIGHT} castShadow={false} />}
         </>
       )}
 
@@ -343,47 +349,5 @@ export const PhysicsItem: React.FC<PhysicsItemProps> = ({ item }) => {
         </>
       )}
     </RigidBody>
-  );
-};
-
-/**
- * FireSound - Spatial audio for campfires using drei's PositionalAudio.
- *
- * Uses Web Audio API's PannerNode for true 3D spatialization:
- * - refDistance: Radius where volume is 100% (5 units = ~5 meters)
- * - rolloffFactor: How quickly sound fades beyond refDistance
- * - maxDistance: Sound is silent beyond this distance
- * - distanceModel: "inverse" provides realistic falloff curve
- *
- * The sound automatically pans left/right based on player orientation
- * and attenuates based on distance from the fire.
- */
-const FireSound: React.FC = () => {
-  const audioRef = useRef<THREE.PositionalAudio>(null);
-
-  useEffect(() => {
-    // Auto-play when component mounts
-    if (audioRef.current && !audioRef.current.isPlaying) {
-      audioRef.current.play();
-    }
-
-    return () => {
-      // Stop when component unmounts (fire destroyed)
-      if (audioRef.current && audioRef.current.isPlaying) {
-        audioRef.current.stop();
-      }
-    };
-  }, []);
-
-  return (
-    <Suspense fallback={null}>
-      <PositionalAudio
-        ref={audioRef}
-        url={fireUrl}
-        distance={5}           // Full volume within 5 units
-        loop
-        autoplay
-      />
-    </Suspense>
   );
 };

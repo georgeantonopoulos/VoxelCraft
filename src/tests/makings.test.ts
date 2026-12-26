@@ -1,9 +1,10 @@
 import { existsSync, readFileSync } from 'node:fs';
 import * as THREE from 'three';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { WATER_LEVEL } from '@/constants';
 import { ItemType } from '@/types';
 import { useInventoryStore } from '@/state/InventoryStore';
+import { useWorldStore } from '@/state/WorldStore';
 import { MATERIAL_IDS, savedMaterials, useMaterialsStore } from '@/state/MaterialsStore';
 import { initializeNoise } from '@core/math/noise';
 import { AGAINST_WATER } from '@features/terrain/logic/buoyancy';
@@ -11,13 +12,13 @@ import { weightOf } from '@features/interaction/logic/pickup';
 import { COUNT_KEYS, getItemMetadata } from '@features/interaction/logic/ItemRegistry';
 import { TreeType } from '@features/terrain/logic/VegetationConfig';
 import { FORAGE_TUNING, placesIn, type ForageLand } from '@features/making/forage';
-import { FORAGE, FORAGE_KINDS, MADE, MADE_ITEMS, MAKINGS, comesToMind, isSet, madeKey, missing, oneOf, type AtHand } from '@features/making/makings';
-import { placeOn } from '@features/making/setting';
+import { FORAGE, FORAGE_KINDS, MADE, MADE_ITEMS, MAKINGS, isSet, madeKey, missing, oneOf, type AtHand, foundLine } from '@features/making/makings';
+import { placeOn, setThingAhead } from '@features/making/setting';
 import { Wounds, WOUND } from '@features/making/resin';
 import { pull } from '@features/making/wind';
 
 const src = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
-const pouch = (has: Partial<Record<string, number>>, pack: Partial<Record<string, number>> = {}, edge = false): AtHand => ({ pouch: (id) => has[id] ?? 0, pack: (i) => pack[i] ?? 0, edge });
+const pouch = (has: Partial<Record<string, number>>, pack: Partial<Record<string, number>> = {}, edge = false): AtHand => ({ pouch: (id) => has[id] ?? 0, pack: (i) => pack[i] ?? 0, edge, fire: false });
 
 describe('the table of finds and makings', () => {
   it('every find goes into the pouch, is saved, and is good for something', () => {
@@ -37,8 +38,10 @@ describe('the table of finds and makings', () => {
       expect(getItemMetadata(item)?.name).toBe(MADE[item].name);
       expect(AGAINST_WATER).toHaveProperty(item);
       expect(weightOf(item)).toBe(MADE[item].weight);
-      expect(MAKINGS.filter((m) => m.gives === item), item).toHaveLength(1);
-      expect(MAKINGS.find((m) => m.gives === item)!.next, `${item} does not say what to do next`).toContain('{use}');
+      // What grows is found, everything else is made in one way, and says what to do next.
+      const found = foundLine(item), ways = MAKINGS.filter((m) => m.gives === item);
+      expect(ways, item).toHaveLength(found ? 0 : 1);
+      expect(found ?? ways[0].next, `${item} does not say what to do next`).toContain('{use}');
       expect(existsSync(new URL(`../assets/items/${item}.webp`, import.meta.url)), `picture of ${item}: node scripts/hyperreal/item-pictures.mjs ${item}`).toBe(true);
     }
   });
@@ -56,10 +59,6 @@ describe('the table of finds and makings', () => {
 
 describe('making', () => {
   const chime = MAKINGS.find((m) => m.gives === ItemType.CHIME)!, whistle = MAKINGS.find((m) => m.gives === ItemType.WHISTLE)!;
-  it('is spoken of only once its first find is in the pouch', () => {
-    expect(comesToMind(chime, pouch({ fibre: 9 }))).toBe(false);
-    expect(comesToMind(chime, pouch({ shell: 1 }))).toBe(true);
-  });
   it('is named with the right little word', () => {
     const said = MADE_ITEMS.map((i) => oneOf(MADE[i].name.toLowerCase()));
     expect(said).toContain('an antler whistle');
@@ -112,8 +111,10 @@ describe('where finds lie', () => {
     expect(antlers.length).toBe(16); // one in each block of nine chunks
     expect(found.some((p) => p.kind === 'shell')).toBe(false);
   });
-  it('nothing falls where no bird or deer lives', () => {
-    expect(all({ ...wood, birds: () => 0, deer: () => 0 })).toEqual([]);
+  it('nothing falls where no bird or deer lives; mushrooms ask for neither, only for a tree', () => {
+    const left = all({ ...wood, birds: () => 0, deer: () => 0 });
+    expect(left.length).toBeGreaterThan(5);
+    expect(left.every((p) => p.kind === 'mushroom')).toBe(true);
   });
   it('shells lie by the water, together', () => {
     const shore: ForageLand = { trees: undefined, height: (x) => WATER_LEVEL + (x - 5) * 0.12, birds: () => 1, deer: () => 1 };
@@ -170,5 +171,16 @@ describe('wind', () => {
     expect(pull(0.5, 1)).toBeGreaterThan(pull(0.5, 0) + 0.2);
     expect(pull(1, 1)).toBe(1);
     expect(pull(0, 0)).toBeLessThan(0.1);
+  });
+});
+
+describe('what hangs on a wall', () => {
+  it('is reached from its own side only, however thin the wall', () => {
+    const q = new THREE.Quaternion(); // it faces +Z
+    useWorldStore.getState().addEntity({ id: 'far-side', type: ItemType.CHIME, position: new THREE.Vector3(0, 1.5, 0), rotation: q, held: 'side' });
+    const from = (z: number) => setThingAhead(new THREE.Vector3(0, 1.5, z), new THREE.Vector3(0, 0, -Math.sign(z)), 3)?.thing.id;
+    expect(from(1.2)).toBe('far-side');
+    expect(from(-1.2)).toBeUndefined();
+    useWorldStore.getState().removeEntity('far-side');
   });
 });

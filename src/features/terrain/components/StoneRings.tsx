@@ -130,7 +130,7 @@ export const StoneRings: React.FC<{ seed: number | undefined; worldType: string 
   // For the field notes: the stone one looks at most nearly, just before its face, or the place one stands in.
   useEffect(() => {
     const to = new THREE.Vector3();
-    placesInSight.all = (eye, dir) => work.close.filter((r) => r.stones.length > 0).map((r) => {
+    placesInSight.from.set('stones', (eye, dir) => work.close.filter((r) => r.stones.length > 0).map((r) => {
       const inside = Math.hypot(eye.x - r.x, eye.z - r.z) < r.radius * 0.45, at = eye.clone();
       if (!inside) {
         let most = -2;
@@ -141,9 +141,9 @@ export const StoneRings: React.FC<{ seed: number | undefined; worldType: string 
         }
       }
       return { page: 'stones', state: ringMood(sharedUniforms.uSunDir.value.y, sharedUniforms.uRain.value, inside), agent: makeAgent(at.x, at.y, at.z, 0, () => 0.5) };
-    });
+    }));
     ringsNear.all = () => work.close;
-    return () => { placesInSight.all = () => []; ringsNear.all = () => []; };
+    return () => { placesInSight.from.delete('stones'); ringsNear.all = () => []; };
   }, [work]);
 
   useEffect(() => {

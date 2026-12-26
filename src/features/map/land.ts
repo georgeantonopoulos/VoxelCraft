@@ -1,3 +1,4 @@
+import { BROOK, brooks, findBrooks, livedBy, STRIDE, type Brook } from '@features/terrain/logic/brooks';
 import { WATER_LEVEL } from '@/constants';
 import { hash01 } from '@core/math/noise';
 import { BiomeManager, WorldType, type BiomeType } from '@features/terrain/logic/BiomeManager';
@@ -108,6 +109,21 @@ const smoothed = (f: Float32Array, wide: number): Float32Array => {
   return out;
 };
 
+/** All the player left on the land, for brooks nobody has been near yet: the game will keep them away from it. */
+export const homes: { spots: readonly { x: number; z: number }[] } = { spots: [] };
+
+/** The brooks that may run through a tile: known ones, or found now. */
+const brooksRound = (x0: number, z0: number): Brook[] => {
+  const { cell, round } = BROOK, out: Brook[] = [];
+  for (let j = Math.floor((z0 - round) / cell); j <= Math.floor((z0 + TILE + round) / cell); j++) for (let i = Math.floor((x0 - round) / cell); i <= Math.floor((x0 + TILE + round) / cell); i++) {
+    const k = `${i},${j}`;
+    let list = brooks.found.get(k);
+    if (!list) brooks.found.set(k, list = findBrooks(i, j).filter((b) => brooks.runs.has(b.id) || !livedBy(b, homes.spots)));
+    out.push(...list.filter((b) => !brooks.shut.has(b.id)));
+  }
+  return out;
+};
+
 const DRY: Partial<Record<BiomeType, true>> = { DESERT: true, RED_DESERT: true };
 const WHITE: Partial<Record<BiomeType, true>> = { SNOW: true, ICE_SPIKES: true };
 
@@ -163,6 +179,17 @@ export const drawTile = (tx: number, tz: number): Tile => {
       const long = (sky ? 6 : 3.5) + r() * (sky ? 7 : 3) * drop;
       place(x, z, { pulls: [{ line: [0, 0.6, 0.35, long * 0.5, 0.1 - r() * 0.8, long], w: 0.7 }] });
     }
+  }
+  // --- Brooks: one thin line from the spring down ---
+  if (!sky) for (const b of brooksRound(x0, z0)) {
+    const way: number[] = [];
+    let inside = false;
+    for (let i = 0; i < b.points.length; i += STRIDE * 3) {
+      way.push(b.points[i], b.points[i + 1]);
+      inside ||= b.points[i] >= x0 && b.points[i] < x0 + TILE && b.points[i + 1] >= z0 && b.points[i + 1] < z0 + TILE;
+    }
+    // Each tile draws its own piece of it, and what lies in open water is not drawn.
+    if (inside) tile.lines.push(...stretches(line(way), 0.8, (x, z) => x >= x0 && x < x0 + TILE && z >= z0 && z < z0 + TILE && read(dry, x, z) > 0));
   }
   if (sky) {
     // The islands lie in steps: the edge of a higher one, and the short strokes of its side.

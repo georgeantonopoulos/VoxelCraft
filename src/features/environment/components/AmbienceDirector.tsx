@@ -1,3 +1,4 @@
+import { brooks, STRIDE } from '@features/terrain/logic/brooks';
 import React, { useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
@@ -139,17 +140,24 @@ export const AmbienceDirector: React.FC = () => {
     const aboveGround = THREE.MathUtils.clamp((p.y - ground) / 12, 0, 1);
     const exposure = THREE.MathUtils.clamp(0.5 * altitude + 0.3 * (1 - life.foliage) + 0.2 * aboveGround, 0, 1);
 
+    const weather = useWeatherStore.getState();
     // Smooth biome-driven values so crossing a border fades rather than switches.
     const sm = smooth.current;
     sm.water += (waterHeard - sm.water) * 0.35;
     // Foliage = trees actually around the player (not the biome's average).
     const trees = nearbyTrees(p.x, p.y, p.z);
     audioManager.ambience.setLeafSources(env.undergroundBlend > 0.6 ? [] : trees.sources);
+    // The nearest place of a brook, and how it falls there.
+    const run = brooks.near(p.x, p.z, 28);
+    if (run) {
+      const q = run.brook.points, end = q.length / STRIDE - 1, a = Math.max(0, run.i - 3) * STRIDE, b = Math.min(end, run.i + 3) * STRIDE;
+      const y = TerrainService.getHeightAt(run.x, run.z), fall = (TerrainService.getHeightAt(q[a], q[a + 1]) - TerrainService.getHeightAt(q[b], q[b + 1])) / Math.max(1, (b - a) / STRIDE);
+      audioManager.ambience.setBrook({ x: run.x, y, z: run.z, lively: THREE.MathUtils.clamp(fall / 0.4, 0, 1) });
+    } else audioManager.ambience.setBrook(null);
     sm.foliage += (trees.density - sm.foliage) * 0.3;
-    sm.birds += (life.birds - sm.birds) * 0.2;
+    sm.birds += (life.birds * (1 - 0.9 * weather.snow) - sm.birds) * 0.2;
 
-    const weather = useWeatherStore.getState();
-    audioManager.ambience.setWeather(weather.rain, weather.sheltered);
+    audioManager.ambience.setWeather(weather.rain, weather.sheltered, weather.snow);
     audioManager.ambience.setScene({
       daylight,
       dawn,

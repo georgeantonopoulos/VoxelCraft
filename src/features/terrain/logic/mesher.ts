@@ -1,4 +1,4 @@
-import { TOTAL_SIZE_XZ, TOTAL_SIZE_Y, CHUNK_SIZE_XZ, CHUNK_SIZE_Y, PAD, ISO_LEVEL, MESH_Y_OFFSET, SNAP_EPSILON, WATER_LEVEL } from '@/constants';
+import { TOTAL_SIZE_XZ, TOTAL_SIZE_Y, CHUNK_SIZE_XZ, CHUNK_SIZE_Y, PAD, ISO_LEVEL, MESH_Y_OFFSET, BED_TOP, SNAP_EPSILON, WATER_LEVEL } from '@/constants';
 import { getSkyLightConfig, lightSampler, type LightSource } from '@core/lighting/lightPropagation';
 
 /** Light on a mesh made without a light grid. */
@@ -210,6 +210,31 @@ function columnTopHeights(density: Float32Array): Float32Array {
   return out;
 }
 
+/** The row of voxels the water's surface lies in. */
+const SEA_GRID_Y = Math.max(0, Math.min(SIZE_Y - 2, Math.floor(WATER_LEVEL - MESH_Y_OFFSET) + PAD));
+
+/**
+ * What the water's depth is measured from (world Y per owned column): its bed where there is water, else the top of the land.
+ * Whatever hangs over the water (an arch, a bridge of set-down rock) is not its bed: taken for it, the water below was gone.
+ */
+export function waterBedHeights(density: Float32Array, material: Uint8Array): Float32Array {
+  const out = columnTopHeights(density);
+  for (let i = 0; i < out.length; i++) {
+    if (out[i] <= WATER_LEVEL) continue;
+    const column = (i % CHUNK_SIZE_XZ) + PAD + (Math.floor(i / CHUNK_SIZE_XZ) + PAD) * SIZE_X * SIZE_Y;
+    const atSea = column + SEA_GRID_Y * SIZE_X;
+    if (density[atSea] > ISO_LEVEL || !isLiquidMaterial(material[atSea])) continue;
+    out[i] = -999;
+    for (let y = SEA_GRID_Y - 1; y >= 0; y--) {
+      const d = density[column + y * SIZE_X];
+      if (d <= ISO_LEVEL) continue;
+      out[i] = y + (d - ISO_LEVEL) / (d - density[column + (y + 1) * SIZE_X] + 1e-4) - PAD + MESH_Y_OFFSET;
+      break;
+    }
+  }
+  return out;
+}
+
 /**
  * Grow the sea mask across 4-connected columns whose terrain top lies below
  * the water level. Inland pits are not connected to the sea, and cave floors
@@ -289,8 +314,7 @@ export function generateWaterSurfaceMesh(density: Float32Array, material: Uint8A
   const waterNorms: number[] = [];
 
   // Convert world-space sea level to the chunk's padded grid Y index.
-  const seaGridYRaw = Math.floor(WATER_LEVEL - MESH_Y_OFFSET) + PAD;
-  const seaGridY = Math.max(0, Math.min(SIZE_Y - 2, seaGridYRaw));
+  const seaGridY = SEA_GRID_Y;
 
   const isLiquidCell = (x: number, y: number, z: number) => {
     const mat = getMat(material, x, y, z);
@@ -325,7 +349,7 @@ export function generateWaterSurfaceMesh(density: Float32Array, material: Uint8A
     // below sea level (shallow flats between y 4.0 and 4.5 never get a water
     // voxel, which left a hard-edged dry patch). One cell of dilation lets the
     // sheet reach past the shoreline; the shader fades it by seabed depth.
-    const tops = columnTopHeights(density);
+    const tops = waterBedHeights(density, material);
     const wet = dropShallowPools(floodShallows(waterMask, tops, waterW, waterH, WATER_LEVEL), tops, waterW, waterH, WATER_LEVEL, 0.5);
     const covered = dilateWaterMask(wet, waterW, waterH);
     // Shared-vertex grid over covered cells: watertight (merged rectangles left
@@ -754,6 +778,8 @@ export function generateMesh(
             let copper = 0;
             for (const rock of COPPER_ROCK) copper += localWeights[resolveChannel(rock)];
             if (copper > 0.05) copper *= veinStrength(chunkWorldX + px, py, chunkWorldZ + pz);
+            // The bed of the world cannot be dug: green there would promise what no blow can give.
+            if (copper > 0.05) copper *= Math.max(0, Math.min(1, py - BED_TOP - 0.5));
             if (copper > 0.05) copper *= Math.max(0, Math.min(1, TerrainService.landOver(chunkWorldX + px, chunkWorldZ + pz, py + VEIN_MIN_DEPTH + 1, heightAt) - VEIN_MIN_DEPTH - py));
             tLightColors.push(lr, lg, lb, copper);
 

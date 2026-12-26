@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { pieceHalfDepth, type LogData } from '@/state/LogStore';
-import { reseatBench } from './workbench';
+import { reseat } from './furniture';
+import { furnitureOf } from './pieces';
 
 /**
  * Re-seat saved logs on terrain that changed under them (a new generator
@@ -116,13 +117,13 @@ export function settleLogs(logs: LogData[], groundAt: (x: number, z: number) => 
     return l;
   });
 
-  // A bench has legs of its own: they are cut again to the ground (or floor)
+  // Furniture has legs of its own: they are cut again to the ground (or floor)
   // it stands on now, and what waits on it goes with it.
   const standing = moved.filter((l) => l.state === 'placed');
   const rise = new Map<string, number>();
   const seated = moved.map((l) => {
-    if (l.kind !== 'bench' || l.state !== 'placed') return l;
-    const next = reseatBench(l, standing, groundAt);
+    if (!furnitureOf(l.kind) || l.state !== 'placed') return l;
+    const next = reseat(l, standing, groundAt);
     rise.set(l.id, next.position[1] - l.position[1]);
     return next;
   });

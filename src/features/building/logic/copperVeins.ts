@@ -43,7 +43,7 @@ export const veinStrengthInDig = (x: number, y: number, z: number): number => {
 
 /** From this strength on the rock wears its green crust (`copperVein` in TriplanarShader): what looks like copper has to give copper. */
 export const VEIN_SEEN = 0.4;
-/** So many blows into the green give a nugget at the latest. */
+/** So many blows into the green, and on after it while the chips are green, give a nugget at the latest. */
 export const GREEN_BLOWS = 3;
 
 export type CopperFind = 'none' | 'trace' | 'nugget';
@@ -70,13 +70,19 @@ export class Prospect {
   /** Blows into copper's rock since the last nugget, and since green was last seen. */
   private dry = 0;
   private green = 0;
+  /** Where the last green was struck: chips count on only there. */
+  private vein = [0, 0, 0];
   private plain = 0;
   private seen = false;
 
   strike(x: number, y: number, z: number, material: MaterialType, surfaceY: number, roll: number): { find: CopperFind; hint: 'near' | 'look' | null } {
     if (!COPPER_ROCK.has(material) || y > surfaceY - VEIN_MIN_DEPTH) return { find: 'none', hint: null };
     let find = copperFind(x, y, z, material, surfaceY, roll);
-    if (find !== 'none' && veinStrengthInDig(x, y, z) > VEIN_SEEN) this.green++;
+    // A thin vein is mostly gone after the first blow into it: what still has green in its chips counts on.
+    if (find !== 'none' && (veinStrengthInDig(x, y, z) > VEIN_SEEN || (this.green > 0 && Math.hypot(x - this.vein[0], y - this.vein[1], z - this.vein[2]) < 2))) {
+      this.green++;
+      this.vein = [x, y, z];
+    }
     if (++this.dry > DRY_SPELL || this.green >= GREEN_BLOWS) find = 'nugget';
     if (find === 'nugget') { this.dry = 0; this.plain = 0; this.green = 0; return { find, hint: null }; }
     if (find === 'none') return { find, hint: ++this.plain === DRY_HINT ? 'look' : null };

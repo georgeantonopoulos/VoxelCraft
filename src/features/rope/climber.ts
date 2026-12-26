@@ -120,7 +120,7 @@ export class Climber {
     } else if (asked.on < -0.1) { line.out = Math.min(ROPE.length, line.out + ROPE.down * dt); this.atEnd = line.out > ROPE.length - 0.05; }
     return {
       x: asked.sideX * asked.side, z: asked.sideZ * asked.side, speed: ROPE.side, jump: false,
-      rope: { x: pivot.x, y: pivot.y - ROPE.grip, z: pivot.z, free: line.free },
+      rope: { x: pivot.x, y: pivot.y - ROPE.grip, z: pivot.z, free: line.free, haul: up ? ROPE.up * 1.35 : undefined },
     };
   }
 }

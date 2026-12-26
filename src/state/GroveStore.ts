@@ -3,11 +3,12 @@ import {
   applyStat,
   computeVitality,
   initialProgression,
+  withTheHeart,
   GroveNotice,
   GroveStatKey,
   ProgressionState,
 } from '@features/grove/questLine';
-import { offeringFor, verseFor } from '@features/grove/story';
+import { HOLLOWS_FOR_HEART, offeringFor, verseFor, WAKING } from '@features/grove/story';
 import { giftFor, hasGift, type GiftId } from '@features/grove/gifts';
 
 /**
@@ -23,7 +24,11 @@ export interface GroveToast extends Readonly<{ id: number }> {
   notice: GroveNotice;
 }
 
-export type CompassTargetKind = 'hollow' | 'grove';
+export type CompassTargetKind = 'hollow' | 'grove' | 'heart';
+
+/** The great dead tree: which of its seven roots have been given light, and when it woke (0: not yet). */
+export interface HeartState { lit: number[]; woken: number }
+const ASLEEP: HeartState = { lit: [], woken: 0 };
 
 export interface CompassTarget {
   kind: CompassTargetKind;
@@ -44,6 +49,7 @@ interface PersistedGrove {
   discoveredBiomes: string[];
   /** Flora given so far to hollows that still sleep. */
   offerings?: Record<string, number>;
+  heart?: HeartState;
 }
 
 interface GroveState {
@@ -53,6 +59,7 @@ interface GroveState {
   wokenAt: Record<string, number>;
   foundHollows: Record<string, true>;
   offerings: Record<string, number>;
+  heart: HeartState;
   discoveredBiomes: string[];
   vitality: number;
   toasts: GroveToast[];
@@ -66,6 +73,9 @@ interface GroveState {
   /** Give one flora to a sleeping hollow; true when it has all it asked for. */
   offerTo: (id: string) => boolean;
   markHollowRestored: (id: string) => void;
+  /** Gives light to one root of the Heart (0..6); true when it was the last. */
+  lightRoot: (voice: number) => boolean;
+  wakeHeart: () => void;
   discoverBiome: (biome: string) => void;
   setCompass: (target: CompassTarget | null) => void;
   announce: (notice: GroveNotice) => void;
@@ -111,6 +121,7 @@ const persistNow = (get: () => GroveState) => {
     foundHollows: Object.keys(s.foundHollows),
     discoveredBiomes: s.discoveredBiomes,
     offerings: s.offerings,
+    heart: s.heart,
   };
   try {
     window.localStorage.setItem(STORAGE_PREFIX + s.seed, JSON.stringify(payload));
@@ -157,6 +168,7 @@ export const useGroveStore = create<GroveState>((set, get) => {
     wokenAt: {},
     foundHollows: {},
     offerings: {},
+    heart: ASLEEP,
     discoveredBiomes: [],
     vitality: computeVitality(initialProgression().stats),
     toasts: [],
@@ -169,7 +181,7 @@ export const useGroveStore = create<GroveState>((set, get) => {
       // Merge saved stats over defaults: stats added in later versions start at 0.
       const base = initialProgression();
       const progression = saved?.progression
-        ? { ...saved.progression, stats: { ...base.stats, ...saved.progression.stats } }
+        ? withTheHeart({ ...saved.progression, stats: { ...base.stats, ...saved.progression.stats } })
         : base;
       set({
         seed,
@@ -178,6 +190,7 @@ export const useGroveStore = create<GroveState>((set, get) => {
         wokenAt: saved?.wokenAt ?? {},
         foundHollows: toSet(saved?.foundHollows ?? []),
         offerings: saved?.offerings ?? {},
+        heart: saved?.heart ?? ASLEEP,
         discoveredBiomes: saved?.discoveredBiomes ?? [],
         vitality: computeVitality(progression.stats),
         toasts: [],
@@ -186,6 +199,7 @@ export const useGroveStore = create<GroveState>((set, get) => {
       });
       // Left in the seconds between the last plant given and the waking: it woke while nobody was there.
       for (const [id, given] of Object.entries(get().offerings)) if (given >= offeringFor(get().progression.stats.hollowsRestored)) get().markHollowRestored(id);
+      if (get().heart.lit.length >= HOLLOWS_FOR_HEART) get().wakeHeart();
     },
 
     record: (stat, amount = 1) => apply(stat, amount),
@@ -222,6 +236,25 @@ export const useGroveStore = create<GroveState>((set, get) => {
       apply('hollowsRestored', 1);
     },
 
+    lightRoot: (voice) => {
+      const { heart } = get();
+      if (heart.woken || heart.lit.includes(voice)) return false;
+      const lit = [...heart.lit, voice];
+      set({ heart: { ...heart, lit }, toasts: pushNotices([{ kind: 'voice', lit: lit.length }]) });
+      schedulePersist(get);
+      return lit.length >= HOLLOWS_FOR_HEART;
+    },
+
+    wakeHeart: () => {
+      if (get().heart.woken) return;
+      set({
+        heart: { ...get().heart, woken: Date.now() },
+        lastRestoreAt: typeof performance !== 'undefined' ? performance.now() : 0,
+        toasts: pushNotices([{ kind: 'discovery', title: 'The Heart wakes', detail: 'Every root in the land has heard it' }, { kind: 'verse', title: WAKING.title }]),
+      });
+      apply('heartWoken', 1);
+    },
+
     discoverBiome: (biome) => {
       if (get().discoveredBiomes.includes(biome)) return;
       const pretty = biome
@@ -252,6 +285,7 @@ export const useGroveStore = create<GroveState>((set, get) => {
         wokenAt: {},
         foundHollows: {},
         offerings: {},
+        heart: ASLEEP,
         discoveredBiomes: [],
         vitality: computeVitality(progression.stats),
         toasts: [],

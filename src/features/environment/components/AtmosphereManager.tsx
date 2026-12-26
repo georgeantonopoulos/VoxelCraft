@@ -6,7 +6,7 @@ import React, { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { useFrame, useThree } from '@react-three/fiber';
 import { useEnvironmentStore } from '@state/EnvironmentStore';
-import { calculateOrbitAngle, getOrbitOffset } from '@core/graphics/celestial';
+import { calculateOrbitAngle, getOrbitOffset, skyClock } from '@core/graphics/celestial';
 import { frameProfiler } from '@core/utils/FrameProfiler';
 import { sharedUniforms } from '@core/graphics/SharedUniforms';
 import { landColour } from '@features/environment/logic/landColour';
@@ -34,6 +34,8 @@ import { SKY_LOOKUP_GLSL, SkyRenderer, type SkyState } from '@core/render/skyRen
 const MOON_ILLUMINANCE = 0.08;
 /** How much more the night sky lights the shade than it would: eyes used to the dark see into it. The sky itself stays as it is. */
 const NIGHT_SHADE = 5;
+/** The glow round the player underground: enough to feel the walls by, a flame shows the rest. */
+const CAVE_GLOW = 0.12;
 /** Light of the northern lights at their strongest, in the sky's own measure. */
 const AURORA_LIGHT = 0.075;
 /** For looking at them at any time: `__aurora.set(0..1, reach?)`, `set(null)` gives them back to the night. */
@@ -75,6 +77,7 @@ const SKY_FRAGMENT = /* glsl */ `
   uniform float uStars;
   uniform float uTime;
   uniform float uOpen;
+  uniform vec4 uVeil; // colour of the air, and how much of what falls hangs between here and the sky
   varying vec3 vDir;
   ${SKY_LOOKUP_GLSL}
   vec3 h3(vec3 p) {
@@ -134,6 +137,8 @@ const SKY_FRAGMENT = /* glsl */ `
       }
     }
     col = col * cl.a + cl.rgb;
+    // Through rain or snow one sees no further up than along the ground: the hills melt into the sky.
+    col = mix(col, uVeil.rgb, uVeil.a * mix(1.0, 0.55, smoothstep(0.05, 0.7, d.y)));
     gl_FragColor = vec4(col * uOpen, 1.0);
   }
 `;
@@ -166,7 +171,7 @@ export const AtmosphereManager: React.FC<AtmosphereProps> = ({ sunDirection, sun
     ...sky.uniforms,
     uSun: { value: state.sun }, uSunColor: { value: new THREE.Color() },
     uMoon: { value: state.moon }, uMoonColor: { value: new THREE.Color() },
-    uStars: { value: 0 }, uTime: { value: 0 }, uOpen: { value: 1 },
+    uStars: { value: 0 }, uTime: { value: 0 }, uOpen: { value: 1 }, uVeil: { value: new THREE.Vector4() },
   }), [sky, state]);
 
   const domeMaterial = useMemo(() => shaderMaterial({
@@ -200,10 +205,11 @@ export const AtmosphereManager: React.FC<AtmosphereProps> = ({ sunDirection, sun
     const t = clock.elapsedTime;
     const { undergroundBlend, underwaterBlend } = useEnvironmentStore.getState();
     const overcast = sharedUniforms.uOvercast.value;
-    const rain = sharedUniforms.uRain.value;
+    // Snow hides more of the distance than rain; neither falls in a cave.
+    const rain = (sharedUniforms.uRain.value + sharedUniforms.uSnowfall.value * 3) * (1 - THREE.MathUtils.smoothstep(undergroundBlend, 0.15, 0.75));
 
     // --- Where the sun and moon are ---
-    const angle = calculateOrbitAngle(t, orbitConfig.speed, orbitConfig.offset);
+    const angle = calculateOrbitAngle(t + skyClock.ahead, orbitConfig.speed, orbitConfig.offset);
     getOrbitOffset(state.sun, angle, orbitConfig.radius, 0, 0).normalize();
     getOrbitOffset(state.moon, angle + Math.PI, orbitConfig.radius, 0, 0).normalize();
     // The two never share the exact opposite path: the moon rides a little higher.
@@ -294,7 +300,7 @@ export const AtmosphereManager: React.FC<AtmosphereProps> = ({ sunDirection, sun
 
     // --- Clouds and the light of the whole sky ---
     state.cover = THREE.MathUtils.lerp(0.26 - 0.13 * shown, 0.97, overcast); // a fine show has a fine sky
-    state.rain = Math.max(rain, overcast * 0.6);
+    state.rain = Math.max(Math.min(1, rain), overcast * 0.6);
     if (!w.started || jumped || Math.abs(state.cover - w.lastCover) > 0.2) {
       sky.rebuildClouds(state);
       w.lastCover = state.cover;
@@ -318,6 +324,9 @@ export const AtmosphereManager: React.FC<AtmosphereProps> = ({ sunDirection, sun
     domeUniforms.uStars.value = (1 - THREE.MathUtils.smoothstep(state.sun.y, -0.3, -0.08)) * 0.55;
     domeUniforms.uOpen.value = 1 - THREE.MathUtils.smoothstep(undergroundBlend, 0.7, 1) * 0.6;
 
+    const veil = 1 - (1 - sharedUniforms.uRain.value * 0.75) * (1 - Math.min(1, sharedUniforms.uSnowfall.value * 1.3) * 0.97);
+    domeUniforms.uVeil.value.set(airBlock.haze.x, airBlock.haze.y, airBlock.haze.z, veil);
+
     // --- Air ---
     const cave = THREE.MathUtils.smoothstep(undergroundBlend, 0.15, 0.75);
     airBlock.sun.set(w.keyDir.x, w.keyDir.y, w.keyDir.z, 1 - cave * 0.97);
@@ -326,7 +335,7 @@ export const AtmosphereManager: React.FC<AtmosphereProps> = ({ sunDirection, sun
     airBlock.haze.w = (0.75 + hazeAmount) * biomeAir * (1 + rain * 5 + overcast * 0.8) / 620;
     airBlock.shape.set(1 / 170, 4.5, (0.0006 + morning * 0.0042 + rain * 0.003) * sharedUniforms.uBiomeFogHeightMul.value, 1 / 11);
     airBlock.tint.w = t;
-    airBlock.sky.set(0.88, rain, overcast, w.frame % 1024);
+    airBlock.sky.set(0.88, Math.min(1, rain), overcast, w.frame % 1024);
     if (t - w.lastCanopy > 0.3 || t < w.lastCanopy) {
       w.canopy = canopyAt(camera.position.x, camera.position.y, camera.position.z);
       if (w.lastCanopy === -Infinity || jumped) airBlock.shade.x = w.canopy;
@@ -340,7 +349,7 @@ export const AtmosphereManager: React.FC<AtmosphereProps> = ({ sunDirection, sun
     const caveGlow = THREE.MathUtils.smoothstep(undergroundBlend, 0.25, 0.85);
     const nightGlow = (1 - THREE.MathUtils.smoothstep(state.sun.y, -0.3, -0.05)) * 0.02;
     const nightEyes = gifted('nightEyes');
-    sharedUniforms.uPlayerGlow.value = Math.max(caveGlow * 0.5, nightGlow) * (nightEyes ? GIFT.glow : 1);
+    sharedUniforms.uPlayerGlow.value = Math.max(caveGlow * CAVE_GLOW, nightGlow) * (nightEyes ? GIFT.glow : 1);
     sharedUniforms.uPlayerGlowReach.value = nightEyes ? GIFT.glowReach : 1;
 
     // --- Key light and its shadow maps ---

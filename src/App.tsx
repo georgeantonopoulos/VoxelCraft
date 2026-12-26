@@ -1,3 +1,4 @@
+import { FishingLine } from '@features/food/FishingLine';
 import { ForageLying } from '@features/making/ForageLying';
 import { MadeThings } from '@features/making/MadeThings';
 import React, { useState, Suspense, useEffect, useCallback, useMemo, useRef } from 'react';
@@ -24,6 +25,7 @@ import { SparkSystem } from '@features/interaction/components/SparkSystem';
 import { ImpactFX } from '@features/interaction/components/ImpactFX';
 import { WeatherDirector } from '@features/environment/components/WeatherDirector';
 import { RainFX } from '@features/environment/components/RainFX';
+import { SnowFX } from '@features/environment/components/SnowFX';
 import { DousingDirector } from '@features/environment/components/DousingDirector';
 import { BubbleSystem } from '@features/environment/BubbleSystem';
 import { CraftingInterface } from '@features/crafting/components/CraftingInterface';
@@ -34,10 +36,15 @@ import { BookOfTheGrove } from '@ui/grove/BookOfTheGrove';
 import { FieldJournal } from '@ui/grove/FieldJournal';
 import { DrawnMap } from '@ui/grove/DrawnMap';
 import { Sketchbook } from '@/ui/grove/Sketchbook';
+import { SleepDirector } from '@features/rest/SleepDirector';
+import { BodyDirector } from '@features/body/BodyDirector';
+import { SitDirector } from '@features/rest/SitDirector';
+import { EyeLids } from '@features/rest/EyeLids';
 import { CommandLine } from '@/ui/CommandLine';
 import { useCraftingStore } from '@state/CraftingStore';
 
 // Environment Features (Refactored)
+import { SkyKeeper } from '@features/environment/components/SkyKeeper';
 import { AtmosphereManager } from '@features/environment/components/AtmosphereManager';
 import { GrovePicture } from '@features/environment/components/GrovePicture';
 import { PerformanceMonitor } from '@features/environment/components/PerformanceMonitor';
@@ -66,7 +73,12 @@ import { recordWorldEntered } from '@state/savedWorlds';
 import { bindFelledTrees } from '@state/FelledTreeStore';
 import { FrameLimiter } from '@core/graphics/FrameLimiter';
 import { gpuEngine } from '@core/gpu/gpu';
+import { inThePack } from '@/state/inThePack';
+import { note, noteAbout, notePace } from '@core/log/gameLog';
 import { RopeLayer } from '@features/rope/RopeLayer';
+import { LadderLayer } from '@features/rope/LadderLayer';
+import { RaftLayer } from '@features/raft/RaftLayer';
+import { KilnLayer } from '@features/kiln/KilnLayer';
 import { bindInventoryToWorld } from '@state/inventoryPersistence';
 import { CHUNK_SIZE_XZ, GEN_VERSION } from '@/constants';
 import { bindPlace, loadPlace } from '@state/placePersistence';
@@ -205,8 +217,16 @@ const App: React.FC = () => {
   // Each world has its own inventory: load it on entry, keep it saved.
   useEffect(() => {
     if (!worldType) return;
+    noteAbout({ world: `${worldSeed}:${worldType}`, gen: GEN_VERSION });
     return bindInventoryToWorld(worldType, worldSeed);
   }, [worldType, worldSeed]);
+
+  // What they came in with, and how it runs, for the game's diary.
+  useEffect(() => {
+    if (!worldType || !gameStarted) return;
+    note('play', { ...inThePack(), quality: useSettingsStore.getState().qualityPreset });
+    return notePace();
+  }, [worldType, worldSeed, gameStarted]);
 
   // How far the player's builds had to move when the land changed under them.
   const movedBy = useRef(0);
@@ -686,6 +706,7 @@ const App: React.FC = () => {
           <SpatialAudioListener />
           <PerformanceMonitor visible={debugMode} />
 
+          {worldType && <SkyKeeper key={`${worldSeed}:${worldType}`} type={worldType} seed={worldSeed} playing={gameStarted} speed={orbitConfig.speed} />}
           <AtmosphereManager
             sunDirection={sunDirection}
             sunIntensityMul={sunIntensityMul}
@@ -698,8 +719,8 @@ const App: React.FC = () => {
           <Suspense fallback={null}>
             <Physics gravity={[0, -20, 0]}>
               <StaticBuilder />
-              {gameStarted && spawnPos && collidersReady && <Player position={spawnPos} yaw={spawnYaw} />}
-              {gameStarted && spawnPos && collidersReady && worldType && <RopeLayer seed={worldSeed} worldType={worldType} />}
+              {gameStarted && spawnPos && collidersReady && <><Player position={spawnPos} yaw={spawnYaw} /><SitDirector /><SleepDirector speed={orbitConfig.speed} />{worldType && <BodyDirector seed={worldSeed} worldType={worldType} />}</>}
+              {gameStarted && spawnPos && collidersReady && worldType && <><RopeLayer seed={worldSeed} worldType={worldType} /><LadderLayer seed={worldSeed} worldType={worldType} /><RaftLayer seed={worldSeed} worldType={worldType} /><KilnLayer seed={worldSeed} worldType={worldType} /></>}
               {!gameStarted && <CinematicCamera spawnPos={spawnPos} />}
               <AmbientLife enabled={gameStarted} />
               {gameStarted && terrainLoaded && <WildlifeManager enabled />}
@@ -749,8 +770,9 @@ const App: React.FC = () => {
               {bedrockPlaneEnabled && <BedrockPlane />}
               <PhysicsItemRenderer />
               {gameStarted && <RainFX />}
+              {gameStarted && <SnowFX />}
               {gameStarted && <DousingDirector />}
-              {gameStarted && worldType && <ForageLying seed={worldSeed} worldType={worldType} />}
+              {gameStarted && worldType && <><ForageLying seed={worldSeed} worldType={worldType} /><FishingLine /></>}
               {/* From the moment the world is entered: what it finds then was there before. */}
               {gameStarted && <MadeThings />}
               <InteractionHandler />
@@ -794,6 +816,7 @@ const App: React.FC = () => {
       {gameStarted && <CraftingInterface />}
       {gameStarted && <CarpentryInterface />}
       {gameStarted && <Sketchbook />}
+      {gameStarted && <EyeLids />}
       {gameStarted && <CommandLine />}
       {gameStarted && <BookOfTheGrove />}
       {gameStarted && <FieldJournal />}

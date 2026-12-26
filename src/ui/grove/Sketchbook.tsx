@@ -1,8 +1,9 @@
 import React, { useEffect } from 'react';
+import { ItemType } from '@/types';
 import { WornPage } from './WornPage';
 import { MADE_PICTURES } from './ItemPicture';
 import type { MaterialId } from '@/state/MaterialsStore';
-import { FORAGE, FORAGE_KINDS, MADE, MAKINGS, amountOf, isMade, type ForageKind, type MadeItem } from '@features/making/makings';
+import { FORAGE, FORAGE_KINDS, MADE, MAKINGS, amountOf, isMade, someOf, type ForageKind, type MadeItem } from '@features/making/makings';
 import { useSketchbookStore } from '@/state/SketchbookStore';
 import { isPointerCaptured } from '@core/input/pointerCapture';
 import { useSettingsStore } from '@/state/SettingsStore';
@@ -13,6 +14,13 @@ import doorwayImg from '@/assets/sketches/doorway.webp';
 import postsImg from '@/assets/sketches/posts.webp';
 import roofImg from '@/assets/sketches/roof.webp';
 import doorImg from '@/assets/sketches/door.webp';
+import ropeImg from '@assets/items/rope.webp';
+import hookImg from '@assets/items/hook.webp';
+import raftImg from '@assets/items/raft.webp';
+import kilnImg from '@assets/items/kiln.webp';
+import glassImg from '@assets/items/glass.webp';
+import { ROPE } from '@features/rope/rope';
+import { KILN } from '@features/kiln/kiln';
 
 /**
  * The Keeper's building sketches: an old, worn sheaf of ink drawings on how
@@ -127,6 +135,7 @@ const PAGES: Page[] = [
       <>Carry a log or plank to the bench and set it on the top: the carpentry opens.</>,
       <>An <em>axe</em> hews, notches and splits: wall logs, planks, roof boards, posts. A <em>saw</em> cuts lengths, and halves a loose log or plank anywhere.</>,
       <>Notch <em>both ends</em> for wall logs, <em>one end</em> for the logs that meet a doorway.</>,
+      <>A log and eight handfuls of long grass make a <em>bed</em>. Under a roof, a right click at dusk sleeps the night away. A log also makes a <em>table</em>, or two <em>stools</em> to sit on.</>,
     ],
   },
   {
@@ -144,7 +153,7 @@ const PAGES: Page[] = [
     notes: [
       <>Cut halves or thirds <em>notched one end</em>. Start them from a corner (aim near the corner end); their free end is the doorpost.</>,
       <>Above the doorway, a <em>whole log</em> laid along the wall bridges the gap, held at both corners.</>,
-      <>A gap of a little under a metre fits a door.</>,
+      <>A gap of a little under a metre fits a door. Higher up, two short logs with a gap between them leave a hole for a <em>window</em>: a plank and two lumps of glass on the bench, then aim at the edge of the hole.</>,
     ],
   },
   {
@@ -162,7 +171,7 @@ const PAGES: Page[] = [
     notes: [
       <>Split roof boards at the bench. Carry one and aim at the <em>top log of a wall</em>: it leans from the eave up to meet the opposite wall.</>,
       <>Go along the wall board by board (aim at the last board's side), then the other side. The two meet at the ridge.</>,
-      <>Under a roof, a fire keeps burning in the rain.</>,
+      <>Under a roof, a fire keeps burning in the rain. A log also makes two <em>gables</em>: aim at the top of an end wall and they close it up to the roof.</>,
     ],
   },
   {
@@ -170,7 +179,7 @@ const PAGES: Page[] = [
     image: doorImg,
     notes: [
       <>Copper runs in veins through the rock below the soil. Look for green streaks on a cave wall, a cliff or the side of a pit, and strike there.</>,
-      <>Right click a campfire to lay two nuggets in it. When they glow, strike them with a stone: a pair of hinges. With those, a long log makes a door at the bench. A third nugget (right click again) makes a blade instead, to tie to a stick like a flint.</>,
+      <>Press C beside a burning fire and lay copper and a stone on the stump: two nuggets make <em>hinges</em>, three a <em>blade</em> to tie to a stick like a flint, four a <em>bell</em> to hang up and ring. With hinges, a long log makes a door at the bench.</>,
       <>Stand the door beside a doorway log: it hangs from it. Right click swings it.</>,
     ],
   },
@@ -211,7 +220,78 @@ const PAGES: Page[] = [
 const Pic: React.FC<{ of: MadeItem | ForageKind; size?: number }> = ({ of, size = 54 }) => (
   <img src={MADE_PICTURES[of]} alt="" draggable={false} style={{ width: size, height: size, filter: 'sepia(0.75) saturate(0.75) contrast(1.05)', mixBlendMode: 'multiply' }} />
 );
-const LIES: Record<ForageKind, string> = { resin: 'bleeds from a pine where an edge cuts it', feather: 'falls under the trees birds sit in', shell: 'the water leaves it on the shore', antler: 'a stag sheds it where the herd rests' };
+/** Pictures one under another, each with its name and a line or two. */
+const Rows: React.FC<{ of: [src: string, name: string, text: string][] }> = ({ of }) => (
+  <div className="mt-2 grid gap-y-1.5 font-display text-[15.5px] italic leading-tight">
+    {of.map(([src, name, text]) => (
+      <div key={name} className="flex items-center gap-3">
+        <img src={src} alt="" draggable={false} style={{ width: 62, height: 62, filter: 'sepia(0.75) saturate(0.75) contrast(1.05)', mixBlendMode: 'multiply' }} />
+        <span><b className="font-semibold">{name}</b>: {text}</span>
+      </div>
+    ))}
+  </div>
+);
+PAGES.push({
+  title: 'Up and down a cliff',
+  picture: (
+    <Rows of={[
+        [ropeImg, 'A rope', `press C and twist it from ${ROPE.fibre} handfuls of fibre. A flint in hand cuts fibre from long grass and from bark.`],
+        [hookImg, 'A climbing hook', 'a rope at the foot of a stick, a flint tied to its head.'],
+        [MADE_PICTURES[ItemType.LADDER], 'A rope ladder', 'two ropes, with four sticks for the rungs. It can stay where it hangs.'],
+    ]} />
+  ),
+  notes: [
+    <><em>Hook</em>: right click throws it over the edge above you, a second pulls it tight. When it holds, walk forward to climb. A jump lets go, <K>Q</K> hauls it in.</>,
+    <><em>Ladder</em>: stand at an edge, look over it and right click. Walk off the edge to go down, towards the rock to go up. <K>Q</K> rolls it up again.</>,
+    <>Trees, edges and earth hold a hook. Sand, snow and smooth rock let it go.</>,
+  ],
+}, {
+  title: 'On the water',
+  picture: (
+    <Rows of={[
+      [raftImg, 'A raft', 'four long logs side by side, on the bank or in the water, and one rope.'],
+      [ropeImg, 'The rope', 'in hand, right click one of the logs: it lashes that one and the three nearest.'],
+    ]} />
+  ),
+  notes: [
+    <><em>Go</em>: right click pushes it off the bank, and once it floats gets you aboard. Walk the way you want to go; the river does the rest.</>,
+    <>In deep water the pole finds no ground: you go slower, and nothing holds the raft there when you leave it.</>,
+    <><em>Leave</em>: a jump takes you off, and the pole, stuck in the bed, holds the raft. <K>Q</K> takes it apart and gives everything back.</>,
+  ],
+}, {
+  title: 'Sand into glass',
+  picture: (
+    <Rows of={[
+      [MADE_PICTURES[ItemType.BAG], 'A woven bag', 'press C and weave it from four handfuls of fibre. Sand and earth you dig go into it by themselves.'],
+      [kilnImg, 'A clay kiln', `built round a burning campfire: ${KILN.rounds} rounds of wall, each of ${KILN.earth} scoops of earth.`],
+      [glassImg, 'Glass', `up to ${KILN.sand} scoops of sand at a time, once the kiln is white hot.`],
+      [MADE_PICTURES[ItemType.GLASSLAMP], 'A glass lamp', 'two lumps of glass, resin to burn and a cord. Rain does not reach its flame.'],
+    ]} />
+  ),
+  notes: [
+    <><em>Build</em>: bag in hand, right click the fire. Once more for every round, until it is closed.</>,
+    <><em>Burn</em>: a stick in hand or a log in your arms, right click. Then the bag, for the sand.</>,
+    <>When the sand has run together, right click takes the glass out.</>,
+  ],
+});
+
+/** Made of finds, one line each: a picture, what it takes, why one would want it. */
+const MadeList: React.FC<{ of: (item: MadeItem) => boolean }> = ({ of }) => (
+  <div className="mt-2 grid gap-y-1 font-display text-[15.5px] italic leading-tight">
+    {MAKINGS.filter((m) => isMade(m.gives) && of(m.gives)).map((m) => (
+      <div key={m.gives} className="flex items-center gap-2.5">
+        <Pic of={m.gives as MadeItem} />
+        <span><b className="font-semibold">{MADE[m.gives as MadeItem].name}</b>, of {[...(m.from ?? []).map(({ item, n }) => someOf(item, n)), ...Object.entries(m.of).map(([id, n]) => amountOf(id as MaterialId, n ?? 0)), ...(m.carved ? ['a flint to carve it'] : []), ...(m.beaten ? ['a stone to beat it with, by a fire'] : [])].join(' and ')}{m.cooked ? ', by a burning fire' : ''}. {m.does}.</span>
+      </div>
+    ))}
+  </div>
+);
+
+const FOOD: unknown[] = [ItemType.ROD, ItemType.SKEWER, ItemType.ROAST];
+const FOR_WALLS: unknown[] = [ItemType.HANGING, ItemType.ANTLERS];
+/** Made things that are on a page of their own trade. */
+const ELSEWHERE: unknown[] = [ItemType.LADDER, ItemType.BAG, ItemType.GLASSLAMP];
+const LIES: Record<ForageKind, string> = { resin: 'bleeds from a pine where an edge cuts it', feather: 'falls under the trees birds sit in', shell: 'the water leaves it on the shore', antler: 'a stag sheds it where the herd rests', mushroom: 'comes up beside a trunk' };
 PAGES.push({
   title: 'What lies about',
   picture: (
@@ -221,24 +301,42 @@ PAGES.push({
   ),
   notes: [
     <><K>Q</K> takes up what you look at, into the pouch.</>,
-    <>With a stick in hand, <K>C</K> opens the stump. The paper there shows what your finds can become.</>,
+    <>Press <K>C</K> anywhere to craft. Lay a find on the wood: what goes with it lights up in your pack.</>,
     <>A place you have emptied has something new after a while.</>,
   ],
 }, {
   title: 'Things made of finds',
   picture: (
-    <div className="mt-2 grid gap-y-1 font-display text-[15.5px] italic leading-tight">
-      {MAKINGS.filter((m) => isMade(m.gives)).map((m) => (
-        <div key={m.gives} className="flex items-center gap-2.5">
-          <Pic of={m.gives as MadeItem} />
-          <span><b className="font-semibold">{MADE[m.gives as MadeItem].name}</b>, of {[...(m.from ? [`a ${m.from.item}`] : []), ...Object.entries(m.of).map(([id, n]) => amountOf(id as MaterialId, n ?? 0)), ...(m.carved ? ['a flint to carve it'] : [])].join(' and ')}. {m.does}.</span>
-        </div>
-      ))}
-    </div>
+    <MadeList of={(item) => !ELSEWHERE.includes(item) && !FOR_WALLS.includes(item) && !FOOD.includes(item)} />
   ),
   notes: [
     <><K>Right click</K> sets a thing up, hangs it or blows it; <K>Q</K> takes it down again.</>,
     <>What hangs needs a beam, a wall or a trunk. If that is taken away, it falls.</>,
+  ],
+});
+
+PAGES.push({
+  title: 'For the walls',
+  picture: <MadeList of={(item) => FOR_WALLS.includes(item)} />,
+  notes: [
+    <>Lay them together on the stump with <K>C</K>, then <K>right click</K> a wall to hang them. A lamp or a chime hangs there too.</>,
+    <><em>Shelf</em>: carry a plank to the workbench and cut it there. Aim at the side of a wall or a post to hang it.</>,
+    <>What you set down on a shelf or a table stays there. Take the wood away and it falls.</>,
+  ],
+});
+
+PAGES.push({
+  title: 'Something to eat',
+  picture: (
+    <>
+      <div className="mt-2 flex items-center gap-2.5 font-display text-[15.5px] italic leading-tight"><Pic of={ItemType.BERRIES} size={62} /><span><b className="font-semibold">Blackberries</b> grow where the wood ends. <K>Q</K> picks a handful, and the bush bears again.</span></div>
+      <MadeList of={(item) => FOOD.includes(item)} />
+    </>
+  ),
+  notes: [
+    <>Hungry, one walks slower and the days look grey. Food in the hand is eaten with <K>right click</K>.</>,
+    <><K>Right click</K> with the rod throws the line. When the feather goes under, <K>right click</K> again.</>,
+    <>To cook, stand by a burning fire, press <K>C</K> and lay fish or mushrooms down with a stick.</>,
   ],
 });
 

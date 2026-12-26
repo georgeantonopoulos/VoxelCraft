@@ -161,6 +161,7 @@ export interface ChunkState {
   // Procedural grass textures (GPU-friendly replacement for vegetationData)
   // All are 32x32 textures matching chunk XZ grid
   grassHeightTex?: Float32Array;   // Surface Y in world space (-999 = no surface)
+  waterBedTex?: Float32Array;      // What the water's depth is measured from: its bed, never what hangs over it
   grassMaterialTex?: Uint8Array;   // 255 = grass-friendly material, 0 = no grass
   grassNormalTex?: Uint8Array;     // RG format (2 bytes): packed XZ normal components
   grassBiomeTex?: Uint8Array;      // Biome ID (0-15)
@@ -191,7 +192,27 @@ export enum ItemType {
   MARKER = 'marker',
   CHIME = 'chime',
   WHISTLE = 'whistle',
-  LANTERN = 'lantern'
+  LANTERN = 'lantern',
+  /** Digs earth, sand and snow; rock is for the pickaxe. */
+  SHOVEL = 'shovel',
+  /** A rope ladder, to hang from an edge. */
+  LADDER = 'ladder',
+  /** Carries the sand and earth one digs. */
+  BAG = 'bag',
+  /** A flame of resin under glass: neither rain nor wind reaches it. */
+  GLASSLAMP = 'glasslamp',
+  /** Knotted cord with feathers and shells, for a wall. */
+  HANGING = 'hanging',
+  /** A pair of shed antlers, for a wall. */
+  ANTLERS = 'antlers',
+  /** Beaten out of copper in the fire: rung by hand. */
+  BELL = 'bell',
+  // To eat, and to come by it (features/food).
+  BERRIES = 'berries',
+  SKEWER = 'skewer',
+  ROAST = 'roast',
+  /** Stick, line and feather. */
+  ROD = 'rod'
 }
 
 export interface ActivePhysicsItem {
@@ -200,6 +221,8 @@ export interface ActivePhysicsItem {
   customToolData?: CustomTool; // Full tool data for custom tools in the world
   position: [number, number, number];
   velocity: [number, number, number];
+  /** How it lies (x, y, z, w); upright without it. */
+  rotation?: [number, number, number, number];
   isPlanted?: boolean; // For sticks
   isAnchored?: boolean; // For stones near fire materials - prevents physics push
   heat?: number; // 0-10, for fire creation progress

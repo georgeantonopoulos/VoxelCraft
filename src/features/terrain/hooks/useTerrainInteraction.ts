@@ -1,3 +1,4 @@
+import { ruleOf } from '@features/building/logic/pieces';
 /**
  * useTerrainInteraction.ts
  *
@@ -13,6 +14,9 @@
  * - Handles tree damage and destruction
  */
 
+import { intoBag, outOfBag, poured } from '@features/kiln/bag';
+import { blowTo, strength } from '@features/kiln/kiln';
+import { kilns } from '@features/kiln/kilns';
 import { bleed } from '@features/making/resin';
 import { useEffect, useRef } from 'react';
 import * as THREE from 'three';
@@ -26,7 +30,8 @@ import { usePhysicsItemStore } from '@state/PhysicsItemStore';
 import { useEntityHistoryStore } from '@/state/EntityHistoryStore';
 
 import { MATERIAL_HARDNESS, TerrainService } from '@features/terrain/logic/terrainService';
-import { biteOf, clearOfBody } from '@features/terrain/logic/digging';
+import { biteOf, clearOfBody, isSoft, powerIn } from '@features/terrain/logic/digging';
+import { tellOnce } from '@features/making/atHand';
 import { terrainRuntime } from '@features/terrain/logic/TerrainRuntime';
 import { metadataDB } from '@state/MetadataDB';
 import { simulationManager } from '@features/flora/logic/SimulationManager';
@@ -37,6 +42,7 @@ import { sharedUniforms } from '@core/graphics/SharedUniforms';
 import { fallenTreeBodies, type FelledTree } from '@state/FelledTreeStore';
 import { useLogStore } from '@/state/LogStore';
 import { logBodies } from '@features/building/components/Log';
+import { shedSnow } from '@features/flora/logic/snowShed';
 import { emitImpact, type ImpactKind } from '@features/interaction/components/ImpactFX';
 import { getTreeName, TreeType } from '@features/terrain/logic/VegetationConfig';
 import { RockVariant } from '@features/terrain/logic/GroundItemKinds';
@@ -44,6 +50,7 @@ import { RockVariant } from '@features/terrain/logic/GroundItemKinds';
 import {
   getMaterialColor,
   sampleMaterialAtWorldPoint,
+  oreAtWorldPoint,
   isTerrainCollider,
   rayHitsGeneratedGroundPickup,
   buildChunkLocalHotspots,
@@ -83,6 +90,7 @@ export const STRIKE_CONTACT_MS = 140;
 
 /** Make the tree rooted at (x, y, z) shudder (TreeLayer TREE_HIT_GLSL). */
 const shudderTree = (x: number, y: number, z: number) => {
+  shedSnow(x, y + 3.2, z, y + 0.02, 2.4, 9);
   sharedUniforms.uTreeHitPos.value.set(x, y, z);
   sharedUniforms.uTreeHitTime.value = sharedUniforms.uTime.value;
 };
@@ -114,6 +122,9 @@ export interface ParticleState {
 }
 
 /** Fragments a dug or struck terrain material throws. */
+/** When the shovel was last told that rock is not for it. */
+let toldRock = -1e9;
+
 export const impactKindForMaterial = (mat: MaterialType): ImpactKind => {
   switch (mat) {
     case MaterialType.SAND:
@@ -453,7 +464,7 @@ export function useTerrainInteraction(
             const away = direction.clone().multiplyScalar(-1).setY(0.7);
             // A saw cuts a loose log, plank, post or roof board in half (short
             // bench legs before there is a bench to cut them on).
-            if (log && log.state === 'loose' && log.kind !== 'door' && log.kind !== 'bench' && caps.canSaw && !caps.canChop) {
+            if (log && log.state === 'loose' && ruleOf(log.kind).sawn && caps.canSaw && !caps.canChop) {
               if (log.length < 0.9) {
                 emitImpact({ position: at, direction: away, kind: 'wood', color: '#a88760', strength: 0.3 });
                 window.dispatchEvent(new CustomEvent('vc-hud-note', { detail: { text: 'Too short to saw in half' } }));
@@ -550,6 +561,28 @@ export function useTerrainInteraction(
             return;
           }
 
+          // --- A KILN --- stands many blows; the ground behind it is not reached.
+          if (userData.type === 'kiln' && reached <= STRIKE_REACH && reached < (terrainHit?.timeOfImpact ?? Infinity)) {
+            const kiln = kilns.byId(userData.id), raw = ray.pointAt(reached), at = new THREE.Vector3(raw.x, raw.y, raw.z);
+            if (!kiln) return;
+            const { inventorySlots, selectedSlotIndex, customTools } = useInventoryStore.getState(), held = inventorySlots[selectedSlotIndex];
+            const damage = blowTo(getToolCapabilities(typeof held === 'string' && held.startsWith('tool_') ? customTools[held as string] : (held as ItemType)));
+            window.dispatchEvent(new CustomEvent('tool-impact', { detail: { action, ok: damage > 0 } }));
+            if (damage <= 0) {
+              playSound('rock_hit', { pitch: 0.7 });
+              if (performance.now() - toldRock > 15000) {
+                toldRock = performance.now();
+                window.dispatchEvent(new CustomEvent('vc-hud-note', { detail: { text: 'The baked clay is too hard for this. A pickaxe or a stone breaks it' } }));
+              }
+              return;
+            }
+            emitParticle({ pos: at, dir: direction.clone().multiplyScalar(-1), kind: 'debris', fx: 'earth', color: '#7a6852' });
+            playSound(getRandomDigSound(), { pitch: 0.8 });
+            // A round laid on it since the last blow has mended it: its wall counts anew.
+            if (useEntityHistoryStore.getState().damageEntity(`${kiln.id}-${kiln.state.built}`, damage, strength(kiln.state), 'Kiln') <= 0) { useEntityHistoryStore.getState().setTargetEntity(null); kilns.breakDown(kiln); }
+            return;
+          }
+
           // --- STONE PHYSICS ITEM --- (within arm's reach)
           if (userData.type === ItemType.STONE && ((physicsHit as any).timeOfImpact ?? Infinity) <= STRIKE_REACH) {
             const { inventorySlots, selectedSlotIndex, customTools } = useInventoryStore.getState();
@@ -594,8 +627,9 @@ export function useTerrainInteraction(
                 physicsStore.removeItem(stoneId);
                 knapShards(hitPoint, direction);
               }
+              return;
             }
-            return;
+            // What does nothing to a stone (a shovel) goes on to the ground it lies on.
           }
         }
       }
@@ -700,6 +734,7 @@ export function useTerrainInteraction(
       // Sample slightly inside the surface so particles/build reflect what we actually hit.
       const samplePoint = impactPoint.clone().addScaledVector(direction, 0.2);
       const sampledMat = sampleMaterialAtWorldPoint(chunkDataRef.current!, samplePoint);
+      const struckOre = oreAtWorldPoint(chunkDataRef.current!, samplePoint); // before the blow takes it away
 
       let isNearTree = false;
 
@@ -923,13 +958,20 @@ export function useTerrainInteraction(
       // Smart build: if user hasn't manually selected a material recently, build what you're looking at.
       const nowMs = Date.now();
       const allowAutoMat = nowMs > manualBuildMatUntilMs.current;
-      const effectiveBuildMat =
-        action === 'BUILD' && allowAutoMat && buildMat === MaterialType.STONE && sampledMat !== MaterialType.AIR && sampledMat !== MaterialType.WATER
+      // Earth does not stay where the feet are: hardly any of the scoop would lie there.
+      if (action === 'BUILD' && currentTool === ItemType.BAG && direction.y < 0 && Math.hypot(impactPoint.x - origin.x, impactPoint.z - origin.z) < 0.85) {
+        window.dispatchEvent(new CustomEvent('vc-hud-note', { detail: { text: 'Not on your own feet. Look a step ahead' } }));
+        return;
+      }
+      const pouring = action === 'BUILD' && currentTool === ItemType.BAG ? outOfBag(sampledMat) : undefined;
+      if (pouring === null) return;
+      const effectiveBuildMat = pouring ??
+        (action === 'BUILD' && allowAutoMat && buildMat === MaterialType.STONE && sampledMat !== MaterialType.AIR && sampledMat !== MaterialType.WATER
           ? sampledMat
-          : buildMat;
+          : buildMat);
       const filling = action === 'BUILD', radius = TerrainService.SCOOP_RADIUS;
       // One blow takes this much of soft ground; rock less (`scoop`).
-      const bite = filling ? 0.5 : biteOf(capabilities.digPower, MATERIAL_HARDNESS[sampledMat] ?? 1,
+      const bite = filling ? 0.5 : biteOf(powerIn(capabilities.digs, capabilities.digPower, sampledMat), MATERIAL_HARDNESS[sampledMat] ?? 1,
         (t) => terrainRuntime.isSolidAtWorld(impactPoint.x + direction.x * t, impactPoint.y + direction.y * t, impactPoint.z + direction.z * t) !== true);
       // The ball stands before the face when digging and behind it when filling.
       const hitPoint = impactPoint.clone().addScaledVector(direction, (filling ? -1 : 1) * (bite - radius));
@@ -976,7 +1018,7 @@ export function useTerrainInteraction(
                 MaterialType.WATER
               )
               : bite > 0 && TerrainService.scoop(chunk.density, chunk.material, metadata?.wetness, { x: localX, y: localY, z: localZ }, bite, cx, cz,
-                filling ? { material: effectiveBuildMat, keepOff } : undefined);
+                filling ? { material: effectiveBuildMat, keepOff } : undefined, capabilities.digs === 'soft' ? isSoft : undefined);
 
             if (modified) {
               anyModified = true;
@@ -1020,6 +1062,8 @@ export function useTerrainInteraction(
           }
         });
 
+        if (action === 'DIG') intoBag(sampledMat);
+        if (pouring) poured(pouring);
         // Auto-switch build material to whatever we just dug (unless user manually picked recently).
         if (action === 'DIG' && allowAutoMat && sampledMat !== MaterialType.AIR && sampledMat !== MaterialType.WATER) {
           setBuildMat(sampledMat);
@@ -1039,10 +1083,11 @@ export function useTerrainInteraction(
         if (turf) {
           emitImpact({ position: particlePos, direction: particleDir, kind: 'leaf', color: getMaterialColor(primaryMat), strength: 0.7, floorY: particlePos.y - 0.2 });
         }
-        // Copper hides in veins in the rock a few metres down.
-        if (action === 'DIG') {
-          digForCopper(samplePoint, sampledMat, TerrainService.landOver(samplePoint.x, samplePoint.z), particlePos, particleDir);
+        // Copper hides in veins in the rock a few metres down. A pick asks even where earth is nearest: the green may lie just behind it.
+        if (action === 'DIG' && capabilities.digs === 'rock') {
+          digForCopper(samplePoint, struckOre, TerrainService.landOver(samplePoint.x, samplePoint.z), particlePos, particleDir);
         }
+        if (action === 'DIG' && capabilities.digs === 'rock' && isSoft(sampledMat)) tellOnce('shovel', 'A pickaxe is for rock. A shovel goes through earth twice as fast: two sticks and two handfuls of fibre, on the stump');
         // Let the burst breathe a bit longer so it actually reads as impact.
         setTimeout(() => onParticle({ active: false }), 140);
         window.dispatchEvent(new CustomEvent('tool-impact', { detail: { action, ok: true, color: getMaterialColor(primaryMat) } }));
@@ -1051,6 +1096,10 @@ export function useTerrainInteraction(
         if (terrainHit) {
           // Play rock hit sound with random pitch variation
           playSound('rock_hit', { pitch: 0.9 + Math.random() * 0.2 });
+          if (capabilities.digs === 'soft' && !isSoft(sampledMat) && performance.now() - toldRock > 15000) {
+            toldRock = performance.now();
+            window.dispatchEvent(new CustomEvent('vc-hud-note', { detail: { text: 'The shovel does not bite on rock. A pickaxe does' } }));
+          }
 
           // AAA FIX: Visual Feedback for Invincible Blocks
           emitParticle({

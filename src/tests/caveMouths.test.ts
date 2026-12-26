@@ -7,7 +7,7 @@ vi.mock('@/state/WorldDB', () => {
 import { CHUNK_SIZE_XZ, ISO_LEVEL, MESH_Y_OFFSET, PAD, TOTAL_SIZE_XZ, TOTAL_SIZE_Y, WATER_LEVEL } from '@/constants';
 import { initializeNoise } from '@core/math/noise';
 import { BiomeManager, WorldType } from '@features/terrain/logic/BiomeManager';
-import { awayFrom, findMouth, inTheWayOf, leadsOn, learnMouths, mouthsNear, MOUTH, shutMouths, type CaveAt, type CaveMouth } from '@features/terrain/logic/caveMouths';
+import { awayFrom, findMouth, inTheWayOf, leadsOn, learnMouths, mouthsNear, MOUTH, rocksAt, SPREAD, WALK, dampAt, shutMouths, type CaveAt, type CaveMouth } from '@features/terrain/logic/caveMouths';
 import { columnInfo } from '@features/terrain/logic/terrainShape';
 import { caveSdfAt, TerrainService } from '@features/terrain/logic/terrainService';
 import { mouthsInTheWay, openMouths, shutHere, spotsOf } from '@/state/openMouths';
@@ -145,6 +145,65 @@ describe('cave mouths', () => {
     expect(missed).toEqual([]);
     expect(torn.slice(0, 5)).toEqual([]);
   }, 240000);
+
+  it('have rocks at their foot and ferns beside them, and nothing in the way in', () => {
+    world(4242);
+    let great = 0, lying = 0;
+    const some = search(5);
+    learnMouths(some);
+    for (const m of some) {
+      const far = Math.hypot(m.end.x - m.x, m.end.z - m.z), ux = (m.end.x - m.x) / far, uz = (m.end.z - m.z) / far;
+      const rocks = rocksAt(m);
+      expect(rocksAt(m)).toEqual(rocks);
+      for (const r of rocks) {
+        expect(Math.abs((r.x - m.x) * -uz + (r.z - m.z) * ux) - r.r * SPREAD).toBeGreaterThan(WALK - 0.001);
+        expect(awayFrom(m, r.x, r.z)).toBeLessThan(7);
+        if (r.r >= 1) great++;
+      }
+      for (let on = -6; on < 6; on++) expect(dampAt(m.x + ux * on, m.z + uz * on)).toBeLessThan(0.001);
+      expect(dampAt(m.x - uz * 2, m.z + ux * 2)).toBeGreaterThan(0.5);
+      const c = TerrainService.generateChunk(Math.floor(m.x / CHUNK_SIZE_XZ), Math.floor(m.z / CHUNK_SIZE_XZ));
+      lying += c.largeRockPositions.length / 6;
+    }
+    expect(great).toBeGreaterThan(some.length * 2);
+    expect(lying).toBeGreaterThan(some.length * 2);
+  }, 120000);
+
+  it('get no new rock where the ground was levelled since', () => {
+    world(4242);
+    for (const m of search(5).slice(0, 6)) {
+      const cx = Math.floor(m.x / CHUNK_SIZE_XZ), cz = Math.floor(m.z / CHUNK_SIZE_XZ), made = TerrainService.generateChunk(cx, cz), flat: { voxelIndex: number; density: number; material: number }[] = [];
+      // Everything within 9 m of the mouth cut or filled to one height.
+      const level = Math.round(m.y - MESH_Y_OFFSET) + PAD;
+      for (let z = 0; z < TOTAL_SIZE_XZ; z++) for (let x = 0; x < TOTAL_SIZE_XZ; x++) if (Math.hypot(x - PAD + cx * CHUNK_SIZE_XZ - m.x, z - PAD + cz * CHUNK_SIZE_XZ - m.z) < 9) {
+        for (let y = 1; y < TOTAL_SIZE_Y - 1; y++) flat.push({ voxelIndex: x + y * TOTAL_SIZE_XZ + z * TOTAL_SIZE_XZ * TOTAL_SIZE_Y, density: y <= level ? 1 : -1, material: 2 });
+      }
+      const places = (c: typeof made) => Array.from({ length: c.largeRockPositions.length / 6 }, (_, i) => [0, 2, 3].map((k) => c.largeRockPositions[i * 6 + k]).join()), before = new Set(places(made));
+      const near = new Set(rocksAt(m).map((r) => [r.x - cx * CHUNK_SIZE_XZ, r.z - cz * CHUNK_SIZE_XZ, r.r].map(Math.fround).join()));
+      expect(places(TerrainService.generateChunk(cx, cz, flat as never)).filter((p) => near.has(p) && !before.has(p))).toEqual([]);
+    }
+  }, 120000);
+
+  it('that were open before there were rocks stay open, and bare where somebody lives', async () => {
+    world(4242);
+    const [m, other] = search(5), saved = new Map<string, string>();
+    vi.stubGlobal('window', { localStorage: { getItem: (k: string) => saved.get(k) ?? null, setItem: (k: string, v: string) => { saved.set(k, v); } } });
+    try {
+      rows.modifications = []; rows.groundPickups = [];
+      saved.set('vc-mouths-v1-4242:DEFAULT', JSON.stringify({ shut: [] }));
+      saved.set('vc-logs-v1-4242', JSON.stringify([{ position: [m.x, m.y, m.z] }]));
+      await openMouths(WorldType.DEFAULT, 4242, caveAt);
+      const near = (o: CaveMouth) => mouthsNear(o.x, o.z, o.x, o.z, caveAt).map((n) => n.id);
+      for (let visit = 0; visit < 2; visit++) {
+        expect(near(m)).toContain(m.id);
+        expect(rocksAt(m)).toEqual([]);
+        expect(rocksAt(other).length).toBeGreaterThan(0);
+        // Built there later: decided is decided.
+        saved.set('vc-logs-v1-4242', JSON.stringify([{ position: [other.x, other.y, other.z] }]));
+        await openMouths(WorldType.DEFAULT, 4242, caveAt);
+      }
+    } finally { vi.unstubAllGlobals(); shutMouths([]); }
+  }, 120000);
 
   it('stay shut where the ground was only dug, or only picked over, and the choice is kept', async () => {
     world(4242);

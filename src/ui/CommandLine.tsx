@@ -46,7 +46,7 @@ export const CommandLine: React.FC = () => {
     >
       <span aria-hidden="true">/</span>
       <input
-        ref={field} type="text" aria-label="Command" autoComplete="off" autoCapitalize="off" spellCheck={false} maxLength={40}
+        ref={field} type="text" aria-label="Command" autoComplete="off" autoCapitalize="off" spellCheck={false} maxLength={240}
         onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Escape') useCommandStore.setState({ open: false }); }}
         onBlur={() => useCommandStore.setState({ open: false })}
       />

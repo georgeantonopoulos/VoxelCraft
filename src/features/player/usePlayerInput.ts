@@ -4,6 +4,7 @@ import { useSettingsStore } from '@/state/SettingsStore';
 import { useCraftingStore } from '@/state/CraftingStore';
 import { isCarpentryOpen } from '@/state/CarpentryStore';
 import { isSketchbookOpen } from '@/state/SketchbookStore';
+import { isAsleep } from '@features/rest/sleep';
 import { isCommandOpen } from '@/state/CommandStore';
 
 const NO_INPUT = { move: { x: 0, z: 0 }, jump: false, shift: false, crouch: false } as const;
@@ -13,8 +14,8 @@ export const usePlayerInput = () => {
   const [, getKeys] = useKeyboardControls();
 
   return () => {
-    // Menus own the keyboard: the player must not walk while crafting or in settings.
-    if (useCraftingStore.getState().isOpen || isCarpentryOpen() || isSketchbookOpen() || isCommandOpen() || useSettingsStore.getState().isSettingsOpen) {
+    // Menus own the keyboard: the player must not walk while crafting, in settings or asleep.
+    if (isAsleep() || useCraftingStore.getState().isOpen || isCarpentryOpen() || isSketchbookOpen() || isCommandOpen() || useSettingsStore.getState().isSettingsOpen) {
       return { move: { ...NO_INPUT.move }, jump: false, shift: false, crouch: false };
     }
     if (inputMode === 'touch') {

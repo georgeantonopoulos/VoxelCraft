@@ -42,6 +42,8 @@ export interface ChunkMeshProps {
   chunk: ChunkState;
   terrainVersion: number; // Passed as primitive to bypass object reference mutation issues
   lodLevel?: number;
+  /** chunk.visualVersion as a primitive: a dug chunk is brought up to date in place, so read from `chunk` before and after were always the same, and the first blow in every chunk stayed unseen. */
+  visualVersion: number;
   /** chunk.colliderEnabled as a primitive: the memo comparison must see it flip (see chunkMeshPropsEqual). */
   colliderEnabled?: boolean;
   // Material properties (not uniforms - must be passed to TriplanarMaterial)
@@ -188,12 +190,9 @@ export const ChunkMesh: React.FC<ChunkMeshProps> = React.memo(({
   }, [chunk.cx, chunk.cz, chunk.grassHeightTex, chunk.grassMaterialTex, chunk.grassBiomeTex, chunk.grassCaveTex, chunk.lightGrid]);
   useEffect(() => () => groundAtlas.clear(chunk.cx, chunk.cz), [chunk.cx, chunk.cz]);
 
-  useEffect(() => {
-    return () => {
-      terrainGeometry?.dispose();
-      waterGeometry?.dispose();
-    };
-  }, [terrainGeometry, waterGeometry]);
+  // Each by itself: the water was thrown away, still in the picture, whenever the ground was made anew.
+  useEffect(() => () => terrainGeometry?.dispose(), [terrainGeometry]);
+  useEffect(() => () => waterGeometry?.dispose(), [waterGeometry]);
 
   if (!terrainGeometry && !waterGeometry) return null;
 
@@ -234,7 +233,7 @@ export const ChunkMesh: React.FC<ChunkMeshProps> = React.memo(({
           onBeforeRender={beforeWater}
         >
           {/* Seabed heights give the shader true water depth (shoreline, colour, foam). */}
-          <WaterMaterial seabedHeights={chunk.grassHeightTex} cx={chunk.cx} cz={chunk.cz} />
+          <WaterMaterial seabedHeights={chunk.waterBedTex} cx={chunk.cx} cz={chunk.cz} />
         </mesh>
       )}
 
@@ -248,7 +247,6 @@ export const ChunkMesh: React.FC<ChunkMeshProps> = React.memo(({
               collidersEnabled={colliderEnabled}
               chunkKey={chunk.key}
               simplified={lodLevel > 0}
-              lodLevel={lodLevel}
             />
           )}
 
@@ -271,8 +269,6 @@ export const ChunkMesh: React.FC<ChunkMeshProps> = React.memo(({
             <LuminaLayer
               data={chunk.floraPositions}
               lightPositions={chunk.lightPositions}
-              cx={chunk.cx}
-              cz={chunk.cz}
               collidersEnabled={colliderEnabled}
               simplified={lodLevel > 1}
             />
@@ -294,7 +290,7 @@ export const ChunkMesh: React.FC<ChunkMeshProps> = React.memo(({
  */
 export function chunkMeshPropsEqual(prevProps: ChunkMeshProps, nextProps: ChunkMeshProps): boolean {
   if (prevProps.terrainVersion !== nextProps.terrainVersion) return false;
-  if (prevProps.chunk.visualVersion !== nextProps.chunk.visualVersion) return false;
+  if (prevProps.visualVersion !== nextProps.visualVersion) return false;
   if (prevProps.lodLevel !== nextProps.lodLevel) return false;
   if (prevProps.colliderEnabled !== nextProps.colliderEnabled) return false;
   if (prevProps.chunk.key !== nextProps.chunk.key) return false;

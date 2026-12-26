@@ -13,6 +13,7 @@ const TIPS: React.ReactNode[] = [
   <>Look at a stick, a stone or a plant and press <span className="grove-key">Q</span> to take it.</>,
   <>Lumina plants glow in the dark. Carry some with you into caves.</>,
   <>With a stick in hand, press <span className="grove-key">C</span> to bind something to it.</>,
+  <>What holds a tool together is fibre. A flint in hand cuts it from long grass and bark.</>,
   <>The light on the line at the top shows where the nearest hollow oak sleeps.</>,
   <>Nights are dark. A torch or a fire keeps them away.</>,
   <>Rain puts out a fire under open sky. A roof keeps it burning.</>,

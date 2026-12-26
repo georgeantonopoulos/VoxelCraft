@@ -1,7 +1,11 @@
 import * as THREE from 'three';
-import { pieceHalfDepth, isBoard, type LogData, type PieceKind } from '@/state/LogStore';
+import type { LogData } from '@/state/LogStore';
+import { BENCH_SIZE, furnitureOf, isBoard, isFitted, pieceHalfDepth, type PlaceMode } from './pieces';
+import { holeAt, WINDOW } from './window';
+import { GABLE, gableAt, type Peak } from './gable';
 import type { Bench } from './benches';
-import { placeWorkbench } from './workbench';
+import { placeFurniture } from './furniture';
+import { placeShelf } from './shelf';
 import {
   UP, frameOf, isUpright, isFlatFace, lyingQuat, uprightQuat, basisQuat, yawOf, dirOfYaw, buildYawOf, snapYaw,
   type PieceFrame,
@@ -26,25 +30,12 @@ import {
  * - a roof board aimed at a wall top leans from an eave overhang up to the
  *   ridge between that wall and the one opposite;
  * - a door stands in a doorway with its hinge against the nearest wall end;
+ * - a shelf hangs on the side of a wall (shelf.ts);
  * - any piece aimed at a free workbench top lies on it, ready to shape.
  */
 
-/** 'bench': the boards in the arms become a workbench (workbench.ts). */
-export type PlaceMode = 'lying' | 'upright' | 'flat' | 'standing' | 'pitched' | 'bench';
-
-export const modesFor = (kind: PieceKind | undefined): PlaceMode[] => {
-  switch (kind) {
-    case 'plank': return ['flat', 'standing', 'pitched'];
-    case 'roof': return ['pitched', 'flat'];
-    case 'post': return ['upright', 'lying'];
-    case 'door': return ['upright'];
-    case 'bench': return ['bench'];
-    default: return ['lying', 'upright'];
-  }
-};
-
 export const MODE_LABEL: Record<PlaceMode, string> = {
-  lying: 'lying', upright: 'upright', flat: 'flat', standing: 'standing', pitched: 'pitched', bench: 'bench',
+  lying: 'lying', upright: 'upright', flat: 'flat', standing: 'standing', pitched: 'pitched', bench: 'bench', level: 'level',
 };
 
 export interface SnapInput {
@@ -73,6 +64,8 @@ export interface Placement {
   onBench?: string;
   /** Doors: which way it swings. */
   swing?: 1 | -1;
+  /** Windows and gables: made to measure (length is the height, radius half the width, `peak` a gable's outline). */
+  size?: { length: number; radius: number; peak?: Peak };
   /** Benches: how far each leg reaches down. */
   feet?: [number, number, number, number];
   /** Other placed pieces moved to fit (a bench leg driven down to level). */
@@ -144,7 +137,7 @@ const buildCentroid = (t: LogData, placed: LogData[]): THREE.Vector3 => {
   let n = 0;
   const tc = new THREE.Vector3(...t.position);
   for (const l of placed) {
-    if (l.kind === 'roof' || l.kind === 'door' || l.onBench) continue;
+    if (l.kind === 'roof' || isFitted(l.kind) || l.onBench) continue;
     const p = new THREE.Vector3(...l.position);
     if (Math.hypot(p.x - tc.x, p.z - tc.z) > 5) continue;
     c.add(p); n++;
@@ -197,6 +190,25 @@ const placeDoor = (i: SnapInput): Placement => {
   const n = new THREE.Vector3().crossVectors(width, UP);
   const swing: 1 | -1 = n.dot(horizontal(i.view)) >= 0 ? 1 : -1;
   return { position: center, rotation: uprightQuat(width), valid, swing };
+};
+
+/** A window fills the hole that is looked at; with none there it stands on the wood or the ground. */
+const placeWindow = (i: SnapInput): Placement => {
+  const hole = holeAt(i.placed, i.target, i.point);
+  if (hole) return { position: hole.center, rotation: uprightQuat(hole.along), valid: true, size: { length: hole.height, radius: hole.halfWidth } };
+  // Taken out of a larger hole, it is its own size again.
+  const length = WINDOW.height, t = i.target, size = { length, radius: WINDOW.halfWidth };
+  if (!t) return { position: i.point.clone().addScaledVector(UP, length / 2), rotation: uprightQuat(acrossDir(i, i.point)), valid: i.normal.y > 0.6, size };
+  const f = frameOf(t), a = horizontal(isUpright(f) ? f.width : f.axis), reach = isUpright(f) ? t.radius : t.length / 2;
+  const at = f.center.clone().addScaledVector(a, THREE.MathUtils.clamp(i.point.clone().sub(f.center).dot(a), -reach, reach));
+  return { position: at.setY(topOf(t, f) + length / 2 - 0.01), rotation: uprightQuat(a), valid: true, size };
+};
+
+/** A gable closes what is open between the wall that is looked at and the roof over it, and goes nowhere else. */
+const placeGable = (i: SnapInput): Placement => {
+  const gap = gableAt(i.placed, i.target, i.point);
+  if (gap) return { position: gap.center, rotation: uprightQuat(gap.along), valid: true, size: { length: gap.height, radius: gap.halfWidth, peak: gap.peak } };
+  return { position: i.point.clone().addScaledVector(UP, GABLE.height / 2), rotation: uprightQuat(acrossDir(i, i.point)), valid: false, size: { length: GABLE.height, radius: GABLE.halfWidth, peak: GABLE.peak } };
 };
 
 /** A roof board leaning from a wall top (the target) up to the ridge. */
@@ -281,7 +293,7 @@ const levelWithNeighbour = (i: SnapInput, pos: THREE.Vector3): Leveled => {
   const c = i.carried;
   const board = isBoard(c.kind);
   const reachXZ = board ? LEVEL_REACH_BOARD : LEVEL_REACH_POST;
-  const ups = i.placed.filter((l) => !l.onBench && l.kind !== 'door' && isBoard(l.kind) === board && isUpright(frameOf(l))
+  const ups = i.placed.filter((l) => !l.onBench && !isFitted(l.kind) && isBoard(l.kind) === board && isUpright(frameOf(l))
     && Math.hypot(l.position[0] - pos.x, l.position[2] - pos.z) <= reachXZ);
   if (!ups.length) return { position: pos };
   ups.sort((p, q) => Math.hypot(p.position[0] - pos.x, p.position[2] - pos.z) - Math.hypot(q.position[0] - pos.x, q.position[2] - pos.z));
@@ -311,7 +323,7 @@ const levelWithNeighbour = (i: SnapInput, pos: THREE.Vector3): Leveled => {
  */
 const partnerLegSpot = (i: SnapInput): { position: THREE.Vector3; rotation: THREE.Quaternion; partner: LogData; dir: THREE.Vector3 } | null => {
   const c = i.carried;
-  const uprights = i.placed.filter((l) => !l.onBench && l.kind !== 'door' && isBoard(l.kind) && isUpright(frameOf(l)));
+  const uprights = i.placed.filter((l) => !l.onBench && !isFitted(l.kind) && isBoard(l.kind) && isUpright(frameOf(l)));
   let best: { l: LogData; d: number } | null = null;
   for (const l of uprights) {
     const d = Math.hypot(l.position[0] - i.point.x, l.position[2] - i.point.z);
@@ -389,7 +401,7 @@ const cornerPostSpot = (i: SnapInput): { position: THREE.Vector3; rotation: THRE
  * midpoint is nearest, close enough for a piece of length `len` to span.
  */
 const uprightPairNear = (i: SnapInput, p: THREE.Vector3, len: number): { mid: THREE.Vector3; dir: THREE.Vector3 } | null => {
-  const ups = i.placed.filter((l) => !l.onBench && l.kind !== 'door' && isUpright(frameOf(l)));
+  const ups = i.placed.filter((l) => !l.onBench && !isFitted(l.kind) && isUpright(frameOf(l)));
   let best: { mid: THREE.Vector3; dir: THREE.Vector3; d: number } | null = null;
   for (let a = 0; a < ups.length; a++) {
     for (let b = a + 1; b < ups.length; b++) {
@@ -440,7 +452,7 @@ export const benchLegPairNear = (placed: LogData[], p: THREE.Vector3, len: numbe
  * Returns where the board's middle goes and its direction (across the logs).
  */
 export const logPairNear = (placed: LogData[], p: THREE.Vector3, len: number): { mid: THREE.Vector3; dir: THREE.Vector3 } | null => {
-  const logs = placed.filter((l) => !l.onBench && !isBoard(l.kind) && l.kind !== 'bench' && !isUpright(frameOf(l)));
+  const logs = placed.filter((l) => !l.onBench && !isBoard(l.kind) && !furnitureOf(l.kind) && !isUpright(frameOf(l)));
   let best: { mid: THREE.Vector3; dir: THREE.Vector3; d: number } | null = null;
   for (let a = 0; a < logs.length; a++) {
     for (let b = a + 1; b < logs.length; b++) {
@@ -476,7 +488,7 @@ const spanFrom = (i: SnapInput, t: LogData, tf: PieceFrame, len: number): { mid:
   const across = new THREE.Vector3(-view.z, 0, view.x);
   let best: { c: THREE.Vector3; score: number } | null = null;
   for (const l of i.placed) {
-    if (l.id === t.id || l.onBench || l.kind === 'door') continue;
+    if (l.id === t.id || l.onBench || isFitted(l.kind)) continue;
     const lf = frameOf(l);
     if (!isUpright(lf) || Math.abs(topOf(l, lf) - top) > 0.15) continue;
     const d = lf.center.clone().sub(tf.center).setY(0);
@@ -491,14 +503,37 @@ const spanFrom = (i: SnapInput, t: LogData, tf: PieceFrame, len: number): { mid:
   return { mid, dir: best.c.clone().sub(tf.center).setY(0).normalize() };
 };
 
-/** Next board beside a board of the same set (same slope/stance), bottom ends aligned. */
+/**
+ * Next board beside a board of the same set (same slope/stance), bottom ends
+ * aligned. Where one lies there already it goes on to the end of the row:
+ * the end that is nearer to what is looked at.
+ */
 const besideBoard = (i: SnapInput, t: LogData): Placement => {
-  const f = frameOf(t);
-  const k = i.point.clone().sub(f.center).dot(f.width) >= 0 ? 1 : -1;
-  const pos = f.center.clone()
-    .addScaledVector(f.width, k * (t.radius + i.carried.radius + BOARD_GAP))
-    .addScaledVector(f.axis, (i.carried.length - t.length) / 2);
-  return { position: pos, rotation: f.q.clone(), valid: true };
+  const f = frameOf(t), free = (way: 1 | -1): THREE.Vector3 => {
+    let last = t, lf = f;
+    for (let steps = 0; ; steps++) {
+      const pos = lf.center.clone()
+        .addScaledVector(f.width, way * (last.radius + i.carried.radius + BOARD_GAP))
+        .addScaledVector(f.axis, (i.carried.length - last.length) / 2);
+      const there = steps < 60 && i.placed.find((l) => l.id !== last.id && isBoard(l.kind) && !isFitted(l.kind) && !l.onBench && overlaps(l, pos, f, i.carried));
+      if (!there) return pos;
+      const next = frameOf(there);
+      // A row that does not go on (boards laid over each other) ends here.
+      if (next.center.clone().sub(lf.center).dot(f.width) * way < 0.02) return pos;
+      last = there; lf = next;
+    }
+  };
+  const [a, b] = [free(1), free(-1)];
+  return { position: a.distanceToSquared(i.point) <= b.distanceToSquared(i.point) ? a : b, rotation: f.q.clone(), valid: true };
+};
+
+/** Does this board lie, the same way round, where a piece at `pos` along `f` would? */
+const overlaps = (l: LogData, pos: THREE.Vector3, f: PieceFrame, c: LogData): boolean => {
+  const lf = frameOf(l), d = lf.center.clone().sub(pos);
+  return Math.abs(lf.axis.dot(f.axis)) > 0.98 && Math.abs(lf.normal.dot(f.normal)) > 0.98
+    && Math.abs(d.dot(f.normal)) < pieceHalfDepth(l) + pieceHalfDepth(c) - 0.005
+    && Math.abs(d.dot(f.width)) < l.radius + c.radius - 0.01
+    && Math.abs(d.dot(f.axis)) < (l.length + c.length) / 2 - 0.02;
 };
 
 /** Which placement set a board belongs to. */
@@ -522,7 +557,7 @@ const placeBoard = (i: SnapInput): Placement => {
     const pair = logPairNear(i.placed, i.point, c.length);
     if (pair) return { position: pair.mid.addScaledVector(UP, half), rotation: lyingQuat(pair.dir), valid: true };
   }
-  if (t && isBoard(t.kind) && t.kind !== 'door' && boardStance(frameOf(t)) === mode) return besideBoard(i, t);
+  if (t && isBoard(t.kind) && !isFitted(t.kind) && boardStance(frameOf(t)) === mode) return besideBoard(i, t);
   if (t && mode === 'pitched' && c.kind === 'roof') {
     const tf = frameOf(t);
     if (!isBoard(t.kind) && !isUpright(tf)) return placeEave(i, t);
@@ -704,13 +739,18 @@ const placeTimber = (i: SnapInput): Placement => {
 };
 
 export function computePlacement(all: SnapInput): Placement {
-  if (all.mode === 'bench') return placeWorkbench(all, acrossDir({ ...all, placed: all.placed.filter((l) => l.kind !== 'bench') }, all.point));
+  // Walls, floors and roofs take no line or height from furniture.
+  const placed = all.placed.filter((l) => !furnitureOf(l.kind));
+  const size = all.mode === 'bench' ? BENCH_SIZE : furnitureOf(all.carried.kind);
+  if (size) return placeFurniture(all, size, acrossDir({ ...all, placed }, all.point));
   const bench = all.target ? all.benches.find((b) => b.id === all.target!.id) : undefined;
   if (bench) return placeOnBench(all, bench);
-  // A bench is furniture: walls, floors and roofs take no line or height from it.
-  const i: SnapInput = { ...all, placed: all.placed.filter((l) => l.kind !== 'bench') };
+  const i: SnapInput = { ...all, placed, target: furnitureOf(all.target?.kind) ? undefined : all.target };
   const kind = i.carried.kind ?? 'log';
   if (kind === 'door') return placeDoor(i);
+  if (kind === 'window') return placeWindow(i);
+  if (kind === 'gable') return placeGable(i);
+  if (kind === 'shelf') return placeShelf(all);
   if (isBoard(kind)) return placeBoard(i);
   return placeTimber(i);
 }

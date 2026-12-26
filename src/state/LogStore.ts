@@ -1,4 +1,9 @@
 import { create } from 'zustand';
+import { loadOf, type PieceKind } from '@features/building/logic/pieces';
+import { GABLE } from '@features/building/logic/gable';
+import { WINDOW } from '@features/building/logic/window';
+
+export { PLANK_THICKNESS, ROOF_THICKNESS, DOOR_THICKNESS, BENCH_SIZE, pieceHalfDepth, isBoard, loadOf, type PieceKind } from '@features/building/logic/pieces';
 
 /**
  * Logs sawn from felled trees, and every building piece shaped from them at
@@ -8,17 +13,6 @@ import { create } from 'zustand';
  * duplicate or lose a piece.
  */
 export type LogState = 'loose' | 'carried' | 'placed';
-
-/**
- * - log: a round log (raw, or hewn with saddle notches for log-cabin corners);
- * - plank: a split board (radius is half its width);
- * - post: a squared timber (radius is half its side);
- * - roof: a bevelled roof board with a lap along one edge (radius is half its width);
- * - door: a ledged board door on copper-pinned hinges (length is its height,
- *   radius half its width);
- * - bench: a workbench made of boards in one go (logic/workbench.ts; always BENCH_SIZE).
- */
-export type PieceKind = 'log' | 'plank' | 'post' | 'roof' | 'door' | 'bench';
 
 /** Saddle notches cut into a log: none, one end (local +Y), or both ends. */
 export type NotchFormation = 'none' | 'one' | 'both';
@@ -40,35 +34,13 @@ export interface LogData {
   open?: boolean;
   /** Doors only: which way it swings (+1 or -1 about its hinge). */
   swing?: 1 | -1;
-  /** Benches only: how far each leg reaches below the level foot (m), in the order of workbench.ts LEGS. */
+  /** Furniture only: how far each leg reaches below the level foot (m), in the order of its `legs` (pieces.ts). */
   feet?: [number, number, number, number];
+  /** Gables only: their outline (building/logic/gable.ts). */
+  peak?: [x: number, left: number, right: number];
   /** Set on a workbench (the bench's id: its top plank, or the bench itself) waiting to be shaped. */
   onBench?: string;
 }
-
-/** Thickness of a split plank (m). */
-export const PLANK_THICKNESS = 0.06;
-/** Thickness of a roof board (m). */
-export const ROOF_THICKNESS = 0.05;
-/** Thickness of a door leaf (m). */
-export const DOOR_THICKNESS = 0.07;
-
-/** A built workbench (m): its long side, half its depth, floor to top, thickness of the top. */
-export const BENCH_SIZE = { length: 1.7, halfWidth: 0.34, height: 0.82, top: 0.1 } as const;
-
-/** Half the thickness of a flat piece, or the radius of a round/square one. */
-export const pieceHalfDepth = (l: Pick<LogData, 'kind' | 'radius'>): number => {
-  switch (l.kind) {
-    case 'plank': return PLANK_THICKNESS / 2;
-    case 'roof': return ROOF_THICKNESS / 2;
-    case 'door': return DOOR_THICKNESS / 2;
-    case 'bench': return BENCH_SIZE.height / 2;
-    default: return l.radius;
-  }
-};
-
-/** Flat pieces (boards) versus round or square timbers. */
-export const isBoard = (kind: PieceKind | undefined): boolean => kind === 'plank' || kind === 'roof' || kind === 'door';
 
 /** The piece the player placed most recently (for noticing a bench they just finished). */
 export const lastPlaced = { id: '', at: 0, /** Made on the spot (a bench out of boards), not only set down. */ made: false };
@@ -79,17 +51,11 @@ export const lastPlaced = { id: '', at: 0, /** Made on the spot (a bench out of 
  * load.
  */
 export const CARRY_CAPACITY = 6;
-export const loadOf = (l: Pick<LogData, 'kind' | 'length'>): number => {
-  switch (l.kind) {
-    case 'plank':
-    case 'roof': return l.length > 1.6 ? 1 : 0.5;
-    case 'post': return l.length > 1.6 ? 2 : 1;
-    case 'door': return 3;
-    case 'bench': return 5;
-    default: return l.length > 1.6 ? 6 : l.length > 1.0 ? 3 : 2;
-  }
+/** What was made to measure for its place has the size it left the bench with again once it is in the arms. */
+const ownSize: Partial<Record<PieceKind, Pick<LogData, 'length' | 'radius' | 'peak'>>> = {
+  gable: { length: GABLE.height, radius: GABLE.halfWidth, peak: GABLE.peak },
+  window: { length: WINDOW.height, radius: WINDOW.halfWidth },
 };
-
 interface LogStoreState {
   logs: Record<string, LogData>;
   addLogs: (logs: LogData[]) => void;
@@ -138,7 +104,7 @@ export const useLogStore = create<LogStoreState>((set, get) => ({
     const piece = get().logs[id];
     if (!piece || piece.state === 'carried' || !get().canCarry(id)) return false;
     set({
-      logs: { ...get().logs, [id]: { ...piece, state: 'carried', onBench: undefined, open: undefined } },
+      logs: { ...get().logs, [id]: { ...piece, ...ownSize[piece.kind ?? 'log'], state: 'carried', onBench: undefined, open: undefined } },
       ...carriedState([...get().carried, id]),
     });
     return true;

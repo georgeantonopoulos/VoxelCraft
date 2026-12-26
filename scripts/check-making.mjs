@@ -1,8 +1,9 @@
 // Plays what can be made of finds the way a player does, with real keys and clicks:
 // takes finds up where they lie, cuts a pine for resin, makes each thing on the stump,
 // sets it up, sees what it does, and takes it back.
-//   node scripts/check-making.mjs [out dir] [url] [finds|resin|torch|marker|chime|cage|whistle|save|back|touch|pages ...]
+//   node scripts/check-making.mjs [out dir] [url] [shovel|finds|resin|torch|marker|chime|cage|whistle|bell|save|back|touch|pages ...]
 import { chromium } from 'playwright-core';
+import { lay, makeByHand, take } from './stump.mjs';
 import { mkdirSync, readFileSync } from 'node:fs';
 
 const [out = 'output/making', at = 'http://localhost:3000', ...only] = process.argv.slice(2), url = at.replace(/\/$/, '');
@@ -27,12 +28,10 @@ const open = async (query) => {
   g.pouch = () => run(`const m = __materials.getState(); return { resin: m.resin, feather: m.feather, shell: m.shell, antler: m.antler, fibre: m.fibre }`);
   g.hold = (item) => run(`const s = __inventoryStore.getState(), i = s.inventorySlots.indexOf('${item}'); s.setSelectedSlotIndex(i); await t.frames(20); return i;`);
   g.inHand = () => run(`const s = __inventoryStore.getState(); return s.inventorySlots[s.selectedSlotIndex]`);
-  /** On the stump: a stick in hand, C, and the sign. */
+  /** On the stump, by hand. */
   g.make = async (item, sign, picture) => {
     await g.hold('stick');
-    await key('c', 900);
-    if (picture) await shot(picture);
-    await page.getByText(sign, { exact: true }).click({ timeout: 4000 });
+    await makeByHand(page, item, async () => { if (picture) await shot(picture); });
     await page.mouse.move(640, 360); // moving the mouse turns the view: before anything is looked at
     await page.waitForTimeout(900);
     ok(await g.inHand() === item, `${sign}: ${item} in the hand`);
@@ -43,6 +42,48 @@ const open = async (query) => {
 };
 
 const parts = {
+  /** Carved on the stump; quick in earth, nothing on rock; a pickaxe the other way round. */
+  shovel: async () => {
+    const g = await open('test=meadow&time=11');
+    await g.run(`t.give('stick:3', 'shard:1', 'fibre:2');`);
+    await g.make('shovel', 'Carve a shovel', 'shovel-stump');
+    ok(await g.has('stick') === 1 && await g.has('shard') === 1 && (await g.pouch()).fibre === 0, 'two sticks and the fibre are spent, the flint is kept');
+    // Open ground, away from trunks; the depth is asked of the ground itself.
+    const spot = (k) => g.run(`const o = window.__open ??= (() => { const p = t.player(); return { x: p.x, z: p.z }; })(); await t.goto(o.x + ${k} * 5, o.z + 14); await t.wait(1800); t.look(0, -72); await t.frames(20);`);
+    const blows = async (item, k, n) => {
+      await spot(k); await g.hold(item);
+      const at = await g.run(`const p = t.player(), y = t.groundAt(p.x, p.z); return { x: p.x, z: p.z, y };`);
+      const heights = () => g.run(`const out = []; for (let dx = -2; dx <= 2; dx += 0.25) for (let dz = -2; dz <= 2; dz += 0.25) out.push(__vcDebug.rayDown(${at.x} + dx, ${at.y} + 3, ${at.z} + dz)); return out;`);
+      const was = await heights();
+      for (let i = 0; i < n; i++) await g.click('left', 900);
+      await g.page.waitForTimeout(900);
+      await g.shot(`shovel-${item}-earth`);
+      const now = await heights();
+      return Math.max(...was.map((y, i) => (y === null || now[i] === null ? 0 : y - now[i])));
+    };
+    const shovel = await blows('shovel', 0, 1);
+    await g.run(`t.give('pickaxe')`);
+    const pick = await blows('pickaxe', 1, 1);
+    ok(shovel > 0.5 && pick > 0.1 && shovel > pick * 1.5, `one blow in earth: shovel ${shovel.toFixed(2)} m, pickaxe ${pick.toFixed(2)} m`);
+    await g.page.waitForTimeout(6000); // one line at a time
+    ok((await g.run('return __said')).some((s) => s.includes('A shovel goes through earth')), 'the pickaxe in earth: told of the shovel');
+    await g.close();
+    const c = await open('test=cave');
+    await c.run(`t.give('shovel'); t.look(0, -50);`);
+    await c.hold('shovel');
+    /** Edits made to the land near by. */
+    const edits = () => c.run(`const p = t.player(); let n = 0; for (let x = -1; x <= 1; x++) for (let z = -1; z <= 1; z++) n += __chunkDataManager.getChunk((Math.floor(p.x / 32) + x) + ',' + (Math.floor(p.z / 32) + z))?.terrainVersion ?? 0; return n;`);
+    const before = await edits();
+    await c.click('left', 1200);
+    ok(await edits() === before, 'rock does not give way to the shovel');
+    ok((await c.run('return __said')).some((s) => s.includes('does not bite on rock')), 'and the game says so');
+    await c.run(`t.give('pickaxe')`); await c.hold('pickaxe');
+    await c.click('left', 1200);
+    ok(await edits() > before, 'but it does to a pickaxe');
+    await c.shot('shovel-rock');
+    await c.close();
+  },
+
   /** Finds lie where the game laid them: walked up to, looked at, taken with Q. */
   finds: async () => {
     const g = await open('test=meadow');
@@ -214,6 +255,39 @@ const parts = {
     await g.close();
   },
 
+  /** Hung under the beam, rung with the same click; wolves hear it. (Beaten in the fire: check-hinges.mjs.) */
+  bell: async () => {
+    const g = await open('test=making');
+    await g.run(`t.give('bell:1'); window.__tolls = []; addEventListener('vc-audio-bell', (e) => __tolls.push(e.detail));`);
+    await g.hold('bell');
+    await g.shot('bell-held');
+    await g.click('left', 260);
+    await g.shot('bell-rung-in-hand');
+    ok(await g.run('return __tolls.length') === 1 && await g.has('bell') === 1, 'left click rings it in the hand');
+    await g.run(`const b = __logStore.getState().logs['mk-beam'].position; await t.goto(b[0], b[2] + 1.2); await t.wait(600); t.lookAt(b[0] + 0.02, b[1] - 0.12, b[2]); await t.frames(20);`);
+    await g.click('right');
+    const [mine] = await g.set('bell');
+    ok(mine?.held === 'under' && await g.has('bell') === 0, `right click hangs it (${mine?.held})`);
+    if (mine) {
+      await g.run(`t.lookAt(${mine.x}, ${mine.y}, ${mine.z}); await t.wait(900);`);
+      await g.shot('bell-hung');
+      await g.click('right', 260);
+      await g.shot('bell-swings');
+      const last = await g.run('return __tolls.at(-1)');
+      ok(await g.run('return __tolls.length') === 2 && Math.hypot(last.x - mine.x, last.y - mine.y, last.z - mine.z) < 0.01, 'right click on it rings it where it hangs');
+      const peak = await g.run(`const s = __audioManager.ambience.getStats?.(); return s ? 'audio is on' : 'no audio';`);
+      console.log(`       ${peak}`);
+      const wolves = await g.run(`t.setTime(23); await t.wait(1500); const p = t.player(); __wildlife.hold([0, 1, 2].map((i) => ({ kind: 'wolf', x: p.x + i * 2, z: p.z - 40, yaw: 0 }))); __wildlife.release(); await t.wait(1500); const far = () => { const g = __wildlife.groups.find((g) => g.kind === 'wolf'); return g ? Math.round(Math.min(...g.members.map((a) => Math.hypot(a.x - p.x, a.z - p.z)))) : 999; }; const was = far(); return was;`);
+      await g.click('right', 300);
+      const now = await g.run(`await t.wait(14000); const p = t.player(), g = __wildlife.groups.find((g) => g.kind === 'wolf'); return g ? Math.round(Math.min(...g.members.map((a) => Math.hypot(a.x - p.x, a.z - p.z)))) : 999;`);
+      ok(now > wolves + 12, `wolves go when it rings (${wolves} m off, then ${now} m)`);
+      await g.key('q', 1200);
+      ok(await g.has('bell') === 1, 'Q takes it down');
+    }
+    console.log((await g.run('return __said')).map((s) => `       ${s}`).join('\n'));
+    await g.close();
+  },
+
   /** What was set and emptied is there again after leaving the page. */
   save: async () => {
     const g = await open('test=making');
@@ -270,8 +344,9 @@ const parts = {
     ok((await g.pouch()).antler === p + 1, 'Gather takes up a find');
     await g.hold('stick');
     await tap('Craft');
+    await lay(g.page, 'fibre'); // the stick in the hand lies there already
     await g.shot('touch-stump');
-    await g.page.getByText('Weave a firefly cage', { exact: true }).click();
+    await take(g.page, 'lantern');
     await g.page.waitForTimeout(900);
     ok(await g.inHand() === 'lantern', 'the cage is woven');
     const n = (await g.set('lantern')).length;
@@ -280,7 +355,8 @@ const parts = {
     await tap('Hang');
     ok((await g.set('lantern')).length === n + 1, 'Hang sets it down');
     await g.hold('stick'); await tap('Craft');
-    await g.page.getByText('Carve a whistle', { exact: true }).click();
+    await lay(g.page, 'antler', 'shard');
+    await take(g.page, 'whistle');
     await g.page.waitForTimeout(900);
     await g.run(`window.__blown = 0; addEventListener('vc-audio-whistle', () => __blown++);`);
     await tap('Blow');
@@ -302,6 +378,8 @@ const parts = {
     ok(await g.page.getByText('What lies about').isVisible(), 'the sketchbook tells where finds lie');
     await g.key('ArrowRight', 700); await g.shot('page-made');
     ok(await g.page.getByText('Things made of finds').isVisible(), 'and what is made of them');
+    await g.key('ArrowRight', 700); await g.shot('page-walls');
+    ok(await g.page.getByText('For the walls').isVisible(), 'and what is for a wall');
     await g.close();
   },
 };

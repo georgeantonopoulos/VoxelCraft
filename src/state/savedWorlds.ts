@@ -133,11 +133,18 @@ export const eraseWorldData = async (type: WorldType, seed: number, seedWide: bo
     window.localStorage.removeItem(`vc-inventory-v1-${seed}:${type}`);
     window.localStorage.removeItem(`vc-objects-v1-${seed}:${type}`);
     window.localStorage.removeItem(`vc-place-v1-${seed}:${type}`);
+    window.localStorage.removeItem(`vc-sky-v1-${seed}:${type}`);
+    window.localStorage.removeItem(`vc-body-v1-${seed}:${type}`);
     window.localStorage.removeItem(`vc-flowers-v1-${seed}:${type}`);
     window.localStorage.removeItem(`vc-trees-v1-${seed}:${type}`);
     window.localStorage.removeItem(`vc-journal-v1-${seed}:${type}`);
     window.localStorage.removeItem(`vc-stones-v1-${seed}:${type}`);
+    window.localStorage.removeItem(`vc-brooks-v1-${seed}:${type}`);
+    window.localStorage.removeItem(`vc-heart-v1-${seed}:${type}`);
     window.localStorage.removeItem(`vc-ropes-v1-${seed}:${type}`);
+    window.localStorage.removeItem(`vc-ladders-v1-${seed}:${type}`);
+    window.localStorage.removeItem(`vc-rafts-v1-${seed}:${type}`);
+    window.localStorage.removeItem(`vc-kilns-v1-${seed}:${type}`);
     window.localStorage.removeItem(`vc-felled-v1-${seed}:${type}`);
     window.localStorage.removeItem(`vc-map-v1-${seed}:${type}`);
     window.localStorage.removeItem(`vc-forage-v1-${seed}:${type}`);

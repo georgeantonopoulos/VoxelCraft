@@ -4,8 +4,7 @@ import { FORAGE_KINDS, type ForageKind } from '@features/making/makings';
 /**
  * The builder's pouch: small things that are never held in the hand, only
  * used up in making. Copper nuggets come out of veins in the rock when
- * digging; two of them, heated in a campfire and beaten with a stone, are a
- * pair of hinges (smithing.ts), which a door hangs on. Saved per world seed (`vc-materials-v1-<seed>`), bound by
+ * digging; what is made of them on the stump is in makings.ts. Saved per world seed (`vc-materials-v1-<seed>`), bound by
  * LogsLayer alongside the logs.
  */
 export interface Materials extends Record<ForageKind, number> {
@@ -13,6 +12,12 @@ export interface Materials extends Record<ForageKind, number> {
   hinges: number;
   /** Handfuls of long grass and bark, to twist rope from. */
   fibre: number;
+  /** Scoops in the bag, and lumps out of the kiln (features/kiln). */
+  sand: number;
+  earth: number;
+  glass: number;
+  /** Caught, and not yet over the fire. */
+  fish: number;
   /** Nuggets ever dug up in this world: the first is news. */
   mined: number;
 }
@@ -27,7 +32,7 @@ interface MaterialsState extends Materials {
 }
 
 /** Every name in the pouch: what is saved, and what a new world begins without. */
-export const MATERIAL_IDS: readonly MaterialId[] = ['copper', 'hinges', 'fibre', 'mined', ...FORAGE_KINDS];
+export const MATERIAL_IDS: readonly MaterialId[] = ['copper', 'hinges', 'fibre', 'sand', 'earth', 'glass', 'fish', 'mined', ...FORAGE_KINDS];
 const EMPTY = Object.fromEntries(MATERIAL_IDS.map((k) => [k, 0])) as unknown as Materials;
 /** What of the store belongs in a save. */
 export const savedMaterials = (s: Materials): Materials => Object.fromEntries(MATERIAL_IDS.map((k) => [k, s[k]])) as unknown as Materials;

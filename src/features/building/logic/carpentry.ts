@@ -1,24 +1,28 @@
 import type { LogData, NotchFormation, PieceKind } from '@/state/LogStore';
 import type { Materials } from '@/state/MaterialsStore';
+import { WINDOW } from './window';
+import { GABLE } from './gable';
+import { SHELF } from './shelf';
+import { BED_SIZE, STOOL_SIZE, TABLE_SIZE } from './pieces';
 
 /**
  * What can be shaped at the workbench (pure rules; CarpentryInterface shows
  * them). A cut takes the workpiece on the bench and turns it into new pieces
  * (and sometimes pouch materials). Cutting across needs a saw; hewing,
- * notching and splitting need an axe; hinges are beaten from copper at a fire (smithing.ts).
+ * notching and splitting need an axe; hinges are made of copper on the stump (makings.ts).
  */
 
 export interface CarpentryTools { saw: boolean; axe: boolean }
 
 export interface CutChoice<T extends string = string> { id: T; label: string }
 
-export type CutId = 'wall' | 'post' | 'tall' | 'short' | 'roof' | 'door' | 'cut' | 'apart';
+export type CutId = 'wall' | 'post' | 'tall' | 'short' | 'roof' | 'gable' | 'door' | 'bed' | 'table' | 'stools' | 'shelf' | 'window' | 'cut' | 'apart';
 
 export interface Cut {
   id: CutId;
   title: string;
   blurb: string;
-  needs: { saw?: boolean; axe?: boolean; hinges?: number; minLength?: number };
+  needs: { saw?: boolean; axe?: boolean; hinges?: number; glass?: number; fibre?: number; minLength?: number };
   /** Notch formations to choose from (logs). */
   formations?: CutChoice<NotchFormation>[];
   /** How many equal lengths to cut it into. */
@@ -28,7 +32,7 @@ export interface Cut {
 export interface CutOptions { formation?: NotchFormation; pieces?: number }
 
 /** A new piece, before it is set down somewhere. */
-export type PieceTemplate = Pick<LogData, 'kind' | 'length' | 'radius' | 'bark' | 'notches'>;
+export type PieceTemplate = Pick<LogData, 'kind' | 'length' | 'radius' | 'bark' | 'notches' | 'peak'>;
 
 export interface CutResult {
   pieces: PieceTemplate[];
@@ -39,6 +43,8 @@ export interface CutResult {
 /** Door size (m): tall and wide enough to walk through (player capsule 1.6 x 0.8). */
 export const DOOR_HEIGHT = 1.85;
 export const DOOR_HALF_WIDTH = 0.46;
+/** Handfuls of long grass that fill a bed. */
+export const BED_FIBRE = 8;
 /** Shortest piece worth cutting. */
 const MIN_PIECE = 0.45;
 /** Saw kerf between cut pieces. */
@@ -98,9 +104,29 @@ export function cutsFor(piece: LogData): Cut[] {
           needs: { axe: true },
         },
         {
+          id: 'gable', title: 'Two gables',
+          blurb: 'Boards that close the ends of a house, between the wall and the roof. Aim at the top of the wall under the roof: they are sawn to its slope.',
+          needs: { axe: true, saw: true, minLength: GABLE.log },
+        },
+        {
           id: 'door', title: 'Door',
           blurb: 'Boards on two ledges and a brace, hung on a pair of hinges. Stand it in a doorway; right click swings it.',
           needs: { axe: true, saw: true, hinges: 1, minLength: DOOR_HEIGHT },
+        },
+        {
+          id: 'bed', title: 'Bed',
+          blurb: 'A frame of boards on four posts, filled with dry grass. Under a roof you can sleep the night away in it.',
+          needs: { axe: true, saw: true, fibre: BED_FIBRE, minLength: BED_SIZE.length },
+        },
+        {
+          id: 'table', title: 'Table',
+          blurb: 'Three boards on four squared legs. Lamps, stones and tools stand on it where you set them down.',
+          needs: { axe: true, saw: true, minLength: TABLE_SIZE.length },
+        },
+        {
+          id: 'stools', title: 'Two stools',
+          blurb: 'A short length split down the middle, each half on four legs. The bark stays on underneath. Right click sits down.',
+          needs: { axe: true, saw: true, minLength: 0.8 },
         },
       ];
     }
@@ -108,13 +134,32 @@ export function cutsFor(piece: LogData): Cut[] {
       return [
         { id: 'cut', title: 'Short planks', blurb: 'Sawn across into equal lengths.', needs: { saw: true }, lengths: lengthChoices(L).filter((c) => c.id !== '1') },
         { id: 'roof', title: 'Roof board', blurb: 'Bevelled with a lap along one edge, so the next board overlaps it.', needs: { axe: true } },
+        {
+          id: 'shelf', title: 'Shelf',
+          blurb: 'The board on two brackets. Aim at the side of a wall or a post to hang it there, then set down on it what you like.',
+          needs: { saw: true, minLength: SHELF.least },
+        },
+        {
+          id: 'window', title: 'Window',
+          blurb: 'Sawn into a frame and bars, with panes of glass let in. Leave a hole in a wall and aim at its edge: the frame takes the size of the hole.',
+          needs: { saw: true, glass: WINDOW.glass, minLength: WINDOW.board },
+        },
       ];
     case 'roof':
     case 'post':
       return [{ id: 'cut', title: 'Cut shorter', blurb: 'Sawn across into equal lengths.', needs: { saw: true }, lengths: lengthChoices(L).filter((c) => c.id !== '1') }];
     case 'door':
       return [{ id: 'apart', title: 'Take apart', blurb: 'Knock out the pins: three planks and the hinges back.', needs: {} }];
-    case 'bench': // never lies on another bench
+    case 'shelf':
+      return [{ id: 'apart', title: 'Take apart', blurb: 'The brackets come off, and it is a plank again.', needs: {} }];
+    case 'gable':
+      return [{ id: 'apart', title: 'Take apart', blurb: 'Two planks again.', needs: {} }];
+    case 'window':
+      return [{ id: 'apart', title: 'Take apart', blurb: 'The panes come out whole, and the frame makes a plank again.', needs: {} }];
+    case 'bench': // never lie on another bench
+    case 'bed':
+    case 'table':
+    case 'stool':
       return [];
   }
 }
@@ -123,15 +168,20 @@ export function cutsFor(piece: LogData): Cut[] {
 export const needsSawFor = (cut: Cut, opts: CutOptions): boolean => !!cut.needs.saw || (opts.pieces ?? 1) > 1;
 
 /** Why a cut cannot be made right now (null if it can). */
-export function missingFor(cut: Cut, piece: LogData, tools: CarpentryTools, materials: Pick<Materials, 'copper' | 'hinges'>, opts: CutOptions = {}): string | null {
+export function missingFor(cut: Cut, piece: LogData, tools: CarpentryTools, materials: Pick<Materials, 'hinges' | 'glass' | 'fibre'>, opts: CutOptions = {}): string | null {
   const n = cut.needs;
   if (n.minLength && piece.length < n.minLength - 1e-6) return `Needs a piece at least ${n.minLength.toFixed(1)} m long`;
   if (cut.lengths && cut.lengths.length === 0) return 'Too short to cut';
   if (n.axe && !tools.axe) return 'Needs a flint axe';
   if (needsSawFor(cut, opts) && !tools.saw) return 'Needs a flint saw';
-  if (n.hinges && materials.hinges < n.hinges) return 'Needs a pair of hinges: heat two copper nuggets in a campfire, then hammer them with a stone';
+  if (n.hinges && materials.hinges < n.hinges) return 'Needs a pair of hinges: lay copper and a stone on the stump, beside a burning fire';
+  if (n.glass && materials.glass < n.glass) return `Needs ${n.glass} lumps of glass: melt sand in a clay kiln`;
+  if (n.fibre && materials.fibre < n.fibre) return `Needs ${n.fibre} handfuls of fibre: cut long grass with a flint`;
   return null;
 }
+
+/** What is left of a board is kept from this length on (m). */
+const OFFCUT = 0.4;
 
 export function applyCut(piece: LogData, cut: Cut, opts: CutOptions = {}): CutResult {
   const bark = piece.bark;
@@ -158,11 +208,31 @@ export function applyCut(piece: LogData, cut: Cut, opts: CutOptions = {}): CutRe
       }
       return { pieces: [{ kind: 'roof', length: piece.length, radius: piece.radius, bark }], materials: {} };
     }
+    case 'gable':
+      return { pieces: repeat({ kind: 'gable', length: GABLE.height, radius: GABLE.halfWidth, peak: GABLE.peak, bark }, 2), materials: {} };
     case 'door':
       return { pieces: [{ kind: 'door', length: DOOR_HEIGHT, radius: DOOR_HALF_WIDTH, bark }], materials: { hinges: -1 } };
+    case 'bed':
+      return { pieces: [{ kind: 'bed', length: BED_SIZE.length, radius: BED_SIZE.halfWidth, bark }], materials: { fibre: -BED_FIBRE } };
+    case 'shelf': {
+      const length = Math.min(piece.length, SHELF.longest), rest = piece.length - length;
+      return { pieces: [{ kind: 'shelf', length, radius: Math.min(piece.radius, SHELF.halfDepth), bark }, ...(rest >= OFFCUT ? [{ kind: 'plank' as const, length: rest, radius: piece.radius, bark }] : [])], materials: {} };
+    }
+    case 'table':
+      return { pieces: [{ kind: 'table', length: TABLE_SIZE.length, radius: TABLE_SIZE.halfWidth, bark }], materials: {} };
+    case 'stools': {
+      // What is left of a long log goes on being a log.
+      const rest = piece.length - 0.8 - KERF;
+      return { pieces: [...repeat({ kind: 'stool', length: STOOL_SIZE.length, radius: STOOL_SIZE.halfWidth, bark }, 2), ...(rest >= MIN_PIECE ? [{ kind: 'log' as const, length: rest, radius: piece.radius, bark, notches: 'none' as const }] : [])], materials: {} };
+    }
+    case 'window':
+      return { pieces: [{ kind: 'window', length: WINDOW.height, radius: WINDOW.halfWidth, bark }, ...(piece.length - WINDOW.board >= OFFCUT ? [{ kind: 'plank' as const, length: piece.length - WINDOW.board, radius: piece.radius, bark }] : [])], materials: { glass: -WINDOW.glass } };
     case 'cut':
       return { pieces: repeat({ kind: piece.kind, length: each, radius: piece.radius, bark }, n), materials: {} };
     case 'apart':
+      if (piece.kind === 'gable') return { pieces: repeat({ kind: 'plank', length: GABLE.log, radius: 0.13, bark }, 2), materials: {} };
+      if (piece.kind === 'shelf') return { pieces: [{ kind: 'plank', length: piece.length, radius: piece.radius, bark }], materials: {} };
+      if (piece.kind === 'window') return { pieces: [{ kind: 'plank', length: WINDOW.board, radius: 0.13, bark }], materials: { glass: WINDOW.glass } };
       return { pieces: repeat({ kind: 'plank', length: piece.length, radius: piece.radius / 3, bark }, 3), materials: { hinges: 1 } };
   }
 }

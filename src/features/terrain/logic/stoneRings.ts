@@ -69,7 +69,7 @@ const riseAt = (x: number, z: number, h: number): number => {
 };
 
 /** Counts the trees within `reach`, up to `most`. Tree cells start two metres before each chunk, every TREE_CELL metres. */
-const treesRound = (x: number, z: number, reach: number, most: number): number => {
+export const treesRound = (x: number, z: number, reach: number, most: number): number => {
   const from = (v: number) => Math.floor((v + 2) / TREE_CELL) * TREE_CELL - 2;
   let trees = 0;
   for (let tz = from(z - reach); tz <= z + reach; tz += TREE_CELL) {

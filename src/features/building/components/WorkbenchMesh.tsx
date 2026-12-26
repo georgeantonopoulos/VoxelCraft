@@ -3,8 +3,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { useFrame } from '@react-three/fiber';
 import { barkOf } from '@features/flora/trees/treeMaterials';
-import { BENCH_SIZE } from '@/state/LogStore';
-import { LEGS } from '../logic/workbench';
+import { BENCH_SIZE, type Furniture } from '../logic/pieces';
 import { SAWN_WOOD, Wood } from './PieceMeshes';
 
 /**
@@ -14,7 +13,7 @@ import { SAWN_WOOD, Wood } from './PieceMeshes';
  * depth +X, up +Z. Just built, it comes together piece by piece (`fresh`).
  */
 
-const { length: L, halfWidth: W, height: H, top: T } = BENCH_SIZE;
+const { length: L, halfWidth: W, height: H, top: T, legs: LEGS } = BENCH_SIZE;
 const HALF = H / 2;
 /** Height of the rails above the level foot. */
 const RAIL = 0.24;
@@ -28,7 +27,7 @@ const wander = (y: number, seed: number): number =>
   Math.sin(y * 3.1 + seed) * 0.55 + Math.sin(y * 7.3 + seed * 2.7) * 0.3 + Math.sin(y * 16.1 + seed * 5.1) * 0.15;
 
 /** Timber dressed with an axe: every few centimetres another small flat face. `taper`: size at the +Y end against the -Y end. */
-const hewn = (length: number, wide: number, deep: number, seed: number, taper = 1, bow = 0): THREE.BufferGeometry => {
+export const hewn = (length: number, wide: number, deep: number, seed: number, taper = 1, bow = 0): THREE.BufferGeometry => {
   const g = new THREE.BoxGeometry(wide, length, deep, 2, Math.max(3, Math.round(length / 0.11)), 2);
   const p = g.getAttribute('position') as THREE.BufferAttribute;
   for (let i = 0; i < p.count; i++) {
@@ -87,7 +86,7 @@ const barkStrip = (s: number, seed: number): THREE.BufferGeometry => {
   return g;
 };
 
-const merged = (parts: THREE.BufferGeometry[]): THREE.BufferGeometry => {
+export const merged = (parts: THREE.BufferGeometry[]): THREE.BufferGeometry => {
   const g = mergeGeometries(parts.map((p) => (p.index ? p.toNonIndexed() : p)));
   parts.forEach((p) => p.dispose());
   return g;
@@ -133,10 +132,10 @@ const sharedParts = () => (shared ??= {
 
 const Y = new THREE.Vector3(0, 1, 0);
 
-/** Middle, turn and length of a leg whose foot reaches `down` below the level foot. */
-const legPose = (k: number, down: number) => {
-  const { top, foot } = LEGS[k];
-  const a = new THREE.Vector3(top[0], top[1], HALF - T + 0.01), b = new THREE.Vector3(foot[0], foot[1], -HALF);
+/** Middle, turn and length of a leg whose foot reaches `down` below the level foot; `into`: how far it goes up into the top. */
+export const legPose = (size: Furniture, k: number, down: number, into = 0.01) => {
+  const { top, foot } = size.legs[k], half = size.height / 2;
+  const a = new THREE.Vector3(top[0], top[1], half - size.top + into), b = new THREE.Vector3(foot[0], foot[1], -half);
   // Longer legs go on in their own direction only a little: straight down under the foot.
   b.z -= down;
   const d = a.clone().sub(b), length = d.length();
@@ -158,7 +157,7 @@ export const WorkbenchMesh: React.FC<{ bark: string; feet?: readonly number[]; s
   const [a, b, c, d] = feet;
   const parts = useMemo(() => {
     const down = [a, b, c, d], z = -HALF + RAIL;
-    const legs = down.map((v, k) => { const pose = legPose(k, v); return { ...pose, geometry: hewn(pose.length, 0.15, 0.115, seed + k * 3, 0.82) }; });
+    const legs = down.map((v, k) => { const pose = legPose(BENCH_SIZE, k, v); return { ...pose, geometry: hewn(pose.length, 0.15, 0.115, seed + k * 3, 0.82) }; });
     const at = (k: number, up = 0) => legAt(k, z + up, down[k]);
     const rail = (from: [number, number], to: [number, number], up: number, s: number) => {
       const dx = to[0] - from[0], dy = to[1] - from[1], length = Math.hypot(dx, dy);

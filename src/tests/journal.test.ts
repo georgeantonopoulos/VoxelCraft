@@ -1,6 +1,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { ANIMAL_PAGES, CAVE_PAGES, FLOWER_PAGES, PLACE_PAGES, inView, journal, newsOf, pagesIn, PAGES } from '@features/grove/journal';
+import { ANIMAL_PAGES, CAVE_PAGES, FLOWER_PAGES, PLACE_PAGES, inView, journal, newsOf, pagesIn, PAGES, readPrint } from '@features/grove/journal';
+import { GAITS } from '@features/terrain/logic/tracks';
 import { FLOWER_IDS } from '@features/flora/flowers/flowerKinds';
 import { type Group, makeAgent, updateFish } from '@features/creatures/wildlife/wildlifeSim';
 
@@ -45,6 +46,17 @@ describe('field notes', () => {
     expect(newsOf('fox', stalking)).toBeNull();
     expect(newsOf('fox', { state: 'pounce', agent: animal() })).toBeNull(); // still listening
     expect(newsOf('fox', { state: 'pounce', agent: animal({ air: 0.4 }) })?.deed?.id).toBe('pounce');
+  });
+
+  it('reads every animal off its tracks, met or not, and never a boot', () => {
+    const walkers = Object.values(GAITS).map((g) => g.print);
+    expect(new Set(walkers).size).toBe(walkers.length);
+    for (const [page, g] of Object.entries(GAITS)) expect(readPrint(g.print)?.page).toBe(page);
+    expect(readPrint('boot')).toBeNull();
+    journal.write({ page: 'wolf', deed: 'track', at: 1 });
+    expect(readPrint('wolf')).toBeNull();
+    expect(journal.met('wolf')).toBeUndefined();
+    expect(newsOf('wolf', { state: 'walk', agent: animal() })).toEqual({});
   });
 
   it('keeps what it knows and drops what no longer exists', () => {

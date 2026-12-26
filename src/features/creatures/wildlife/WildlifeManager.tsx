@@ -1,5 +1,5 @@
-import { answerCall } from './called';
-import { isTorch } from '@features/making/makings';
+import { flameInHand, flames } from '@features/making/fires';
+import { answerCall, hearBell } from './called';
 import { GIFT } from '@features/grove/gifts';
 import { FLOWERS } from '@features/flora/flowers/flowerKinds';
 import { headOf, meadowFlowers } from '@features/flora/flowers/meadowFlowers';
@@ -18,10 +18,6 @@ import { treeRotationY, treeVariant } from '@features/flora/logic/treeInstance';
 import { playerState } from '@core/player/PlayerState';
 import { sharedUniforms } from '@core/graphics/SharedUniforms';
 import { gifted, useGroveStore } from '@state/GroveStore';
-import { useInventoryStore } from '@state/InventoryStore';
-import { usePhysicsItemStore } from '@state/PhysicsItemStore';
-import { useWorldStore } from '@state/WorldStore';
-import { ItemType } from '@/types';
 import { PooledPointLight, VirtualPointLight } from '@core/graphics/PointLightPool';
 import { frameProfiler } from '@core/utils/FrameProfiler';
 import { useCreatureBodies } from '../body/useCreatureBodies';
@@ -34,7 +30,10 @@ import { threatTo, updateFox } from './hunting';
 import { updatePack } from './pack';
 import { updatePike } from './pike';
 import { groundAtlas } from '@features/terrain/logic/groundAtlas';
+import type { Agent } from './wildlifeSim';
 import { swardWear } from '@features/terrain/logic/swardWear';
+import { Feet, GAITS, tracks } from '@features/terrain/logic/tracks';
+import { brooks } from '@features/terrain/logic/brooks';
 import { healedLand } from '@features/terrain/logic/healedLand';
 
 /**
@@ -170,15 +169,13 @@ const grazeAt: NonNullable<WildlifeWorld['graze']> = (kind, x, z, dt) => {
 /** Hooves and paws leave their tracks in long grass: how wide, and how flat. */
 const HOOVES: Partial<Record<GroupKind, { reach: number; most: number }>> = { deer: { reach: 0.05, most: 0.45 }, boar: { reach: 0.15, most: 0.6 }, fox: { reach: 0, most: 0.3 }, wolf: { reach: 0.05, most: 0.45 } };
 
-const torchInHand = (): boolean => { const { inventorySlots, selectedSlotIndex } = useInventoryStore.getState(); return isTorch(inventorySlots[selectedSlotIndex]); };
+/** The feet of everyone who walks, by animal. */
+const feet = new WeakMap<Agent, Feet>();
 
 /** Fires and torches that burn, and the torch in the player's hand. */
 const fireNear: NonNullable<WildlifeWorld['fire']> = (x, z, reach) => {
   let best: { x: number; z: number } | null = null, near = reach;
-  const ask = (fx: number, fz: number) => { const d = Math.hypot(fx - x, fz - z); if (d < near) { near = d; best = { x: fx, z: fz }; } };
-  for (const it of usePhysicsItemStore.getState().items) if (it.type === ItemType.FIRE) ask(it.position[0], it.position[2]);
-  for (const e of useWorldStore.getState().entities.values()) if (isTorch(e.type) && e.position) ask(e.position.x, e.position.z);
-  if (torchInHand()) ask(playerState.x, playerState.z);
+  for (const f of flames()) { const d = Math.hypot(f.x - x, f.z - z); if (d < near) { near = d; best = { x: f.x, z: f.z }; } }
   return best;
 };
 
@@ -244,6 +241,7 @@ function createWorld(): WildlifeWorld & { clear: () => void } {
   return {
     groundAt,
     waterAt: (x, z) => (groundAt(x, z) < WATER_LEVEL - 0.3 ? WATER_LEVEL : null),
+    brook: (x, z, reach) => brooks.near(x, z, reach),
     habitat: (kind, x, z) => {
       const depth = WATER_LEVEL - groundAt(x, z), here = KINDS[kind].suits(BiomeManager.getBiomeAt(x, z), depth);
       const life = here < 1 ? healedLand.at(x, z) : 0;
@@ -333,8 +331,11 @@ export const WildlifeManager: React.FC<{ enabled: boolean }> = ({ enabled }) => 
         window.dispatchEvent(new CustomEvent('vc-audio-bird', { detail: { pan: side * 0.85, night: who === 'owl', after: 1.5 + rand() * 1.1, loudness: 0.75 + 0.6 / (1 + away / 25) } }));
       }
     };
+    // The bell: wolves go, and a rootling that has something to show comes at once.
+    const rung = (e: Event) => { hearBell(groups.current, (e as CustomEvent<{ x: number; y: number; z: number }>).detail, rand); rootlingCooldown.current = Math.min(rootlingCooldown.current, 3); };
     window.addEventListener('vc-audio-whistle', blown);
-    return () => window.removeEventListener('vc-audio-whistle', blown);
+    window.addEventListener('vc-audio-bell', rung);
+    return () => { window.removeEventListener('vc-audio-whistle', blown); window.removeEventListener('vc-audio-bell', rung); };
   }, [world, rand]);
 
   useEffect(() => () => {
@@ -382,9 +383,9 @@ export const WildlifeManager: React.FC<{ enabled: boolean }> = ({ enabled }) => 
     lastPlayer.current = { x: playerState.x, z: playerState.z, speed: playerSpeed };
     const player = { x: playerState.x, y: playerState.y, z: playerState.z, speed: playerSpeed, softly: gifted('softStep') ? GIFT.softStep : 1 };
     const daylight = THREE.MathUtils.smoothstep(sharedUniforms.uSunDir.value.y, -0.1, 0.15);
-    const rain = sharedUniforms.uRain.value;
+    const rain = Math.max(sharedUniforms.uRain.value, sharedUniforms.uSnowfall.value); // snow drives them under trees too
     if (world.conditions) { world.conditions.daylight = daylight; world.conditions.rain = rain; }
-    sharedUniforms.uEyeshine.value = (1 - daylight) ** 2 * (torchInHand() ? 6 : 1.6);
+    sharedUniforms.uEyeshine.value = (1 - daylight) ** 2 * (flameInHand() ? 6 : 1.6);
     const vitality = useGroveStore.getState().vitality;
     const life = 0.35 + 0.65 * vitality;
 
@@ -461,6 +462,12 @@ export const WildlifeManager: React.FC<{ enabled: boolean }> = ({ enabled }) => 
       if (h) for (const a of g.members) if (!a.air) {
         const step = Math.hypot(a.vx, a.vz) * dt;
         if (step > 0.004) swardWear.tread(a.x, a.z, a.vx, a.vz, h.reach, step * 0.8, h.most);
+      }
+      const gait = (GAITS as Partial<Record<GroupKind, (typeof GAITS)[keyof typeof GAITS]>>)[g.kind];
+      if (gait) for (const a of g.members) if (!a.air || g.kind === 'hare') {
+        let f = feet.get(a);
+        if (!f) feet.set(a, f = new Feet(gait));
+        f.walk(tracks, a.x, a.y, a.z, Math.hypot(a.vx, a.vz));
       }
     }
     spreadAlarm(groups.current, rand);

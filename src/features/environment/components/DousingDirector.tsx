@@ -68,6 +68,8 @@ export const DousingDirector: React.FC = () => {
     for (const id of exposure.current.keys()) if (!alive.has(id)) exposure.current.delete(id);
 
     for (const b of burning) {
+      // Far off, where the land is not there, nobody can say what is over it: it burns on.
+      if (!terrainRuntime.knows(b.p.x, b.p.z)) continue;
       let c = cover.current.get(b.id);
       if (!c || now - c.at > RECHECK_COVER_S) {
         c = { sheltered: isSheltered(world, rapier, b.p.x, b.p.y + 0.4, b.p.z, 14), at: now };

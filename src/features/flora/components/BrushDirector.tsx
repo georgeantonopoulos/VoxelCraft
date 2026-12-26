@@ -6,6 +6,7 @@ import { sharedUniforms } from '@core/graphics/SharedUniforms';
 import { chunkDataManager } from '@core/terrain/ChunkDataManager';
 import { emitImpact } from '@features/interaction/components/ImpactFX';
 import { TreeGeometryFactory } from '../logic/TreeGeometryFactory';
+import { shedSnow } from '../logic/snowShed';
 import { amongLeaves, leavesRound } from '../logic/foliage';
 
 const treesOf = (cx: number, cz: number) => chunkDataManager.getChunk(`${cx},${cz}`)?.treePositions;
@@ -55,6 +56,7 @@ export const BrushDirector: React.FC = () => {
     if (a.loose > LOOSE) {
       a.loose = Math.random() * LOOSE * 0.5;
       emitImpact({ position: new THREE.Vector3(x + (Math.random() - 0.5), y + 0.6, z + (Math.random() - 0.5)), direction: new THREE.Vector3(0, -1, 0), kind: 'leaf', color: '#5d7a3a', strength: 0.4, floorY: y - 0.85 });
+      shedSnow(x, y + 1.4, z, y - 0.85, 0.8, 2);
     }
   });
   return null;

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { getMeadowMap } from '@features/terrain/logic/meadowMap';
+import { tracks } from '@features/terrain/logic/tracks';
 import { swardWear } from '@features/terrain/logic/swardWear';
 import { woodShade } from '@features/terrain/logic/woodShade';
 import { beachMap } from '@features/terrain/logic/beachMap';
@@ -50,6 +51,7 @@ const getSharedTerrainMaterial = () => {
     uGround: { value: groundAtlas.texture },
     uMeadowMap: { value: getMeadowMap() },
     uWear: { value: swardWear.texture },
+    uTracks: { value: tracks.texture },
     uShade: { value: woodShade.texture },
     uBeach: { value: beachMap.texture },
     uColorStone: { value: new THREE.Color('#888c8d') },

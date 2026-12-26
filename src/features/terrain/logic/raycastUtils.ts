@@ -9,7 +9,8 @@
 
 import * as THREE from 'three';
 import type { Collider } from '@dimforge/rapier3d-compat';
-import { CHUNK_SIZE_XZ, PAD, TOTAL_SIZE_XZ, TOTAL_SIZE_Y, MESH_Y_OFFSET } from '@/constants';
+import { CHUNK_SIZE_XZ, PAD, TOTAL_SIZE_XZ, TOTAL_SIZE_Y, MESH_Y_OFFSET, ISO_LEVEL } from '@/constants';
+import { COPPER_ROCK } from '@features/building/logic/copperVeins';
 import { MaterialType, ChunkState, ItemType } from '@/types';
 import { useWorldStore, FloraHotspot, GroundHotspot } from '@state/WorldStore';
 
@@ -63,34 +64,38 @@ export const getMaterialColor = (matId: number): string => {
 };
 
 /**
- * Sample the terrain voxel material at a world-space point.
- * Used for "material-aware" feedback (particles + smart build).
+ * The nearest solid point of the grid within `reach` (m) that `take` says yes to. Materials stand on the corners of the
+ * grid like the densities: reading only the lower corner called ceilings, and walls that face the lower side, air.
  */
-export const sampleMaterialAtWorldPoint = (
-  chunks: Map<string, ChunkState>,
-  worldPoint: THREE.Vector3
-): MaterialType => {
-  const cx = Math.floor(worldPoint.x / CHUNK_SIZE_XZ);
-  const cz = Math.floor(worldPoint.z / CHUNK_SIZE_XZ);
-  const key = `${cx},${cz}`;
-  const chunk = chunks.get(key);
-  if (!chunk) return MaterialType.DIRT;
+const nearestSolid = (chunk: ChunkState, p: THREE.Vector3, reach: number, take: (m: MaterialType) => boolean): MaterialType | null => {
+  const hx = p.x - chunk.cx * CHUNK_SIZE_XZ + PAD, hy = p.y - MESH_Y_OFFSET + PAD, hz = p.z - chunk.cz * CHUNK_SIZE_XZ + PAD;
+  const from = (h: number) => Math.max(0, Math.ceil(h - reach));
+  const to = (h: number, size: number) => Math.min(size - 1, Math.floor(h + reach));
+  let best: MaterialType | null = null, bestAt = reach;
+  for (let z = from(hz); z <= to(hz, TOTAL_SIZE_XZ); z++) for (let y = from(hy); y <= to(hy, TOTAL_SIZE_Y); y++) for (let x = from(hx); x <= to(hx, TOTAL_SIZE_XZ); x++) {
+    const d = Math.hypot(x - hx, y - hy, z - hz), i = x + (y + z * TOTAL_SIZE_Y) * TOTAL_SIZE_XZ;
+    if (d > bestAt || chunk.density[i] <= ISO_LEVEL || !take(chunk.material[i])) continue;
+    best = chunk.material[i];
+    bestAt = d;
+  }
+  return best;
+};
 
-  const localX = worldPoint.x - cx * CHUNK_SIZE_XZ;
-  const localY = worldPoint.y;
-  const localZ = worldPoint.z - cz * CHUNK_SIZE_XZ;
+const chunkAt = (chunks: Map<string, ChunkState>, p: THREE.Vector3) => chunks.get(`${Math.floor(p.x / CHUNK_SIZE_XZ)},${Math.floor(p.z / CHUNK_SIZE_XZ)}`);
 
-  // TerrainService grid mapping:
-  // hx = localX + PAD
-  // hy = localY - MESH_Y_OFFSET + PAD
-  // hz = localZ + PAD
-  const ix = THREE.MathUtils.clamp(Math.floor(localX) + PAD, 0, TOTAL_SIZE_XZ - 1);
-  const iy = THREE.MathUtils.clamp(Math.floor(localY - MESH_Y_OFFSET) + PAD, 0, TOTAL_SIZE_Y - 1);
-  const iz = THREE.MathUtils.clamp(Math.floor(localZ) + PAD, 0, TOTAL_SIZE_XZ - 1);
+/** What the land is made of at a point of the world: its nearest solid piece, or air. For chips, building and how hard a blow finds it. */
+export const sampleMaterialAtWorldPoint = (chunks: Map<string, ChunkState>, p: THREE.Vector3): MaterialType => {
+  const chunk = chunkAt(chunks, p);
+  return chunk ? nearestSolid(chunk, p, 1.75, () => true) ?? MaterialType.AIR : MaterialType.DIRT;
+};
 
-  const idx = ix + iy * TOTAL_SIZE_XZ + iz * TOTAL_SIZE_XZ * TOTAL_SIZE_Y;
-  const mat = chunk.material[idx] ?? MaterialType.DIRT;
-  return mat as MaterialType;
+/**
+ * The rock a blow is judged by when it looks for copper. The green on a face is painted by all the rock within reach of the
+ * mesher's blend, so copper's rock close behind a patch of earth counts too.
+ */
+export const oreAtWorldPoint = (chunks: Map<string, ChunkState>, p: THREE.Vector3): MaterialType => {
+  const chunk = chunkAt(chunks, p);
+  return (chunk && nearestSolid(chunk, p, 2.5, (m) => COPPER_ROCK.has(m))) ?? sampleMaterialAtWorldPoint(chunks, p);
 };
 
 // ============================================================================

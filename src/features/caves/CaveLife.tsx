@@ -1,5 +1,6 @@
-import React, { useEffect, useMemo } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useFrame } from '@react-three/fiber';
+import { useRapier } from '@react-three/rapier';
 import * as THREE from 'three';
 import { chunkDataManager } from '@core/terrain/ChunkDataManager';
 import { sharedUniforms } from '@core/graphics/SharedUniforms';
@@ -17,7 +18,9 @@ import { playerState } from '@core/player/PlayerState';
 import { findWay, makeColony, takeWay, updateColony, type BatWorld, type Colony, type Way, type Perch } from './bats';
 import { BatPicture } from './batPicture';
 import { chosenByBats, roostIn } from './roosts';
-import { crackMany, cracksOf } from './crackPicture';
+import { crackMany, cracksOf, type CrackStone } from './crackPicture';
+import { crackShape } from './crackShape';
+import { useStaticBodies, type StaticThing } from '@core/physics/staticBodies';
 import { rollTreeCell, TREE_CELL } from '@features/terrain/logic/treePlacement';
 import { growing, STRIDE, WORM_STRIDE, type CaveGrowth } from './caveGrowth';
 import { scanRows, type CaveSpot } from './caveSpots';
@@ -42,6 +45,9 @@ const BATS_DRAWN = 220, BATS_SEEN = 100, BATS_LIVE = 130;
 
 interface Known { cx: number; cz: number; version: number; /** What `dugRound` said when their way out was last looked for. */ round: number; growth: CaveGrowth | null; colony: Colony | null; perches: Perch[]; /** Seconds until the way out is looked for again, after somebody has dug. */ again: number }
 interface Scan { key: string; chunk: ChunkState; /** As it was when the look began: a dig in the meantime shows afterwards. */ version: number; round: number; row: number; spots: CaveSpot[]; perches: Perch[] | null; way: Generator<void, Way | null> | null; colony: Colony | null; /** Known already: only the way is looked for. */ growth?: CaveGrowth | null; grow: Generator<void, CaveGrowth> | null }
+
+/** An outcrop is solid within the first distance, but never turns solid round somebody: a game may have been left there (metres). */
+const SOLID = 40, INSIDE = 2;
 
 /** Metres within which bats are heard, and seconds between two sounds of them at least. */
 const HEARD = 26, HEARD_EVERY = 0.13;
@@ -98,6 +104,8 @@ const stillThere = (list: number[], stride: number): number[] => {
   return kept;
 };
 
+const crackKey = (e: ArrayLike<number>): string => `${e[12].toFixed(1)}:${e[13].toFixed(1)}:${e[14].toFixed(1)}`;
+
 /** Everything that lives or grows in the caves round the player. */
 export const CaveLife: React.FC<{ seed: number; worldType: string }> = ({ seed, worldType }) => {
   const picture = useMemo(() => {
@@ -112,10 +120,25 @@ export const CaveLife: React.FC<{ seed: number; worldType: string }> = ({ seed, 
     from: new THREE.Vector3(Infinity, 0, 0), fresh: true, shy: 0, lampsIn: 0, hush: 0, hold: false,
     /** What is drawn of the glow-worms: chunk and place in its list. */
     drawn: [] as { list: number[]; at: number }[],
+    /** The outcrops over their cracks, and which of them are solid. */
+    outcrops: [] as CrackStone[], solid: '',
     /** The player a frame ago, for how fast they go. */
     was: { x: 0, y: 0, z: 0 },
     world: { daylight: 1, rain: 0, solid: solidAt, ground: topAt, insects: insectsAt, player: { x: 0, y: 0, z: 0, speed: 0 }, lamps: [], rand: Math.random } as BatWorld,
   }), [seed, worldType]);
+
+  const { rapier } = useRapier(), [solid, setSolid] = useState<CrackStone[]>([]);
+  useEffect(() => { work.solid = ''; setSolid([]); }, [work]);
+  useStaticBodies(solid.length ? function* (): Generator<StaticThing> {
+    for (const { at, shape } of solid) yield {
+      userData: { type: 'standing_stone' }, at: [0, 0, 0],
+      shapes: crackShape(shape).blocks.map((block) => () => {
+        const own = new Float32Array(block.length), v = new THREE.Vector3();
+        for (let i = 0; i < block.length; i += 3) v.fromArray(block, i).applyMatrix4(at).toArray(own, i);
+        return rapier.ColliderDesc.convexHull(own)!;
+      }),
+    };
+  } : null, [solid], { hold: true });
 
   useEffect(() => {
     const w = window as unknown as { __caves?: unknown };
@@ -153,7 +176,7 @@ export const CaveLife: React.FC<{ seed: number; worldType: string }> = ({ seed, 
     frameProfiler.begin('caves');
     const w = work.world, dt = Math.min(delta, 0.05), now = sharedUniforms.uTime.value as number;
     w.daylight = THREE.MathUtils.smoothstep(sharedUniforms.uSunDir.value.y, -0.1, 0.15);
-    w.rain = sharedUniforms.uRain.value as number;
+    w.rain = Math.max(sharedUniforms.uRain.value, sharedUniforms.uSnowfall.value);
     w.player.speed += (Math.hypot(playerState.x - work.was.x, playerState.y - work.was.y, playerState.z - work.was.z) / Math.max(delta, 0.001) - w.player.speed) * (1 - Math.exp(-dt * 6));
     w.player.x = work.was.x = playerState.x; w.player.y = work.was.y = playerState.y; w.player.z = work.was.z = playerState.z;
     const eye = camera.position, pcx = Math.floor(eye.x / CHUNK_SIZE_XZ), pcz = Math.floor(eye.z / CHUNK_SIZE_XZ);
@@ -236,9 +259,18 @@ export const CaveLife: React.FC<{ seed: number; worldType: string }> = ({ seed, 
         take(picture.stone, 'stone', g.hanging, STRIDE); take(picture.stone, 'stone', g.standing, STRIDE);
         take(picture.worms, 'worms', g.worms, WORM_STRIDE); take(picture.mushrooms, 'mushrooms', g.mushrooms, STRIDE);
       }
-      picture.cracks.show([...work.known.values()].flatMap(({ colony: c }) => (c && c.crack >= 0 ? cracksOf(c.way[c.crack], c.way[c.crack - 1], topAt) : [])));
+      const cracks = [...work.known.values()].flatMap(({ colony: c }) => (c && c.crack >= 0 ? cracksOf(c.way[c.crack], c.way[c.crack - 1], topAt, (x, y, z) => terrainRuntime.isSolidAtWorld(x, y, z)) : []));
+      picture.cracks.show(cracks);
+      work.outcrops = cracks.filter((s) => s.shape >= 0 && !s.under);
       picture.close.fill(n.close); picture.stone.fill(n.stone); picture.worms.fill(n.worms); picture.mushrooms.fill(n.mushrooms);
     }
+
+    // --- Solid outcrops near by ---
+    const near = work.outcrops.filter(({ at: { elements: e } }) => {
+      const d = Math.hypot(e[12] - playerState.x, e[14] - playerState.z);
+      return d < SOLID && (d > INSIDE || work.solid.includes(crackKey(e)));
+    }), keys = near.map((s) => crackKey(s.at.elements)).join(' ');
+    if (keys !== work.solid) { work.solid = keys; setSolid(near); }
 
     // --- Glow-worms go dark where somebody comes too near, or brings a light ---
     work.shy -= delta;
@@ -270,7 +302,7 @@ export const CaveLife: React.FC<{ seed: number; worldType: string }> = ({ seed, 
       const heard = work.hold ? { wings: 0, voices: 0 } : updateColony(colony, dt, w);
       // Nothing grows round the crack.
       const p = bare && colony.crack >= 0 ? colony.way[colony.crack] : null;
-      if (p && swardWear.at(p.x, p.z).eaten < 0.85) swardWear.graze(p.x, p.z, 1.1, 0.95);
+      if (p && swardWear.at(p.x, p.z).eaten < 0.85) swardWear.graze(p.x, p.z, 1.3, 0.95);
       for (const b of colony.bats) {
         const d = Math.hypot(b.x - eye.x, b.y - eye.y, b.z - eye.z);
         if (d < BATS_SEEN) picture.bats.put(b, dt, now, b.y < topAt(b.x, b.z) - 0.6);

@@ -5,6 +5,7 @@
 // after a reload. Says what the game says, and what went wrong.
 //   node scripts/check-rope.mjs [out dir] [url] [only: make|climb|slip|dig|save|tree] [seed]
 import { chromium } from 'playwright-core';
+import { lay, makeByHand, takeTool } from './stump.mjs';
 import { mkdirSync } from 'node:fs';
 
 const out = process.argv[2] ?? 'output/rope', url = (process.argv[3] ?? 'http://localhost:3000').replace(/\/$/, ''), only = process.argv[4], seed = process.argv[5] ?? '1337';
@@ -64,16 +65,14 @@ if (wants('make')) {
     await click('left', 380);
     if (cuts === 2) await shot('cutting');
     if (cuts % 6 === 5) await key('KeyW', 350);
-    if ((await run('return __materials.getState().fibre;')) >= 8) break;
+    if ((await run('return __materials.getState().fibre;')) >= 10) break;
   }
-  check('eight handfuls of fibre', (await run('return __materials.getState().fibre;')) >= 8, `${cuts + 1} cuts`);
+  check('fibre for a rope, and to bind two flints', (await run('return __materials.getState().fibre;')) >= 10, `${cuts + 1} cuts`);
   console.log('    ', (await said()).join(' | '));
   await shot('cut');
   await run(`__inventoryStore.getState().setSelectedSlotIndex(__inventoryStore.getState().inventorySlots.indexOf('stick')); await t.frames(5);`);
-  await key('KeyC', 80, 1500);
-  await shot('bench');
-  await page.getByText('Twist a rope').click();
-  await page.waitForTimeout(700);
+  check('a rope is twisted on the stump', await makeByHand(page, 'rope', () => shot('bench')));
+  await lay(page, 'stick');
   await shot('twisted');
   // The foot of the stick, then a flint to either side of its head. The stage shows a metre as 347 pixels.
   const put = async (what, dx, dy) => {
@@ -83,12 +82,12 @@ if (wants('make')) {
     await page.mouse.move(x, y); await page.waitForTimeout(150);
     await page.mouse.click(x, y); await page.waitForTimeout(500);
   };
-  await put(null, 0, -0.52);
+  await put('rope', 0, -0.52);
   await put('shard', 0.12, 0.35);
   await put('shard', -0.12, 0.35);
   await page.waitForTimeout(500);
   await shot('bound');
-  await page.getByText('Bind the tool').click();
+  await takeTool(page);
   await page.waitForTimeout(1500);
   const tool = await run(`const s = __inventoryStore.getState(); return Object.values(s.customTools).map((c) => c.attachments);`);
   check('a hook in the pack', tool.length === 1 && tool[0].tail === 'rope' && (tool[0].side_left === 'shard' || tool[0].side_right === 'shard'), JSON.stringify(tool));
@@ -112,7 +111,7 @@ if (wants('climb')) {
     await page.waitForTimeout(500);
     const now = await state();
     hung ||= now.hanging;
-    if (i === 4) { await shot('climbing'); await page.keyboard.up('KeyW'); await page.waitForTimeout(900); const h = await state(); check('it hangs where it stopped', Math.abs(h.y - now.y) < 0.6, `${(h.y - now.y).toFixed(2)} m`); await run(`t.look(${yaw} + 70, -35); await t.wait(500);`); await shot('hanging-looking-down'); await run(`t.look(${yaw}, 25); await t.frames(2);`); await page.keyboard.down('KeyW'); }
+    if (i === 4) { await shot('climbing'); await page.keyboard.up('KeyW'); await page.waitForTimeout(300); const stop = await state(); await page.waitForTimeout(900); const h = await state(); check('it hangs where it stopped', Math.abs(h.y - stop.y) < 0.6, `${(h.y - stop.y).toFixed(2)} m`); await run(`t.look(${yaw} + 70, -35); await t.wait(500);`); await shot('hanging-looking-down'); await run(`t.look(${yaw}, 25); await t.frames(2);`); await page.keyboard.down('KeyW'); }
     if (process.env.TRACE) console.log('      ', now.x.toFixed(2), now.y.toFixed(2), now.z.toFixed(2), now.hanging ? 'hangs' : 'walks', now.line ? 'on the rope' : 'free');
     top = Math.max(top, now.y);
     if (!now.line && now.y > start.y + 3) break;
@@ -126,9 +125,16 @@ if (wants('climb')) {
   await shot('top-hook');
   await page.waitForTimeout(2500);
   await shot('top-rope-left');
+  if (process.env.FAR) await key('KeyW', 2200, 300);
   await key('KeyQ', 80, 300);
   let gone = await until(['none'], 5000);
-  if (gone.n) { console.log('     too far for Q, walking to it'); await key('KeyW', 700); await run(`const r = __ropes.all[0]; t.lookAt(r.at.x, r.at.y, r.at.z); await t.frames(3);`); await key('KeyQ', 80, 300); gone = await until(['none'], 5000); }
+  if (gone.n) { console.log('     too far for Q, walking to it'); 
+    // To within a step of the hook, looking at it all the way.
+    const far = () => run(`const r = __ropes.all[0], p = t.player(); t.lookAt(r.at.x, r.at.y, r.at.z); await t.frames(2); return Math.hypot(r.at.x - p.x, r.at.y - p.y - 0.7, r.at.z - p.z);`);
+    let d = await far();
+    for (let i = 0; i < 14 && d > 2; i++) { await key('KeyW', 200); d = await far(); }
+    console.log(`     ${d.toFixed(1)} m from it`);
+    await key('KeyQ', 80, 300); gone = await until(['none'], 5000); }
   check('taken back into the pack', gone.n === 0 && gone.hooks === 1);
 }
 

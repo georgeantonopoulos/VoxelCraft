@@ -1,4 +1,10 @@
-import { MADE, isMade, isTorch } from '@features/making/makings';
+import { body } from '@features/body/body';
+import { rafts } from '@features/raft/rafts';
+import { isAsleep } from '@features/rest/sleep';
+import { isBoard, pieceHalfDepth, ruleOf } from '@features/building/logic/pieces';
+import { BITE } from '@features/food/eating';
+import { LAMP_LIGHT, MADE, isMade, isTorch } from '@features/making/makings';
+import { PooledPointLight } from '@core/graphics/PointLightPool';
 import React, { useEffect, useLayoutEffect, useRef, useMemo, useState } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import { useControls, button } from 'leva';
@@ -8,6 +14,8 @@ import { TorchTool } from './TorchTool';
 import { RIGHT_HAND_HELD_ITEM_POSES, PICKAXE_POSE, TORCH_POSE } from '@features/interaction/logic/HeldItemPoses';
 
 /** What hangs (chime, cage) hangs straight down in the view too: its turn undoes the pickaxe's, which every pose is added to. */
+/** A handful on its leaf, tilted to the eye. */
+const HANDFUL_POSE = { xOffset: -0.27, y: -0.25, z: -0.62, scale: 1.05, rot: { x: 0.62 - PICKAXE_POSE.rot.x, y: 0.5 - PICKAXE_POSE.rot.y, z: -PICKAXE_POSE.rot.z } };
 const HANGING_POSE = { xOffset: -0.27, y: -0.235, z: -0.72, scale: 0.66, rot: { x: 0.12 - PICKAXE_POSE.rot.x, y: 0.5 - PICKAXE_POSE.rot.y, z: -0.03 - PICKAXE_POSE.rot.z } };
 import { ItemType } from '@/types';
 import { UniversalTool } from './UniversalTool';
@@ -46,10 +54,10 @@ export const FirstPersonTools: React.FC = () => {
     // Everything else in the arms (the piece in hand is the last), top down, at most six shown.
     const loadBelow = useLogStore(useShallow((st) => st.carried.slice(0, -1).reverse().slice(0, 6).map((id) => st.logs[id]).filter(Boolean)));
     const underLoad = useMemo(() => {
-        let drop = carriedLog ? (carriedLog.kind === 'plank' || carriedLog.kind === 'roof' ? 0.08 : carriedLog.radius * 2) : 0;
+        let drop = carriedLog ? pieceHalfDepth(carriedLog) * 2 + 0.02 : 0;
         return loadBelow.map((piece) => {
             const at = drop;
-            drop += piece.kind === 'plank' || piece.kind === 'roof' ? 0.07 : piece.kind === 'door' ? 0.1 : piece.radius * 2;
+            drop += pieceHalfDepth(piece) * 2 + (isBoard(piece.kind) ? 0.01 : 0);
             return { piece, drop: at };
         });
     }, [loadBelow, carriedLog]);
@@ -249,7 +257,7 @@ export const FirstPersonTools: React.FC = () => {
     // (when useTerrainInteraction applies the hit), then a slower recover.
     const isDigging = useRef(false);
     const digProgress = useRef(0); // seconds into the swing
-    const swingStyle = useRef<'CHOP' | 'DIG' | 'SMASH' | 'THROW' | 'SAW'>('DIG');
+    const swingStyle = useRef<'CHOP' | 'DIG' | 'SHOVEL' | 'SMASH' | 'THROW' | 'SAW' | 'EAT' | 'PULL'>('DIG');
     const swingOff = useMemo(() => new THREE.Vector3(), []);
     const swingScratch = useMemo(() => ({
         ePose: new THREE.Euler(), eSwing: new THREE.Euler(),
@@ -284,7 +292,7 @@ export const FirstPersonTools: React.FC = () => {
             digProgress.current = 0;
         };
         const onThrow = () => start('THROW');
-        const onSwing = (e: Event) => start((e as CustomEvent<{ style: 'CHOP' | 'DIG' | 'SMASH' }>).detail.style);
+        const onSwing = (e: Event) => start((e as CustomEvent<{ style: 'CHOP' | 'DIG' | 'SMASH' | 'EAT' | 'PULL' }>).detail.style);
         window.addEventListener('vc-throw', onThrow);
         window.addEventListener('vc-swing', onSwing);
         return () => { window.removeEventListener('vc-throw', onThrow); window.removeEventListener('vc-swing', onSwing); };
@@ -296,7 +304,8 @@ export const FirstPersonTools: React.FC = () => {
         if (a === prev.interactionAction) return;
         if (a === 'DIG' || a === 'CHOP' || a === 'SMASH' || a === 'SAW') {
             if (isDigging.current && digProgress.current < SWING_CONTACT) return;
-            swingStyle.current = a;
+            const inv = useInventoryStore.getState();
+            swingStyle.current = a === 'DIG' && inv.inventorySlots[inv.selectedSlotIndex] === ItemType.SHOVEL ? 'SHOVEL' : a;
             isDigging.current = true;
             digProgress.current = 0;
         }
@@ -405,7 +414,7 @@ export const FirstPersonTools: React.FC = () => {
         const aspect = size.width / size.height;
         const responsiveX = THREE.MathUtils.clamp(aspect / 1.1, 0.5, 1.0);
         const time = state.clock.getElapsedTime();
-        const swayX = Math.sin(time * 2) * 0.005;
+        const swayX = Math.sin(time * 2) * 0.005 + body.shiver * 0.007; // hands tremble in the cold
         const swayY = Math.cos(time * 4) * 0.005;
 
         let positionX = (debugPos.current.x * responsiveX) + swayX;
@@ -419,7 +428,7 @@ export const FirstPersonTools: React.FC = () => {
         let swingRoll = 0;
         swingOff.set(0, 0, 0);
         // Debug: window.__vcSwingHold = { t, style } freezes the swing at t seconds.
-        const hold = (window as unknown as { __vcSwingHold?: { t: number; style?: 'CHOP' | 'DIG' | 'SMASH' | 'THROW' | 'SAW' } }).__vcSwingHold;
+        const hold = (window as unknown as { __vcSwingHold?: { t: number; style?: 'CHOP' | 'DIG' | 'SHOVEL' | 'SMASH' | 'THROW' | 'SAW' | 'EAT' } }).__vcSwingHold;
         if (hold) {
             isDigging.current = true;
             digProgress.current = hold.t;
@@ -428,7 +437,14 @@ export const FirstPersonTools: React.FC = () => {
         if (isDigging.current) {
             if (!hold) digProgress.current += delta;
             const t = digProgress.current;
-            if (t < SWING_DURATION) {
+            if (swingStyle.current === 'EAT') {
+                // Up to the mouth, just under the view, and down again.
+                const u = Math.min(1, t / (BITE * 2)), up = Math.sin(u * Math.PI) ** 0.7;
+                swingOff.set(-0.27 * up, 0.02 * up, 0.24 * up);
+                swingPitch = 0.45 * up;
+                swingRoll = 0.3 * up;
+                if (u >= 1) { isDigging.current = false; digProgress.current = 0; }
+            } else if (t < SWING_DURATION) {
                 // -1 = fully raised, +1 = at contact.
                 let k: number;
                 if (t < SWING_WINDUP) {
@@ -452,6 +468,12 @@ export const FirstPersonTools: React.FC = () => {
                     swingPitch = -down * 0.5;
                     swingRoll = -up * 0.3 + down * 0.5;
                     swingOff.set(up * 0.05 - down * 0.08, up * 0.08 + down * 0.06, -down * 0.12);
+                } else if (style === 'SHOVEL') {
+                    // Drawn back, pushed in, and the load lifted out as it settles.
+                    const lifted = t > SWING_CONTACT ? Math.sin(((t - SWING_CONTACT) / (SWING_DURATION - SWING_CONTACT)) * Math.PI) : 0;
+                    swingPitch = up * 0.12 - down * 0.42 + lifted * 0.3;
+                    swingRoll = -up * 0.05;
+                    swingOff.set(-down * 0.1, up * 0.04 - down * 0.1 + lifted * 0.09, up * 0.12 - down * 0.3);
                 } else if (style === 'SAW') {
                     // A push-and-draw stroke along the blade (the saw lies across the view).
                     const stroke = Math.sin((t / SWING_DURATION) * Math.PI * 2);
@@ -463,6 +485,10 @@ export const FirstPersonTools: React.FC = () => {
                     swingPitch = up * 0.35 - down * 0.4;
                     swingRoll = -up * 0.1;
                     swingOff.set(up * 0.04 - down * 0.06, up * 0.12 + down * 0.08, up * 0.12 - down * 0.35);
+                } else if (style === 'PULL') {
+                    // The rod goes up and back.
+                    swingPitch = (up + down) * 0.5;
+                    swingOff.set(0, (up + down) * 0.12, (up + down) * 0.08);
                 } else if (style === 'SMASH') {
                     swingPitch = up * 0.15 - down * 0.5;
                     swingRoll = down * 0.15;
@@ -485,7 +511,8 @@ export const FirstPersonTools: React.FC = () => {
         positionZ += impactKick.current * 0.06;
         rotationX += impactKick.current * 0.10;
 
-        const leftHandShown = isTorch(selectedItem) && !carriedLog;
+        const laidDown = isAsleep(); // what one holds is put aside for the night
+        const leftHandShown = isTorch(selectedItem) && !carriedLog && !laidDown;
         torchProgress.current = THREE.MathUtils.lerp(torchProgress.current, leftHandShown ? 1 : 0, (leftHandShown ? 2.2 : 2.8) * delta);
         if (torchRef.current) {
             const ease = torchProgress.current * torchProgress.current * (3 - 2 * torchProgress.current);
@@ -515,7 +542,7 @@ export const FirstPersonTools: React.FC = () => {
         // Raise only once the shown item is the wanted one; otherwise lower
         // (quickly when another item is waiting), then swap out of view.
         const switching = shownRight !== wantedRight;
-        const rightHandShown = !!shownRight && !switching;
+        const rightHandShown = !!shownRight && !switching && !laidDown && !(rafts.aboard && rafts.idle < 1.6); // the pole is in it
         const rate = rightHandShown ? (rightItemProgress.current < 0.5 ? 5.0 : 3.2) : (switching && wantedRight ? 10.0 : 3.0);
         rightItemProgress.current = THREE.MathUtils.lerp(rightItemProgress.current, rightHandShown ? 1 : 0, Math.min(1, rate * delta));
         if (switching && rightItemProgress.current < 0.06 && !swapPending.current) {
@@ -556,7 +583,7 @@ export const FirstPersonTools: React.FC = () => {
                     : (shownTool
                         ? (RIGHT_HAND_HELD_ITEM_POSES[shownTool.baseType] ?? RIGHT_HAND_HELD_ITEM_POSES.stick)
                         // A rope in its coil is held like a stone, a blade like a flint.
-                        : isMade(shownRight) && MADE[shownRight].use === 'hang' ? HANGING_POSE : RIGHT_HAND_HELD_ITEM_POSES[isMade(shownRight) ? MADE[shownRight].heldLike : shownRight === ItemType.ROPE ? ItemType.STONE : shownRight === ItemType.BLADE ? ItemType.SHARD : shownRight as ItemType]))
+                        : isMade(shownRight) && MADE[shownRight].use === 'hang' ? HANGING_POSE : shownRight === ItemType.BERRIES ? HANDFUL_POSE : RIGHT_HAND_HELD_ITEM_POSES[isMade(shownRight) ? MADE[shownRight].heldLike : shownRight === ItemType.ROPE ? ItemType.STONE : shownRight === ItemType.BLADE ? ItemType.SHARD : shownRight as ItemType]))
                 : null;
             if (pose) {
                 const animOffsetY = positionY - (debugPos.current.y + swayY);
@@ -641,20 +668,21 @@ export const FirstPersonTools: React.FC = () => {
             </group>
             {/* Fire sound for held torch - conditionally rendered so mount/unmount controls playback */}
             {isTorch(selectedItem) && <TorchSound />}
+            {selectedItem === ItemType.GLASSLAMP && !carriedLog && <PooledPointLight position={[0.15, 0.05, -1.5]} {...LAMP_LIGHT} intensity={1.9} distance={18} castShadow={false} />}
             <group ref={loadRef} position={LOAD_HOLD}>
                 {carriedLog && (
                     <group rotation={[0.1, 0.12, Math.PI / 2 - 0.08]}>
-                        {carriedLog.kind === 'door'
+                        {ruleOf(carriedLog.kind).upright
                             ? <group position={[0, -0.25, 0.25]} rotation={[0, 0, -Math.PI / 2 + 0.08]}><PieceMesh piece={carriedLog} /></group>
-                            // A bench is held by its top, the legs hanging down.
-                            : carriedLog.kind === 'bench' ? <group position={[-0.5, 0, -0.2]} rotation={[0, 1.35, 0]}><PieceMesh piece={carriedLog} /></group>
-                            : <group rotation={[0, carriedLog.kind === 'plank' || carriedLog.kind === 'roof' ? 1.2 : 0, 0]}><PieceMesh piece={carriedLog} /></group>}
+                            // Furniture is held by its top, the legs hanging down.
+                            : ruleOf(carriedLog.kind).furniture ? <group position={[-0.5, 0, -0.2]} rotation={[0, 1.35, 0]}><PieceMesh piece={carriedLog} /></group>
+                            : <group rotation={[0, isBoard(carriedLog.kind) ? 1.2 : 0, 0]}><PieceMesh piece={carriedLog} /></group>}
                     </group>
                 )}
                 {/* The rest of the load, stacked under the piece in hand. */}
-                {carriedLog && carriedLog.kind !== 'door' && underLoad.map(({ piece, drop }) => (
+                {carriedLog && !ruleOf(carriedLog.kind).upright && underLoad.map(({ piece, drop }) => (
                     <group key={piece.id} position={[0, -drop, 0]} rotation={[0.1, 0.12, Math.PI / 2 - 0.08]}>
-                        <group rotation={[0, piece.kind === 'plank' || piece.kind === 'roof' || piece.kind === 'door' ? 1.2 : 0, 0]}><PieceMesh piece={piece} /></group>
+                        <group rotation={[0, isBoard(piece.kind) ? 1.2 : 0, 0]}><PieceMesh piece={piece} /></group>
                     </group>
                 ))}
             </group>

@@ -8,3 +8,6 @@ import type { RapierRigidBody } from '@react-three/rapier';
  * after placing a second stick). The getter always reads the mounted body.
  */
 export const physicsItemBodies = new Map<string, () => RapierRigidBody | null>();
+
+// For checks, in the built game too.
+if (typeof window !== 'undefined') (window as unknown as { __itemBodies?: typeof physicsItemBodies }).__itemBodies = physicsItemBodies;

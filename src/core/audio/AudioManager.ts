@@ -21,7 +21,7 @@ import { SoundCategory } from './types';
 import { ProceduralAmbience, type FootstepSurface, type WoodworkSound } from './ambience/ProceduralAmbience';
 import type { WaterSoundKind } from './ambience/WaterSounds';
 import type { BatsHeard, Howl } from './ambience/AnimalVoices';
-import type { ChimeStroke } from './ambience/MadeSounds';
+import type { BellStroke, ChimeStroke } from './ambience/MadeSounds';
 import type { MusicCue } from './ambience/GroveMusic';
 import type {
   SoundDefinition,
@@ -91,6 +91,11 @@ export class AudioManager {
   private readonly handleChime = (e: Event) => {
     const d = (e as CustomEvent<ChimeStroke>).detail;
     if (d && Number.isFinite(d.x)) this.ambience.chime(d);
+  };
+  /** vc-audio-bell: { x, y, z, loudness }, one pull at the copper bell. */
+  private readonly handleBell = (e: Event) => {
+    const d = (e as CustomEvent<BellStroke>).detail;
+    if (d && Number.isFinite(d.x)) this.ambience.bell(d);
   };
   private readonly handleWhistle = () => this.ambience.whistle();
   private readonly handleBird = (e: Event) => {
@@ -205,6 +210,7 @@ export class AudioManager {
     window.addEventListener('vc-audio-gather', this.handleGather);
     window.addEventListener('vc-audio-howl', this.handleHowl);
     window.addEventListener('vc-audio-chime', this.handleChime);
+    window.addEventListener('vc-audio-bell', this.handleBell);
     window.addEventListener('vc-audio-whistle', this.handleWhistle);
     window.addEventListener('vc-audio-bird', this.handleBird);
     window.addEventListener('vc-audio-bats', this.handleBats);
@@ -492,6 +498,7 @@ export class AudioManager {
     window.removeEventListener('vc-audio-gather', this.handleGather);
     window.removeEventListener('vc-audio-howl', this.handleHowl);
     window.removeEventListener('vc-audio-chime', this.handleChime);
+    window.removeEventListener('vc-audio-bell', this.handleBell);
     window.removeEventListener('vc-audio-whistle', this.handleWhistle);
     window.removeEventListener('vc-audio-bird', this.handleBird);
     window.removeEventListener('vc-audio-bats', this.handleBats);
