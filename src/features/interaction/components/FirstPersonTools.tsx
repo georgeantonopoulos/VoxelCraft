@@ -2,6 +2,7 @@ import { body } from '@features/body/body';
 import { rafts } from '@features/raft/rafts';
 import { isAsleep } from '@features/rest/sleep';
 import { isBoard, pieceHalfDepth, ruleOf } from '@features/building/logic/pieces';
+import { BITE } from '@features/food/eating';
 import { LAMP_LIGHT, MADE, isMade, isTorch } from '@features/making/makings';
 import { PooledPointLight } from '@core/graphics/PointLightPool';
 import React, { useEffect, useLayoutEffect, useRef, useMemo, useState } from 'react';
@@ -13,6 +14,8 @@ import { TorchTool } from './TorchTool';
 import { RIGHT_HAND_HELD_ITEM_POSES, PICKAXE_POSE, TORCH_POSE } from '@features/interaction/logic/HeldItemPoses';
 
 /** What hangs (chime, cage) hangs straight down in the view too: its turn undoes the pickaxe's, which every pose is added to. */
+/** A handful on its leaf, tilted to the eye. */
+const HANDFUL_POSE = { xOffset: -0.27, y: -0.25, z: -0.62, scale: 1.05, rot: { x: 0.62 - PICKAXE_POSE.rot.x, y: 0.5 - PICKAXE_POSE.rot.y, z: -PICKAXE_POSE.rot.z } };
 const HANGING_POSE = { xOffset: -0.27, y: -0.235, z: -0.72, scale: 0.66, rot: { x: 0.12 - PICKAXE_POSE.rot.x, y: 0.5 - PICKAXE_POSE.rot.y, z: -0.03 - PICKAXE_POSE.rot.z } };
 import { ItemType } from '@/types';
 import { UniversalTool } from './UniversalTool';
@@ -254,7 +257,7 @@ export const FirstPersonTools: React.FC = () => {
     // (when useTerrainInteraction applies the hit), then a slower recover.
     const isDigging = useRef(false);
     const digProgress = useRef(0); // seconds into the swing
-    const swingStyle = useRef<'CHOP' | 'DIG' | 'SHOVEL' | 'SMASH' | 'THROW' | 'SAW'>('DIG');
+    const swingStyle = useRef<'CHOP' | 'DIG' | 'SHOVEL' | 'SMASH' | 'THROW' | 'SAW' | 'EAT' | 'PULL'>('DIG');
     const swingOff = useMemo(() => new THREE.Vector3(), []);
     const swingScratch = useMemo(() => ({
         ePose: new THREE.Euler(), eSwing: new THREE.Euler(),
@@ -289,7 +292,7 @@ export const FirstPersonTools: React.FC = () => {
             digProgress.current = 0;
         };
         const onThrow = () => start('THROW');
-        const onSwing = (e: Event) => start((e as CustomEvent<{ style: 'CHOP' | 'DIG' | 'SMASH' }>).detail.style);
+        const onSwing = (e: Event) => start((e as CustomEvent<{ style: 'CHOP' | 'DIG' | 'SMASH' | 'EAT' | 'PULL' }>).detail.style);
         window.addEventListener('vc-throw', onThrow);
         window.addEventListener('vc-swing', onSwing);
         return () => { window.removeEventListener('vc-throw', onThrow); window.removeEventListener('vc-swing', onSwing); };
@@ -425,7 +428,7 @@ export const FirstPersonTools: React.FC = () => {
         let swingRoll = 0;
         swingOff.set(0, 0, 0);
         // Debug: window.__vcSwingHold = { t, style } freezes the swing at t seconds.
-        const hold = (window as unknown as { __vcSwingHold?: { t: number; style?: 'CHOP' | 'DIG' | 'SHOVEL' | 'SMASH' | 'THROW' | 'SAW' } }).__vcSwingHold;
+        const hold = (window as unknown as { __vcSwingHold?: { t: number; style?: 'CHOP' | 'DIG' | 'SHOVEL' | 'SMASH' | 'THROW' | 'SAW' | 'EAT' } }).__vcSwingHold;
         if (hold) {
             isDigging.current = true;
             digProgress.current = hold.t;
@@ -434,7 +437,14 @@ export const FirstPersonTools: React.FC = () => {
         if (isDigging.current) {
             if (!hold) digProgress.current += delta;
             const t = digProgress.current;
-            if (t < SWING_DURATION) {
+            if (swingStyle.current === 'EAT') {
+                // Up to the mouth, just under the view, and down again.
+                const u = Math.min(1, t / (BITE * 2)), up = Math.sin(u * Math.PI) ** 0.7;
+                swingOff.set(-0.27 * up, 0.02 * up, 0.24 * up);
+                swingPitch = 0.45 * up;
+                swingRoll = 0.3 * up;
+                if (u >= 1) { isDigging.current = false; digProgress.current = 0; }
+            } else if (t < SWING_DURATION) {
                 // -1 = fully raised, +1 = at contact.
                 let k: number;
                 if (t < SWING_WINDUP) {
@@ -475,6 +485,10 @@ export const FirstPersonTools: React.FC = () => {
                     swingPitch = up * 0.35 - down * 0.4;
                     swingRoll = -up * 0.1;
                     swingOff.set(up * 0.04 - down * 0.06, up * 0.12 + down * 0.08, up * 0.12 - down * 0.35);
+                } else if (style === 'PULL') {
+                    // The rod goes up and back.
+                    swingPitch = (up + down) * 0.5;
+                    swingOff.set(0, (up + down) * 0.12, (up + down) * 0.08);
                 } else if (style === 'SMASH') {
                     swingPitch = up * 0.15 - down * 0.5;
                     swingRoll = down * 0.15;
@@ -569,7 +583,7 @@ export const FirstPersonTools: React.FC = () => {
                     : (shownTool
                         ? (RIGHT_HAND_HELD_ITEM_POSES[shownTool.baseType] ?? RIGHT_HAND_HELD_ITEM_POSES.stick)
                         // A rope in its coil is held like a stone, a blade like a flint.
-                        : isMade(shownRight) && MADE[shownRight].use === 'hang' ? HANGING_POSE : RIGHT_HAND_HELD_ITEM_POSES[isMade(shownRight) ? MADE[shownRight].heldLike : shownRight === ItemType.ROPE ? ItemType.STONE : shownRight === ItemType.BLADE ? ItemType.SHARD : shownRight as ItemType]))
+                        : isMade(shownRight) && MADE[shownRight].use === 'hang' ? HANGING_POSE : shownRight === ItemType.BERRIES ? HANDFUL_POSE : RIGHT_HAND_HELD_ITEM_POSES[isMade(shownRight) ? MADE[shownRight].heldLike : shownRight === ItemType.ROPE ? ItemType.STONE : shownRight === ItemType.BLADE ? ItemType.SHARD : shownRight as ItemType]))
                 : null;
             if (pose) {
                 const animOffsetY = positionY - (debugPos.current.y + swayY);

@@ -5,6 +5,7 @@ import { COPPER_SHADER } from '@core/graphics/GroundItemShaders';
 import { copperUniforms } from '@core/graphics/scans';
 import { nuggetGeometry } from '@features/building/logic/nuggetGeometry';
 import { HingePair } from '@features/making/HingePair';
+import { FishMesh } from '@features/food/foodMeshes';
 import { limb } from '@features/making/forageShapes';
 import { EarthHeap, GlassLumps, SandHeap } from '@features/kiln/glassware';
 
@@ -28,4 +29,4 @@ const Fibre: React.FC = () => (
   </>
 );
 
-export const POUCH_THINGS: Record<'copper' | 'hinges' | 'fibre' | 'sand' | 'earth' | 'glass', React.FC> = { copper: Copper, hinges: HingePair, fibre: Fibre, sand: SandHeap, earth: EarthHeap, glass: GlassLumps };
+export const POUCH_THINGS: Record<'copper' | 'hinges' | 'fibre' | 'sand' | 'earth' | 'glass' | 'fish', React.FC> = { copper: Copper, hinges: HingePair, fibre: Fibre, sand: SandHeap, earth: EarthHeap, glass: GlassLumps, fish: () => <FishMesh /> };

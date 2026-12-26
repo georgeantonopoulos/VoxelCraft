@@ -86,7 +86,7 @@ function abundance(biome: number): number[] {
 }
 
 /** What the shade of trees leaves of a kind: meadow flowers want the open, woodland ones the wood. */
-export const inShade = (kind: FlowerKind, shade: number): number => (kind.wet ? 1 - 0.5 * shade : kind.woodland ? ease(0.3, 0.75, shade) : 1 - 0.97 * ease(0.25, 0.65, shade));
+export const inShade = (kind: FlowerKind, shade: number): number => (kind.wet ? 1 - 0.5 * shade : kind.edge ? 0.35 + ease(0.08, 0.3, shade) * (1 - 0.8 * ease(0.6, 0.85, shade)) : kind.woodland ? ease(0.3, 0.75, shade) : 1 - 0.97 * ease(0.25, 0.65, shade));
 
 /** Ground under a place: height between the texels, how much grows, biome, light; null where nothing stands. */
 export function groundUnder(atlas: GroundAtlas, x: number, z: number) {

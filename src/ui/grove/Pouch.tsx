@@ -10,12 +10,13 @@ import fibre from '@assets/items/fibre.webp';
 import sand from '@assets/items/sand.webp';
 import earth from '@assets/items/earth.webp';
 import glass from '@assets/items/glass.webp';
+import fish from '@assets/items/fish.webp';
 
 type Kept = Exclude<MaterialId, 'mined'>;
 
 const finds = Object.fromEntries(FORAGE_KINDS.map((k) => [k, MADE_PICTURES[k]])) as Record<ForageKind, string>;
 /** Everything in the pouch has a picture; a new name in it does not compile without one. */
-export const POUCH_PICTURES: Record<Kept, string> = { copper, hinges, fibre, sand, earth, glass, ...finds };
+export const POUCH_PICTURES: Record<Kept, string> = { copper, hinges, fibre, sand, earth, glass, fish, ...finds };
 /** `mined` is a tally, not a thing. */
 const KEPT = MATERIAL_IDS.filter((id): id is Kept => id !== 'mined');
 

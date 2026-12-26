@@ -23,11 +23,11 @@ const ANIMALS = {
   butterfly: { who: 'butterfly', ahead: 2, turn: 2.6, wide: 0.2, up: 0.02, lift: 0.75, state: 'fly', pose: { sat: true } },
   rootling: { who: 'rootling', ahead: 4, turn: 2.8, wide: 1.4, up: 0.45, state: 'wait' },
 };
-const FLOWERS = ['daisy', 'buttercup', 'poppy', 'cornflower', 'knapweed', 'bluebell', 'anemone', 'fern', 'brittlebush', 'needlegrass'];
+const FLOWERS = ['daisy', 'buttercup', 'poppy', 'cornflower', 'knapweed', 'bluebell', 'anemone', 'fern', 'brittlebush', 'needlegrass', 'bramble'];
 /** Taken whole, not by their heads: metres across. */
 /** What lives in the water, taken there: how wide the picture is (metres). */
 const WET = { fish: 0.7, pike: 1.3, ribbonweed: 2.6 };
-const WHOLE = { fern: 1.1, brittlebush: 1.15, needlegrass: 0.75 };
+const WHOLE = { fern: 1.1, brittlebush: 1.15, needlegrass: 0.75, bramble: 1.5 };
 /** The finds, and how many metres of ground the picture shows. */
 const FINDS = { flute: 0.36, comb: 0.32, amber: 0.22, whorl: 0.22, arrowhead: 0.22 };
 /** What lives in the caves, and how wide the picture is. */
@@ -134,7 +134,7 @@ for (const scene of flowers.length ? ['meadow', 'forest', 'desert'] : []) {
       const t = window.__vcTest, p = t.player(), all = window.__flowers.meadow.near(p.x, p.z, 90).filter((o) => o.kind === kind && o.age > 0.95);
       if (!all.length) return null;
       const crowd = (o) => all.filter((q) => Math.hypot(q.x - o.x, q.z - o.z) < 0.5).length;
-      const best = kind === 'brittlebush' ? all.sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z))[0] : all.sort((a, b) => crowd(b) - crowd(a))[0]; // a bush alone is enough, on the sand
+      const best = kind === 'brittlebush' || kind === 'bramble' ? all.sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z))[0] : all.sort((a, b) => crowd(b) - crowd(a))[0]; // a bush alone is enough, on the sand
       await t.goto(best.x + 0.9, best.z + 0.9);
       await t.wait(1500);
       return { x: best.x, y: best.y, z: best.z, tall: best.tall };

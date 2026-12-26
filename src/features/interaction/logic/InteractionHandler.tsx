@@ -1,4 +1,6 @@
-import { isSet } from '@features/making/makings';
+import { foodOf, isSet } from '@features/making/makings';
+import { eatInHand } from '@features/food/eating';
+import { fishing } from '@features/food/fishingHand';
 import { kilns } from '@features/kiln/kilns';
 import { alight } from '@features/kiln/kiln';
 import { rafts } from '@features/raft/rafts';
@@ -456,6 +458,8 @@ export const InteractionHandler: React.FC<InteractionHandlerProps> = () => {
         if (selectedItem === ItemType.BAG && (aimedHearth('kiln', 5) || aimedHearth(ItemType.FIRE, 5))) { window.dispatchEvent(new CustomEvent('vc-hud-note', { detail: { text: 'A step closer' } })); return; }
         if (fire && (!selectedItem || selectedItem === ItemType.STONE) && useMaterialsStore.getState().copper > 1) { window.dispatchEvent(new CustomEvent('vc-hud-note', { detail: { text: COPPER_WORDS() } })); return; }
         if (ropes.use(camera.position, look)) return;
+        // With the line out, the button is for that.
+        if (selectedItem === ItemType.ROD && fishing.out()) { fishing.use(); return; }
         if (rafts.use(world, rapier, camera.position, look, selectedItem)) return;
         const bell = bellAhead(world, rapier, camera.position, look);
         if (bell) { ringBell(bell.id, bell.position); return; }
@@ -474,6 +478,8 @@ export const InteractionHandler: React.FC<InteractionHandlerProps> = () => {
         // BUILD with pickaxe or digging tools
         if (isSet(selectedItem)) { setInPlace(selectedItem, world, rapier, camera.position.clone(), look); return; }
         if (selectedItem === ItemType.WHISTLE) { blowWhistle(); return; }
+        if (foodOf(selectedItem)) { eatInHand(selectedItem as ItemType); return; }
+        if (selectedItem === ItemType.ROD) { fishing.use(); return; }
         if (selectedItem === ItemType.LADDER) { ladders.letDown(look); return; }
         if (pickaxeSelected || capabilities.canDig || selectedItem === ItemType.BAG) {
           setInteractionAction('BUILD');

@@ -281,16 +281,17 @@ const MadeList: React.FC<{ of: (item: MadeItem) => boolean }> = ({ of }) => (
     {MAKINGS.filter((m) => isMade(m.gives) && of(m.gives)).map((m) => (
       <div key={m.gives} className="flex items-center gap-2.5">
         <Pic of={m.gives as MadeItem} />
-        <span><b className="font-semibold">{MADE[m.gives as MadeItem].name}</b>, of {[...(m.from ?? []).map(({ item, n }) => someOf(item, n)), ...Object.entries(m.of).map(([id, n]) => amountOf(id as MaterialId, n ?? 0)), ...(m.carved ? ['a flint to carve it'] : []), ...(m.beaten ? ['a stone to beat it with, by a fire'] : [])].join(' and ')}. {m.does}.</span>
+        <span><b className="font-semibold">{MADE[m.gives as MadeItem].name}</b>, of {[...(m.from ?? []).map(({ item, n }) => someOf(item, n)), ...Object.entries(m.of).map(([id, n]) => amountOf(id as MaterialId, n ?? 0)), ...(m.carved ? ['a flint to carve it'] : []), ...(m.beaten ? ['a stone to beat it with, by a fire'] : [])].join(' and ')}{m.cooked ? ', by a burning fire' : ''}. {m.does}.</span>
       </div>
     ))}
   </div>
 );
 
+const FOOD: unknown[] = [ItemType.ROD, ItemType.SKEWER, ItemType.ROAST];
 const FOR_WALLS: unknown[] = [ItemType.HANGING, ItemType.ANTLERS];
 /** Made things that are on a page of their own trade. */
 const ELSEWHERE: unknown[] = [ItemType.LADDER, ItemType.BAG, ItemType.GLASSLAMP];
-const LIES: Record<ForageKind, string> = { resin: 'bleeds from a pine where an edge cuts it', feather: 'falls under the trees birds sit in', shell: 'the water leaves it on the shore', antler: 'a stag sheds it where the herd rests' };
+const LIES: Record<ForageKind, string> = { resin: 'bleeds from a pine where an edge cuts it', feather: 'falls under the trees birds sit in', shell: 'the water leaves it on the shore', antler: 'a stag sheds it where the herd rests', mushroom: 'comes up beside a trunk' };
 PAGES.push({
   title: 'What lies about',
   picture: (
@@ -306,7 +307,7 @@ PAGES.push({
 }, {
   title: 'Things made of finds',
   picture: (
-    <MadeList of={(item) => !ELSEWHERE.includes(item) && !FOR_WALLS.includes(item)} />
+    <MadeList of={(item) => !ELSEWHERE.includes(item) && !FOR_WALLS.includes(item) && !FOOD.includes(item)} />
   ),
   notes: [
     <><K>Right click</K> sets a thing up, hangs it or blows it; <K>Q</K> takes it down again.</>,
@@ -321,6 +322,21 @@ PAGES.push({
     <>Lay them together on the stump with <K>C</K>, then <K>right click</K> a wall to hang them. A lamp or a chime hangs there too.</>,
     <><em>Shelf</em>: carry a plank to the workbench and cut it there. Aim at the side of a wall or a post to hang it.</>,
     <>What you set down on a shelf or a table stays there. Take the wood away and it falls.</>,
+  ],
+});
+
+PAGES.push({
+  title: 'Something to eat',
+  picture: (
+    <>
+      <div className="mt-2 flex items-center gap-2.5 font-display text-[15.5px] italic leading-tight"><Pic of={ItemType.BERRIES} size={62} /><span><b className="font-semibold">Blackberries</b> grow where the wood ends. <K>Q</K> picks a handful, and the bush bears again.</span></div>
+      <MadeList of={(item) => FOOD.includes(item)} />
+    </>
+  ),
+  notes: [
+    <>Hungry, one walks slower and the days look grey. Food in the hand is eaten with <K>right click</K>.</>,
+    <><K>Right click</K> with the rod throws the line. When the feather goes under, <K>right click</K> again.</>,
+    <>To cook, stand by a burning fire, press <K>C</K> and lay fish or mushrooms down with a stick.</>,
   ],
 });
 

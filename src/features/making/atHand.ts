@@ -46,6 +46,7 @@ export const COPPER_WORDS = (): string => `${touch() ? 'Tap Craft' : 'Press C'} 
 export const gain = (kind: MaterialId, n = 1): void => {
   const now = atHand(), could = MAKINGS.map((m) => missing(m, now).length === 0);
   useMaterialsStore.getState().add(kind, n);
+  if (kind === 'fish') tellOnce('fish', 'A trout, for the fire');
   if (kind in FORAGE) tellOnce(kind, FORAGE[kind as keyof typeof FORAGE].first);
   const then = atHand();
   MAKINGS.forEach((m, i) => {
@@ -67,6 +68,7 @@ export const make = (m: Making): boolean => {
   const after = useInventoryStore.getState(), slot = after.inventorySlots.findIndex((s) => s === m.gives);
   if (slot !== -1) after.setSelectedSlotIndex(slot);
   if (m.beaten) for (let k = 0; k < 4; k++) window.setTimeout(() => window.dispatchEvent(new CustomEvent('vc-audio-woodwork', { detail: { kind: 'copper', loudness: 0.8 + 0.06 * k } })), k * 230);
+  else if (m.cooked) window.dispatchEvent(new CustomEvent('vc-audio-woodwork', { detail: { kind: 'sizzle', loudness: 1 } }));
   else if (m.carved) window.dispatchEvent(new CustomEvent('vc-audio-play', { detail: { soundId: 'wood_hit', options: { pitch: 1.7, volume: 0.4 } } }));
   else window.dispatchEvent(new CustomEvent('vc-audio-woodwork', { detail: { kind: 'rope', loudness: 1 } }));
   if (m.next) tellInTurn(inWords(m.next));

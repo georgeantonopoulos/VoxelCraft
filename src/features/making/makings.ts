@@ -22,12 +22,13 @@ export const FORAGE = {
   feather: { name: 'Feather', color: '#b9ab95', first: 'A feather, dropped from the branches where birds sit' },
   shell: { name: 'Shell', color: '#9fb3b8', first: 'A mussel shell, left by the water. It rings when it knocks on another' },
   antler: { name: 'Antler', color: '#c7ab82', first: 'A stag has shed this antler. It is hard enough to carve' },
+  mushroom: { name: 'Mushroom', color: '#a86a3a', first: 'A penny bun, from the foot of a tree. Good, once it has seen a fire' },
 } as const satisfies Record<string, { name: string; color: string; first: string }>;
 export type ForageKind = keyof typeof FORAGE;
 export const FORAGE_KINDS = Object.keys(FORAGE) as ForageKind[];
 
-/** How a made thing is used: set on the ground, hung from something, burnt like a torch, let down from an edge, or used in the hand (blown, dug with, poured out). */
-export type MadeUse = 'stand' | 'hang' | 'burn' | 'blow' | 'dig' | 'let' | 'pour';
+/** How a made thing is used: set on the ground, hung from something, burnt like a torch, let down from an edge, or used in the hand (blown, dug with, poured out, eaten, fished with). */
+export type MadeUse = 'stand' | 'hang' | 'burn' | 'blow' | 'dig' | 'let' | 'pour' | 'eat' | 'fish';
 
 interface Made {
   name: string;
@@ -45,6 +46,11 @@ interface Made {
   stands?: boolean;
   /** Lies against the wall it hangs on, instead of from a peg. */
   flat?: boolean;
+  /** Share of a full stomach, and whether it warms from within. */
+  feeds?: number;
+  hot?: boolean;
+  /** It grows and is not made: what is said when it is first taken up. */
+  found?: string;
 }
 
 /** What can be made that is carried by number. */
@@ -61,12 +67,24 @@ export const MADE = {
   [ItemType.HANGING]: { name: 'Knotted hanging', color: '#c9b288', use: 'hang', heldLike: ItemType.STONE, weight: 0.3, water: 0.8, body: [0.2, 0.1, 0.05], flat: true },
   [ItemType.ANTLERS]: { name: 'Antlers', color: '#c7ab82', use: 'hang', heldLike: ItemType.STONE, weight: 0.6, water: 1.3, body: [0.2, 0.18, 0.07], flat: true },
   [ItemType.BELL]: { name: 'Copper bell', color: '#c9764a', use: 'hang', heldLike: ItemType.STONE, weight: 0.5, water: 3, body: [0.06, 0.08, 0.045] },
+  [ItemType.BERRIES]: { name: 'Blackberries', color: '#4a2a4c', use: 'eat', heldLike: ItemType.STONE, weight: 0.15, water: 0.95, body: [0.05, 0.03, 0.05], feeds: 0.2, found: 'A handful of blackberries. {use} eats them. The bush bears again after a while' },
+  [ItemType.SKEWER]: { name: 'Mushroom skewer', color: '#b9803f', use: 'eat', heldLike: ItemType.STICK, weight: 0.25, water: 0.7, body: [0.05, 0.28, 0.05], feeds: 0.45, hot: true },
+  [ItemType.ROAST]: { name: 'Roast fish', color: '#c08a4a', use: 'eat', heldLike: ItemType.STICK, weight: 0.35, water: 0.9, body: [0.05, 0.3, 0.05], feeds: 0.7, hot: true },
+  [ItemType.ROD]: { name: 'Fishing rod', color: '#b59a6c', use: 'fish', heldLike: ItemType.STICK, weight: 0.4, water: 0.6, body: [0.04, 0.6, 0.04] },
 } as const satisfies Partial<Record<ItemType, Made>>;
 export type MadeItem = keyof typeof MADE;
 export const MADE_ITEMS = Object.keys(MADE) as MadeItem[];
 /** What hangs, hangs from a point this far above its middle; from a wall, this far out. The cage stands this far below it (metres). */
 export const HOOK = 0.2, WALL_ROOM = 0.17, FLAT_ROOM = 0.04, CAGE_FOOT = 0.108;
 export const isMade = (item: unknown): item is MadeItem => typeof item === 'string' && Object.hasOwn(MADE, item);
+
+/** What it is to the stomach; null when it is nothing to eat. */
+export const foodOf = (item: unknown): { feeds: number; hot: boolean } | null => {
+  const m: Made | null = isMade(item) ? MADE[item] : null;
+  return m?.feeds ? { feeds: m.feeds, hot: !!m.hot } : null;
+};
+/** What is said of a thing that grows, when it is first taken up. */
+export const foundLine = (item: MadeItem): string | undefined => (MADE[item] as Made).found;
 
 /** Those that stand or hang in the world once used; each is an entity of the `WorldStore`, saved with the torches. */
 type SetUse = 'stand' | 'hang' | 'burn';
@@ -95,6 +113,8 @@ export interface Making {
   carved?: boolean;
   /** Of hot copper: a stone to beat it with, which is kept, and a fire burning close by. */
   beaten?: boolean;
+  /** Over a fire burning close by. */
+  cooked?: boolean;
   /** Why one would want it. */
   does: string;
   /** Said once it is in the hand. `{use}` is the right click, or the touch button. */
@@ -131,12 +151,18 @@ export const MAKINGS: readonly Making[] = [
     does: 'Cuts twice as well as a flint', next: 'Tie it to a stick where a flint would go: trees fall in half the blows' },
   { gives: ItemType.BELL, of: { copper: 4 }, beaten: true,
     does: 'Keeps wolves away, and may call a rootling', next: '{use} hangs it from a beam, a wall or a trunk. Once more rings it' },
+  { gives: ItemType.ROD, of: { feather: 1 }, from: [{ item: ItemType.STICK, n: 1 }, { item: ItemType.ROPE, n: 1 }],
+    does: 'Brings fish out of river and sea', next: '{use} throws the line into deep water. When the feather goes under, pull with the same button' },
+  { gives: ItemType.SKEWER, of: { mushroom: 2 }, from: [{ item: ItemType.STICK, n: 1 }], cooked: true,
+    does: 'A hot meal: it fills and warms', next: '{use} eats it' },
+  { gives: ItemType.ROAST, of: { fish: 1 }, from: [{ item: ItemType.STICK, n: 1 }], cooked: true,
+    does: 'Nothing fills like it, and it warms', next: '{use} eats it' },
 ];
 
 /** What is in the pouch and the pack, as far as making goes. */
 export interface AtHand { pouch: (id: MaterialId) => number; pack: (item: ItemType) => number; edge: boolean; /** One burns close by. */ fire: boolean }
 
-const PLURAL: Partial<Record<MaterialId, string>> = { fibre: 'fibre', resin: 'resin', feather: 'feathers', shell: 'shells', antler: 'antlers', copper: 'copper', hinges: 'hinges', sand: 'sand', earth: 'earth', glass: 'glass' };
+const PLURAL: Partial<Record<MaterialId, string>> = { fibre: 'fibre', resin: 'resin', feather: 'feathers', shell: 'shells', antler: 'antlers', copper: 'copper', hinges: 'hinges', sand: 'sand', earth: 'earth', glass: 'glass', fish: 'fish', mushroom: 'mushrooms' };
 export const amountOf = (id: MaterialId, n: number): string => `${n} ${n === 1 ? id : PLURAL[id] ?? id}`;
 
 /** "a stick", "2 ropes". */
@@ -155,6 +181,6 @@ export const missing = (m: Making, at: AtHand): string[] => {
   }
   if (m.carved && !at.edge) out.push('a flint to carve with');
   if (m.beaten && !at.pack(ItemType.STONE)) out.push('a stone to beat it with');
-  if (m.beaten && !at.fire) out.push('a burning fire beside you');
+  if ((m.beaten || m.cooked) && !at.fire) out.push('a burning fire beside you');
   return out;
 };

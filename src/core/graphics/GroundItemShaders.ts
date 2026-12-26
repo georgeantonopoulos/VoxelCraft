@@ -668,6 +668,63 @@ export const FORAGE_SHADER = {
                 col = mix(col, vec3(0.085, 0.080, 0.125), smoothstep(0.80, 0.97, t + (mid - 0.5) * 0.08) * 0.85);
                 rough = 0.24;
             }
+        } else if (uKind > 4.5) {
+            float t = vPart.x;
+            if (uKind < 5.5 || uKind > 8.5) {
+                // A penny bun: y 0 the cap, 1 the sponge under it, 2 the foot. Over the fire all of it goes brown and dry.
+                float done = step(8.5, uKind);
+                vec3 cap = mix(vec3(0.175, 0.066, 0.022), vec3(0.330, 0.150, 0.055), smoothstep(0.35, 0.7, broad * 0.6 + mid * 0.4));
+                cap = mix(cap, vec3(0.46, 0.31, 0.17), smoothstep(0.86, 1.0, t) * 0.7);
+                vec3 foot = mix(vec3(0.52, 0.42, 0.29), vec3(0.68, 0.60, 0.46), mid);
+                float net = smoothstep(0.42, 0.6, grain(vec3(atan(vOwn.z, vOwn.x + 1e-5) * 0.9, vOwn.y * 14.0, 0.3)));
+                foot = mix(foot * 0.72, foot, net);
+                foot = mix(foot, vec3(0.09, 0.062, 0.04), smoothstep(0.80, 1.0, t + (mid - 0.5) * 0.3) * (1.0 - done));
+                vec3 sponge = vec3(0.56, 0.50, 0.29) * mix(0.75, 1.1, fine);
+                col = vPart.y < 0.5 ? cap : (vPart.y < 1.5 ? sponge : foot);
+                rough = vPart.y < 0.5 ? mix(0.34, 0.6, mid) : 0.8;
+                shut = vPart.y > 0.5 && vPart.y < 1.5 ? 0.35 : 0.0;
+                float burnt = smoothstep(0.50, 0.68, broad * 0.55 + mid * 0.45);
+                col = mix(col, mix(col * vec3(0.72, 0.50, 0.30), vec3(0.030, 0.018, 0.012), burnt * 0.85), done);
+                rough = mix(rough, 0.36, done * (1.0 - burnt));
+            } else if (uKind < 6.5) {
+                if (vPart.y > 0.5) {
+                    float rib = max(1.0 - smoothstep(0.0, 0.05, t), 0.6 * (1.0 - smoothstep(0.03, 0.09, abs(fract(vOwn.x * 62.0 - t * 1.1) - 0.5))));
+                    col = mix(mix(vec3(0.060, 0.115, 0.030), vec3(0.100, 0.165, 0.045), broad), vec3(0.20, 0.27, 0.10), rib * 0.6);
+                    rough = 0.55;
+                } else {
+                    // Nearly black, and red where the sun has not finished with it.
+                    col = mix(vec3(0.34, 0.020, 0.020), vec3(0.020, 0.010, 0.026), smoothstep(0.3, 0.95, t + (mid - 0.5) * 0.12));
+                    glow = vec3(0.020, 0.002, 0.008) * (1.0 - clamp(dot(geo, eye), 0.0, 1.0)) * smoothstep(-0.05, 0.3, uSunDir.y);
+                    rough = 0.17;
+                }
+            } else {
+                // A trout: x from the nose to the tail, its back dark, its belly pale, spots between.
+                float roast = step(7.5, uKind), up = vOwn.y / 0.034;
+                if (vPart.y > 1.5) { col = mix(vec3(0.005), vec3(0.75), roast); rough = mix(0.08, 0.6, roast); }
+                else {
+                    vec3 back = vec3(0.045, 0.050, 0.020), side = vec3(0.205, 0.170, 0.070), belly = vec3(0.52, 0.46, 0.32);
+                    col = mix(belly, side, smoothstep(-0.9, -0.4, up));
+                    col = mix(col, back, smoothstep(0.05, 0.75, up + (mid - 0.5) * 0.3));
+                    col = mix(col, vec3(0.42, 0.18, 0.13), 0.35 * (1.0 - smoothstep(0.05, 0.28, abs(up))) * smoothstep(0.15, 0.3, t));
+                    vec2 cell = vOwn.xy * 92.0, id = floor(cell);
+                    vec2 off2 = vec2(fract(sin(dot(id, vec2(12.9, 78.2))) * 437.5), fract(sin(dot(id, vec2(39.3, 11.1))) * 437.5));
+                    float spot = (1.0 - smoothstep(0.15, 0.23, length(fract(cell) - 0.24 - off2 * 0.52))) * step(0.35, off2.x) * smoothstep(-0.35, 0.0, up);
+                    col = mix(col, off2.y > 0.78 ? vec3(0.45, 0.05, 0.02) : vec3(0.018, 0.016, 0.012), spot);
+                    float gill = (1.0 - smoothstep(0.004, 0.012, abs(t - 0.185 - 0.03 * (1.0 - up * up)))) * step(abs(up), 0.95) * step(vPart.y, 0.5);
+                    col *= 1.0 - gill * 0.6;
+                    if (vPart.y > 0.5) { col = mix(back, side, 0.45) * mix(0.75, 1.15, fine); }
+                    rough = 0.24;
+                    // Off the fire: gold, blistered, black where the flame reached it.
+                    vec3 gold = mix(vec3(0.44, 0.215, 0.060), vec3(0.200, 0.080, 0.022), smoothstep(0.35, 0.65, mid * 0.6 + broad * 0.4));
+                    gold *= mix(1.0, 0.72, smoothstep(0.0, 0.8, up));
+                    float burnt = smoothstep(0.54, 0.70, broad * 0.5 + fine * 0.2 + mid * 0.3) + 0.8 * smoothstep(0.86, 0.98, t) + step(0.5, vPart.y) * 0.5;
+                    float cut = (1.0 - smoothstep(0.004, 0.010, abs(fract((vOwn.x + vOwn.y * 0.35) * 21.0) - 0.5) / 21.0)) * smoothstep(0.25, 0.32, t) * (1.0 - smoothstep(0.66, 0.72, t)) * step(vPart.y, 0.5);
+                    gold = mix(gold, vec3(0.62, 0.50, 0.33), cut * 0.8);
+                    col = mix(col, mix(gold, vec3(0.022, 0.014, 0.010), clamp(burnt, 0.0, 0.9) * (1.0 - cut)), roast);
+                    rough = mix(rough, 0.42, roast);
+                    lean = roast * (vec3(grain(vOwn * 60.0), grain(vOwn * 60.0 + 0.4), grain(vOwn * 60.0 + 0.8)) - 0.5) * 0.6;
+                }
+            }
         } else {
             // Antler: x from the burr to a tip, y round it. Furrowed and brown below, rubbed pale at the points.
             float t = vPart.x;

@@ -5,7 +5,7 @@ import type { FlowerKind } from './flowerKinds';
  * Builds one plant of a kind. Everything is placed relative to the stem, which
  * is one unit tall and is stretched and bent in the shader:
  *   position / aShut  metres away from the stem's centre line, open and shut
- *   aPart             x place up the stem, y across (-1..1), z along, w 0 green 1 petal 2 disc
+ *   aPart             x place up the stem, y across (-1..1), z along, w 0 green 1 petal 2 disc 3 fruit
  */
 const GREEN = [0.085, 0.155, 0.035], PALE = [0.14, 0.20, 0.06];
 type V3 = [number, number, number];
@@ -141,11 +141,86 @@ function buildRibbons(kind: FlowerKind, seed: number, detail: number): THREE.Buf
   return finish(m);
 }
 
+/**
+ * A bramble: canes that rise, arch over and come down again, leaves in threes along them, and where they arch the
+ * fruit, some of it still red. `aShut` of a berry is its own middle: picked, it goes back into that.
+ */
+function buildBramble(kind: FlowerKind, seed: number, detail: number): THREE.BufferGeometry {
+  const m = new Mesh(), rand = rng(seed * 8231 + 61), { leaf, fruit } = kind;
+  const old = [0.014, 0.036, 0.009], fresh = [0.042, 0.082, 0.018], wood = [0.115, 0.050, 0.038];
+  const canes = detail === 2 ? 9 : leaf.count, tips: { x: number; z: number; t: number }[] = [];
+  for (let c = 0; c < canes; c++) {
+    const a = c * 2.39996 + rand() * 0.7, reach = 0.22 + rand() * 0.4, high = 0.55 + rand() * 0.45, over = 0.35 + rand() * 0.4, turn = (rand() - 0.5) * 0.9;
+    const cane = (v: number) => { const b = a + turn * v, r = 0.05 + reach * v ** 1.2; return { x: Math.cos(b) * r, z: Math.sin(b) * r, t: Math.max(0.02, high * (Math.sin(Math.min(1, v * 1.35) * Math.PI / 2) - over * v ** 3)) }; };
+    if (detail < 2) {
+      let last: number[] = [];
+      const rows = detail === 0 ? 9 : 4;
+      for (let r = 0; r <= rows; r++) {
+        const v = r / rows, p = cane(v), w = 0.0034 * (1.2 - v * 0.8), row = [-1, 1].map((s) => { const at: V3 = [p.x - Math.sin(a) * w * s, 0, p.z + Math.cos(a) * w * s]; return m.vertex(at, at, [p.t, s, v, 0], wood); });
+        if (last.length) m.quad(last[0], last[1], row[0], row[1]);
+        last = row;
+      }
+    }
+    const nodes = detail === 0 ? 9 : detail === 1 ? 7 : 5, big = detail === 0 ? 1 : detail === 1 ? 1.35 : 2.9;
+    for (let n = 0; n < nodes; n++) {
+      const v = 0.12 + 0.88 * (n + rand() * 0.6) / nodes, p = cane(v), side = a + turn * v + (n % 2 ? 1 : -1) * (0.7 + rand() * 0.8), shade = lerp(old, fresh, Math.min(1, rand() * 0.6 + p.t * 0.45));
+      const three = detail === 2 ? [0] : [0, -1, 1];
+      for (const f of three) {
+        const b = side + f * 1.05, long = leaf.length * big * (f ? 0.82 : 1) * (0.8 + rand() * 0.45), half = leaf.width * big * 0.5 * (f ? 0.85 : 1), lift = 0.25 + rand() * 0.45, cb = Math.cos(b), sb = Math.sin(b);
+        const stalk = f ? 0.018 : 0.03;
+        const point = (u: number, across: number, fold = 0) => {
+          const r = Math.cos(lift) * long * u + stalk, at: V3 = [p.x + cb * r - sb * half * across, Math.sin(lift) * long * u - u * u * long * 0.4 + fold, p.z + sb * r + cb * half * across];
+          return m.vertex(at, at, [p.t, across, 0.25 + u * 0.75, 0], across === 0 ? lerp(shade, fresh, 0.5) : shade);
+        };
+        const root = point(0, 0), end = point(1, 0);
+        if (detail > 0) { m.quad(root, point(0.42, 1, 0.004), point(0.42, -1, 0.004), end); continue; }
+        // Both halves lifted from the middle rib, their edge in teeth.
+        const steps = 4, rib = [root, ...Array.from({ length: steps - 1 }, (_, k) => point((k + 1) / steps, 0)), end];
+        for (const s of [-1, 1]) for (let k = 0, before = -1; k < steps; k++) {
+          const u = (k + 0.55) / steps, w = Math.sin(Math.PI * Math.min(1, 0.18 + u * 0.8)) ** 0.8, edge = point(u, s * w, half * 0.2 * w);
+          const next = k + 1 < steps ? point((k + 1.02) / steps, s * Math.sin(Math.PI * Math.min(1, 0.18 + (k + 1) / steps * 0.8)) ** 0.8 * 0.93, half * 0.18) : end;
+          if (s > 0) m.i.push(rib[k], rib[k + 1], edge, rib[k + 1], next, edge); else m.i.push(rib[k], edge, rib[k + 1], rib[k + 1], edge, next);
+          // And what lies between the last notch and this tooth.
+          if (before >= 0) { if (s > 0) m.i.push(rib[k], edge, before); else m.i.push(rib[k], before, edge); }
+          before = next;
+        }
+      }
+    }
+    tips.push(cane(0.62), cane(0.86), cane(1));
+  }
+  if (fruit) for (let k = 0; k < fruit.clusters; k++) {
+    const tip = tips[(k * 7 + Math.floor(rand() * 3)) % tips.length], many = detail === 2 ? 1 : 4 + Math.floor(rand() * 4), ripe = rand() < 0.72;
+    for (let b = 0; b < many; b++) {
+      const a = b * 2.4 + rand(), out = detail === 2 ? 0 : 0.02 + rand() * 0.022, y = 0.028 - b * 0.011, colour = lerp(fruit.red, fruit.ripe, ripe ? 1 - 0.8 * +(rand() < 0.12) : 0.1 + rand() * 0.4);
+      const size = fruit.radius * (detail === 2 ? 2.6 : detail === 1 ? 1.25 : 1) * (0.85 + rand() * 0.35), mid: V3 = [tip.x * 1.04 + Math.cos(a) * out, y, tip.z * 1.04 + Math.sin(a) * out];
+      berry(m, mid, size, Math.min(1, tip.t + 0.03), colour, detail);
+    }
+  }
+  return finish(m);
+}
+
+/** Beads round a core; from further off only the core. */
+function berry(m: Mesh, mid: V3, r: number, t: number, colour: number[], detail: number): void {
+  const ball = (c: V3, r: number, around: number, rings: number) => {
+    const rows: number[][] = [];
+    for (let i = 0; i <= rings; i++) { const p = (i / rings) * Math.PI, row: number[] = []; for (let k = 0; k < around; k++) { const a = (k / around) * Math.PI * 2; row.push(m.vertex([c[0] + Math.sin(p) * Math.cos(a) * r, c[1] + Math.cos(p) * r * 1.1, c[2] + Math.sin(p) * Math.sin(a) * r], mid, [t, 0, 0.6, 3], colour)); } rows.push(row); }
+    for (let i = 0; i < rings; i++) for (let k = 0; k < around; k++) { const n = (k + 1) % around; m.quad(rows[i][k], rows[i][n], rows[i + 1][k], rows[i + 1][n]); }
+  };
+  if (detail > 0) { ball(mid, r, 5, 3); return; }
+  // Each bead eight faces, rounded by its light: there are over a thousand of them on a bush.
+  const bead = (c: V3, r: number) => {
+    const [px, nx, py, ny, pz, nz] = ([[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]] as V3[]).map(([x, y, z]) => m.vertex([c[0] + x * r, c[1] + y * r, c[2] + z * r], mid, [t, 0, 0.6, 3], colour));
+    m.i.push(py, pz, px, py, px, nz, py, nz, nx, py, nx, pz, ny, px, pz, ny, nz, px, ny, nx, nz, ny, pz, nx);
+  };
+  for (let k = 0; k < 12; k++) { const up = 1 - ((k + 0.5) / 12) * 2, a = k * 2.39996, out = Math.sqrt(1 - up * up); bead([mid[0] + Math.cos(a) * out * r * 0.68, mid[1] + up * r * 0.82, mid[2] + Math.sin(a) * out * r * 0.68], r * 0.5); }
+}
+
 /** The plant from across the meadow: a stalk and a coloured head with its eye. */
 export function buildSpeck(kind: FlowerKind): THREE.BufferGeometry {
   if (kind.form === 'fern') return buildFern(kind, 1, 2);
   if (kind.form === 'tussock') return buildTussock(kind, 1, 2);
   if (kind.form === 'ribbons') return buildRibbons(kind, 1, 2);
+  if (kind.form === 'bramble') return buildBramble(kind, 1, 2);
   if (kind.form === 'bush') {
     const m = new Mesh(), rand = rng(77);
     bushLeaves(m, kind, 1, 2);
@@ -183,6 +258,7 @@ export function buildFlower(kind: FlowerKind, seed: number, fine: boolean): THRE
   if (kind.form === 'fern') return buildFern(kind, seed, fine ? 0 : 1);
   if (kind.form === 'tussock') return buildTussock(kind, seed, fine ? 0 : 1);
   if (kind.form === 'ribbons') return buildRibbons(kind, seed, fine ? 0 : 1);
+  if (kind.form === 'bramble') return buildBramble(kind, seed, fine ? 0 : 1);
   const m = new Mesh(), rand = rng(seed * 7919 + 13);
   const { petals, disc, leaf } = kind;
   const heads = kind.heads[0] + Math.round(rand() * (kind.heads[1] - kind.heads[0]));

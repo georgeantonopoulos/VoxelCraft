@@ -12,7 +12,7 @@ import { weightOf } from '@features/interaction/logic/pickup';
 import { COUNT_KEYS, getItemMetadata } from '@features/interaction/logic/ItemRegistry';
 import { TreeType } from '@features/terrain/logic/VegetationConfig';
 import { FORAGE_TUNING, placesIn, type ForageLand } from '@features/making/forage';
-import { FORAGE, FORAGE_KINDS, MADE, MADE_ITEMS, MAKINGS, isSet, madeKey, missing, oneOf, type AtHand } from '@features/making/makings';
+import { FORAGE, FORAGE_KINDS, MADE, MADE_ITEMS, MAKINGS, isSet, madeKey, missing, oneOf, type AtHand, foundLine } from '@features/making/makings';
 import { placeOn, setThingAhead } from '@features/making/setting';
 import { Wounds, WOUND } from '@features/making/resin';
 import { pull } from '@features/making/wind';
@@ -38,8 +38,10 @@ describe('the table of finds and makings', () => {
       expect(getItemMetadata(item)?.name).toBe(MADE[item].name);
       expect(AGAINST_WATER).toHaveProperty(item);
       expect(weightOf(item)).toBe(MADE[item].weight);
-      expect(MAKINGS.filter((m) => m.gives === item), item).toHaveLength(1);
-      expect(MAKINGS.find((m) => m.gives === item)!.next, `${item} does not say what to do next`).toContain('{use}');
+      // What grows is found, everything else is made in one way, and says what to do next.
+      const found = foundLine(item), ways = MAKINGS.filter((m) => m.gives === item);
+      expect(ways, item).toHaveLength(found ? 0 : 1);
+      expect(found ?? ways[0].next, `${item} does not say what to do next`).toContain('{use}');
       expect(existsSync(new URL(`../assets/items/${item}.webp`, import.meta.url)), `picture of ${item}: node scripts/hyperreal/item-pictures.mjs ${item}`).toBe(true);
     }
   });
@@ -109,8 +111,10 @@ describe('where finds lie', () => {
     expect(antlers.length).toBe(16); // one in each block of nine chunks
     expect(found.some((p) => p.kind === 'shell')).toBe(false);
   });
-  it('nothing falls where no bird or deer lives', () => {
-    expect(all({ ...wood, birds: () => 0, deer: () => 0 })).toEqual([]);
+  it('nothing falls where no bird or deer lives; mushrooms ask for neither, only for a tree', () => {
+    const left = all({ ...wood, birds: () => 0, deer: () => 0 });
+    expect(left.length).toBeGreaterThan(5);
+    expect(left.every((p) => p.kind === 'mushroom')).toBe(true);
   });
   it('shells lie by the water, together', () => {
     const shore: ForageLand = { trees: undefined, height: (x) => WATER_LEVEL + (x - 5) * 0.12, birds: () => 1, deer: () => 1 };

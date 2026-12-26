@@ -206,7 +206,13 @@ export enum ItemType {
   /** A pair of shed antlers, for a wall. */
   ANTLERS = 'antlers',
   /** Beaten out of copper in the fire: rung by hand. */
-  BELL = 'bell'
+  BELL = 'bell',
+  // To eat, and to come by it (features/food).
+  BERRIES = 'berries',
+  SKEWER = 'skewer',
+  ROAST = 'roast',
+  /** Stick, line and feather. */
+  ROD = 'rod'
 }
 
 export interface ActivePhysicsItem {

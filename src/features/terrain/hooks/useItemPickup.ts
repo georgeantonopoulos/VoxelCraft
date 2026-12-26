@@ -1,4 +1,5 @@
-import { FORAGE, MADE, isMade, isTorch, type ForageKind, type MadeItem } from '@features/making/makings';
+import { FORAGE, MADE, foundLine, isMade, isTorch, type ForageKind, type MadeItem } from '@features/making/makings';
+import { fruitAhead, pick } from '@features/food/brambles';
 import { forageAhead, forageLying } from '@features/making/ForageLying';
 import { gain, tellOnce } from '@features/making/atHand';
 import { setThingAhead } from '@features/making/setting';
@@ -423,6 +424,16 @@ export function useItemPickup({
         window.dispatchEvent(new CustomEvent('vc-audio-gather', { detail: { what: kind, fromGround: true } }));
         window.dispatchEvent(new CustomEvent('vc-item-picked-up', { detail: { name: FORAGE[kind].name, color: FORAGE[kind].color, amount: 1 } }));
         gain(kind);
+        return;
+      }
+
+      const fruit = fruitAhead(origin, dir, maxDist);
+      if (fruit && fruit.t - 0.3 <= Math.min(tPhysics, tTorch, tPlaced, tLumina, tGround) && open(fruit.at)) {
+        pick(fruit.bush);
+        packed.addItem(ItemType.BERRIES, 1);
+        take(standing(fruit.at), ItemType.BERRIES, MADE[ItemType.BERRIES].name, MADE[ItemType.BERRIES].color);
+        window.dispatchEvent(new CustomEvent('vc-audio-woodwork', { detail: { kind: 'leaves', loudness: 0.5 } }));
+        tellOnce('berries', foundLine(ItemType.BERRIES)!);
         return;
       }
 

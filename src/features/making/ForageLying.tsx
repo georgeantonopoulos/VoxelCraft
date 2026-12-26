@@ -20,9 +20,9 @@ import { FORAGE, type ForageKind } from './makings';
 import { ForageMesh } from './MadeMeshes';
 
 /** Drawn a little larger than life, or nobody would ever see them. */
-const SIZE: Record<ForageKind, number> = { resin: 1, feather: 1.45, shell: 1.5, antler: 1.2 };
+const SIZE: Record<ForageKind, number> = { resin: 1, feather: 1.45, shell: 1.5, antler: 1.2, mushroom: 1.3 };
 /** Lifted off the ground: on its back a shell rocks on its curve. */
-const LIFT: Record<ForageKind, number> = { resin: 0.01, feather: 0.012, shell: 0.0, antler: 0.0 };
+const LIFT: Record<ForageKind, number> = { resin: 0.01, feather: 0.012, shell: 0.0, antler: 0.0, mushroom: 0.0 };
 
 interface Lies { place: ForagePlace; at: Lying }
 /** What lies near the player now; asked by the hand that takes it up. */
@@ -130,7 +130,7 @@ export const ForageLying: React.FC<{ seed: number; worldType: string }> = ({ see
     if (taken.kept.all.length > 0) return;
     camera.getWorldDirection(dir);
     const seen = lying.find((l) => inView(camera.position, dir, l.at.position, 4, 0.93));
-    if (seen) tellOnce('lies', `${seen.place.kind === 'antler' ? 'An' : 'A'} ${FORAGE[seen.place.kind].name.toLowerCase()} lies here. ${useSettingsStore.getState().inputMode === 'touch' ? 'Gather' : 'Q'} takes it up`);
+    if (seen) tellOnce('lies', `${seen.place.kind === 'antler' ? 'An' : 'A'} ${FORAGE[seen.place.kind].name.toLowerCase()} ${seen.place.kind === 'mushroom' ? 'grows' : 'lies'} here. ${useSettingsStore.getState().inputMode === 'touch' ? 'Gather' : 'Q'} takes it up`);
   });
 
   return <>{shown.map((l) => <group key={l.place.key} position={l.at.position} quaternion={l.at.quaternion}><ForageMesh kind={l.place.kind} scale={SIZE[l.place.kind]} /></group>)}</>;

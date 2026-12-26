@@ -35,6 +35,8 @@ const CHECKS = [
   script('old', 60, 'check-old-save', ['OUT'], { env: { URL: U } }),
   script('campfire', 50, 'check-campfire', ['OUT', H]),
   script('hinges', 60, 'check-hinges', ['OUT', H]),
+  script('food', 90, 'check-food', ['OUT', H]),
+  script('body', 110, 'check-body', ['OUT', H]),
   script('blade', 110, 'check-blade', ['OUT', H]),
   ...[['shovel', 'finds'], ['resin', 'torch', 'marker', 'bell'], ['chime', 'cage', 'whistle'], ['save', 'back'], ['touch', 'pages']]
     .map((parts) => script(`making-${parts[0]}`, 110, 'check-making', ['OUT', H, ...parts])),

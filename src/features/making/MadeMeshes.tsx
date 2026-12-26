@@ -12,6 +12,7 @@ import { forageGeometry, forageMaterial, whistleGeometry } from './forageShapes'
 import { BagMesh, GlassLampMesh, LAMP_FLAME } from '@features/kiln/glassware';
 import { TorchFlame } from '@features/interaction/components/TorchFlame';
 import { CLAPPER, HAND, bellGeometry, bellMaterial, clapperGeometry, sinceRung, swingAt } from './bell';
+import { BerriesMesh, RoastMesh, RodMesh, SkewerMesh } from '@features/food/foodMeshes';
 import { cordMaterial, cordOf, winding } from './cord';
 import { rolledShape } from '@features/rope/ladderShapes';
 import { HOOK, type ForageKind, type MadeItem } from './makings';
@@ -26,7 +27,7 @@ export const ForageMesh: React.FC<{ kind: ForageKind; scale?: number }> = ({ kin
 const once = <T,>(make: () => T): (() => T) => { let made: T | null = null; return () => (made ??= make()); };
 const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 
-const barkMaterial = once(() => litMaterial({ baseMaterial: THREE.MeshStandardMaterial, vertexShader: STICK_SHADER.vertex, fragmentShader: STICK_SHADER.fragment, uniforms: woodUniforms({ skin: 'oak', color: '#8d7a62', seed: 7.3, spin: true, zoom: 0.32 }), metalness: 0 }));
+export const barkMaterial = once(() => litMaterial({ baseMaterial: THREE.MeshStandardMaterial, vertexShader: STICK_SHADER.vertex, fragmentShader: STICK_SHADER.fragment, uniforms: woodUniforms({ skin: 'oak', color: '#8d7a62', seed: 7.3, spin: true, zoom: 0.32 }), metalness: 0 }));
 const Cord: React.FC<{ geometry: THREE.BufferGeometry }> = ({ geometry }) => <mesh geometry={geometry} material={cordMaterial()} castShadow receiveShadow />;
 /** A stick with its bark on, along Y. */
 export const Bough: React.FC<{ length: number; thick?: number }> = ({ length, thick = 0.8 }) => (
@@ -309,6 +310,10 @@ export const MADE_MESHES: Record<MadeItem, React.FC> = {
   [ItemType.HANGING]: () => <HangingMesh scale={0.62} />,
   [ItemType.ANTLERS]: () => <AntlersMesh scale={0.6} />,
   [ItemType.BELL]: () => <BellMesh />,
+  [ItemType.BERRIES]: () => <BerriesMesh />,
+  [ItemType.SKEWER]: () => <SkewerMesh />,
+  [ItemType.ROAST]: () => <RoastMesh />,
+  [ItemType.ROD]: () => <RodMesh />,
 };
 
 export const MadeMesh: React.FC<{ item: MadeItem }> = ({ item }) => {

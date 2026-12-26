@@ -5,9 +5,13 @@
  */
 export interface FlowerKind {
   /** How the plant is built; missing = open heads on their stems. */
-  form?: 'bells' | 'fern' | 'bush' | 'tussock' | 'ribbons';
+  form?: 'bells' | 'fern' | 'bush' | 'tussock' | 'ribbons' | 'bramble';
   /** Grows in the shade of trees; missing = in the open. */
   woodland?: boolean;
+  /** At the edge of the wood: half in its shade. */
+  edge?: boolean;
+  /** Bears fruit one can pick (features/food/brambles): clusters on a bush, and the size of one berry (m). */
+  fruit?: { clusters: number; radius: number; ripe: number[]; red: number[] };
   /** Grows on bare ground, where no grass does; missing = in the turf. */
   bare?: boolean;
   /** Grows at cave mouths too, on bare rock, out of the sun. */
@@ -128,6 +132,15 @@ export const FLOWERS = {
     disc: { radius: 0, height: 0, colour: [0, 0, 0], rim: [0, 0, 0] },
     leaf: { count: 22, length: 0, width: 0.017 },
     lands: { THE_GROVE: 0.5, PLAINS: 0.5, JUNGLE: 0.6, SAVANNA: 0.35, MOUNTAINS: 0.3, BEACH: 0.45, DESERT: 0.25, RED_DESERT: 0.25 }, sleeps: 0,
+  },
+  bramble: {
+    form: 'bramble', edge: true, tall: [0.75, 1.15],
+    above: [0, 0], heads: [0, 0],
+    petals: { count: 0, rings: 0, length: 0, width: 0, open: 0, shut: 0, curl: 0, widest: 0.5, notch: 0, base: [0, 0, 0], tip: [0, 0, 0] },
+    disc: { radius: 0, height: 0, colour: [0, 0, 0], rim: [0, 0, 0] },
+    leaf: { count: 17, length: 0.088, width: 0.066 },
+    fruit: { clusters: 15, radius: 0.0125, ripe: [0.012, 0.008, 0.018], red: [0.32, 0.018, 0.022] },
+    lands: { THE_GROVE: 0.0045, PLAINS: 0.004, JUNGLE: 0.004, MOUNTAINS: 0.003, SKY_ISLANDS: 0.005, SAVANNA: 0.0015 }, sleeps: 0,
   },
 } satisfies Record<string, FlowerKind>;
 

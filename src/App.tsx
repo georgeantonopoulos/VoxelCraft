@@ -1,3 +1,4 @@
+import { FishingLine } from '@features/food/FishingLine';
 import { ForageLying } from '@features/making/ForageLying';
 import { MadeThings } from '@features/making/MadeThings';
 import React, { useState, Suspense, useEffect, useCallback, useMemo, useRef } from 'react';
@@ -771,7 +772,7 @@ const App: React.FC = () => {
               {gameStarted && <RainFX />}
               {gameStarted && <SnowFX />}
               {gameStarted && <DousingDirector />}
-              {gameStarted && worldType && <ForageLying seed={worldSeed} worldType={worldType} />}
+              {gameStarted && worldType && <><ForageLying seed={worldSeed} worldType={worldType} /><FishingLine /></>}
               {/* From the moment the world is entered: what it finds then was there before. */}
               {gameStarted && <MadeThings />}
               <InteractionHandler />

@@ -6,6 +6,7 @@ import { getNoiseTexture } from '@core/memory/sharedResources';
 import { fbm3 } from '@core/math/shapeNoise';
 import { litMaterial, type UniformMaterial } from '@core/render/materials';
 import type { ForageKind } from './makings';
+import { mushroomShape } from '@features/food/foodShapes';
 
 /** The shapes of the finds, in metres, lying flat: up is +Y, long along X. `uv` tells the shader where on the thing a point is. */
 
@@ -126,8 +127,12 @@ export const whistleGeometry = (() => {
   return () => (g ??= limb([v(0, -0.055, 0), v(0.004, -0.02, 0), v(0.003, 0.02, 0), v(-0.004, 0.055, 0)], (t) => (0.0125 - 0.0045 * t) * (t < 0.02 || t > 0.98 ? 0.55 : 1), 40, 16));
 })();
 
-const SHAPES: Record<ForageKind, () => THREE.BufferGeometry> = { resin, feather, shell, antler };
-const KIND_NUMBER: Record<ForageKind | 'carved', number> = { resin: 0, feather: 1, shell: 2, antler: 3, carved: 4 };
+const SHAPES: Record<ForageKind, () => THREE.BufferGeometry> = { resin, feather, shell, antler, mushroom: mushroomShape };
+/** What wears this skin without being a find: carved antler, and what is eaten (features/food). */
+export type Skin = ForageKind | 'carved' | 'berries' | 'fish' | 'roast' | 'cooked';
+/** The numbers of FORAGE_SHADER. */
+const KIND_NUMBER: Record<Skin, number> = { resin: 0, feather: 1, shell: 2, antler: 3, carved: 4, mushroom: 5, berries: 6, fish: 7, roast: 8, cooked: 9 };
+const THIN: readonly Skin[] = ['feather', 'berries', 'fish', 'roast'];
 
 const shapes = new Map<ForageKind, THREE.BufferGeometry>(), materials = new Map<string, UniformMaterial>();
 export const forageGeometry = (kind: ForageKind): THREE.BufferGeometry => {
@@ -135,11 +140,11 @@ export const forageGeometry = (kind: ForageKind): THREE.BufferGeometry => {
   if (!g) shapes.set(kind, g = SHAPES[kind]());
   return g;
 };
-export const forageMaterial = (kind: ForageKind | 'carved'): UniformMaterial => {
+export const forageMaterial = (kind: Skin): UniformMaterial => {
   let m = materials.get(kind);
   if (!m) {
     materials.set(kind, m = litMaterial({
-      baseMaterial: THREE.MeshStandardMaterial, metalness: 0, side: kind === 'feather' ? THREE.DoubleSide : THREE.FrontSide,
+      baseMaterial: THREE.MeshStandardMaterial, metalness: 0, side: THIN.includes(kind) ? THREE.DoubleSide : THREE.FrontSide,
       vertexShader: FORAGE_SHADER.vertex, fragmentShader: FORAGE_SHADER.fragment,
       uniforms: { uKind: { value: KIND_NUMBER[kind] }, uNoiseTexture: { value: getNoiseTexture() }, uRain: sharedUniforms.uRain, uSunDir: sharedUniforms.uSunDir },
     }));

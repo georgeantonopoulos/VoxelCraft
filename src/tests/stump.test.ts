@@ -21,17 +21,20 @@ describe('making by hand on the stump', () => {
     }
   });
 
-  it('a rope beside a stick shows the rest of the ladder, faint', () => {
-    const wood = onTheWood([STICK, ROPE], has({}, { [ROPE]: 1, [STICK]: 5 }));
+  it('a rope beside a stick could be two things; with fibre it shows the rest of the ladder, faint', () => {
+    expect(onTheWood([STICK, ROPE], rich).becomes).toEqual([]);
+    expect(goesWith([STICK, ROPE])).toEqual(new Set(['fibre', 'feather']));
+    const wood = onTheWood([ROPE, 'fibre'], has({}, { [ROPE]: 1, [STICK]: 5 }));
     expect(wood.becomes).toMatchObject([{ making: { gives: LADDER }, ready: false }]);
     expect(wood.parts).toEqual([
-      { thing: ROPE, n: 2, have: 1, laid: true }, { thing: STICK, n: 4, have: 5, laid: true }, { thing: 'fibre', n: 2, have: 0, laid: false },
+      { thing: ROPE, n: 2, have: 1, laid: true }, { thing: STICK, n: 4, have: 5, laid: false }, { thing: 'fibre', n: 2, have: 0, laid: true },
     ]);
   });
 
   it('having enough is not enough: it has to lie there', () => {
-    expect(onTheWood([STICK, ROPE], rich).becomes[0].ready).toBe(false);
+    expect(onTheWood([ROPE, 'fibre'], rich).becomes[0].ready).toBe(false);
     expect(made([STICK, ROPE, 'fibre'])).toEqual([LADDER]);
+    expect(made([STICK, ROPE, 'feather'])).toEqual([ItemType.ROD]);
   });
 
   it('fibre alone is a rope or a bag, whichever there is enough for', () => {
@@ -75,6 +78,12 @@ describe('making by hand on the stump', () => {
     expect(fits('glass', [ROPE], {})).toBe(false);
     expect(fits('fibre', [], { side_left: SHARD })).toBe(false); // a tool lies there: only its free points count
     expect(fits(SHARD, [], { side_left: SHARD })).toBe(true);
-    expect(goesWith([ROPE])).toEqual(new Set([STICK, 'fibre']));
+    expect(goesWith([ROPE])).toEqual(new Set([STICK, 'fibre', 'feather']));
+  });
+
+  it('a stick with a fish or mushrooms on it is a meal, beside a fire', () => {
+    expect(made(['fish', STICK])).toEqual([ItemType.ROAST]);
+    expect(made(['mushroom', STICK])).toEqual([ItemType.SKEWER]);
+    expect(onTheWood(['fish', STICK], { ...rich, fire: false }).becomes[0].lacks).toEqual(['a burning fire beside you']);
   });
 });

@@ -34,13 +34,13 @@ const HAND = new THREE.Vector3(0.14, -0.3, -0.38);
 const FINE = 4, SIDES = 6, RADIUS = 0.0095;
 
 let cord: THREE.Material | null = null;
-const ropeMaterial = (): THREE.Material => (cord ??= litMaterial({
+export const ropeMaterial = (): THREE.Material => (cord ??= litMaterial({
   baseMaterial: THREE.MeshStandardMaterial, metalness: 0,
   vertexShader: ROPE_SHADER.vertex, fragmentShader: ROPE_SHADER.fragment, uniforms: cordUniforms(ITEM_COLORS.rope, 330),
 }));
 
 /** A tube round a rope's points, made anew whenever it moves. */
-class Tube {
+export class Tube {
   readonly geometry = new THREE.BufferGeometry();
   private readonly rings: number;
   private readonly place: THREE.BufferAttribute;
@@ -50,7 +50,7 @@ class Tube {
   /** Drawn since it came to rest: nothing more to do. */
   private settled = false;
 
-  constructor(points: number) {
+  constructor(points: number, private readonly thick = RADIUS) {
     this.rings = (points - 1) * FINE + 1;
     const n = this.rings * (SIDES + 1), uv = new Float32Array(n * 2), index: number[] = [];
     for (let r = 0; r < this.rings; r++) for (let k = 0; k <= SIDES; k++) {
@@ -88,7 +88,7 @@ class Tube {
       if (side.lengthSq() < 1e-6) side.set(along.y, -along.x, 0.01).addScaledVector(along, -side.dot(along));
       side.normalize();
       up.crossVectors(along, side);
-      const thick = r === this.rings - 1 && !inHand ? 0.002 : Math.max(RADIUS, p.distanceTo(eye) * 0.0014);
+      const thick = r === this.rings - 1 && !inHand ? 0.002 : Math.max(this.thick, p.distanceTo(eye) * (this.thick < RADIUS ? 0.0006 : 0.0014));
       for (let k = 0; k <= SIDES; k++) {
         const o = (r * (SIDES + 1) + k) * 3, an = (k / SIDES) * Math.PI * 2, cs = Math.cos(an), sn = Math.sin(an);
         for (const [j, s, u, m] of [[0, side.x, up.x, p.x], [1, side.y, up.y, p.y], [2, side.z, up.z, p.z]]) {
