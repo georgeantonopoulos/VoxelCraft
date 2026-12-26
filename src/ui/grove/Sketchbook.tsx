@@ -170,7 +170,7 @@ const PAGES: Page[] = [
     notes: [
       <>Split roof boards at the bench. Carry one and aim at the <em>top log of a wall</em>: it leans from the eave up to meet the opposite wall.</>,
       <>Go along the wall board by board (aim at the last board's side), then the other side. The two meet at the ridge.</>,
-      <>Under a roof, a fire keeps burning in the rain.</>,
+      <>Under a roof, a fire keeps burning in the rain. A log also makes two <em>gables</em>: aim at the top of an end wall and they close it up to the roof.</>,
     ],
   },
   {

@@ -2,9 +2,10 @@ import React, { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { doorFrame, openAngle } from '../logic/pieceFrame';
 import { useFrame } from '@react-three/fiber';
-import { RigidBody, CylinderCollider, CuboidCollider, type RapierRigidBody } from '@react-three/rapier';
+import { RigidBody, CylinderCollider, CuboidCollider, ConvexHullCollider, type RapierRigidBody } from '@react-three/rapier';
 import { useLogStore, lastPlaced, pieceHalfDepth, type LogData } from '@/state/LogStore';
-import { furnitureOf, ruleOf } from '../logic/pieces';
+import { furnitureOf, GABLE_THICKNESS, ruleOf } from '../logic/pieces';
+import { outlineOf } from '../logic/gable';
 import { swardWear } from '@features/terrain/logic/swardWear';
 import { frameOf } from '../logic/pieceFrame';
 import { useMaterialsStore, savedMaterials, MATERIALS_PREFIX } from '@/state/MaterialsStore';
@@ -30,6 +31,13 @@ export const logBodies = new Map<string, RapierRigidBody>();
 
 /** How far a door swings open (rad). */
 
+/** A gable's body is as sloped as it looks. */
+const GableCollider: React.FC<{ log: LogData }> = ({ log }) => {
+  const { length, radius, peak } = log;
+  const hull = useMemo(() => new Float32Array(outlineOf(length, radius, peak!).flatMap(([x, y]) => [x, y, -GABLE_THICKNESS / 2, x, y, GABLE_THICKNESS / 2])), [length, radius, peak]);
+  return <ConvexHullCollider args={[hull]} />;
+};
+
 const PieceCollider: React.FC<{ log: LogData }> = ({ log }) => {
   const { furniture, round } = ruleOf(log.kind);
   if (furniture) {
@@ -45,6 +53,7 @@ const PieceCollider: React.FC<{ log: LogData }> = ({ log }) => {
       </>
     );
   }
+  if (log.peak) return <GableCollider log={log} />;
   return round ? <CylinderCollider args={[log.length / 2, log.radius]} /> : <CuboidCollider args={[log.radius, log.length / 2, pieceHalfDepth(log)]} />;
 };
 

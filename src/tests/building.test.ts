@@ -103,7 +103,7 @@ describe('carpentry', () => {
   const none = { hinges: 0, glass: 0, fibre: 0 };
 
   it('offers wall logs, posts, planks, roof boards, a door and furniture from a log', () => {
-    expect(cutsFor(log).map((c) => c.id)).toEqual(['wall', 'post', 'tall', 'short', 'roof', 'door', 'bed', 'table', 'stools']);
+    expect(cutsFor(log).map((c) => c.id)).toEqual(['wall', 'post', 'tall', 'short', 'roof', 'gable', 'door', 'bed', 'table', 'stools']);
   });
 
   it('needs an axe to notch and a saw to cut lengths', () => {
@@ -550,6 +550,17 @@ describe('A window', () => {
   it('has more panes the larger it is', () => {
     expect(panesOf(0.5, 0.22)).toEqual({ across: 1, up: 1 });
     expect(panesOf(0.8, 0.45)).toEqual({ across: 2, up: 2 });
+  });
+});
+
+describe('A row of boards', () => {
+  it('goes on at its nearer end when one in the middle is aimed at', () => {
+    const lay = (x: number) => piece({ kind: 'roof', radius: 0.12, length: 2.4, position: [x, 1, 0], rotation: q4(lyingQuat(Z)) });
+    const row = [0, 0.244, 0.488, 0.732].map(lay), mine = piece({ kind: 'roof', radius: 0.12, length: 2.4, state: 'carried' });
+    expect(snap(mine, 'flat', new THREE.Vector3(0.28, 1.02, 0), row[1], row).position.x).toBeCloseTo(-0.244, 3);
+    expect(snap(mine, 'flat', new THREE.Vector3(0.45, 1.02, 0), row[2], row).position.x).toBeCloseTo(0.976, 3);
+    // A gap in it is filled.
+    expect(snap(mine, 'flat', new THREE.Vector3(0.65, 1.02, 0), row[3], [row[0], row[1], row[3]]).position.x).toBeCloseTo(0.488, 3);
   });
 });
 

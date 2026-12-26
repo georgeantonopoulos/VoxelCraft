@@ -18,6 +18,9 @@ export const DOOR_THICKNESS = 0.07;
 /** Depth of a window's frame (m). */
 export const WINDOW_THICKNESS = 0.09;
 
+/** Thickness of the boards of a gable (m). */
+export const GABLE_THICKNESS = 0.06;
+
 /** Thickness of a shelf's board (m). */
 export const SHELF_THICKNESS = 0.032;
 
@@ -81,6 +84,7 @@ const RULES = {
   roof: { name: 'roof board', thick: ROOF_THICKNESS, modes: ['pitched', 'flat'], load: board, clings: true, sawn: true },
   door: { name: 'door', thick: DOOR_THICKNESS, modes: ['upright'], load: () => 3, fitted: true, clings: true, upright: true },
   window: { name: 'window', thick: WINDOW_THICKNESS, modes: ['upright'], load: () => 2, fitted: true, clings: true, upright: true },
+  gable: { name: 'gable', thick: GABLE_THICKNESS, modes: ['upright'], load: () => 3, fitted: true, clings: true, upright: true },
   shelf: { name: 'shelf', thick: SHELF_THICKNESS, modes: ['flat'], load: () => 1, fitted: true, clings: true, hint: 'A shelf. What you set down on it stays there' },
   bench: { name: 'workbench', thick: null, modes: ['bench'], load: () => 5, furniture: BENCH_SIZE },
   bed: { name: 'bed', thick: null, modes: ['level'], load: () => 6, furniture: BED_SIZE, hint: 'A bed. Lie down on it with a right click once the sun is low' },
@@ -95,6 +99,7 @@ const RULES = {
  * - roof: a bevelled roof board with a lap along one edge (radius is half its width);
  * - door: a ledged board door on copper-pinned hinges (length is its height, radius half its width);
  * - window: panes in a frame (length is its height, radius half its width), made to measure where it is set (logic/window.ts);
+ * - gable: boards that close the end of a house under its roof (length is its height), made to measure (logic/gable.ts);
  * - shelf: a board on brackets, hung on the side of a wall (logic/shelf.ts);
  * - bench: a workbench made of boards in one go (logic/workbench.ts);
  * - bed: a frame filled with dry grass, to sleep the night in (rest/sleep.ts);

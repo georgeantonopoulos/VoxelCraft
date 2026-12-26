@@ -34,6 +34,7 @@ const CutGlyph: React.FC<{ id: CutId }> = ({ id }) => {
     case 'tall': body = (<g {...common}><path d="M7 5 V27 M13 5 V27 M19 5 V27 M25 5 V27" /></g>); break;
     case 'short': body = (<g {...common}><path d="M7 7 V15 M13 7 V15 M19 7 V15 M7 18 V26 M13 18 V26 M19 18 V26" /></g>); break;
     case 'roof': body = (<g {...common}><path d="M4 24 L16 8 L28 24" /><path d="M8 24 L17 12" opacity={0.6} /></g>); break;
+    case 'gable': body = (<g {...common}><path d="M4 25 V20 L16 7 L28 20 V25 Z" /><path d="M10 25 V14 M16 25 V7 M22 25 V14" opacity={0.6} /></g>); break;
     case 'door': body = (<g {...common}><path d="M9 28 V5 H23 V28" /><path d="M9 11 H14 M9 22 H14" stroke="#c47a45" /><circle cx="20" cy="17" r="1" /></g>); break;
     case 'bed': body = (<g {...common}><path d="M5 27 V8 M27 27 V15 M5 22 H27 M5 17 H27" /><path d="M7 17 C9 13,12 15,14 14 C18 12,22 15,26 15" stroke="#c9b26a" /></g>); break;
     case 'table': body = (<g {...common}><path d="M4 11 H28 V14 H4 Z M7 14 V27 M25 14 V27" /><path d="M7 21 H25" opacity={0.6} /></g>); break;

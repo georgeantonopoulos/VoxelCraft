@@ -34,6 +34,8 @@ export interface LogData {
   swing?: 1 | -1;
   /** Furniture only: how far each leg reaches below the level foot (m), in the order of its `legs` (pieces.ts). */
   feet?: [number, number, number, number];
+  /** Gables only: their outline (building/logic/gable.ts). */
+  peak?: [x: number, left: number, right: number];
   /** Set on a workbench (the bench's id: its top plank, or the bench itself) waiting to be shaped. */
   onBench?: string;
 }

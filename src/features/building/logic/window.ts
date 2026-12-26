@@ -29,13 +29,13 @@ interface Patch { from: number; to: number; low: number; high: number }
 export interface Hole { center: THREE.Vector3; /** Along the wall. */ along: THREE.Vector3; halfWidth: number; height: number }
 
 /** Along the wall a piece belongs to. */
-const lineOf = (l: LogData): THREE.Vector3 | null => {
+export const lineOf = (l: LogData): THREE.Vector3 | null => {
   const f = frameOf(l), a = (isUpright(f) ? f.width : f.axis).clone().setY(0);
   return a.lengthSq() < 0.25 ? null : a.normalize();
 };
 
 /** Every piece that crosses the plane through `at` along `along`, seen in that plane. */
-const patchesIn = (placed: readonly LogData[], at: THREE.Vector3, along: THREE.Vector3): Patch[] => {
+export const patchesIn = (placed: readonly LogData[], at: THREE.Vector3, along: THREE.Vector3): Patch[] => {
   const out = new THREE.Vector3().crossVectors(along, UP), patches: Patch[] = [];
   for (const l of placed) {
     if (l.onBench || furnitureOf(l.kind)) continue;

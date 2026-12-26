@@ -9,6 +9,8 @@ import { buildNotchedLogGeometry } from '../logic/pieceGeometry';
 import { RoofSnow } from './RoofSnow';
 import { WorkbenchMesh } from './WorkbenchMesh';
 import { WindowMesh } from './WindowMesh';
+import { GableMesh } from './GableMesh';
+import { GABLE } from '../logic/gable';
 import { BedMesh } from './BedMesh';
 import { ShelfMesh } from './ShelfMesh';
 import { StoolMesh, TableMesh } from './TableMesh';
@@ -166,7 +168,7 @@ export const DoorMesh: React.FC<{ height: number; halfWidth: number; seed?: numb
   );
 };
 
-type Look = Pick<LogData, 'kind' | 'length' | 'radius' | 'bark' | 'notches' | 'feet'> & Partial<Pick<LogData, 'state' | 'position'>>;
+type Look = Pick<LogData, 'kind' | 'length' | 'radius' | 'bark' | 'notches' | 'feet' | 'peak'> & Partial<Pick<LogData, 'state' | 'position'>>;
 
 /** What each kind looks like, in its own frame (long axis +Y). */
 const PIECE_MESHES: Record<PieceKind, (piece: Look, seed: number, fresh?: boolean) => React.ReactElement> = {
@@ -176,6 +178,8 @@ const PIECE_MESHES: Record<PieceKind, (piece: Look, seed: number, fresh?: boolea
   roof: (p, seed) => <><RoofBoardMesh length={p.length} halfWidth={p.radius} seed={seed} />{p.state === 'placed' && p.position && <RoofSnow length={p.length} halfWidth={p.radius} x={p.position[0]} z={p.position[2]} />}</>,
   door: (p, seed) => <DoorMesh height={p.length} halfWidth={p.radius} seed={seed} />,
   window: (p, seed) => <WindowMesh height={p.length} halfWidth={p.radius} seed={seed} />,
+  // In the arms it is a bundle of boards again: only over a wall does it have its size.
+  gable: (p, seed) => { const own = p.state === 'carried' || !p.peak; return <GableMesh height={own ? GABLE.height : p.length} halfWidth={own ? GABLE.halfWidth : p.radius} peak={own ? GABLE.peak : p.peak!} seed={seed} />; },
   shelf: (p, seed) => <ShelfMesh length={p.length} halfWidth={p.radius} seed={seed} />,
   bench: (p, seed, fresh) => <WorkbenchMesh bark={p.bark} feet={p.feet} seed={seed} fresh={fresh} />,
   bed: (p, seed) => <BedMesh bark={p.bark} feet={p.feet} seed={seed} />,
