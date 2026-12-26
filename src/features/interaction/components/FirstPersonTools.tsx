@@ -1,3 +1,4 @@
+import { body } from '@features/body/body';
 import { rafts } from '@features/raft/rafts';
 import { isAsleep } from '@features/rest/sleep';
 import { isBoard, pieceHalfDepth, ruleOf } from '@features/building/logic/pieces';
@@ -410,7 +411,7 @@ export const FirstPersonTools: React.FC = () => {
         const aspect = size.width / size.height;
         const responsiveX = THREE.MathUtils.clamp(aspect / 1.1, 0.5, 1.0);
         const time = state.clock.getElapsedTime();
-        const swayX = Math.sin(time * 2) * 0.005;
+        const swayX = Math.sin(time * 2) * 0.005 + body.shiver * 0.007; // hands tremble in the cold
         const swayY = Math.cos(time * 4) * 0.005;
 
         let positionX = (debugPos.current.x * responsiveX) + swayX;

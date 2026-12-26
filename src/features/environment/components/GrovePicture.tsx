@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
 import { useEnvironmentStore } from '@state/EnvironmentStore';
 import { GIFT } from '@features/grove/gifts';
+import { body } from '@features/body/body';
 import { gifted, useGroveStore } from '@state/GroveStore';
 import { GRADE_FRAGMENT, gradeUniforms, type GradeUniform } from '@features/environment/effects/grade';
 import { ExposureMeter } from '@features/environment/effects/ExposureMeter';
@@ -44,7 +45,7 @@ interface ShaftSink { sunUv: THREE.Vector2; shaftColor: THREE.Color; strength: n
 /** Every frame: exposure, vitality, night, restoration pulse and sun shafts, from the state of the world. */
 function useLook(props: GrovePictureProps, grade: GradeSink, shafts: ShaftSink | null): void {
   const { exposureSurface, exposureCaveMax, exposureUnderwater, vignetteDarkness, sunDirection, godRaysIntensity = 0.55, filmGrain = 0.025 } = props;
-  const smoothed = useMemo(() => ({ vitality: useGroveStore.getState().vitality, exposure: exposureSurface }), [grade]);
+  const smoothed = useMemo(() => ({ vitality: useGroveStore.getState().vitality, exposure: exposureSurface, breathless: 0, chilled: 0, hungry: 0 }), [grade]);
 
   useFrame((state, delta) => {
     const env = useEnvironmentStore.getState();
@@ -75,6 +76,13 @@ function useLook(props: GrovePictureProps, grade: GradeSink, shafts: ShaftSink |
     grade.setUniform('uUnderwater', env.underwaterBlend);
     grade.setUniform('uNight', night * (1 - env.undergroundBlend)); // a cave looks the same at any hour
     grade.setUniform('uCave', env.undergroundBlend);
+    // Eased: a hot meal or a fire is felt over a moment, not at a stroke. The dark of each heartbeat is not.
+    smoothed.breathless = THREE.MathUtils.damp(smoothed.breathless, body.breathless, 3, dt);
+    smoothed.chilled = THREE.MathUtils.damp(smoothed.chilled, body.chilled, 1.2, dt);
+    smoothed.hungry = THREE.MathUtils.damp(smoothed.hungry, body.hungry, 0.8, dt);
+    grade.setUniform('uBreathless', Math.min(1, smoothed.breathless * (0.72 + 0.28 * body.beat)));
+    grade.setUniform('uChilled', smoothed.chilled);
+    grade.setUniform('uHungry', smoothed.hungry);
     grade.setUniform('uPulse', pulse);
     grade.setUniform('uPulseRadius', pulseRadius);
     grade.setUniform('uVignette', vignetteDarkness + env.underwaterBlend * 0.15 + env.undergroundBlend * 0.15);

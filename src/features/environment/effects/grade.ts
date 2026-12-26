@@ -8,6 +8,9 @@ uniform float uUnderwater;
 uniform float uNight;
 uniform float uCave;
 uniform float uPulse;
+uniform float uBreathless; // 0..1, want of air: the edges close in, colour goes
+uniform float uChilled;    // 0..1, cold to the bone
+uniform float uHungry;     // 0..1
 uniform float uPulseRadius;
 uniform float uVignette;
 uniform float uGrain;
@@ -87,6 +90,14 @@ void mainImage(in vec4 inputColor, in vec2 uv, out vec4 outputColor) {
   c = mix(c, mix(c * vec3(0.9, 0.97, 1.12), mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, 0.55) * vec3(0.9, 0.98, 1.16), 1.0 - flame), dim);
 
 
+  // The body as the eyes know it: hunger dulls, cold takes the warm colours and pales the edges, want of air closes in from the sides.
+  float grey = dot(c, vec3(0.2126, 0.7152, 0.0722));
+  c = mix(c, vec3(grey), clamp(0.6 * uBreathless + 0.42 * uChilled + 0.24 * uHungry, 0.0, 0.8) * (1.0 - 0.7 * flame * uChilled));
+  c *= mix(vec3(1.0), vec3(0.92, 0.985, 1.07), uChilled);
+  c = mix(c, vec3(0.80, 0.87, 0.94) * (0.25 + 0.75 * grey), uChilled * 0.42 * smoothstep(0.55, 1.15, r * 1.25));
+  c *= 1.0 - 0.10 * uHungry;
+  c *= 1.0 - uBreathless * smoothstep(mix(0.75, 0.05, uBreathless), mix(1.4, 0.75, uBreathless), r);
+
   // Vignette (aspect-correct, soft).
   float vig = 1.0 - uVignette * smoothstep(0.25, 1.05, r * 1.25);
   c *= vig;
@@ -101,11 +112,12 @@ void mainImage(in vec4 inputColor, in vec2 uv, out vec4 outputColor) {
 `;
 
 export type GradeUniform =
-  | 'uExposure' | 'uVitality' | 'uUnderwater' | 'uNight' | 'uCave' | 'uPulse'
+  | 'uExposure' | 'uVitality' | 'uUnderwater' | 'uNight' | 'uCave' | 'uPulse' | 'uBreathless' | 'uChilled' | 'uHungry'
   | 'uPulseRadius' | 'uVignette' | 'uGrain' | 'uAspect' | 'uSeed';
 
 export const gradeUniforms = (): Record<GradeUniform | 'uMeter', THREE.Uniform> => ({
   uExposure: new THREE.Uniform(1), uVitality: new THREE.Uniform(0.3), uUnderwater: new THREE.Uniform(0), uNight: new THREE.Uniform(0), uCave: new THREE.Uniform(0),
+  uBreathless: new THREE.Uniform(0), uChilled: new THREE.Uniform(0), uHungry: new THREE.Uniform(0),
   uPulse: new THREE.Uniform(0), uPulseRadius: new THREE.Uniform(0), uVignette: new THREE.Uniform(0.5), uGrain: new THREE.Uniform(0.025),
   uAspect: new THREE.Uniform(1), uSeed: new THREE.Uniform(0), uMeter: new THREE.Uniform(null),
 });

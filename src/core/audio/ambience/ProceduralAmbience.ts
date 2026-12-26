@@ -63,7 +63,7 @@ export interface LeafSource {
 
 export type FootstepSurface = 'grass' | 'dirt' | 'sand' | 'stone' | 'snow' | 'leaves' | 'water';
 /** Woodworking sounds: a saw stroke, a trunk sawn through, an axe biting a log, a log splitting open. */
-export type WoodworkSound = 'saw' | 'sawDone' | 'split' | 'splitDone' | 'fell' | 'crash' | 'leaves' | 'copper' | 'rope' | 'clay' | 'sand' | 'glass';
+export type WoodworkSound = 'saw' | 'sawDone' | 'split' | 'splitDone' | 'fell' | 'crash' | 'leaves' | 'copper' | 'rope' | 'clay' | 'sand' | 'glass' | 'heart' | 'gasp' | 'shiver' | 'growl' | 'bite';
 
 interface StepVoice {
   filter: BiquadFilterType;
@@ -873,6 +873,24 @@ export class ProceduralAmbience {
       // Twisted fibre taking a weight: a dry creak in little slips, a brush of the hand along it.
       for (let i = 0, at = t; i < 3; i++, at += 0.05 + this.rand() * 0.05) creak(at, 330 * j(), 250 * j(), 0.07, 0.028 * L);
       noise(t, 0.16 * j(), 'bandpass', 1500 * j(), 2300 * j(), 0.9, 0.045 * L);
+    } else if (kind === 'heart') {
+      // One's own, felt more than heard: two soft knocks.
+      thump(t, 62, 38, 0.16, 0.3 * L);
+      thump(t + 0.17, 54, 34, 0.2, 0.2 * L);
+    } else if (kind === 'gasp') {
+      // Air drawn in through an open mouth, and let go again.
+      noise(t, 0.42 * j(), 'bandpass', 900 * j(), 2100 * j(), 1.1, 0.13 * L);
+      noise(t + 0.5, 0.6 * j(), 'bandpass', 1300 * j(), 560, 0.9, 0.075 * L);
+    } else if (kind === 'shiver') {
+      // A breath that trembles on its way out.
+      for (let i = 0; i < 7; i++) noise(t + i * 0.085 * j(), 0.07, 'bandpass', (1500 - i * 90) * j(), 900, 1.2, (0.05 - i * 0.005) * L);
+    } else if (kind === 'growl') {
+      // An empty stomach: low, turning over twice.
+      creak(t, 58 * j(), 96 * j(), 0.55, 0.09 * L); thump(t + 0.05, 95 * j(), 70, 0.5, 0.06 * L);
+      creak(t + 0.5, 92 * j(), 48 * j(), 0.7, 0.07 * L); thump(t + 0.6, 82 * j(), 52, 0.6, 0.05 * L);
+    } else if (kind === 'bite') {
+      // Bitten into, and chewed.
+      for (const [at, g] of [[0, 1], [0.34, 0.6], [0.62, 0.5], [0.92, 0.35]] as const) { noise(t + at * j(), 0.07, 'bandpass', 1700 * j(), 800, 1.1, 0.1 * g * L); noise(t + at + 0.02, 0.05, 'lowpass', 500, 300, 0.8, 0.09 * g * L); }
     } else if (kind === 'clay') {
       // Wet earth slapped on by the handful, and smoothed over.
       for (let i = 0, at = t; i < 3; i++, at += 0.17 * j()) { thump(at, 130 * j(), 62, 0.09, 0.09 * L); noise(at, 0.07, 'lowpass', 1100 * j(), 420, 0.8, 0.10 * L); }

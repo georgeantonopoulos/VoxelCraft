@@ -19,6 +19,7 @@ import { ladders } from '@features/rope/ladders';
 import { hand } from '@features/interaction/logic/pickup';
 import { amongLeaves, paceThroughLeaves } from '@features/flora/logic/foliage';
 import { underLoad } from '@features/interaction/logic/heldLoad';
+import { body as wellbeing } from '@features/body/body';
 import { onLeaves } from '@features/terrain/logic/fallenLeaves';
 import { onPebbles } from '@features/terrain/logic/beaches';
 import { terrainRuntime } from '@features/terrain/logic/TerrainRuntime';
@@ -434,11 +435,13 @@ export const Player = ({ position = [16, 32, 16], yaw = null }: { position?: [nu
     const strideMul = strideMultiplier(useGroveStore.getState().progression.essence);
     // Carrying slows the walk, more for a heavier load (a full load: 0.65).
     const logStore = useLogStore.getState();
-    const heft = logStore.carried.length && !isFlying ? Math.min(1, logStore.carryLoad() / CARRY_CAPACITY) * (gifted('strongBack') ? GIFT.strongBack : 1) : 0;
-    const carryMul = underLoad.pace(heft) * paceThroughLeaves(amongLeaves.thick);
+    const load = logStore.carried.length && !isFlying ? Math.min(1, logStore.carryLoad() / CARRY_CAPACITY) * (gifted('strongBack') ? GIFT.strongBack : 1) : 0;
+    // Cold, hunger and want of air weigh on the body as a load does (features/body).
+    const heft = isFlying ? 0 : wellbeing.burden(load);
+    const carryMul = wellbeing.pace(load) * paceThroughLeaves(amongLeaves.thick);
     // Swimming, not wading: the water carries the body (the same depth as the strokes below).
     const afloat = headInWater || (inWater && seaSurfaceY != null && seaSurfaceY - (pos.y - CAPSULE_HALF_HEIGHT_NORMAL - CAPSULE_RADIUS) > 1.15);
-    const swimMul = afloat && gifted('riverFriend') ? GIFT.swim : 1;
+    const swimMul = (afloat && gifted('riverFriend') ? GIFT.swim : 1) * wellbeing.stroke;
     const pace = shift && !isCrouching.current && move.z < 0 ? PLAYER_RUN_SPEED : PLAYER_SPEED;
     const baseSpeed = isFlying ? FLY_SPEED : (inWater ? SWIM_SPEED * swimMul : pace * crouchMul * strideMul * carryMul);
     const drag = (inWater && !isFlying) ? (1.0 - 0.35 * submersion) : 1.0;
@@ -453,10 +456,14 @@ export const Player = ({ position = [16, 32, 16], yaw = null }: { position?: [nu
       else if (shift) lift = -FLY_SPEED;
       else lift = 0;
     } else if (inWater) {
-      if (jump) {
+      if (wellbeing.spent && isFullyUnderwater) {
+        // Out of air: the body goes up, whatever one wants.
+        lift = SWIM_VERTICAL_SPEED * 0.85;
+      } else if (jump) {
         lift = SWIM_VERTICAL_SPEED * swimMul;
-      } else if (shift) {
-        lift = -SWIM_VERTICAL_SPEED * swimMul;
+      } else if (shift && !wellbeing.spent) {
+        // The less air is left, the harder it is to go further down.
+        lift = -SWIM_VERTICAL_SPEED * swimMul * (1 - 0.6 * wellbeing.breathless);
       } else {
         const surfaceY = terrainRuntime.getSeaSurfaceYAtWorld(pos.x, pos.z);
         if (surfaceY != null) {
@@ -606,6 +613,7 @@ export const Player = ({ position = [16, 32, 16], yaw = null }: { position?: [nu
     scratchCameraPos.set(pos.x, pos.y + eyeHeight, pos.z);
     if (hand.stoop > 0) { eye.stoop(hand.stoop); hand.stoop = 0; }
     scratchCameraPos.add(eye.step(dt, horizSpeed, walker.grounded && !inWater && !isFlying, strides.current, scratchSide.x, scratchSide.z, heft));
+    if (wellbeing.shiver !== 0) scratchCameraPos.addScaledVector(scratchSide, wellbeing.shiver * 0.004).setY(scratchCameraPos.y + wellbeing.shiver * 0.003);
     scratchPushDir.set(0, 0, 0);
 
     // Whatever stands still and is solid keeps the eye off: rock, trunks, boulders, roofs.
