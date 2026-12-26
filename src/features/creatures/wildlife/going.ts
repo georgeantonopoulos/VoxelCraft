@@ -273,10 +273,10 @@ const lookAbout = (a: Agent, m: Mover, g: Going, w: Wish, v: number, world: Wild
     g.way = w.way;
     return;
   }
-  const enough = Math.max(Math.min(need, 2.2), Math.min(need, direct + 2.5));
+  const some = Math.max(Math.min(need, 2.2), Math.min(need, direct + 0.8)), enough = Math.max(some, Math.min(need, direct + 2.5));
   let most = -1, open = w.way;
   /** The smallest turn off the straight way, to this side, that leads on. */
-  const round = (side: number, least: number): number => {
+  const round = (side: number, least: number, enough: number): number => {
     for (const turn of ROUND) {
       if (turn < least) continue;
       const room = roomTo(a, m, g, w.way + side * turn, enough, world);
@@ -289,12 +289,14 @@ const lookAbout = (a: Agent, m: Mover, g: Going, w: Wish, v: number, world: Wild
   if (g.side !== 0) {
     let now = g.side * wrap(g.way - w.way);
     if (now < -0.6) now += Math.PI * 2; // turned back past the other way round
-    turn = round(g.side, now - 1.1);
+    turn = round(g.side, now - 1.1, enough);
+    // At a run rather on than back the way it came: between the trunks, though it does not see as far there as it would like.
+    if (v > 1.5 && turn > now + 1.2) { const on = round(g.side, now - 0.5, some); if (on < now + 1.2) turn = on; }
   }
   if (turn === Infinity) {
     // One side or the other: whichever turns it less, and the one it was on a moment ago.
     const off = wrap(a.yaw - w.way), cost = (side: number, by: number) => by === Infinity ? by : by + 0.25 * Math.min(1.5, v / 4) * Math.abs(side * by - off) - (g.clear < 1.2 && g.last === side ? 0.5 : 0);
-    const left = round(1, 0), right = round(-1, 0);
+    const left = round(1, 0, enough), right = round(-1, 0, enough);
     if (left === Infinity && right === Infinity) { g.way = open; g.side ||= 1; g.boxed = true; return; }
     const side = cost(1, left) <= cost(-1, right) ? 1 : -1;
     if (side !== g.side) { g.side = side; g.round = 0; g.from = far; }
@@ -585,6 +587,7 @@ export function move(a: Agent, m: Mover, w: Wish, dt: number, world: WildlifeWor
   else {
     const before = g.held;
     g.held += Math.abs(off) > 0.5 ? dt * 0.25 : g.boxed ? dt * 2 : dt; // (nothing open on either side: no use waiting) // turning round takes its time: that is no reason to turn back
+    if (before < 1 && g.held >= 1 && v > 0.4 && g.side !== 0 && g.round < 2.5) g.held = 0.6; // just now it comes free: this is not the moment to try the other side
     if (before < 1 && g.held >= 1) { g.side = g.side ? -g.side : a.seed < 0.5 ? 1 : -1; g.round = 0; g.from = w.far ?? Infinity; g.look = 0; }
     if (g.held > 1.4) {
       // In a hole, or before a wall? Asked once for each try, and not again half-way up.

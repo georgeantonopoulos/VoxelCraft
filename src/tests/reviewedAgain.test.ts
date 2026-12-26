@@ -7,7 +7,8 @@ import { move, MOVERS, type Solid } from '@features/creatures/wildlife/going';
 import { threatTo, updateFox } from '@features/creatures/wildlife/hunting';
 import { chunkDataManager } from '@core/terrain/ChunkDataManager';
 import { depthOver, forget, keepUp } from '@features/creatures/wildlife/inTheWay';
-import { makeAgent, updateDeer, updateHares, type Agent, type Group, type GroupKind, type PlayerInfo, type WildlifeWorld } from '@features/creatures/wildlife/wildlifeSim';
+import { eventsOf, type Track } from '@/testing/animalFaults';
+import { makeAgent, updateBirds, updateDeer, updateHares, type Agent, type Group, type GroupKind, type PlayerInfo, type WildlifeWorld } from '@features/creatures/wildlife/wildlifeSim';
 import { mulberry32 } from './random';
 
 /** What the second independent reader found by letting the rules run, held down one by one. */
@@ -166,4 +167,38 @@ describe('at a run', () => {
       expect(worst, `${dt}`).toBeLessThan(1);
     }
   });
+});
+
+it('a flock that has come to where it was going flies on, and does not turn on the spot there', () => {
+  let slow = 0, spins = 0;
+  for (let seed = 1; seed <= 40; seed++) {
+    const rand = mulberry32(seed), world = land(), g = group('bird', [[0, 0], [1.2, 0.4], [-0.8, 1.1], [0.3, -1.4]], rand, { state: 'fly', tx: 9, ty: 17, tz: 3, timer: 14 });
+    for (const a of g.members) Object.assign(a, { y: 16, vx: rand() * 4, vz: rand() * 4 });
+    const tracks: Track[] = g.members.map((_, i) => ({ name: `bird ${i}`, kind: 'bird', samples: [] }));
+    for (let t = 0; t < 13; t += DT) {
+      updateBirds(g, DT, { x: 60, y: 10, z: 60, speed: 0 }, world, rand);
+      g.members.forEach((a, i) => tracks[i].samples.push({ t, dt: DT, x: a.x, y: a.y, z: a.z, yaw: a.yaw, state: g.state, air: null, goal: null, inside: '', ground: 10, depth: -1, feet: [] }));
+      if (t > 3 && Math.hypot(...(['vx', 'vz'] as const).map((k) => g.members.reduce((n, a) => n + a[k], 0) / 4)) < 1.5) slow++;
+    }
+    spins += tracks.flatMap((q) => eventsOf(q)).filter((e) => e.fault === 'spin').length;
+  }
+  expect(spins).toBe(0);
+  expect(slow / (40 * 10 / DT), 'share of the time the flock as a whole hangs about').toBeLessThan(0.1);
+});
+
+it('from a nook between great trunks it gets away without turning back half-way', () => {
+  // As they stand in the wood of the check; a deer in the middle, somebody after it from any side.
+  const trunks: Solid[] = ([[-1.15, 1.29, 1.17], [-1.72, 1.94, 1.67], [-0.76, 3.52, 1.55], [4.24, 2.02, 1.93], [3.33, -3.31, 1.58], [3.86, 3.78, 1.45], [-6.49, 0.79, 1.82], [-1.37, 7.36, 1.62], [-5.26, 4.62, 0.99], [-5.03, -6.05, 1.48]])
+    .map(([x, z, r]) => ({ ax: x, az: z, bx: x, bz: z, r, low: 8, top: 26 }));
+  const world = land({ solids: (_x, _z, _r, out) => { out.length = 0; out.push(...trunks); return out; } });
+  let slow = 0, slowest = 0;
+  for (let k = 0; k < 36; k++) {
+    const way = (k / 36) * Math.PI * 2, x = Math.sin(way) * 48, z = Math.cos(way) * 48, a = Object.assign(makeAgent(0, 10, 0, 0, mulberry32(k)), { yaw: -2.42 });
+    let t = 0;
+    for (; t < 8 && Math.hypot(a.x, a.z) < 6; t += DT) move(a, MOVERS.deer, { way: Math.atan2(x - a.x, z - a.z), far: Math.hypot(x - a.x, z - a.z), speed: 9.5, quick: true }, DT, world);
+    if (t > 3.2) slow++;
+    slowest = Math.max(slowest, t);
+  }
+  expect(slow).toBeLessThan(2);
+  expect(slowest).toBeLessThan(3.9);
 });

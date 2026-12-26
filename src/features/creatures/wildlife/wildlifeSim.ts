@@ -338,6 +338,12 @@ export function updateBirds(g: Group, dt: number, player: PlayerInfo, world: Wil
   }
 
   if (g.state === 'fly') {
+    // There already: on over it, bending a little, or they mill about over one spot until the time is up.
+    if (g.timer > 0 && Math.hypot(g.tx - cx, g.tz - cz) < 7) {
+      const by = Math.atan2(m.reduce((n, a) => n + a.vx, 0), m.reduce((n, a) => n + a.vz, 0)) + (rand() - 0.5) * 1.8, on = 18 + rand() * 14;
+      g.tx = cx + Math.sin(by) * on; g.tz = cz + Math.cos(by) * on;
+      g.ty = world.groundAt(g.tx, g.tz) + T.altitude[0] + rand() * (T.altitude[1] - T.altitude[0]);
+    }
     // Wander: new goal every few seconds, sometimes come down to sit and feed.
     if (g.timer <= 0) {
       const a = rand() * Math.PI * 2, r = 25 + rand() * 40, haven = world.haven?.(cx, cz, NEEDS.havenReach);
