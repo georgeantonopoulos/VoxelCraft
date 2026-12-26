@@ -43,6 +43,17 @@ describe('2: a hare and a fox', () => {
     expect(stood).toBeLessThan(120);
     expect(longest).toBeLessThan(10);
   });
+  it('one that creeps about for minutes, never near, is not stood before for minutes', () => {
+    const rand = mulberry32(5), h = group('hare', [[0, 0]], rand), world = land(), a = h.members[0];
+    let long = 0, longest = 0, stood = 0;
+    for (let t = 0; t < 120; t += 1 / 30) {
+      updateHares(h, 1 / 30, { x: a.x + 27, y: 10, z: a.z, speed: 0.8, beast: true, hunts: true }, world, rand);
+      if (h.state === 'stand') { long += 1 / 30; stood++; } else long = 0;
+      longest = Math.max(longest, long);
+    }
+    expect(stood).toBeGreaterThan(0);
+    expect(longest).toBeLessThan(13);
+  });
   it('the fox still gets to run after them, about as often as before hares could see it (25 times in 200 minutes, then 37; with the fault 7)', () => {
     let hunts = 0, stalks = 0;
     for (let seed = 1; seed <= 24; seed++) {
@@ -163,6 +174,24 @@ it('one that lets it be because another stands in between feeds there, and is no
   for (let t = 0; t < 1.5; t += DT) move(a, MOVERS.deer, { way: Math.atan2(-a.x, 2 - a.z), far: Math.hypot(a.x, 2 - a.z), speed: 1, settles: true }, DT, world);
   expect(Math.hypot(a.vx, a.vz)).toBe(0);
   expect(a.going!.rests).toBeGreaterThan(0.3);
+});
+
+it('between trunks it changes sides once where the first leads only back, and is not held by a finger\'s breadth', () => {
+  // Four trunks of a real nook, as wide as they stand there.
+  const wood = [[270.46, -336.54, 1.55], [269.5, -338.13, 1.67], [270.08, -338.78, 1.17], [270.53, -338.17, 0.85], [275.47, -338.05, 1.93], [275.09, -336.29, 1.45]].map(([x, z, r]) => ({ ax: x, az: z, bx: x, bz: z, r, low: 8, top: 24 }));
+  const world = land({ solids: (_x, _z, _r, out) => { out.length = 0; out.push(...wood); return out; } });
+  let slow = 0;
+  for (let k = 0; k < 48; k++) for (const yaw of [-2.4, -0.8, 0, 0.8, 2.4]) {
+    const way = k / 48 * Math.PI * 2, a = Object.assign(makeAgent(272.1, 10, -337.9, 0, mulberry32(k)), { yaw }), gx = a.x + Math.sin(way) * 21, gz = a.z + Math.cos(way) * 21, was: number[][] = [];
+    let held = false;
+    for (let t = 0; t < 6; t += DT) {
+      move(a, MOVERS.deer, { way: Math.atan2(gx - a.x, gz - a.z), far: Math.hypot(gx - a.x, gz - a.z), speed: 1.3 }, DT, world);
+      was.push([a.x, a.z]);
+      if (was.length > 90 && was.slice(-90).every(([x, z]) => Math.hypot(a.x - x, a.z - z) < 0.35)) held = true;
+    }
+    if (held) slow++;
+  }
+  expect(slow, 'ways of 240 on which it gets nowhere for a second and a half (9 before)').toBeLessThan(6);
 });
 
 describe('at a run', () => {

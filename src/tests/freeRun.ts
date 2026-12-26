@@ -33,7 +33,7 @@ export const freeRun = (seeds: number, minutes = 20): Record<string, Kept> => {
     const swims = (kind: GroupKind) => kind === 'fish' || kind === 'pike', crowns = new Map<string, number>();
     const wooded = (x: number, z: number): number => { const k = `${x >> 2},${z >> 2}`; let w = crowns.get(k); if (w === undefined) crowns.set(k, w = Math.min(1, trees.filter((s) => Math.hypot(s.ax - x, s.az - z) < 6).length / 3)); return w; };
     Object.assign(world, {
-      depthAt: (x: number, z: number) => 4.5 - world.groundAt(x, z), habitat: (kind: GroupKind, x: number, z: number) => (swims(kind) === world.waterAt(x, z) !== null ? 1 : 0),
+      depthAt: (x: number, z: number) => 4.5 - world.groundAt(x, z), habitat: (kind: GroupKind, x: number, z: number) => (swims(kind) === (world.waterAt(x, z) !== null) ? 1 : 0),
       wooded, food: (kind: GroupKind, x: number, z: number) => (kind === 'boar' ? 0.35 + 0.65 * wooded(x, z) : 1 - 0.6 * wooded(x, z)),
       cover: (x: number, z: number, reach: number) => { const s = nearest(x, z, reach); return s && { x: s.ax + 1.2, z: s.az }; }, weed: () => 0.3, plantSeed: () => {},
       perches: (x: number, z: number, n: number) => { const s = nearest(x, z, 20); return s ? Array.from({ length: n }, (_, i) => ({ x: s.ax + 1 + i * 0.5, y: s.top - 1, z: s.az, tree: 1 })) : []; },

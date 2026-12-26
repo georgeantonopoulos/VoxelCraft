@@ -885,10 +885,10 @@ export function updateHares(g: Group, dt: number, player: PlayerInfo, world: Wil
     // Somebody who only stands there: it slips away in the end.
     else if (g.timer <= 0 && pace < 0.5) { slipOff(g, player, world, rand, T.slips); g.leaving = true; }
   } else if (player.beast && (g.state === 'stand' || g.state === 'walk')) {
-    // Seen: it shows itself, and a hunter that knows it is seen has nothing to hope for. One that only lies there or goes its way is soon old news.
+    // Seen: it shows itself, and a hunter that knows it is seen has nothing to hope for. One that only lies there or goes its way is soon old news; from one that creeps on and on it moves away.
     if (pd > T.sees[1] + 5 || g.state === 'stand' && g.timer <= 0 && !player.hunts && pd > T.sees[0]) { goes('graze', 0); g.heeds = within(T.heeds, rand); }
     else if (g.state === 'walk' ? g.timer <= 0 || Math.hypot(g.tx - first.x, g.tz - first.z) < 2 : false) goes('stand', 6);
-    else if (g.state === 'stand' && pd < T.sees[0] && g.sure === 0) slipOff(g, player, world, rand, T.slips);
+    else if (g.state === 'stand' && (pd < T.sees[0] || g.timer < -5) && g.sure === 0) slipOff(g, player, world, rand, T.slips);
   } else if (player.beast && pd < T.sees[1] && (!g.heeds || pd < T.sees[0] || player.hunts) && (g.state === 'graze' || g.state === 'lie') && rand() < dt * T.notices * (g.members.some((a) => (a.watch ?? 0) < 0) ? 2 : 0.6) * (pace > 1 ? 1 : 0.4)) {
     takeNotice(g, player, rand); goes('stand', 6);
   } else if (g.state === 'walk' || g.state === 'stand') {

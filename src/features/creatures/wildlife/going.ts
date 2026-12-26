@@ -83,6 +83,8 @@ export interface Going {
   px: number; pz: number; held: number;
   /** Seconds it has let it be, a step or two from where it was going, because something is in between (`Wish.settles`). */
   rests?: number;
+  /** It has changed sides once already on its way round this. */
+  turned?: boolean;
   /** The nearest it has been to its goal, how far it is now, and for how long it has come no nearer. */
   best: number; far: number; vain: number;
   /** It cannot get there: read and cleared by `gaveUp`. */
@@ -271,7 +273,7 @@ const lookAbout = (a: Agent, m: Mover, g: Going, w: Wish, v: number, world: Wild
   g.wished = w.way; g.boxed = false;
   // Round it: straight on again once nothing is in the way, and it is nearer than when it turned off. (A pond must be walked round, not looked across.)
   if (direct >= need - 0.05 && (g.side === 0 || g.round < 1.5 || far === Infinity || far < g.from - 0.4)) {
-    if (g.side !== 0) { g.last = g.side; g.clear = 0; g.side = 0; }
+    if (g.side !== 0) { g.last = g.side; g.clear = 0; g.side = 0; g.turned = false; }
     g.way = w.way;
     return;
   }
@@ -294,6 +296,11 @@ const lookAbout = (a: Agent, m: Mover, g: Going, w: Wish, v: number, world: Wild
     turn = round(g.side, now - 1.1, enough);
     // At a run rather on than back the way it came: between the trunks, though it does not see as far there as it would like.
     if (v > 1.5 && turn > now + 1.2) { const on = round(g.side, now - 0.5, some); if (on < now + 1.2) turn = on; }
+    // The side it chose leads only back, the other one on: it changes its mind, once.
+    if (!g.turned && turn > Math.max(1.6, now + 1.2)) {
+      const on = round(-g.side, 0, enough);
+      if (on < 1.3) { g.side = -g.side; g.round = 0; g.from = far; g.turned = true; turn = on; }
+    }
   }
   if (turn === Infinity) {
     // One side or the other: whichever turns it less, and the one it was on a moment ago.
@@ -481,6 +488,8 @@ export function move(a: Agent, m: Mover, w: Wish, dt: number, world: WildlifeWor
       g.look = quick || v > 4 || Math.abs(wrap(g.way - a.yaw)) > 0.25 ? 0.066 : 0.15;
       const bend = wrap(g.way - a.yaw), reach = clamp(v * 0.5 + (v * v) / (2 * m.brake) + 1.5, 2, 14);
       g.ahead = Math.abs(bend) < 0.02 && g.side === 0 ? 99 : roomTo(a, m, g, a.yaw, reach, world);
+      // A finger's breadth beside a trunk, with the way it chose open: the last bit of turning is no reason to stand.
+      if (v < 1.5 && g.ahead < 1 && !g.boxed && Math.abs(bend) < 0.12) g.ahead = Math.max(g.ahead, roomTo(a, m, g, g.way, reach, world));
       // In a bend it is not where its nose points now that it will run into something.
       if (v > 1.5 && Math.abs(bend) > 0.04) g.ahead = Math.min(g.ahead, roomInBend(a, m, g, bend, v, world));
       if (v < 1.5 && deepIn(a, m, g)) seekOut(a, m, g, world); // (at a run it comes out by itself, or is stopped first: `place` lets it no deeper)
