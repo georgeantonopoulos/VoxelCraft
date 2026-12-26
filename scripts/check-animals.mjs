@@ -20,7 +20,7 @@ const ROUNDS = [
 /** And two hunts, with nobody else about: who is hungry, whom it has seen, and how far off that one is (m). */
 const HUNTS = [{ fox: ['fox'], hare: ['hare', 'hare'], hunt: 11 }, { wolf: ['wolf', 'wolf', 'wolf'], deer: ['stag', 'doe'], hunt: 24 }];
 /** Then somebody stands quite still and blows the antler whistle, near deer, and near hares with a fox asleep 30 m from them: long enough to see who stares, and who cannot decide. */
-const QUIET = { hare: ['hare', 'hare'], fox: ['fox'], deer: ['stag', 'doe', 'doe'], quiet: { hare: [40, 25], fox: [40, 55], deer: [-6, 42] }, lasts: 22 };
+const QUIET = { hare: ['hare', 'hare'], fox: ['fox'], deer: ['stag', 'doe', 'doe'], quiet: { hare: [16, 16], fox: [30, -12], deer: [-20, 32] }, lasts: 22 };
 const KINDS = ROUNDS.flatMap((r) => Object.keys(r));
 for (const r of rest) if (!PLACES[r] && !KINDS.includes(r)) { console.log(`no place and no animal is called ${r}`); process.exit(1); }
 const places = rest.filter((r) => PLACES[r]).length ? rest.filter((r) => PLACES[r]) : Object.keys(PLACES);
@@ -158,7 +158,7 @@ const inPage = () => {
   const shallow = (me) => {
     for (let r = 2; r < 45; r += 0.7) for (let k = 0; k < 16; k++) {
       const x = middle.x + Math.cos(k * 0.393 + r) * r, z = middle.z + Math.sin(k * 0.393 + r) * r, y = dbg.rayDown(x, 200, z, 260);
-      if (y !== null && y < SEA - 0.1 && y > SEA - 0.2 && Math.hypot(x - me.x, z - me.z) > 27 && steep(x, z) < 0.6 && !solidAt(x, y + 0.6, z)) { taken.push({ x, z }); return { x, z, y }; }
+      if (y !== null && y < SEA - 0.08 && y > SEA - 0.27 && Math.hypot(x - me.x, z - me.z) > 25 && steep(x, z) < 0.6 && !solidAt(x, y + 0.6, z)) { taken.push({ x, z }); return { x, z, y }; }
     }
     return null;
   };
@@ -321,7 +321,7 @@ for (const place of places) {
     if (!ran || !fled) unseen++;
   }
   if (place === 'river' && wanted.has('deer')) { console.log(waded ? 'ok   one of the deer stood in the shallows' : 'FAIL there were no shallows for a deer to stand in'); if (!waded) unseen++; }
-  if (came?.length) { const near = Math.min(...came); console.log(`${near < 32 ? 'ok  ' : 'FAIL'} whistled for, the deer ${near < 32 ? 'came' : 'did not come'} (${came.map((d) => d.toFixed(0)).join(', ')} m)`); if (near >= 32) unseen++; }
+  if (came?.length) { const near = Math.min(...came); console.log(`${near < 28 ? 'ok  ' : 'FAIL'} whistled for, the deer ${near < 28 ? 'came' : 'did not come'} (${came.map((d) => d.toFixed(0)).join(', ')} m)`); if (near >= 28) unseen++; }
   // The worst moment of every fault, unless an earlier place had a worse one.
   const worst = {};
   // A hare or a bird that is altogether inside something makes no picture: there a larger one goes first.
