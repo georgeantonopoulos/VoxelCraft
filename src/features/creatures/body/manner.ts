@@ -1,3 +1,4 @@
+import { STAMP, stampAt, type Habit } from './doings';
 import type { Pose } from './pose';
 import type { Moment } from './species';
 
@@ -43,16 +44,26 @@ export class Manner {
   private readonly ear = [new Eased(), new Eased()]; private readonly fold = [new Eased(), new Eased()];
   private readonly lift = new Eased();
   private lungs = 0; private still = 0; private glance = 0; private glances = 0; private lookAt = 0; private lookUp = 0; private atOther = false;
-  private fidget: 'none' | 'shake' | 'scratch' = 'none'; private since = 0; private next = 12; private fidgets = 0;
+  /** What it is busy with, how long, how fully (0..1), and whether it was told to. */
+  private does: Habit = 'shake'; private since = 9; private lasts = 0; private much = 0; private told = false; private next = 12; private fidgets = 0;
+  private readonly up = new Eased(); private readonly nibble = new Eased(); private watched = 9;
   private wet = 0; private curl = 0;
 
   constructor(private readonly seed: number) { this.next = 6 + seed * 25; this.lungs = seed * 9; }
+
+  /** How far its head is down to feed, eased: with a watch of its own it goes up and down by that. */
+  feeds(m: Moment): number {
+    const { agent, dt } = m;
+    if (agent.watch === undefined) return (this.nibble.at = agent.head);
+    this.watched = agent.watch < 0 ? this.watched + dt : 0;
+    return clamp(this.nibble.to(agent.watch < 0 ? 0 : agent.head, dt, 6), 0, 1);
+  }
 
   /** Before the walker carries the pose. `raise`: how far the tail is up; `bow`: the head lowered on purpose (radians). */
   live(pose: Pose, m: Moment, parts: Parts, raise = 0, bow = 0): void {
     const { dt, time, speed, state, agent, watch, walker } = m, { seed } = this;
     this.still = speed < 0.08 && !agent.air ? this.still + dt : 0;
-    const calm = CALM.has(state), head = agent.head, flight = state === 'flee' || state === 'hunt' || state === 'charge';
+    const calm = CALM.has(state), head = agent.watch === undefined ? agent.head : this.nibble.at, looks = agent.watch !== undefined && agent.watch < 0, flight = state === 'flee' || state === 'hunt' || state === 'charge';
     const run = clamp((speed - 2.5) / 5, 0, 1);
     this.tired = clamp(this.tired + (speed > 4 ? dt / 9 : -dt / 28), 0, 1);
     this.wet = clamp(this.wet + ((m.rain ?? 0) > 0.15 ? dt / 20 : -dt / 90), 0, 1);
@@ -73,44 +84,86 @@ export class Manner {
     if (head > 0.4 || agent.call !== undefined) { yaw *= 0.15; up = 0; }
     const lying = walker?.lying ?? 0, asleep = this.curl;
     // The head goes into a turn before the body does.
-    yaw = clamp(yaw, -1.35, 1.35) * (1 - asleep) + clamp((walker?.turning ?? 0) * 0.32, -0.7, 0.7);
+    yaw = clamp(yaw, -1.35, 1.35) * (1 - asleep) * (1 - this.much) + clamp((walker?.turning ?? 0) * 0.32, -0.7, 0.7);
     this.yaw.to(clamp(yaw, -1.5, 1.5), dt, minds ? 7.5 : 5);
     this.pitch.to(clamp(up, -0.4, 0.22), dt, 5);
     this.low.to(bow, dt, 6);
 
     // ---- small things ----
-    this.since += dt;
-    if (this.fidget === 'none') {
+    if (agent.habit) { this.does = agent.habit.what; this.since = agent.habit.t; this.much = Math.min(1, this.much + dt / 0.35); this.told = true; }
+    else if (this.told) { this.since += dt; this.much = Math.max(0, this.much - dt / 0.35); if (!this.much) this.told = false; }
+    else if (agent.watch === undefined) { // nobody says what it does: it does as it likes
+      this.since += dt;
+      if (this.much > 0 || this.since < this.lasts) this.much = clamp(this.much + (this.since < this.lasts && this.still ? dt : -dt) / 0.35, 0, 1);
       this.next -= dt * (1 + 3 * this.wet);
-      if (this.next < 0 && this.still > 1.2 && lying === 0 && calm && head < 0.6 && agent.call === undefined && !minds) {
+      if (this.next < 0 && this.still > 1.2 && lying === 0 && calm && head < 0.6 && agent.call === undefined && !minds && agent.down === undefined) {
         const n = ++this.fidgets;
-        this.fidget = parts.scratches && this.wet < 0.3 && chance(seed, n + 0.2) < 0.6 ? 'scratch' : 'shake';
-        this.since = 0; this.next = 22 + 45 * chance(seed, n + 0.4);
+        this.does = parts.scratches && this.wet < 0.3 && chance(seed, n + 0.2) < 0.6 ? 'scratch' : 'shake';
+        this.since = 0; this.lasts = this.does === 'shake' ? 1 : 2.6; this.next = 22 + 45 * chance(seed, n + 0.4);
       }
-    } else if (this.since > (this.fidget === 'shake' ? 1.3 : 3) || !this.still) { this.fidget = 'none'; }
+    } else this.much = Math.max(0, this.much - dt / 0.35);
+    let yawn = 0, fore = 0;
     if (walker) {
-      walker.shake = 0; walker.paw.share = 0; walker.sway = 0;
-      if (this.still && walker.lying < 0.05) walker.sway = 0.016 * walker.height * (Math.sin(time * 0.41 + seed * 50) + 0.6 * Math.sin(time * 0.173 + seed * 20));
-      if (this.fidget === 'shake') {
-        const u = this.since / 1.3, e = Math.sin(Math.PI * clamp(u, 0, 1)) ** 0.7;
-        walker.shake = 0.13 * e * Math.sin(this.since * 34);
-        this.wet = Math.max(0, this.wet - dt * 0.5);
-        // It begins at the nose and runs out at the tail.
-        pose.turn(parts.neck[0], 0, 0, 1, 0.25 * e * Math.sin(this.since * 34 + 1.2));
-        pose.turn(parts.head, 0, 0, 1, 0.5 * Math.sin(Math.PI * clamp(u * 1.4, 0, 1)) * Math.sin(this.since * 34 + 2));
-      } else if (this.fidget === 'scratch') {
-        const side = this.fidgets % 2 ? 1 : -1, e = smooth(this.since / 0.6) * smooth((3 - this.since) / 0.5), hind = walker.legs[side > 0 ? 0 : 2], fore = walker.legs[side > 0 ? 1 : 3];
-        if (hind && fore) {
-          const p = walker.paw, beat = Math.sin(this.since * 38) * smooth((this.since - 0.5) * 4);
-          p.leg = side > 0 ? 0 : 2; p.share = e;
-          p.x = hind.sole[0] * 1.25; p.z = hind.hip[2] + (fore.hip[2] - hind.hip[2]) * 0.62; p.y = walker.height * (0.56 + 0.045 * beat);
-          walker.sway = -side * 0.05 * walker.height * e;
-          pose.turn(parts.neck[0], 0, 1, 0, side * 0.55 * e); pose.turn(parts.neck[0], 1, 0, 0, 0.3 * e);
-          pose.turn(parts.head, 0, 0, 1, side * (0.35 + 0.03 * beat) * e);
+      const { height: h, legs, paws } = walker, e = smooth(this.much), t = this.since, side = this.fidgets % 2 || seed > 0.5 ? 1 : -1;
+      walker.shake = walker.roll = walker.bow = walker.sway = 0;
+      for (const p of paws) { p.share = 0; p.on = -1; }
+      if (this.still && lying < 0.05) walker.sway = 0.016 * h * (Math.sin(time * 0.41 + seed * 50) + 0.6 * Math.sin(time * 0.173 + seed * 20));
+      if (e > 0) switch (this.does) {
+        case 'shake': // it begins at the nose and runs out at the tail
+          walker.shake = 0.13 * e * Math.sin(t * 34);
+          this.wet = Math.max(0, this.wet - dt * 0.5);
+          pose.turn(parts.neck[0], 0, 0, 1, 0.25 * e * Math.sin(t * 34 + 1.2));
+          pose.turn(parts.head, 0, 0, 1, 0.5 * e * Math.sin(t * 34 + 2));
+          break;
+        case 'scratch': {
+          const i = side > 0 ? 0 : 2, hind = legs[i], front = legs[i + 1];
+          if (!hind || !front) break;
+          const p = paws[i], beat = Math.sin(t * 38) * smooth((t - 0.4) * 4);
+          p.share = e; p.heel = 0.5; p.x = hind.sole[0] * 1.25; p.z = hind.hip[2] + (front.hip[2] - hind.hip[2]) * 0.62; p.y = h * (0.56 + 0.045 * beat);
+          walker.sway = -hind.side * 0.05 * h * e;
+          pose.turn(parts.neck[0], 0, 1, 0, hind.side * 0.55 * e); pose.turn(parts.neck[0], 1, 0, 0, 0.3 * e);
+          pose.turn(parts.head, 0, 0, 1, hind.side * (0.35 + 0.03 * beat) * e);
+          break;
+        }
+        case 'groom': { // the neck of the one beside it, in long licks
+          const to = m.other && m.other.distance < 3 ? clamp(m.other.angle, -1.3, 1.3) : side * 0.9, lick = Math.sin(t * 5.2);
+          pose.turn(parts.neck[0], 0, 1, 0, to * 0.55 * e); pose.turn(parts.head, 0, 1, 0, to * 0.4 * e);
+          pose.turn(parts.neck[0], 1, 0, 0, 0.12 * e); pose.turn(parts.head, 1, 0, 0, (0.15 - 0.13 * lick) * e);
+          break;
+        }
+        case 'wash': { // sits up and draws both paws down over its face
+          fore = 0.75 * e;
+          const down = (1 - Math.cos(t * 9)) / 2;
+          for (const i of [1, 3]) if (legs[i]) {
+            const p = paws[i];
+            p.on = pose.bone(parts.head); p.share = e; p.heel = 1.4; p.x = legs[i]!.side * 0.12 * h; p.y = (0.1 - 0.32 * down) * h; p.z = (0.24 + 0.06 * down) * h;
+          }
+          pose.turn(parts.head, 1, 0, 0, (0.45 + 0.2 * Math.sin(t * 9)) * e);
+          break;
+        }
+        case 'rub': // leans on what stands beside it and works along it
+          walker.roll = -side * 0.13 * e; walker.sway = side * (0.1 + 0.02 * Math.sin(t * 6)) * h * e; walker.bow = 0.12 * e * Math.sin(t * 6);
+          pose.turn(parts.neck[0], 0, 1, 0, -side * 0.2 * e); pose.turn(parts.head, 1, 0, 0, 0.12 * e * Math.sin(t * 6 + 1));
+          break;
+        case 'stretch': { // chest down, forelegs far out, and a yawn at the end of it
+          walker.bow = e * smooth(t / 0.8);
+          for (const i of [1, 3]) if (legs[i]) { const p = paws[i]; p.share = walker.bow; p.heel = 0; p.x = legs[i]!.sole[0]; p.y = legs[i]!.sole[1]; p.z = legs[i]!.sole[2] + 0.45 * h; }
+          yawn = e * smooth((t - 0.9) / 0.5) * smooth((2.4 - t) / 0.5);
+          break;
         }
       }
+      // ---- a stamp of the forefoot ----
+      const lift = agent.stamp === undefined ? 0 : stampAt(agent.stamp), leg = legs[1];
+      if (leg && agent.stamp !== undefined && agent.stamp < STAMP.lasts && speed < 0.3) {
+        const p = paws[1];
+        p.share = Math.max(p.share, smooth(agent.stamp * 12) * smooth((STAMP.lasts - agent.stamp) * 12)); p.heel = 0.9 * lift; p.x = leg.sole[0]; p.y = leg.sole[1] + 0.4 * h * lift; p.z = leg.sole[2] + 0.12 * h * lift;
+        walker.sway = -leg.side * 0.03 * h * lift;
+      }
+      // ---- up on the hind legs, down on the belly ----
+      walker.rear = clamp(this.up.to(Math.max(agent.stand ?? 0, fore), dt, 9), 0, 1);
+      if (walker.rear < 0.004) walker.rear = 0;
       const rests = state === 'rest' && this.still > 3 + seed * 9 && (seed > 0.2 || this.still > 60), sits = parts.pants && this.still > 5 + seed * 6 && seed > 0.45 && (state === 'howl' || state === 'graze' || state === 'rest') && head < 0.3;
-      walker.down = rests ? 1 : sits ? 0.5 : 0;
+      walker.down = agent.down ?? (walker.frame.lies === 'hare' ? 0 : rests ? 1 : sits ? 0.5 : 0);
       this.curl = clamp(this.curl + (parts.pants && walker.lying > 0.98 && this.still > 14 && !minds ? dt / 4 : -dt / 1.2), 0, 1);
     }
 
@@ -132,7 +185,7 @@ export class Manner {
       const side = i ? -1 : 1, n = Math.floor(time / 2.3 + seed * 40 + i * 0.41), restless = calm ? 1 : 0.35;
       // Each listens for itself; what matters gets both.
       const turn = this.ear[i].to(minds ? -0.25 : (chance(seed + i, n) - 0.35) * 0.9 * restless, dt, 13);
-      const back = this.fold[i].to((parts.earsBack ?? 0.6) * (flight ? 1 : 0) + (m.rain ?? 0) * 0.35 + asleep * 0.3 + (minds ? -0.12 : 0), dt, 9);
+      const back = this.fold[i].to((parts.earsBack ?? 0.6) * (flight ? 1 : 0) + (m.rain ?? 0) * 0.35 + asleep * 0.3 + (minds ? -0.12 : 0) + (walker?.frame.lies === 'hare' ? 1.5 * lying : 0), dt, 9);
       const flick = flicker(time, seed + i * 0.37, 4.5, 0.2);
       pose.turn(ear, 0, 1, 0, side * (turn + 0.45 * flick));
       pose.turn(ear, c, 0, -s, -back);
@@ -156,9 +209,9 @@ export class Manner {
     swell.by = parts.deep * (1 + 1.1 * this.tired) * air;
     if (this.still) { pose.turn(parts.neck[0], 1, 0, 0, -0.008 * air * (1 + 2 * this.tired)); }
     if (parts.jaw) {
-      const s = time + seed * 50, bout = parts.chews && speed < 0.5 && (head > 0.3 || lying > 0.9 || Math.sin(s * 0.21) > 0.1) && !minds && !asleep ? 1 : 0;
+      const s = time + seed * 50, bout = parts.chews && speed < 0.5 && (head > 0.3 || lying > 0.9 || (looks && this.watched < 1.1) || (!looks && Math.sin(s * 0.21) > 0.1)) && (!minds || looks) && !asleep ? 1 : 0;
       if (bout) { pose.turn(parts.jaw, 0, 1, 0, 0.075 * Math.sin(s * 8.2)); pose.turn(parts.jaw, 1, 0, 0, 0.045 * (1 + Math.cos(s * 8.2))); }
-      if (parts.pants && agent.call === undefined) { const open = smooth((this.tired - 0.3) * 2.2); if (open > 0) pose.turn(parts.jaw, c, 0, -Math.sin(a), open * (0.2 + 0.05 * Math.sin(this.lungs * Math.PI * 2))); }
+      if (parts.pants && agent.call === undefined) { const open = Math.max(smooth((this.tired - 0.3) * 2.2), 2.6 * yawn); if (open > 0) pose.turn(parts.jaw, c, 0, -Math.sin(a), open * (0.2 + 0.05 * Math.sin(this.lungs * Math.PI * 2))); }
     }
   }
 }

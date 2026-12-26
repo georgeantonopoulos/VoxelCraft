@@ -17,7 +17,7 @@ export interface Frame {
   /** Joints of the back from the loins to the chest, and the bone the ribs hang on. */
   spine: readonly string[]; chest: string;
   /** How it lies down: forelegs first like cattle, or by way of sitting like a dog. */
-  lies?: 'cattle' | 'dog';
+  lies?: 'cattle' | 'dog' | 'hare';
   /** How far it reaches for its legs (1: as deer and dogs do). */
   reach?: number;
   /** Sits as its clips say, on no planted feet, when it stands still. */
@@ -60,7 +60,10 @@ export class Walker {
   /** 0 stands .. 1 lies; half-way a dog sits. `down` asks for it. */
   lying = 0; down = 0;
   /** A foot lifted for something else than walking: which, how far it is given to that, and where to (animal space). */
-  readonly paw = { leg: 0, share: 0, x: 0, y: 0, z: 0 };
+  /** Paws that are busy: a place in the body, or from the bone `on` as it ends up. */
+  readonly paws = Array.from({ length: 4 }, () => ({ share: 0, x: 0, y: 0, z: 0, heel: 0.5, on: -1 }));
+  /** 0..1 up on its hind legs; 0..1 its chest let down to stretch; and tipped over sideways (radians). */
+  rear = 0; bow = 0; roll = 0;
   /** Shifts of weight: to its left, and the hips alone (metres at size 1); shaking (radians). */
   sway = 0; shake = 0;
   private slope = 0; private side = 0; private groundY = 0; private sink = 0; private planted = 1;
@@ -102,7 +105,10 @@ export class Walker {
     const spot = said > 0.1 && went < 0.1 * walks;
     if (spot) for (const f of feet) { f.x -= a.vx * dt; f.z -= a.vz * dt; f.fx -= a.vx * dt; f.fz -= a.vz * dt; f.ax = 1e9; }
     // The legs go by the metres it really went, not by the speed it says: the two part when a frame is long.
-    const speed = spot ? said : went / dt;
+    // How it goes (stride, gait) follows the speed calmly; how far its round comes, those metres.
+    const pace = spot ? said : Math.min(went / dt, said * 1.3 + 0.3);
+    this.pace = Math.abs(pace - this.pace) > 6 || !pace ? pace : toward(this.pace, pace, dt, 0.08);
+    const speed = this.pace, beat = speed > 0.06 && !spot ? clamp(went / speed, 0, 0.25) : dt;
 
     const off = nearest(a.yaw - this.yaw), before = this.yaw;
     this.yaw += clamp(off * (1 - Math.exp(-dt / 0.09)), -7 * dt, 7 * dt);
@@ -130,7 +136,7 @@ export class Walker {
       this.home(i, a.x, a.z, this.yaw, H);
       if (Math.hypot(H.x - f.x, H.z - f.z) > 0.09 * leg || Math.abs(nearest(this.yaw - f.yaw)) > 0.4) restless = 1;
     }
-    round.step(speed, leg, dt, restless * (0.95 / Math.sqrt(Math.max(0.12, leg)) + Math.abs(this.turning) * 0.35));
+    round.step(speed, leg, beat, restless * (0.95 / Math.sqrt(Math.max(0.12, leg)) + Math.abs(this.turning) * 0.35));
     let left = 0, right = 0;
     for (let i = 0; i < 4; i++) {
       const f = feet[i], l = this.legs[i]; if (!l) continue;
@@ -148,7 +154,7 @@ export class Walker {
       } else {
         // Never back: a foot in the air goes on even while its gait changes under it.
         const s = swings ? clamp((u - round.duty) / (1 - round.duty), 0, 1) : 1;
-        f.s = Math.max(f.s, (s - f.from) / Math.max(0.05, 1 - f.from), Math.min(1, f.s + (dt / round.seconds) * 0.8));
+        f.s = Math.max(f.s, (s - f.from) / Math.max(0.05, 1 - f.from), Math.min(1, f.s + (beat / round.seconds) * 0.8));
         if (f.s >= 1) { f.down = true; f.x = f.tx; f.z = f.tz; f.y = ground(f.x, f.z); f.yaw = this.yaw + (l.fore ? 0.5 : -0.5) * this.bend; }
       }
       if (!f.down) {
@@ -170,10 +176,10 @@ export class Walker {
 
     // Down it goes in its own time; up in a hurry when there is one.
     const want = still && !loose ? this.down : 0;
-    this.lying = want > this.lying ? Math.min(want, this.lying + dt / 3.2) : Math.max(want, this.lying - dt / (speed > 0.3 ? 0.45 : 1.9));
-    this.planted = this.frame.sits ? toward(this.planted, still && !restless ? 0 : 1, dt, 0.07) : 1;
+    this.lying = want > this.lying ? Math.min(want, this.lying + dt / (this.frame.lies === 'hare' ? 0.35 : 3.2)) : Math.max(want, this.lying - dt / (speed > 0.3 ? 0.45 : 1.9));
+    this.planted = this.frame.sits ? toward(this.planted, still && !restless && !this.lying && this.rear < 0.02 ? 0 : 1, dt, 0.07) : 1;
   }
-  private dive = 0; private eased = 0; private x0 = 0; private z0 = 0; private last = 0;
+  private pace = 0; private dive = 0; private eased = 0; private x0 = 0; private z0 = 0; private last = 0;
 
   /** All feet under the body at once: it has just come into the world, or was set elsewhere in it. */
   private settle(a: Going, ground: Ground): void {
@@ -211,16 +217,18 @@ export class Walker {
     const beat = (a: number, b: number) => (round.once * (Math.cos(this.beat(a)) + Math.cos(this.beat(b))) + round.twice * (Math.cos(2 * this.beat(a)) + Math.cos(2 * this.beat(b)))) * 0.5 * h * go;
     let hips = beat(0, 2), chest = four ? beat(1, 3) : hips;
     if (t > 0) {
-      const flat = this.belly - 0.02 * h;
-      hips -= dogs ? Math.max(0.66 * h, flat) * ramp(t, 0, 0.5) : flat * ramp(t, 0.35, 1);
-      chest -= flat * (dogs ? ramp(t, 0.5, 1) : ramp(t, 0, 0.6));
+      const flat = this.belly - 0.02 * h, hare = frame.lies === 'hare';
+      hips -= hare ? 0.5 * h * t : dogs ? Math.max(0.66 * h, flat) * ramp(t, 0, 0.5) : flat * ramp(t, 0.35, 1);
+      chest -= hare ? 0.55 * h * t : flat * (dogs ? ramp(t, 0.5, 1) : ramp(t, 0, 0.6));
     }
+    chest -= this.bow * 0.42 * h;
     const effort = clamp(this.push * 0.012, -0.09, 0.08) * (1 - t);
     const rise = Math.atan2(chest - hips, this.trunk);
-    this.nose = this.slope * (four ? 0.92 : 0.25) + rise + effort + this.dive;
+    this.nose = this.slope * (four ? 0.92 : 0.25) + rise + effort + this.dive + this.rear * 0.95;
     pose.turnAll(1, 0, 0, -this.nose, 0, 0.8 * h, this.midZ);
+    if (this.rear > 0) pose.moveAll(0, this.rear * 0.1 * h, -this.rear * 0.3 * this.trunk); // over its hind feet
     // Into the turn, as far as its speed asks for; a little with the ground; and shaking off the rain.
-    const lean = clamp((this.turning * this.speed) / 9.81, -0.5, 0.5) * 0.7 + this.side * 0.3 + t * 0.1 * (this.seed > 0.5 ? 1 : -1);
+    const lean = clamp((this.turning * this.speed) / 9.81, -0.5, 0.5) * 0.7 + this.side * 0.3 + t * 0.1 * (this.seed > 0.5 ? 1 : -1) + this.roll;
     pose.turnAll(0, 0, 1, -lean, 0, 0, 0);
     if (this.shake) {
       pose.turnAll(0, 0, 1, this.shake, 0, 0.8 * h, 0);
@@ -235,7 +243,7 @@ export class Walker {
     out.x = this.x; out.z = this.z; out.yaw = this.yaw; out.size = size; out.y = this.groundY + this.air; out.afloat = this.air > 0.05;
     let sink = 0;
     if (!loose) for (let i = 0; i < 4; i++) {
-      const l = legs[i], f = feet[i]; if (!l || !f.down || t > 0.1) continue;
+      const l = legs[i], f = feet[i]; if (!l || !f.down || t > 0.1 || (l.fore && this.rear > 0.05)) continue;
       const k = l.bones[0] * STRIDE, dx = (f.x - out.x) / size, dz = (f.z - out.z) / size;
       const ax = dx * cy - dz * sy + l.ankle[0] - l.sole[0], az = dx * sy + dz * cy + l.ankle[2] - l.sole[2], behind = az < now[k + 2] ? Math.min(0.07 * h, 0.8 * Math.max(0, l.sole[2] + l.toe - l.ankle[2])) : 0; // what a rising heel gives
       const across = Math.max(0, Math.hypot(now[k] - ax, now[k + 2] - az) - behind);
@@ -274,15 +282,20 @@ export class Walker {
       }
       if (t > 0) {
         const w = l.fore ? (dogs ? ramp(t, 0.5, 0.95) : ramp(t, 0, 0.5)) : dogs ? ramp(t, 0, 0.45) : ramp(t, 0.35, 0.95);
-        const z = l.fore ? l.hip[2] + (dogs ? 0.5 : 0.02) * h : l.hip[2] + (dogs ? 0.42 : 0.34) * h, up = dogs ? 0 : l.fore ? 0.05 * h : 0.015 * h;
+        const z = l.fore ? l.hip[2] + (dogs ? 0.5 : 0.02) * h : l.hip[2] + (dogs ? 0.42 : 0.34) * h + (frame.lies === 'hare' && l.fore ? 0.3 * h : 0), up = dogs || frame.lies === 'hare' ? 0 : l.fore ? 0.05 * h : 0.015 * h;
         to.x += (l.sole[0] * (l.fore ? 0.9 : 1.35) - to.x) * w; to.z += (z - to.z) * w; to.y += (up + 0.12 * h * Math.sin(Math.PI * w) * (dogs ? 0.3 : 1) - to.y) * w;
-        to.heel += ((dogs ? 0 : l.fore ? 1.75 : 0.25) - to.heel) * w; to.turn *= 1 - w; to.swing = Math.max(to.swing, dogs ? 0 : w);
+        to.heel += ((dogs || frame.lies === 'hare' ? 0 : l.fore ? 1.75 : 0.25) - to.heel) * w; to.turn *= 1 - w; to.swing = Math.max(to.swing, dogs ? 0 : w);
       }
-      if (this.paw.share > 0 && this.paw.leg === i) {
-        const w = this.paw.share, q = this.paw;
-        to.x += (q.x - to.x) * w; to.y += (q.y - to.y) * w; to.z += (q.z - to.z) * w; to.heel += (0.5 - to.heel) * w; to.swing = Math.max(to.swing, w); to.turn *= 1 - w;
+      if (this.rear > 0 && l.fore) { // forepaws hang before the chest
+        const w = this.rear, k = l.bones[0] * STRIDE;
+        to.x += (now[k] * 0.8 - to.x) * w; to.y += (now[k + 1] - 0.42 * h - to.y) * w; to.z += (now[k + 2] + 0.24 * h - to.z) * w; to.heel += (1.3 - to.heel) * w; to.swing = Math.max(to.swing, w); to.turn *= 1 - w; to.free = true;
       }
-      layLeg(l, this.stand, now, to, this.planted);
+      const q = this.paws[i], w = q.share;
+      if (w > 0) {
+        const on = q.on * STRIDE, from = q.on >= 0;
+        to.x += (q.x + (from ? now[on] : 0) - to.x) * w; to.y += (q.y + (from ? now[on + 1] : 0) - to.y) * w; to.z += (q.z + (from ? now[on + 2] : 0) - to.z) * w; to.free ||= from; to.heel += (q.heel - to.heel) * w; to.swing = Math.max(to.swing, w); to.turn *= 1 - w;
+      }
+      layLeg(l, this.stand, now, to, Math.max(this.planted, w));
     }
     return out;
   }

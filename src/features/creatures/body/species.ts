@@ -1,6 +1,7 @@
 import type { Agent } from '../wildlife/wildlifeSim';
 import type { CreatureLook } from './creatureBody';
 import { flicker, Manner, type Parts } from './manner';
+import type { Doings } from './doings';
 import type { LegBones } from './legs';
 import type { Pose } from './pose';
 import type { Frame, Walker } from './walker';
@@ -31,7 +32,7 @@ import pikeColours from '@assets/creatures/pike.webp?url';
 
 /** What an animal's body needs to know to move. */
 export interface Moment {
-  agent: Agent;
+  agent: Agent & Doings;
   state: string;
   dt: number;
   time: number;
@@ -83,12 +84,13 @@ const DEER: Parts = {
 const DOE: Parts = { ...DEER, jaw: 'Jaw' };
 
 const deer = (parts: Parts): Species['move'] => (pose, m) => {
-  const { agent, speed, dt, time, state } = m, lies = (m.walker?.lying ?? 0) > 0.02 || state === 'rest';
+  const { agent, speed, dt, time, state } = m, watch = agent.watch, lies = (m.walker?.lying ?? 0) > 0.02 || !!agent.down || !!agent.habit || agent.stamp !== undefined || state === 'rest';
+  mannerOf(agent).feeds(m);
   const run = clamp((speed - 4) / 4, 0, 1);
   if (speed > 0.12) pose.play('stand', dt, { fade: 0.35 });
   else if (state === 'alert') pose.play('stand', dt, { fade: 0.35 });
-  else if ((state === 'graze' || (state === 'drink' && agent.head > 0.3)) && Math.sin(time * 0.11 + agent.seed * 40) > -0.55) pose.play('graze', dt, { fade: 0.7, rate: 0.75, start: 0.02 });
-  else pose.play(!lies && Math.sin(time * 0.07 + agent.seed * 90) > 0 ? 'look' : 'idle', dt, { fade: 0.8, start: agent.seed });
+  else if (!lies && (state === 'graze' || (state === 'drink' && agent.head > 0.3)) && (watch === undefined ? Math.sin(time * 0.11 + agent.seed * 40) > -0.55 : watch >= 0)) pose.play('graze', dt, { fade: 0.7, rate: 0.75, start: 0.02 });
+  else pose.play(!lies && (watch !== undefined || Math.sin(time * 0.07 + agent.seed * 90) > 0) ? 'look' : 'idle', dt, { fade: 0.8, start: agent.seed });
   // In flight the tail goes up, and everyone behind sees the white; at a gallop the neck reaches forward.
   mannerOf(agent).live(pose, m, parts, state === 'flee' ? 1.9 : state === 'alert' ? 0.55 : 0, 0.3 * run + 0.1 * clamp(speed, 0, 1) - (state === 'alert' && speed < 0.12 ? 0.06 : 0));
 };
@@ -139,12 +141,12 @@ export const SPECIES = {
     file: hareFile, colours: hareColours, capacity: 12, size: [0.9, 1.1], look: { hair: 0.0011 },
     frame: {
       legs: sided((s) => [hind(`BackUpLeg_${s}`, `BackLeg_${s}`, `BackLeg_${s}.001`, `BackPaw_${s}`), { chain: [`FrontUpLeg_${s}`, `FrontLeg_${s}`, `FrontPaw_${s}`], stands: [0.8, -0.8], swings: [0.7, -1], fore: true }]),
-      gait: 'hare', spine: ['Spine', 'Spine.001'], chest: 'Spine.001', sits: true,
+      gait: 'hare', spine: ['Spine', 'Spine.001'], chest: 'Spine.001', sits: true, lies: 'hare',
     },
     move: (pose, m) => {
       const { speed, dt, state, agent, time } = m, up = m.walker?.settled ?? speed < 0.1;
-      if (!up) pose.play('stand', dt, { fade: 0.1 });
-      else if (state === 'alert') pose.play('look', dt, { fade: 0.3 });
+      if (!up || agent.down || agent.stand || agent.habit) pose.play('stand', dt, { fade: 0.15 });
+      else if (state === 'alert' || (agent.watch ?? 0) < 0) pose.play('look', dt, { fade: 0.3 });
       else pose.play('idle', dt, { fade: 0.3, start: agent.seed, rate: 0.8 + 0.2 * Math.sin(time * 0.3) });
       mannerOf(agent).live(pose, m, HARE);
     },
@@ -156,27 +158,27 @@ export const SPECIES = {
       gait: 'boar', reach: 0.8, spine: ['body.001'], chest: 'body.001', lies: 'cattle',
     },
     move: (pose, m) => {
-      const { speed, dt, agent, time, state } = m;
+      const { speed, dt, agent, time, state } = m, feeds = mannerOf(agent).feeds(m);
       pose.play('stand', dt, { fade: 0.35 });
       // Tail straight up in flight; at peace it flicks.
       mannerOf(agent).live(pose, m, BOAR, state === 'flee' || state === 'charge' ? 2.2 : 0, 0.12 * clamp(speed - 3, 0, 1));
       // Rooting: snout in the soil, pushing and sniffing.
       const s = time + agent.seed * 40, push = Math.sin(s * 2.1) * Math.sin(s * 0.53);
-      pose.turn('body.002', 1, 0, 0, agent.head * (0.3 + 0.05 * push));
-      pose.turn('head', 1, 0, 0, agent.head * (0.42 + 0.1 * push + 0.02 * Math.sin(s * 19)));
-      pose.turn('head', 0, 1, 0, agent.head * 0.22 * Math.sin(s * 1.3));
+      pose.turn('body.002', 1, 0, 0, feeds * (0.3 + 0.05 * push));
+      pose.turn('head', 1, 0, 0, feeds * (0.42 + 0.1 * push + 0.02 * Math.sin(s * 19)));
+      pose.turn('head', 0, 1, 0, feeds * 0.22 * Math.sin(s * 1.3));
     },
   },
   fox: {
     file: foxFile, colours: foxColours, capacity: 2, size: [0.92, 1.08], look: { hair: 0.0013 }, frame: DOG_FRAME,
     move: (pose, m) => {
-      const { speed, dt, agent, time, state } = m, up = agent.air ?? 0;
+      const { speed, dt, agent, time, state } = m, feeds = mannerOf(agent).feeds(m), up = agent.air ?? 0;
       pose.play('stand', dt, { fade: 0.2 });
       const s = time + agent.seed * 40, still = speed < 0.08 && up === 0, run = Math.min(1, speed / 7), leap = Math.min(1, up * 4);
       // Nose to the ground, reading it; creeping, everything low. The brush streams out at a run.
-      mannerOf(agent).live(pose, m, DOG, 0.42 * Math.max(run, leap), agent.head * 0.68 + (state === 'stalk' ? 0.3 : 0));
-      pose.turn('b_Head', 1, 0, 0, agent.head * 0.05 * Math.sin(s * 9));
-      pose.turn('b_Head', 0, 1, 0, agent.head * 0.3 * Math.sin(s * 0.9));
+      mannerOf(agent).live(pose, m, DOG, 0.42 * Math.max(run, leap), feeds * 0.68 + (state === 'stalk' ? 0.3 : 0));
+      pose.turn('b_Head', 1, 0, 0, feeds * 0.05 * Math.sin(s * 9));
+      pose.turn('b_Head', 0, 1, 0, feeds * 0.3 * Math.sin(s * 0.9));
       if (state === 'pounce' && still) { pose.turn('b_Head', 0, 0, 1, 0.35 * Math.sin(s * 1.7)); pose.turn('b_Head', 1, 0, 0, 0.2); }
       // It balances: it swings with the stride.
       for (let i = 0; i < 3; i++) pose.turn(DOG.tail![i], 0, 1, 0, (still ? 0.05 : 0.05 + 0.07 * (1 - run)) * Math.sin(m.walker && !still ? m.walker.round.at * Math.PI * 2 - i * 0.9 : s * 0.8 - i * 0.9));
@@ -185,14 +187,14 @@ export const SPECIES = {
   wolf: {
     file: wolfFile, colours: wolfColours, capacity: 5, size: [0.9, 1.08], look: { hair: 0.003, grizzle: 0.6 }, frame: DOG_FRAME,
     move: (pose, m) => {
-      const { speed, dt, agent, time, state } = m;
+      const { speed, dt, agent, time, state } = m, feeds = mannerOf(agent).feeds(m);
       pose.play('stand', dt, { fade: 0.3 });
       const watches = state === 'alert' || state === 'shadow', call = agent.call;
       const s = time + agent.seed * 40, still = speed < 0.1, run = clamp((speed - 2) / 6, 0, 1);
       // Nose to the snow; watching or creeping, the head goes low before the shoulders. The tail hangs, and streams at a run.
-      mannerOf(agent).live(pose, m, WOLF, 0.55 * run - 0.3 * (1 - run), agent.head * 0.8 + (state === 'stalk' ? 0.3 : 0) + (state === 'shadow' ? 0.16 : 0) + 0.12 * clamp(speed / 1.5, 0, 1));
-      pose.turn('b_Head', 1, 0, 0, agent.head * 0.05 * Math.sin(s * 8) - (watches ? 0.1 : 0));
-      pose.turn('b_Head', 0, 1, 0, agent.head * 0.25 * Math.sin(s * 0.8));
+      mannerOf(agent).live(pose, m, WOLF, 0.55 * run - 0.3 * (1 - run), feeds * 0.8 + (state === 'stalk' ? 0.3 : 0) + (state === 'shadow' ? 0.16 : 0) + 0.12 * clamp(speed / 1.5, 0, 1));
+      pose.turn('b_Head', 1, 0, 0, feeds * 0.05 * Math.sin(s * 8) - (watches ? 0.1 : 0));
+      pose.turn('b_Head', 0, 1, 0, feeds * 0.25 * Math.sin(s * 0.8));
       if (call !== undefined) {
         // Head back, muzzle to the sky, the mouth a little open; it sinks as the breath runs out.
         const up = clamp(call / 0.7, 0, 1) * clamp(((agent.breath ?? 4) - call) / 0.9, 0, 1), k = up * up * (3 - 2 * up), sat = 1 - 0.45 * Math.min(1, (m.walker?.lying ?? 0) * 2);

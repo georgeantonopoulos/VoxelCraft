@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { readCreature } from '@features/creatures/body/creatureFile';
 import { GAITS, Round, dutyOf, strideOf } from '@features/creatures/body/gait';
+import { STAMP, stampAt, type Doings } from '@features/creatures/body/doings';
 import { Pose } from '@features/creatures/body/pose';
 import { SPECIES, type SpeciesName } from '@features/creatures/body/species';
 import { Walker } from '@features/creatures/body/walker';
@@ -144,5 +145,49 @@ describe('feet', () => {
     lead('fox', 3, (a, t) => { const u = (t - 1) / 0.8; a.air = u > 0 && u < 1 ? Math.sin(u * Math.PI) : undefined; go(a, u > 0 && u < 1 ? 4 : 0); }, (w, a) => {
       w.feet.forEach((f) => expect(Math.hypot(f.x - a.x, f.z - a.z)).toBeLessThan(0.8));
     }, undefined, 'pounce');
+  });
+});
+
+describe('what the simulation may ask of a body', () => {
+  type Told = Agent & Doings;
+  const head = (name: SpeciesName, how: (a: Told, t: number) => void, seconds: number, state = 'graze') => {
+    let y = 0;
+    const file = load(name), species = SPECIES[name], pose = new Pose(file), agent = makeAgent(0, 0, 0, 0, () => 0.5) as Told, walker = new Walker(file, species.frame!, 0.5), bone = name === 'boar' ? 'head' : 'Head';
+    agent.yaw = 0; agent.seed = 0.5; agent.head = 1;
+    for (let t = 0; t < seconds; t += DT) {
+      how(agent, t); walker.step(agent, DT, 1, () => 0);
+      species.move(pose, { agent, state, dt: DT, time: t, speed: 0, watch: { distance: 99, angle: 0, up: 0 }, walker });
+      walker.carry(pose); y = pose.place(bone)![1];
+      expect(pose.now.every(Number.isFinite)).toBe(true);
+    }
+    return { y, walker };
+  };
+  it('a watch below nothing brings the head up, above it down', () => {
+    for (const name of ['doe', 'boar'] as const) expect(head(name, (a) => { a.watch = -2; }, 3).y, name).toBeGreaterThan(head(name, (a) => { a.watch = 5; }, 3).y + 0.05);
+  });
+  it('a hare told to lie is flat within half a second, told to stand it is tall', () => {
+    const sits = head('hare', () => {}, 2).y, flat = head('hare', (a, t) => { if (t > 1.5) a.down = 1; }, 2.2), tall = head('hare', (a) => { a.stand = 1; }, 2).y;
+    expect(flat.walker.lying).toBe(1);
+    expect(flat.y).toBeLessThan(sits * 0.8);
+    expect(tall).toBeGreaterThan(sits * 1.1);
+  });
+  it('whoever is told to lie lies, and half-way a wolf sits', () => {
+    for (const name of ['doe', 'stag', 'boar', 'fox', 'wolf'] as const) {
+      const w = lead(name, 5, (a) => { (a as Told).down = name === 'wolf' ? 0.5 : 1; }, () => {});
+      expect(w.lying).toBe(name === 'wolf' ? 0.5 : 1);
+    }
+  });
+  it('a stamp goes up slowly, comes down hard and is over', () => {
+    expect(stampAt(0)).toBe(0); expect(stampAt(0.3)).toBeGreaterThan(0.95); expect(stampAt(STAMP.strikes)).toBe(0);
+    let high = 0;
+    lead('doe', 3, (a, t) => { (a as Told).stamp = t > 2 ? t - 2 : undefined; }, (_w, _a, t, foot) => { if (t > 2) high = Math.max(high, foot(1)[1]); }, undefined, 'alert');
+    expect(high).toBeGreaterThan(0.2);
+  });
+  it('every habit moves every walker without tearing it, and leaves nothing behind', () => {
+    for (const name of WALKERS) for (const what of ['scratch', 'shake', 'groom', 'wash', 'rub', 'stretch'] as const) {
+      const w = lead(name, 5, (a, t) => { (a as Told).habit = t > 1 && t < 3 ? { what, t: t - 1 } : undefined; (a as Told).watch = 3; }, () => {});
+      expect([w.shake, w.roll, w.bow, w.rear].every((v) => Math.abs(v) < 0.01), `${name} ${what}`).toBe(true);
+      expect(w.paws.every((p) => p.share < 0.01)).toBe(true);
+    }
   });
 });

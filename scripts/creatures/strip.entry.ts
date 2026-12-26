@@ -38,8 +38,10 @@ while (shown < frames) {
   agent.vx = Math.sin(agent.yaw) * now; agent.vz = Math.cos(agent.yaw) * now;
   agent.x += agent.vx * dt; agent.z += agent.vz * dt; agent.y = ground(agent.x, agent.z);
   if (o.air) agent.air = Math.max(0, num('air', 0) * Math.sin(((time - from) / (frames * every)) * Math.PI));
+  // What the simulation may ask of a body (doings.ts), from `from` on: down=1 stand=1 watch=-1 stamp=1 habit=wash
+  if (time >= from) Object.assign(agent, o.down && { down: num('down', 0) }, o.stand && { stand: num('stand', 0) }, o.watch && { watch: num('watch', 0) }, o.stamp && { stamp: time - from }, o.habit && { habit: { what: o.habit, t: time - from } });
   if (walker) walker.step(agent, dt, size, ground);
-  species.move(pose, { agent, state: o.state ?? 'walk', dt, time, speed: now, watch: { distance: num('player', 99), angle: num('angle', 0.8), up: 0.3 }, rain: num('rain', 0), walker });
+  species.move(pose, { agent, state: o.state ?? 'walk', dt, time, speed: now, watch: { distance: num('player', 99), angle: num('angle', 0.8), up: 0.3 }, rain: num('rain', 0), other: o.other ? { distance: 1.2, angle: num('other', 0), up: 0 } : undefined, walker });
   const stand = walker ? walker.carry(pose) : { x: agent.x, y: agent.y, z: agent.z, yaw: agent.yaw, size };
   writeBones(file, pose.now, stand, bones, 0, pose.swell);
   if (walker) walker.legs.forEach((l, i) => {
