@@ -100,6 +100,12 @@ if (wants('kiln')) {
   await page.keyboard.down('KeyW'); await page.waitForTimeout(1500); await page.keyboard.up('KeyW');
   const bump = await run(`const k = __kilns.all[0], p = t.player(); return Math.hypot(p.x - k.at.x, p.z - k.at.z);`);
   check('it is solid', bump > 0.8 && bump <= near + 0.01, `${bump.toFixed(2)} m from its middle`);
+  // A shovel does nothing to baked clay.
+  await run(`__inventoryStore.getState().addItem('shovel', 1); await t.wait(300);`);
+  await select('shovel');
+  await run('const k = __kilns.all[0]; t.lookAt(k.at.x, k.at.y + 0.6, k.at.z); await t.wait(300);');
+  for (let i = 0; i < 8; i++) await click('left', 1100);
+  check('a shovel does not break it', await run('return __kilns.all.length === 1;'), await said());
   // And it can be knocked down.
   await run(`__inventoryStore.getState().setHasPickaxe(true); await t.wait(300);`);
   await select('pickaxe');

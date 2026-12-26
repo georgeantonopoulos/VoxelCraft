@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { FISHING, Line, type Waters } from '@features/food/fishing';
-import { berriesShape, fishShape, mushroomShape } from '@features/food/foodShapes';
+import { berriesShape, fishShape, mushroomShape } from '@core/items/ItemGeometry';
 import { foodOf, MADE, MADE_ITEMS, MAKINGS } from '@features/making/makings';
 import { ItemType } from '@/types';
 

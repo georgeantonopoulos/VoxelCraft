@@ -15,7 +15,7 @@ import { ruleOf } from '@features/building/logic/pieces';
  */
 
 import { intoBag, outOfBag, poured } from '@features/kiln/bag';
-import { KILN } from '@features/kiln/kiln';
+import { blowTo, strength } from '@features/kiln/kiln';
 import { kilns } from '@features/kiln/kilns';
 import { bleed } from '@features/making/resin';
 import { useEffect, useRef } from 'react';
@@ -565,10 +565,21 @@ export function useTerrainInteraction(
           if (userData.type === 'kiln' && reached <= STRIKE_REACH && reached < (terrainHit?.timeOfImpact ?? Infinity)) {
             const kiln = kilns.byId(userData.id), raw = ray.pointAt(reached), at = new THREE.Vector3(raw.x, raw.y, raw.z);
             if (!kiln) return;
+            const { inventorySlots, selectedSlotIndex, customTools } = useInventoryStore.getState(), held = inventorySlots[selectedSlotIndex];
+            const damage = blowTo(getToolCapabilities(typeof held === 'string' && held.startsWith('tool_') ? customTools[held as string] : (held as ItemType)));
+            window.dispatchEvent(new CustomEvent('tool-impact', { detail: { action, ok: damage > 0 } }));
+            if (damage <= 0) {
+              playSound('rock_hit', { pitch: 0.7 });
+              if (performance.now() - toldRock > 15000) {
+                toldRock = performance.now();
+                window.dispatchEvent(new CustomEvent('vc-hud-note', { detail: { text: 'The baked clay is too hard for this. A pickaxe or a stone breaks it' } }));
+              }
+              return;
+            }
             emitParticle({ pos: at, dir: direction.clone().multiplyScalar(-1), kind: 'debris', fx: 'earth', color: '#7a6852' });
             playSound(getRandomDigSound(), { pitch: 0.8 });
-            window.dispatchEvent(new CustomEvent('tool-impact', { detail: { action, ok: true } }));
-            if (useEntityHistoryStore.getState().damageEntity(kiln.id, 1, KILN.blows, 'Kiln') <= 0) { useEntityHistoryStore.getState().setTargetEntity(null); kilns.breakDown(kiln); }
+            // A round laid on it since the last blow has mended it: its wall counts anew.
+            if (useEntityHistoryStore.getState().damageEntity(`${kiln.id}-${kiln.state.built}`, damage, strength(kiln.state), 'Kiln') <= 0) { useEntityHistoryStore.getState().setTargetEntity(null); kilns.breakDown(kiln); }
             return;
           }
 
