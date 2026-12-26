@@ -41,13 +41,18 @@ export const FieldNotes: React.FC<{ seed: number; worldType: string }> = ({ seed
   /** Seconds until the line on screen has been read. */
   const reading = useRef(0);
   useEffect(() => { lines.length = 0; return journal.kept.bind(seed, worldType); }, [seed, worldType]);
+  // What answers the player's own hand is said at once, from anywhere, and is read to its end as well: a page once wiped it off after 0.3 s.
+  useEffect(() => {
+    const said = (e: Event) => { reading.current = noteSeconds((e as CustomEvent<{ text: string }>).detail.text); };
+    window.addEventListener('vc-hud-note', said);
+    return () => window.removeEventListener('vc-hud-note', said);
+  }, []);
 
   useFrame((_, delta) => {
     reading.current -= delta;
     if (reading.current <= 0 && lines.length > 0 && !isSketchbookOpen()) {
       const text = lines.shift() ?? '';
       window.dispatchEvent(new CustomEvent('vc-hud-note', { detail: { text } }));
-      reading.current = noteSeconds(text);
     }
     wait.current -= delta;
     if (wait.current > 0) return;
