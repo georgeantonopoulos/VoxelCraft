@@ -190,8 +190,24 @@ export class Walker {
     // Down it goes in its own time; up in a hurry when there is one.
     const want = still && !loose ? this.down : 0;
     this.lying = want > this.lying ? Math.min(want, this.lying + dt / (this.frame.lies === 'hare' ? 0.35 : this.frame.lies === 'dog' && this.lying < 0.5 ? 1.8 : 3.2)) : Math.max(want, this.lying - dt / (speed > 0.3 ? 0.45 : 1.9));
+    if (this.lying === 0) this.bed.length = 0;
+    else if (!this.bed.length) for (let i = 0; i < 4; i++) if (this.legs[i]) {
+      this.folded(i, H);
+      if (this.legs[i]!.fore && this.frame.lies === 'cattle') H.z += 0.2 * this.height; // the hoof is turned under: it touches ahead of its joint
+      const c = Math.cos(this.yaw), s = Math.sin(this.yaw);
+      this.bed[i] = ground(a.x + (H.x * c + H.z * s) * size, a.z + (H.z * c - H.x * s) * size, this.groundY + Math.tan(this.slope) * H.z * size);
+    }
     this.planted = this.frame.sits ? toward(this.planted, still && !restless && !this.lying && this.rear < 0.02 ? 0 : 1, dt, 0.07) : 1;
   }
+  /** Where the foot of leg `i` lies once it is folded under the body, as the body sees it. */
+  private folded(i: number, out: { x: number; z: number }): void {
+    const { frame, height: h } = this, l = this.legs[i]!, dogs = frame.lies === 'dog';
+    // On its haunch: the leg below comes out on the other side, the one above lies along the belly.
+    out.x = l.fore ? l.sole[0] * 0.9 : frame.lies === 'cattle' ? l.sole[0] * (l.side === this.haunch ? 0.5 : 1.15) : l.sole[0] * 1.35;
+    out.z = l.fore ? l.hip[2] + (dogs ? 0.5 - 0.3 * Math.abs(this.curl) : 0.02) * h : l.hip[2] + (dogs ? 0.42 : 0.34) * h;
+  }
+  /** Height of the ground under each folded foot: asked once as it lies down. Guessed from the slope, hooves lay a hand's breadth above uneven ground. */
+  private readonly bed: (number | undefined)[] = [];
   private pace = 0; private dive = 0; private eased = 0; private x0 = 0; private z0 = 0; private last = 0;
 
   /** All feet under the body at once: it has just come into the world, or was set elsewhere in it. */
@@ -303,10 +319,9 @@ export class Walker {
       }
       if (t > 0) {
         const w = l.fore ? (dogs ? ramp(t, 0.5, 0.95) : ramp(t, 0, 0.5)) : dogs ? ramp(t, 0, 0.45) : ramp(t, 0.35, 0.95);
-        const z = l.fore ? l.hip[2] + (dogs ? 0.5 - 0.3 * Math.abs(this.curl) : 0.02) * h : l.hip[2] + (dogs ? 0.42 : 0.34) * h + (frame.lies === 'hare' && l.fore ? 0.3 * h : 0), up = dogs || frame.lies === 'hare' ? 0 : l.fore ? 0.05 * h : 0.015 * h;
-        const lies = to.free ? 0 : (f.y - this.groundY) / size + Math.tan(this.slope) * (z - dx * sy - dz * cy); // on the ground as it lies there, not as if it were level
-        // On its haunch: the leg below comes out on the other side, the one above lies along the belly.
-        const x = l.fore ? l.sole[0] * 0.9 : frame.lies === 'cattle' ? l.sole[0] * (l.side === this.haunch ? 0.5 : 1.15) : l.sole[0] * 1.35;
+        this.folded(i, H);
+        const { x, z } = H, up = dogs || frame.lies === 'hare' ? 0 : l.fore ? 0.05 * h : 0.015 * h;
+        const lies = to.free ? 0 : ((this.bed[i] ?? f.y) - this.groundY) / size; // on the ground as it lies there, not as if it were level
         to.x += (x - to.x) * w; to.z += (z - to.z) * w; to.y += (up + lies + 0.12 * h * Math.sin(Math.PI * w) * (dogs || l.fore ? 0.3 : 1) - to.y) * w;
         if (this.curl && l.fore) { // asleep: the forepaws drawn in under the breast, wherever the ring has taken it
           const c = Math.abs(this.curl), k = l.bones[0] * STRIDE, a = 1.6 * this.curl;

@@ -214,6 +214,17 @@ describe('what the simulation may ask of a body', () => {
   it('who lies rests on a full belly: on the ground, not above it and not under it', () => {
     for (const name of ['doe', 'stag', 'boar'] as const) expect(Math.abs(told(name, (a) => { a.down = 1; }, 6).low), name).toBeLessThan(0.05);
   });
+  it('on crooked ground the folded legs lie on that ground, as on flat', () => {
+    for (const name of ['doe', 'stag', 'boar'] as const) {
+      const over = (ground: (x: number, z: number) => number): number[] => {
+        let last: number[] = [];
+        lead(name, 24, (a) => go(a, 0), (w, _a, t, foot) => { if (t > 23.9) { expect(w.lying).toBe(1); last = [0, 1, 2, 3].map((i) => { const [x, y, z] = foot(i); return y - ground(x, z); }); } }, ground, 'rest');
+        return last;
+      };
+      const flat = over(() => 0);
+      for (const [land, ground] of Object.entries({ hump: (_x: number, z: number) => 0.12 * Math.cos(z * 3), 'side slope': (x: number) => x * 0.35, slope: (_x: number, z: number) => z * 0.4 })) over(ground).forEach((y, i) => expect(Math.abs(y - flat[i]), `${name}, ${land}, leg ${i}`).toBeLessThan(0.02));
+    }
+  });
   it('scratching, the foot comes to the head', () => {
     for (const name of ['doe', 'stag', 'hare', 'fox', 'wolf'] as const) {
       const { pose, walker } = told(name, (a) => { a.habit = { what: 'scratch', t: 0 }; }, 3), i = walker.paws.findIndex((p) => p.share > 0.9), foot = walker.legs[i]!.foot[0] * 7, head = pose.place(name === 'fox' || name === 'wolf' ? 'b_Head' : 'Head')!;
