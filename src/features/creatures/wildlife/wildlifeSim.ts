@@ -462,7 +462,7 @@ export function updateDeer(g: Group, dt: number, player: PlayerInfo, world: Wild
     let dirX = 0, dirZ = 0, far = Infinity, face = false;
     if (g.state === 'flee' || g.state === 'walk') {
       // Individual offset around the herd goal keeps them spread out.
-      const ox = Math.cos(a.seed * 40) * 3, oz = Math.sin(a.seed * 40) * 3;
+      const out = m.length > 1 ? 3 : 0, ox = Math.cos(a.seed * 40) * out, oz = Math.sin(a.seed * 40) * out;
       dirX = g.tx + ox - a.x; dirZ = g.tz + oz - a.z;
       desired = g.state === 'flee' ? T.run * (0.9 + a.seed * 0.2) : T.walk;
       far = Math.hypot(dirX, dirZ);

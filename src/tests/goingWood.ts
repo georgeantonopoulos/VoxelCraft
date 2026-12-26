@@ -42,7 +42,7 @@ export const gap = (s: Solid, x: number, z: number): number => {
 };
 
 export const stuckIn: Record<string, number> = {};
-export interface Tally { seconds: number; inside: number; stuck: number; still: number; spun: number; slid: number; stops: number; steps: number; wet: number; cliffs: number; ms: number; animalFrames: number }
+export interface Tally { seconds: number; inside: number; stuck: number; still: number; spun: number; slid: number; stops: number; steps: number; wet: number; cliffs: number; close: number; ms: number; animalFrames: number }
 
 /** Runs one group through the wood with somebody walking after it now and then, and counts what looks wrong. */
 export const runThrough = (kind: GroupKind | 'rootling', seed: number, seconds: number, DT = 1 / 30): Tally => {
@@ -56,7 +56,7 @@ export const runThrough = (kind: GroupKind | 'rootling', seed: number, seconds: 
   const player: PlayerInfo = { x: x0 + 40, y: 10, z: z0, speed: 0 };
   const guide: RootlingState = { active: true, agent: g.members[0], mode: 'lead', targetX: -x0 * 3 - 20, targetZ: 70, timer: 0 };
   const live = { deer: updateDeer, hare: updateHares, boar: updateBoars, fox: updateFox, wolf: updatePack } as Record<string, (g: Group, dt: number, p: PlayerInfo, w: WildlifeWorld, r: () => number) => void>;
-  const t: Tally = { seconds: 0, inside: 0, stuck: 0, still: 0, spun: 0, slid: 0, stops: 0, steps: 0, wet: 0, cliffs: 0, ms: 0, animalFrames: 0 };
+  const t: Tally = { seconds: 0, inside: 0, stuck: 0, still: 0, spun: 0, slid: 0, stops: 0, steps: 0, wet: 0, cliffs: 0, close: 0, ms: 0, animalFrames: 0 };
   const was = new Map<Agent, { x: number; y: number; z: number; yaw: number; v: number; px: number; pz: number; since: number; wished: number }>();
   for (let i = 0; i < seconds / DT; i++) {
     const [lead] = g.members, d = Math.hypot(lead.x - player.x, lead.z - player.z) || 1;
@@ -73,6 +73,7 @@ export const runThrough = (kind: GroupKind | 'rootling', seed: number, seconds: 
       t.animalFrames++; t.seconds += DT;
       if (!(a.air! > 0) && tall.some((s) => a.y > s.low - 0.8 && gap(s, a.x, a.z) < 0)) t.inside += DT;
       if (world.waterAt(a.x, a.z) !== null) t.wet += DT;
+      if (g.members.some((b) => b !== a && Math.hypot(b.x - a.x, b.z - a.z) < 0.5)) t.close += DT;
       const v = Math.hypot(a.vx, a.vz), w = was.get(a);
       if (w) {
         const mx = a.x - w.x, mz = a.z - w.z, turned = Math.abs(Math.atan2(Math.sin(a.yaw - w.yaw), Math.cos(a.yaw - w.yaw))) / DT, moved = Math.hypot(mx, mz);
