@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { WATER_LEVEL } from '@/constants';
 import { initializeNoise } from '@core/math/noise';
 import { BiomeManager, WorldType } from '@features/terrain/logic/BiomeManager';
-import { BANK, BROOK, Brooks, findBrooks, STRIDE, type Brook } from '@features/terrain/logic/brooks';
+import { BANK, BROOK, Brooks, findBrooks, livedBy, STRIDE, type Brook } from '@features/terrain/logic/brooks';
 import { makeAgent, updateDeer, type Group, type WildlifeWorld } from '@features/creatures/wildlife/wildlifeSim';
 import { columnInfo } from '@features/terrain/logic/terrainShape';
 import { rollTreeCell, TREE_CELL } from '@features/terrain/logic/treePlacement';
@@ -67,6 +67,33 @@ describe('brooks', () => {
     expect(set.near(1.2, 0.9)?.i).toBe(1);
     land(5, WorldType.CHAOS);
     for (const b of round()) for (const p of pts(b)) expect(['DESERT', 'RED_DESERT', 'SNOW', 'ICE_SPIKES']).not.toContain(BiomeManager.getBiomeAt(p.x, p.z));
+  });
+
+  it('is wet all along its middle, however narrow, and keeps away from what stands beside it', () => {
+    const line = { id: 'a', points: new Float32Array(Array.from({ length: 20 }, (_, i) => [i * 1.05, 0, 0.3]).flat()) }, set = new Brooks();
+    set.set([line]);
+    for (let x = 0; x < 19; x += 0.1) { expect(set.near(x, 0.1)?.edge).toBeCloseTo(-0.2, 3); expect(set.at(x, 0)).toBeGreaterThan(0.5); }
+    expect(livedBy(line, [{ x: 10, z: 4 }])).toBe(true);
+    expect(livedBy(line, [{ x: 10, z: 5 }])).toBe(false);
+  });
+
+  it.each([[0.3, 30], [0.3, 4], [0.7, 30], [0.7, 4]])('nobody wanders off from a brook %f m to each side while drinking, coming from %f m', (half, from) => {
+    const set = new Brooks();
+    set.set([{ id: 'a', points: new Float32Array(Array.from({ length: 120 }, (_, i) => [from, i - 60, half]).flat()) }]);
+    let astray = 0, drinks = 0;
+    for (let seed = 1; seed <= 20; seed++) {
+      let s = seed * 7919;
+      const rand = () => (s = (s * 16807) % 2147483647) / 2147483647;
+      const world: WildlifeWorld = { groundAt: () => 10, waterAt: () => null, habitat: () => 1, brook: (x, z, reach) => set.near(x, z, reach) };
+      const g: Group = { kind: 'deer', state: 'graze', timer: 1, tx: 0, ty: 10, tz: 0, needs: { thirst: 0.95, aim: 'eat' }, members: [0, 1, 2].map((i) => makeAgent(i * 3, 10, i * 2, 0, rand)) };
+      for (let t = 0, was = g.state; t < 160; t += 1 / 30) {
+        updateDeer(g, 1 / 30, { x: 300, y: 10, z: 300 }, world, rand);
+        if (was === 'drink' && g.state !== 'drink') { drinks++; astray += g.members.filter((a) => !set.near(a.x, a.z, 2.5)).length; break; }
+        was = g.state;
+      }
+    }
+    expect(drinks).toBeGreaterThan(15);
+    expect(astray).toBeLessThanOrEqual(drinks * 3 * 0.05);
   });
 
   it('thirsty deer go to the nearest brook and drink at its edge, facing the water', () => {

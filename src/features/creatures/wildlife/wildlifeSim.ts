@@ -441,12 +441,16 @@ export function updateDeer(g: Group, dt: number, player: PlayerInfo, world: Wild
       const wx = needs.water.x - g.tx, wz = needs.water.z - g.tz, wl = Math.hypot(wx, wz) + 1e-3, fx = wx / wl, fz = wz / wl;
       const aside = (i - (m.length - 1) / 2) * 2.3 - ((a.z - g.tz) * fx - (a.x - g.tx) * fz), side = Math.sign(aside);
       const wetAt = (x: number, z: number) => world.waterAt(x, z) !== null || !!world.brook?.(x, z, 0);
-      const wetAhead = wetAt(a.x + fx * 1.1, a.z + fz * 1.1);
+      // A brook can be stepped over: each goes to what is nearest to itself, from the side it stands on.
+      const brook = world.waterAt(needs.water.x, needs.water.z) === null ? world.brook?.(a.x, a.z, 16) ?? null : null;
+      const bx = brook ? brook.x - a.x : fx, bz = brook ? brook.z - a.z : fz, bl = Math.hypot(bx, bz);
+      const ox = bl > 0.05 ? bx / bl : fx, oz = bl > 0.05 ? bz / bl : fz;
+      const wetAhead = brook ? !!world.brook?.(a.x, a.z, 1.1) : wetAt(a.x + fx * 1.1, a.z + fz * 1.1);
       const canSide = Math.abs(aside) > 0.35 && !wetAt(a.x - fz * side * 1.1, a.z + fx * side * 1.1);
-      if (canSide) { dirX = -fz * side + (wetAhead ? 0 : fx * 0.7); dirZ = fx * side + (wetAhead ? 0 : fz * 0.7); }
-      else { dirX = fx; dirZ = fz; }
+      if (canSide) { dirX = -fz * side + (wetAhead ? 0 : ox * 0.7); dirZ = fx * side + (wetAhead ? 0 : oz * 0.7); }
+      else { dirX = ox; dirZ = oz; }
       atWater = !canSide && wetAhead;
-      if (atWater) a.yaw = approachAngle(a.yaw, Math.atan2(fx, fz), Math.min(1, dt * 2)); else desired = T.walk * 0.7;
+      if (atWater) a.yaw = approachAngle(a.yaw, Math.atan2(ox, oz), Math.min(1, dt * 2)); else desired = T.walk * 0.7;
     } else if (g.state === 'alert') {
       // Frozen, head up: the body stays where its feet are and only the head follows (`body/species.ts`).
     }

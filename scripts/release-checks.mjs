@@ -116,7 +116,7 @@ const load = () => [...running].reduce((n, c) => n + (c.alone ? jobs : Math.min(
 let idle = 1;
 const spent = () => os.cpus().reduce(([i, all], { times }) => [i + times.idle, all + Object.values(times).reduce((a, b) => a + b, 0)], [0, 0]);
 let was0 = spent();
-const ROOM = 0.45;
+const ROOM = 0.3, APART = 12000;
 /** Pass or fail, one check; a failure beside others is played again alone before it counts. */
 const before = () => new Promise((go) => (opt('before') ? spawn('/bin/sh', ['-c', opt('before')], { stdio: 'ignore' }).on('exit', go) : go()));
 const play = async (c) => { await before(); return new Promise((done) => {
@@ -134,7 +134,7 @@ await new Promise((all) => {
       const need = c.alone ? jobs : Math.min(jobs, c.weight ?? 1);
       if (load() + need > jobs || (c.port && [...running].some((r) => r.port))) continue;
       // One always runs; the next waits until what the last one asks for can be seen.
-      if (running.size && (idle < ROOM || Date.now() - started < 25000)) break;
+      if (running.size && (idle < ROOM || Date.now() - started < APART)) break;
       started = Date.now();
       waiting.splice(waiting.indexOf(c), 1);
       running.add(c);

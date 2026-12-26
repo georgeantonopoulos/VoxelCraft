@@ -8,6 +8,7 @@ import { SavedList } from '@state/savedList';
 import { besidePiece } from '@features/building/logic/beside';
 import { groundUnder } from '@features/flora/flowers/meadowFlowers';
 import { BiomeManager } from '@features/terrain/logic/BiomeManager';
+import { brooks } from '@features/terrain/logic/brooks';
 import { groundAtlas } from '@features/terrain/logic/groundAtlas';
 import { swardWear } from '@features/terrain/logic/swardWear';
 import { TreeType, getTreeForBiome } from '@features/terrain/logic/VegetationConfig';
@@ -89,9 +90,12 @@ export interface TreeGround {
   trees(x: number, z: number, reach: number): number[];
   /** Whether something the player built stands over or beside this place. */
   built(x: number, z: number): boolean;
+  /** Whether a brook runs here. */
+  wet?(x: number, z: number): boolean;
 }
 
 const real: TreeGround = {
+  wet: (x, z) => brooks.at(x, z) > 0.35,
   built: (x, z) => (!!heartHere.at && Math.hypot(heartHere.at.x - x, heartHere.at.z - z) < 11) || Object.values(useLogStore.getState().logs).some((l) => l.state === 'placed' && Math.abs(l.position[0] - x) < 6 && Math.abs(l.position[2] - z) < 6 && besidePiece(l, x, z) < YOUNG.fromBuild),
   ground: (x, z) => groundUnder(groundAtlas, x, z),
   suits: (type, x, z) => {
@@ -134,7 +138,7 @@ export class YoungTrees {
     if (!SPREADS.has(type)) return false;
     x = snap(x); z = snap(z);
     const g = this.world.ground(x, z);
-    if (!g || !this.holds(type, g) || !this.world.suits(type, x, z) || burntAt(x, g.y, z) || this.world.built(x, z)) return false;
+    if (!g || !this.holds(type, g) || !this.world.suits(type, x, z) || burntAt(x, g.y, z) || this.world.built(x, z) || this.world.wet?.(x, z)) return false;
     const near = this.world.trees(x, z, YOUNG.around);
     const sown = this.kept.all.filter((t) => !t.felled && Math.abs(t.x - x) < YOUNG.patch && Math.abs(t.z - z) < YOUNG.patch).map((t) => ({ d: Math.hypot(t.x - x, t.z - z), grown: growth(t, now) >= 1 }));
     if (near.some((d) => d < YOUNG.fromTree) || sown.some(({ d, grown }) => d < (grown ? YOUNG.fromTree : YOUNG.fromYoung))) return false;

@@ -1,4 +1,4 @@
-import { BROOK, brooks, findBrooks, STRIDE, type Brook } from '@features/terrain/logic/brooks';
+import { BROOK, brooks, findBrooks, livedBy, STRIDE, type Brook } from '@features/terrain/logic/brooks';
 import { WATER_LEVEL } from '@/constants';
 import { hash01 } from '@core/math/noise';
 import { BiomeManager, WorldType, type BiomeType } from '@features/terrain/logic/BiomeManager';
@@ -109,13 +109,16 @@ const smoothed = (f: Float32Array, wide: number): Float32Array => {
   return out;
 };
 
+/** All the player left on the land, for brooks nobody has been near yet: the game will keep them away from it. */
+export const homes: { spots: readonly { x: number; z: number }[] } = { spots: [] };
+
 /** The brooks that may run through a tile: known ones, or found now. */
 const brooksRound = (x0: number, z0: number): Brook[] => {
   const { cell, round } = BROOK, out: Brook[] = [];
   for (let j = Math.floor((z0 - round) / cell); j <= Math.floor((z0 + TILE + round) / cell); j++) for (let i = Math.floor((x0 - round) / cell); i <= Math.floor((x0 + TILE + round) / cell); i++) {
     const k = `${i},${j}`;
     let list = brooks.found.get(k);
-    if (!list) brooks.found.set(k, list = findBrooks(i, j));
+    if (!list) brooks.found.set(k, list = findBrooks(i, j).filter((b) => brooks.runs.has(b.id) || !livedBy(b, homes.spots)));
     out.push(...list.filter((b) => !brooks.shut.has(b.id)));
   }
   return out;

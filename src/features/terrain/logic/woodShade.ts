@@ -48,6 +48,8 @@ export class WoodShade {
   private clock = 0;
   /** The brooks it was made with. */
   private brooks = -1;
+  /** Pieces that have not asked for the newest brooks yet. */
+  private readonly dry = new Set<number>();
   /** Grows whenever the shade of some piece changed enough for plants to mind. */
   version = 0;
 
@@ -61,7 +63,7 @@ export class WoodShade {
   stamp(x0: number, z0: number, x1: number, z1: number): number {
     let latest = 0;
     for (let cz = Math.floor(z0 / CHUNK); cz <= Math.floor(z1 / CHUNK); cz++) for (let cx = Math.floor(x0 / CHUNK); cx <= Math.floor(x1 / CHUNK); cx++) latest = Math.max(latest, this.changed[WoodShade.slot(cx, cz)]);
-    return latest + brooks.version * 1e6; // flowers keep out of a brook found since
+    return latest;
   }
 
   /** Shade at a place, blended between texels as the shaders see it. */
@@ -79,8 +81,9 @@ export class WoodShade {
   /** Once a frame: looks at one piece of the land around the player, and lets the light follow the trees. */
   update(x: number, z: number, dt: number, trees: TreesOf): void {
     const pcx = Math.floor(x / CHUNK), pcz = Math.floor(z / CHUNK), half = SLOTS / 2;
-    // More brooks were found: every piece is looked at again.
-    if (this.brooks !== brooks.version) { this.brooks = brooks.version; this.slots.clear(); }
+    // More brooks were found: every piece asks again whether one runs there. The shade itself goes on as it was.
+    if (this.brooks !== brooks.version) { this.brooks = brooks.version; for (const i of this.slots.keys()) this.dry.add(i); }
+    for (const i of this.dry) { this.dry.delete(i); const slot = this.slots.get(i); if (slot) { this.wet(i, slot); break; } } // one a frame
     // Every piece in view is looked at about twice a second; a new one is worked out at once, one a frame.
     for (let tried = 0; tried < 3; tried++) {
       this.turn = (this.turn + 1) % (SLOTS * SLOTS);
@@ -93,7 +96,7 @@ export class WoodShade {
   }
 
   clear(): void {
-    this.slots.clear(); this.watched.clear(); this.aim.fill(0); this.now.fill(0); this.bytes.fill(0);
+    this.slots.clear(); this.dry.clear(); this.watched.clear(); this.aim.fill(0); this.now.fill(0); this.bytes.fill(0);
     this.changed.fill(++this.version); this.texture.needsUpdate = true;
   }
 
@@ -138,6 +141,18 @@ export class WoodShade {
       this.aim[o] = ease(0.12, 0.95, sum); this.aim[o + 1] = foot;
       this.bytes[o * 2 + 2] = Math.round(brooks.at(cx * CHUNK + x + 0.5, cz * CHUNK + z + 0.5) * 255);
     }
+  }
+
+  private wet(i: number, { key }: Slot): void {
+    const [cx, cz] = key.split(',').map(Number), x0 = (i % SLOTS) * CHUNK, z0 = Math.floor(i / SLOTS) * CHUNK;
+    let other = false;
+    for (let z = 0; z < CHUNK; z++) for (let x = 0; x < CHUNK; x++) {
+      const o = ((z0 + z) * METERS + x0 + x) * 4 + 2, v = Math.round(brooks.at(cx * CHUNK + x + 0.5, cz * CHUNK + z + 0.5) * 255);
+      if (this.bytes[o] !== v) { this.bytes[o] = v; other = true; }
+    }
+    if (!other) return;
+    this.texture.needsUpdate = true;
+    this.changed[i] = ++this.version; // flowers keep out of a brook found since
   }
 
   private move(i: number, slot: Slot, step: number): void {

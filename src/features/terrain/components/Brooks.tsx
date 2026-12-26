@@ -3,19 +3,16 @@ import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
 import { GEN_VERSION } from '@/constants';
 import { SavedList } from '@/state/savedList';
-import { worldObjectsKey, type SavedWorldObjects } from '@/state/worldObjectsPersistence';
-import { useLogStore } from '@/state/LogStore';
+import { leftIn } from '@/state/openMouths';
 import { DRAW_ORDER } from '@core/render/drawOrder';
 import { WorldType } from '../logic/BiomeManager';
-import { BROOK, Brooks as BrookSet, brooks, brooksKey, STRIDE, type Brook } from '../logic/brooks';
+import { BROOK, brooks, brooksKey, livedBy, STRIDE, type Brook } from '../logic/brooks';
 import { columnInfo } from '../logic/terrainShape';
 import { beforeWater, createBrookMaterial } from '../materials/WaterMaterial';
 import type { BrooksMessage, BrooksReply } from '../workers/brooks.worker';
 
 /** Brooks are drawn as far as the map of the ground reaches; found a little before. */
 const SEEN = 130, SOUGHT = 330;
-/** Where somebody lives none springs up: this far from what is built or was set down (m). */
-const CLEAR = 4;
 /** Frames the world gets to bring back what was built before a brook is laid by it. */
 const SETTLE = 30;
 
@@ -23,13 +20,9 @@ const SETTLE = 30;
 interface Met { id: string; gen: number; dry: boolean }
 const met = new SavedList<Met>(brooksKey, (s) => (typeof s.id === 'string' && s.gen === GEN_VERSION ? { id: s.id, gen: s.gen, dry: !!s.dry } : null), 4000);
 
-const lived = (seed: number, worldType: string): { x: number; z: number }[] => {
-  const out = Object.values(useLogStore.getState().logs).filter((l) => l.state === 'placed').map((l) => ({ x: l.position[0], z: l.position[2] }));
-  try {
-    const saved = JSON.parse(window.localStorage.getItem(worldObjectsKey(worldType, seed)) ?? 'null') as SavedWorldObjects | null;
-    for (const [x, , z] of [...(saved?.items ?? []).map((i) => i.position), ...(saved?.entities ?? []).map((e) => e.p)]) out.push({ x, z });
-  } catch { /* nothing readable was left there */ }
-  return out;
+const known = (): void => {
+  brooks.shut = new Set(met.all.filter((m) => m.dry).map((m) => m.id));
+  brooks.runs = new Set(met.all.filter((m) => !m.dry).map((m) => m.id));
 };
 
 const ACROSS = [-1, -0.6, -0.25, 0.25, 0.6, 1];
@@ -77,7 +70,7 @@ export const Brooks: React.FC<{ seed: number | undefined; worldType: string }> =
     if (seed === undefined || worldType === WorldType.SKY_ISLANDS) return;
     const w = work.current, release = met.bind(seed, worldType);
     brooks.found.clear();
-    brooks.shut = new Set(met.all.filter((m) => m.dry).map((m) => m.id));
+    known();
     Object.assign(w, { looking: false, frames: 0, wait: 0, ids: '' });
     const worker = new Worker(new URL('../workers/brooks.worker.ts', import.meta.url), { type: 'module' });
     const send = (m: BrooksMessage) => worker.postMessage(m);
@@ -86,14 +79,10 @@ export const Brooks: React.FC<{ seed: number | undefined; worldType: string }> =
       if (data.error) console.error('[Brooks]', data.error);
       const fresh = data.brooks.filter((b) => !met.all.some((m) => m.id === b.id));
       if (fresh.length) {
-        const homes = lived(seed, worldType);
-        met.set([...met.all, ...fresh.map((b): Met => {
-          const one = new BrookSet();
-          one.set([b]);
-          return { id: b.id, gen: GEN_VERSION, dry: homes.some((h) => one.near(h.x, h.z, CLEAR) !== null) };
-        })]);
+        const left = leftIn(worldType, seed);
+        met.set([...met.all, ...fresh.map((b): Met => ({ id: b.id, gen: GEN_VERSION, dry: livedBy(b, left) }))]);
       }
-      brooks.shut = new Set(met.all.filter((m) => m.dry).map((m) => m.id));
+      known();
       const run = data.brooks.filter((b) => !brooks.shut.has(b.id));
       brooks.found.set(`${data.x},${data.z}`, run);
       w.looking = false; w.wait = 0;

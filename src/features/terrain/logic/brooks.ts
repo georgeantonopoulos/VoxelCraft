@@ -204,13 +204,28 @@ export const findBrooks = (cx: number, cz: number): Brook[] => {
 /** How far from the water's edge a brook is still felt by the ground (m). */
 export const BANK = 2;
 
+/** Wider than a piece of a brook and half its width together (m). */
+const LONGEST = 3;
+/** Where somebody lives none springs up: this far from what is built or was set down (m). */
+const CLEAR = 4;
+
+/** Whether somebody lives by this brook: `spots` is all that stands on the land. */
+export const livedBy = (brook: Brook, spots: readonly { x: number; z: number }[]): boolean => {
+  const one = new Brooks();
+  one.set([brook]);
+  return spots.some((s) => one.near(s.x, s.z, CLEAR) !== null);
+};
+
 /** The brooks of a world as everything that lives beside them asks for them. */
 export class Brooks {
-  private readonly squares = new Map<string, { x: number; z: number; half: number; brook: Brook; i: number }[]>();
+  /** Pieces of about a metre, from one point to the next, by the square they begin in. */
+  private readonly squares = new Map<string, { x: number; z: number; half: number; dx: number; dz: number; wider: number; brook: Brook; i: number }[]>();
   private list: readonly Brook[] = [];
   /** What was found in each square that was looked at, `x,z`; the map asks for it. And the brooks that stay away because somebody lives there. */
   readonly found = new Map<string, readonly Brook[]>();
   shut: ReadonlySet<string> = new Set();
+  /** Those that were found before and run, whatever was built beside them since. */
+  runs: ReadonlySet<string> = new Set();
   /** Grows with every brook that is found. */
   version = 0;
   get all(): readonly Brook[] { return this.list; }
@@ -218,7 +233,8 @@ export class Brooks {
   set(list: readonly Brook[]): void {
     this.list = list; this.version++; this.squares.clear();
     for (const brook of list) for (let i = 0; i < brook.points.length / STRIDE; i++) {
-      const x = brook.points[i * STRIDE], z = brook.points[i * STRIDE + 1], key = `${Math.floor(x / 8)},${Math.floor(z / 8)}`, one = { x, z, half: brook.points[i * STRIDE + 2], brook, i };
+      const at = (k: number) => { const o = Math.min(k, brook.points.length / STRIDE - 1) * STRIDE; return [brook.points[o], brook.points[o + 1], brook.points[o + 2]]; };
+      const [x, z, half] = at(i), [nx, nz, next] = at(i + 1), key = `${Math.floor(x / 8)},${Math.floor(z / 8)}`, one = { x, z, half, dx: nx - x, dz: nz - z, wider: next - half, brook, i };
       const there = this.squares.get(key);
       if (there) there.push(one); else this.squares.set(key, [one]);
     }
@@ -226,11 +242,17 @@ export class Brooks {
 
   /** The nearest point of any brook within `reach`: metres to its water's edge (negative in it). */
   near(x: number, z: number, reach = 4): { edge: number; x: number; z: number; brook: Brook; i: number } | null {
-    let least = reach, found: { x: number; z: number; brook: Brook; i: number } | null = null;
-    for (let b = Math.floor((z - reach - 1) / 8); b <= Math.floor((z + reach + 1) / 8); b++) for (let a = Math.floor((x - reach - 1) / 8); a <= Math.floor((x + reach + 1) / 8); a++) {
-      for (const p of this.squares.get(`${a},${b}`) ?? []) { const d = Math.hypot(p.x - x, p.z - z) - p.half; if (d < least) { least = d; found = p; } }
+    let least = reach, found: { dx: number; dz: number; x: number; z: number; brook: Brook; i: number } | null = null, along = 0;
+    for (let b = Math.floor((z - reach - LONGEST) / 8); b <= Math.floor((z + reach + LONGEST) / 8); b++) for (let a = Math.floor((x - reach - LONGEST) / 8); a <= Math.floor((x + reach + LONGEST) / 8); a++) {
+      const pieces = this.squares.get(`${a},${b}`);
+      if (pieces) for (const p of pieces) {
+        // To the line between two points, not to the points: a narrow brook had gaps between them.
+        const long = p.dx * p.dx + p.dz * p.dz, t = long > 0 ? Math.min(1, Math.max(0, ((x - p.x) * p.dx + (z - p.z) * p.dz) / long)) : 0;
+        const d = Math.hypot(p.x + p.dx * t - x, p.z + p.dz * t - z) - p.half - p.wider * t;
+        if (d < least) { least = d; found = p; along = t; }
+      }
     }
-    return found && { edge: least, x: found.x, z: found.z, brook: found.brook, i: found.i };
+    return found && { edge: least, x: found.x + found.dx * along, z: found.z + found.dz * along, brook: found.brook, i: found.i };
   }
 
   /** 0 away from it, 0.5 at the water's edge, up to 1 in it: what the ground, the grass and the plants read. */

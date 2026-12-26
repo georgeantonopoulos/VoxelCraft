@@ -21,9 +21,15 @@ import { across, cornerOf, heldBy, logsFor, poling, RAFT, raftsKey, sizeOf, wayO
  */
 interface SavedRaft { id: string; gen: number; p: number[]; q: number[]; logs: RaftLog[]; manned?: boolean; /** Where the pole is stuck that holds it. */ stake?: number[] }
 const numbers = (v: unknown, n: number): v is number[] => Array.isArray(v) && v.length === n && v.every(Number.isFinite);
+/** The bed under the water here, dug or not; null where the pole does not reach one. */
+const bedUnder = (x: number, z: number): number | null => {
+  if (!terrainRuntime.knows(x, z)) { const y = TerrainService.getHeightAt(x, z); return WATER_LEVEL - y > RAFT.reach || y > WATER_LEVEL ? null : y; }
+  for (let y = WATER_LEVEL; y >= WATER_LEVEL - RAFT.reach; y -= 0.1) if (terrainRuntime.isSolidAtWorld(x, y, z)) return y;
+  return null;
+};
 const saved = new SavedList<SavedRaft>(raftsKey, (s) => (
   typeof s.id === 'string' && numbers(s.p, 3) && numbers(s.q, 4) && Array.isArray(s.logs) && s.logs.length > 1 && s.logs.every((l) => l && l.length > 0 && l.radius > 0 && typeof l.bark === 'string')
-    ? { id: s.id, gen: s.gen ?? 0, p: s.p, q: s.q, logs: s.logs, manned: !!s.manned, stake: numbers(s.stake, 2) ? s.stake : undefined } : null), 60);
+    ? { id: s.id, gen: s.gen ?? 0, p: s.p, q: s.q, logs: s.logs, manned: !!s.manned, stake: numbers(s.stake, 3) || numbers(s.stake, 2) ? s.stake : undefined } : null), 60);
 
 export class RaftOut {
   body: RapierRigidBody | null = null;
@@ -70,7 +76,7 @@ class Rafts {
     const n = (v: number) => +v.toFixed(3);
     const next = this.all.map((r): SavedRaft => {
       const b = r.live, p = b?.translation(), q = b?.rotation();
-      return { id: r.id, gen: GEN_VERSION, logs: [...r.logs], p: (p ? [p.x, p.y, p.z] : [...r.position]).map(n), q: (q ? [q.x, q.y, q.z, q.w] : [...r.rotation]).map(n), manned: r === this.aboard || r.id === this.manned, ...(r.stake && { stake: [n(r.stake.x), n(r.stake.z)] }) };
+      return { id: r.id, gen: GEN_VERSION, logs: [...r.logs], p: (p ? [p.x, p.y, p.z] : [...r.position]).map(n), q: (q ? [q.x, q.y, q.z, q.w] : [...r.rotation]).map(n), manned: r === this.aboard || r.id === this.manned, ...(r.stake && { stake: [n(r.stake.x), n(r.stake.z), n(r.stake.bed)] }) };
     });
     if (JSON.stringify(next) !== JSON.stringify(saved.all)) saved.set(next);
   };
@@ -85,7 +91,7 @@ class Rafts {
       // Other land than it was left on: on top of whatever is there now.
       const up = s.gen === GEN_VERSION ? y : Math.max(TerrainService.getHeightAt(x, z), WATER_LEVEL) + 0.6;
       const raft = new RaftOut(s.id, s.logs, [x, up, z], s.q as [number, number, number, number]);
-      if (s.stake && s.gen === GEN_VERSION && !s.manned) raft.stake = { x: s.stake[0], z: s.stake[1], bed: TerrainService.getHeightAt(s.stake[0], s.stake[1]) };
+      if (s.stake && s.gen === GEN_VERSION && !s.manned) raft.stake = { x: s.stake[0], z: s.stake[1], bed: s.stake[2] ?? TerrainService.getHeightAt(s.stake[0], s.stake[1]) };
       return raft;
     }));
     this.manned = saved.all.find((s) => s.manned)?.id ?? null;
@@ -190,8 +196,8 @@ class Rafts {
     const body = raft.live;
     if (!body) return false;
     const p = body.translation(), q = body.rotation(), [cx, cy] = cornerOf(raft.size);
-    const at = new THREE.Vector3(cx, cy, 0).applyQuaternion(new THREE.Quaternion(q.x, q.y, q.z, q.w)).add(p), bed = TerrainService.getHeightAt(at.x, at.z);
-    if (WATER_LEVEL - bed > RAFT.reach) return false;
+    const at = new THREE.Vector3(cx, cy, 0).applyQuaternion(new THREE.Quaternion(q.x, q.y, q.z, q.w)).add(p), bed = bedUnder(at.x, at.z);
+    if (bed === null) return false;
     raft.stake = { x: at.x, z: at.z, bed };
     return true;
   }
