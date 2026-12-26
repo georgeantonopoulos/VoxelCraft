@@ -137,7 +137,7 @@ export class Manner {
           break;
         }
         case 'groom': { // the neck of the one beside it, or its own flank, in long licks
-          const near = m.other && m.other.distance < 3 ? m.other.angle : undefined, lick = Math.sin(t * 5.2);
+          const near = m.other && m.other.distance < 2 && Math.abs(m.other.angle) > 0.5 ? m.other.angle : undefined, lick = Math.sin(t * 5.2);
           if (near !== undefined) bends(clamp(near, -2.2, 2.2) * e, 0.1 * e); else bends(side * 3 * e, 0.95 * e);
           pose.turn(parts.head, 1, 0, 0, (0.1 - 0.16 * lick) * e);
           break;
