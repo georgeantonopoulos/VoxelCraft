@@ -616,7 +616,7 @@ export function updateDeer(g: Group, dt: number, player: PlayerInfo, world: Wild
     stampOn(a, dt);
     if (a.lag > 0 && (state === 'flee' || state === 'alert')) {
       // It does not know yet: it goes on with what it was at.
-      a.acts = g.was;
+      a.acts ??= g.was; // (what *it* was at: the others may have set off while it still stood)
       if (a.habit) a.habit.t += dt;
       move(a, body, { way: a.yaw, speed: Math.hypot(a.vx, a.vz), mates: m, shun, still: !!a.low }, dt, world);
       continue;
@@ -900,7 +900,7 @@ export function updateHares(g: Group, dt: number, player: PlayerInfo, world: Wil
     a.t -= dt;
     a.lag = Math.max(0, (a.lag ?? 0) - dt); a.wait = Math.max(0, (a.wait ?? 0) - dt);
     if (a.lag > 0 && state !== 'graze' && state !== 'lie') {
-      a.acts = g.was;
+      a.acts ??= g.was; // (what *it* was at: the others may have set off while it still stood)
       move(a, MOVERS.hare, { way: a.yaw, speed: Math.hypot(a.vx, a.vz), mates: g.members, shun: [player], still: !!a.low }, dt, world);
       continue;
     }

@@ -25,7 +25,7 @@ describe('field notes', () => {
     const table = readFileSync('src/features/grove/journal.ts', 'utf8');
     const asked = [...table.slice(0, table.indexOf('PLACE_PAGES')).matchAll(/inState\(('[^)]*)\)/g)].flatMap((m) => m[1].match(/\w+/g) ?? []);
     expect(asked.length).toBeGreaterThan(8);
-    for (const state of asked) expect(new RegExp(`(state|mode) = [^;]*'${state}'`).test(sim), state).toBe(true);
+    for (const state of asked) expect(new RegExp(`(state|mode) = [^;]*'${state}'|goes\\('${state}'`).test(sim), state).toBe(true);
   });
 
   it('asks only for what bats and glow-worms really do', () => {

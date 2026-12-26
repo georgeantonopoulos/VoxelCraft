@@ -128,6 +128,17 @@ describe('8: water', () => {
   });
 });
 
+it('one that has not heard yet goes on with what it was at itself, not with what the others were at', () => {
+  const rand = mulberry32(2), world = land(), g = group('deer', [[0, 0], [30, 0]], rand, { state: 'walk', leaving: true, tx: 0, tz: 40, timer: 20 }), late = g.members[1], p: PlayerInfo = { x: 0, y: 10, z: -30, speed: 0 };
+  late.wait = 30;
+  updateDeer(g, DT, p, world, rand);
+  expect(late.acts).toBe('alert');
+  p.z = -6; p.x = 4; p.speed = 7; // now they run
+  for (let i = 0; i < 6; i++) { updateDeer(g, DT, p, world, rand); if (late.lag) expect(late.acts, `frame ${i}`).toBe('alert'); }
+  expect(g.state).toBe('flee');
+  expect(late.lag).toBeGreaterThan(0);
+});
+
 describe('at a run', () => {
   it('nobody who runs right up to one that stands shoves it along sideways', () => {
     for (const kind of ['deer', 'boar', 'wolf'] as const) for (const speed of [0, 0.3, 1]) {
