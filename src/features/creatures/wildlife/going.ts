@@ -85,8 +85,9 @@ export interface Going {
   best: number; far: number; vain: number;
   /** It cannot get there: read and cleared by `gaveUp`. */
   lost: boolean;
-  /** 0..3: how much steeper it climbs than it would, to get out of a hole. */
+  /** 0..3: how hard it tries. In a hole (`hole`: its bottom, when nothing was open round it) it also climbs steeper than it would, but no higher than `CLAMBERS`. */
   strain: number;
+  hole?: { x: number; y: number; z: number };
   /** In the air: over what, and how fast. */
   leap?: { over: Solid | null; v: number };
   /** On its way out of something that came to stand where it was. */
@@ -100,6 +101,8 @@ const STEP = 0.16;
 const MARGIN = 0.14;
 /** So long it goes round something without coming nearer to its goal (s). */
 const PATIENCE = 16;
+/** The deepest hole it gets out of by itself, up a wall it would never take otherwise (m). */
+const CLAMBERS = 2.5;
 const G = 9.8;
 /** Ways round something, from the straight one outwards, up to and past turning back. */
 const ROUND = [0.12, 0.26, 0.42, 0.62, 0.85, 1.1, 1.4, 1.7, 2.05, 2.45, 2.9, 3.4, 3.9, 4.4];
@@ -142,6 +145,13 @@ const barredAt = (m: Mover, x: number, z: number, world: WildlifeWorld): boolean
   return m.swims === undefined ? water !== null || (m.wade !== undefined && (world.depthAt?.(x, z) ?? 0) > m.wade) : water === null || world.groundAt(x, z) > water - m.swims;
 };
 
+/** So much steeper than it would it goes over ground at this height: only in a hole, and only out of it. */
+const clambers = (g: Going, h: number): number => (g.hole && Math.abs(h - g.hole.y) < CLAMBERS ? 1 + g.strain : 1);
+
+/** How steep the land is across the way it goes, as a share of what it can still stand on (over 1: too steep). */
+const leans = (m: Mover, x: number, z: number, sx: number, sz: number, h: number, world: WildlifeWorld): number =>
+  Math.min(Math.abs(world.groundAt(x + sz * 0.5, z - sx * 0.5) - h), Math.abs(world.groundAt(x - sz * 0.5, z + sx * 0.5) - h)) * 2 / (m.up * 1.7);
+
 /** Not a place to set foot on from here: water, or a step in the rock it does not take. */
 const shut = (m: Mover, g: Going, x0: number, z0: number, x: number, z: number, world: WildlifeWorld): boolean => {
   if (barredAt(m, x, z, world)) {
@@ -151,8 +161,14 @@ const shut = (m: Mover, g: Going, x0: number, z0: number, x: number, z: number, 
     return g.strain < 0.5 || barredAt(m, x0 + (x - x0) * on, z0 + (z - z0) * on, world);
   }
   if (m.swims !== undefined) return false;
-  const rise = world.groundAt(x, z) - world.groundAt(x0, z0), most = 0.2 + Math.hypot(x - x0, z - z0) * 1.6 * (1 + g.strain);
-  return rise > most * m.up || -rise > most * m.down;
+  // Over the length of a stride: in steps of a finger's breadth any wall is low.
+  const d = Math.hypot(x - x0, z - z0), long = Math.max(d, 0.4), k = d > 0 ? long / d : 0;
+  const to = world.groundAt(x0 + (x - x0) * k, z0 + (z - z0) * k), rise = to - world.groundAt(x0, z0), most = 0.2 + long * 1.6 * clambers(g, to);
+  if (rise > most * m.up || -rise > most * m.down) return true;
+  if (d < 1e-4) return false;
+  // Nor along a face too steep to stand on; but off one it may go.
+  const sx = (x - x0) / d, sz = (z - z0) / d, side = leans(m, x, z, sx, sz, world.groundAt(x, z), world);
+  return side > clambers(g, to) && side > leans(m, x0, z0, sx, sz, world.groundAt(x0, z0), world);
 };
 
 /** Whether a solid stands in the way of a body whose feet are at height y: not from the slope above it either, where its top is level with the ground, nor overhead from the slope below when it stands on the ground. */
@@ -190,8 +206,8 @@ const roomTo = (a: Agent, m: Mover, g: Going, way: number, reach: number, world:
     if (leap && landsWell(a, m, g, s, sx, sz, d + s.r + R + leap.long / 2 + 0.3, world)) continue;
     room = Math.max(0, d - m.nose);
   }
-  for (const s of g.shuns) room = Math.min(room, Math.max(0, meets(s, a.x, a.z, sx, sz, R + s.r) - m.nose));
-  const strain = 1 + g.strain, step = m.swims === undefined ? 1 : 0.7;
+  for (const s of g.shuns) if (gapTo(s, a.x, a.z) > -0.2) room = Math.min(room, Math.max(0, meets(s, a.x, a.z, sx, sz, R + s.r) - m.nose)); // (right on top of it, they are no reason to stay)
+  const step = m.swims === undefined ? 1 : 0.7;
   // Right at the water's edge, however small the water.
   if (barredAt(m, a.x + sx * 0.3, a.z + sz * 0.3, world) && !barredAt(m, a.x, a.z, world)) return 0;
   let h = world.groundAt(a.x, a.z);
@@ -202,8 +218,8 @@ const roomTo = (a: Agent, m: Mover, g: Going, way: number, reach: number, world:
       return Math.max(0, Math.min(room, near - m.r - 0.1));
     }
     if (m.swims !== undefined) continue;
-    const to = world.groundAt(x, z), rise = (to - h) / step;
-    if (rise > m.up * strain || -rise > m.down * strain) return Math.max(0, Math.min(room, d - step));
+    const to = world.groundAt(x, z), rise = (to - h) / step, strain = clambers(g, to);
+    if (rise > m.up * strain || -rise > m.down * strain || leans(m, x, z, sx, sz, to, world) > strain) return Math.max(0, Math.min(room, d - step));
     h = to;
   }
   return room;
@@ -294,13 +310,17 @@ export const freeSpot = (world: WildlifeWorld, x: number, z: number, r = 0.5, re
 
 /** Metres one can go from here before water, a wall of rock or a drop, or something long and solid; up to `far`. */
 export const openWay = (world: WildlifeWorld, x: number, z: number, way: number, far: number, steep = 1.1): number => {
-  const sx = Math.sin(way), sz = Math.cos(way), step = 2.5;
-  let h = world.groundAt(x, z);
-  for (let d = step; d <= far; d += step) {
-    const px = x + sx * d, pz = z + sz * d;
+  const sx = Math.sin(way), sz = Math.cos(way);
+  let h = world.groundAt(x, z), d = 0, step = 2.5;
+  while (d < far) {
+    // Further out it looks less closely, and at whole metres: land nobody has loaded yet is dear to ask for.
+    const close = d < 15;
+    step = Math.min(close ? 2.5 : d < 30 ? 4 : 6, far - d);
+    d += step;
+    const px = close ? x + sx * d : Math.round(x + sx * d), pz = close ? z + sz * d : Math.round(z + sz * d);
     if (world.waterAt(px, pz) !== null) return d - step;
     const to = world.groundAt(px, pz);
-    if (Math.abs(to - h) > step * steep) return d - step;
+    if (Math.abs(to - h) > (close ? step : step + 0.7) * steep) return d - step;
     // Trunks are gone round; a wall, or a boulder as wide as one, is not run at.
     for (const s of around(world, px, pz, step / 2, seen)) if (minds(s, to, 1.4) && Math.hypot(s.bx - s.ax, s.bz - s.az) + s.r * 2 > 2.2 && s.top - to > 0.8 && gapTo(s, px, pz) < step / 2) return d - step;
     h = to;
@@ -313,10 +333,11 @@ export const wayFrom = (world: WildlifeWorld, x: number, z: number, from: { x: n
   const straight = Math.atan2(x - from.x, z - from.z);
   let best = straight, room = far, most = -Infinity;
   for (const turn of [0, 0.4, -0.4, 0.85, -0.85, 1.3, -1.3, 1.8, -1.8]) {
+    const cost = far * 0.42 * (1 - Math.cos(turn));
+    if (far - cost <= most) break; // not even all open would it be better
     const way = straight + turn, open = openWay(world, x, z, way, far);
-    const worth = open - far * 0.42 * (1 - Math.cos(turn)) - (not !== undefined && Math.abs(wrap(way - not)) < 0.5 ? far * 0.4 : 0);
+    const worth = open - cost - (not !== undefined && Math.abs(wrap(way - not)) < 0.5 ? far * 0.4 : 0);
     if (worth > most) { most = worth; best = way; room = open; }
-    if (turn === 0 && open >= far && not === undefined) break;
   }
   return { way: best, far: room };
 };
@@ -376,6 +397,7 @@ const place = (a: Agent, m: Mover, g: Going, ox: number, oz: number, oyaw: numbe
 
 /** One moment of a walker's (or a fish's) way. */
 export function move(a: Agent, m: Mover, w: Wish, dt: number, world: WildlifeWorld): void {
+  if (!(dt > 0)) return;
   const g = a.going ??= begin(a);
   const x0 = a.x, z0 = a.z, yaw0 = a.yaw;
   let v = Math.hypot(a.vx, a.vz);
@@ -532,7 +554,11 @@ export function move(a: Agent, m: Mover, w: Wish, dt: number, world: WildlifeWor
     const before = g.held;
     g.held += Math.abs(off) > 0.5 ? dt * 0.25 : dt; // turning round takes its time: that is no reason to turn back
     if (before < 1 && g.held >= 1) { g.side = g.side ? -g.side : a.seed < 0.5 ? 1 : -1; g.round = 0; g.from = w.far ?? Infinity; g.look = 0; }
-    if (g.held > 1.4) g.strain = Math.min(3, g.strain + dt * 0.8);
+    if (g.held > 1.4) {
+      // In a hole, or before a wall? Asked once for each try, and not again half-way up.
+      if (before <= 1.4 && (!g.hole || Math.hypot(a.x - g.hole.x, a.z - g.hole.z) > 4)) g.hole = hemmedIn(a, m, g, world) ? { x: a.x, y: a.y, z: a.z } : undefined;
+      g.strain = Math.min(3, g.strain + dt * 0.8);
+    }
     if (g.held > 2.2) { g.lost = true; g.held = 1.2; }
   }
   // On its legs all the while and no nearer to where it is going: not this way.
@@ -549,5 +575,21 @@ const deepIn = (a: Agent, m: Mover, g: Going): boolean => {
 };
 const seekOut = (a: Agent, m: Mover, g: Going, world: WildlifeWorld): void => {
   if (m.swims !== undefined || !(deepIn(a, m, g) || barredAt(m, a.x, a.z, world))) return;
-  g.out = freeSpot(world, a.x, a.z, m.r + 0.08, 9) ?? undefined;
+  const reach = 9, all = around(world, a.x, a.z, reach + 1, []).filter((s) => minds(s, a.y, m.tall) && gapTo(s, a.x, a.z) >= m.r * 0.7);
+  // Out of what it is in, but through nothing else: no neighbouring wall, no water, no cliff.
+  for (let d = 0.6; d <= reach; d += 0.6) for (let k = 0; k < 14; k++) {
+    const t = (k / 14) * Math.PI * 2 + d, sx = Math.sin(t), sz = Math.cos(t), x = a.x + sx * d, z = a.z + sz * d;
+    if (all.some((s) => meets(s, a.x, a.z, sx, sz, s.r + m.r) < d) || !isFree(world, x, z, m.r + 0.08)) continue;
+    let clear = true;
+    for (let r = 0; clear && r < d; r += 0.4) clear = !shut(m, g, a.x + sx * r, a.z + sz * r, a.x + sx * Math.min(d, r + 0.4), a.z + sz * Math.min(d, r + 0.4), world);
+    if (clear) { g.out = { x, z }; return; }
+  }
+  g.out = freeSpot(world, a.x, a.z, m.r + 0.08, reach) ?? undefined;
+};
+/** Nothing open for more than a few steps, whichever way it looks. */
+const hemmedIn = (a: Agent, m: Mover, g: Going, world: WildlifeWorld): boolean => {
+  g.hole = undefined;
+  around(world, a.x, a.z, 5, g.near);
+  for (let k = 0; k < 12; k++) if (roomTo(a, m, g, (k / 12) * Math.PI * 2, 4, world) >= 3.9) return false;
+  return true;
 };

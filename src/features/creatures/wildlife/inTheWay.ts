@@ -38,7 +38,7 @@ const FAR = 170;
 // --- The ground ------------------------------------------------------------------------------------------------
 
 /** Heights of one chunk's ground at whole metres, looked up as they are asked for (NaN: not yet). */
-interface Tile { h: Float32Array; version: number }
+interface Tile { h: Float32Array; /** Whether the sea stands here: 0 not looked up yet, 1 yes, 2 no. */ sea: Uint8Array; version: number }
 const tiles = new Map<number, Tile>();
 const tileKey = (cx: number, cz: number): number => (cx + 32768) * 65536 + cz + 32768;
 /** The land here as it was dug and built on: -1 while it is not loaded. */
@@ -55,7 +55,7 @@ const node = (ix: number, iz: number): number => {
   const cx = Math.floor(ix / SPAN), cz = Math.floor(iz / SPAN), key = tileKey(cx, cz);
   if (key !== lastKey || !last) {
     last = tiles.get(key) ?? null;
-    if (!last) tiles.set(key, last = { h: new Float32Array(SPAN * SPAN).fill(NaN), version: versionOf(cx, cz) });
+    if (!last) tiles.set(key, last = { h: new Float32Array(SPAN * SPAN).fill(NaN), sea: new Uint8Array(SPAN * SPAN), version: versionOf(cx, cz) });
     lastKey = key;
   }
   const i = (ix - cx * SPAN) * SPAN + iz - cz * SPAN;
@@ -67,12 +67,24 @@ const node = (ix: number, iz: number): number => {
 /** Height of the ground, without steps between the metres. */
 export const groundUnder = (x: number, z: number): number => {
   const ix = Math.floor(x), iz = Math.floor(z), u = x - ix, v = z - iz;
+  if (u === 0 && v === 0) return node(ix, iz); // who looks far asks at whole metres: a quarter of the work
   return (node(ix, iz) * (1 - u) + node(ix + 1, iz) * u) * (1 - v) + (node(ix, iz + 1) * (1 - u) + node(ix + 1, iz + 1) * u) * v;
 };
+/** Does the sea stand in this column? Where the land is loaded its voxels say so: a pit dug below the sea's level is dry. */
+const seaIn = (ix: number, iz: number): boolean => {
+  node(ix, iz); // `last` is its tile now
+  const t = last!, i = (ix - Math.floor(ix / SPAN) * SPAN) * SPAN + iz - Math.floor(iz / SPAN) * SPAN;
+  return (t.sea[i] ||= !terrainRuntime.knows(ix + 0.5, iz + 0.5) || terrainRuntime.getSeaSurfaceYAtWorld(ix + 0.5, iz + 0.5) !== null ? 1 : 2) === 1;
+};
 /** Metres of water over the ground; 0 or less: dry. */
-export const depthOver = (x: number, z: number): number => WATER_LEVEL - groundUnder(x, z);
+export const depthOver = (x: number, z: number): number => {
+  const deep = WATER_LEVEL - groundUnder(x, z);
+  if (deep <= 0) return deep;
+  const ix = Math.floor(x), iz = Math.floor(z);
+  return seaIn(ix, iz) || seaIn(ix + 1, iz) || seaIn(ix, iz + 1) || seaIn(ix + 1, iz + 1) ? deep : 0;
+};
 /** The sea or a river too deep to wade, or null. */
-export const waterOver = (x: number, z: number): number | null => (groundUnder(x, z) < WATER_LEVEL - 0.3 ? WATER_LEVEL : null);
+export const waterOver = (x: number, z: number): number | null => (depthOver(x, z) > 0.3 ? WATER_LEVEL : null);
 
 // --- What the land grew: by chunk ------------------------------------------------------------------------------
 

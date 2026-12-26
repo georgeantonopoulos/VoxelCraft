@@ -23,7 +23,7 @@
 
 import type { PackMind } from './pack';
 import { CALLED, enough, hearing, towards } from './called';
-import { gaveUp, isFree, move, moverOf, MOVERS, wayFrom, type Going, type Solid } from './going';
+import { gaveUp, isFree, move, moverOf, MOVERS, openWay, wayFrom, type Going, type Solid } from './going';
 import { NEEDS, dryWay, newNeeds, nextPlace, seekWater, wantsCover, wariness, type Needs } from './needs';
 
 export interface WildlifeWorld {
@@ -134,6 +134,10 @@ export interface Group {
   tired?: number;
   /** Hunters: what they have just let go. They run past it, not through it. */
   spared?: Agent;
+  /** Those who found no way to where they are all going, how long ago, and where that was. */
+  lost?: { x: number; z: number; who: Map<Agent, number> };
+  /** Seconds until they think again about which way to run. */
+  sure?: number;
   /** Birds: someone else's fright reached them. */
   startled?: boolean;
 }
@@ -144,6 +148,8 @@ export interface RootlingState {
   mode: 'wait' | 'lead' | 'arrive' | 'burrow';
   targetX: number; targetZ: number;
   timer: number;
+  /** How often it has found no way on. */
+  lost?: number;
 }
 
 export interface PlayerInfo { x: number; y: number; z: number; /** Horizontal speed (m/s), if known. */ speed?: number; /** An animal, not the player. */ beast?: boolean; /** Share of the usual distance at which animals mind them while they walk quietly (default 1). */ softly?: number; }
@@ -411,9 +417,32 @@ export function updateBirds(g: Group, dt: number, player: PlayerInfo, world: Wil
 export function takeFlight(g: Group, player: PlayerInfo, rand: Rand, world?: WildlifeWorld, not?: number): void {
   const n = g.members.length, cx = g.members.reduce((s, a) => s + a.x, 0) / n, cz = g.members.reduce((s, a) => s + a.z, 0) / n;
   g.state = 'flee'; g.alarm = true; g.timer = 6 + rand() * 3;
-  const { way, far } = world ? wayFrom(world, cx, cz, player, 60, not) : { way: Math.atan2(cx - player.x, cz - player.z), far: 60 };
+  g.sure = 1;
+  let { way, far } = world ? wayFrom(world, cx, cz, player, 60, not) : { way: Math.atan2(cx - player.x, cz - player.z), far: 60 };
+  const near = Math.hypot(player.x - cx, player.z - cz);
+  if (world && far < CORNERED) {
+    // Water or rock on all sides: past them, where there is room beside them, or at bay until there is.
+    const to = Math.atan2(player.x - cx, player.z - cz);
+    let past = 0;
+    if (near < 20) for (const turn of [0.35, -0.35, 0.65, -0.65]) { const open = openWay(world, cx, cz, to + turn, near + 25); if (open > past) { past = open; way = to + turn; } }
+    if (past < near + 6) { g.state = 'alert'; g.timer = g.sure = 2 + rand() * 2; g.tx = cx; g.tz = cz; return; }
+    far = past;
+  }
   g.tx = cx + Math.sin(way) * Math.max(8, far); g.tz = cz + Math.cos(way) * Math.max(8, far);
 }
+
+/** Less open ground than this in front of them (m) is no way to run. */
+const CORNERED = 10;
+/** Seconds a failure to get there is held against the place. */
+const HEEDS = 8;
+/** Notes who has given up on the way to (g.tx, g.tz); the answer: how many have, of late. */
+export const lostOnTheWay = (g: Group, dt: number): number => {
+  if (!g.lost || Math.hypot(g.lost.x - g.tx, g.lost.z - g.tz) > 0.5) g.lost = { x: g.tx, z: g.tz, who: new Map() };
+  const { who } = g.lost;
+  for (const [a, t] of who) if (t + dt > HEEDS) who.delete(a); else who.set(a, t + dt);
+  for (const a of g.members) if (gaveUp(a)) who.set(a, 0);
+  return who.size;
+};
 
 /** Of a few ways to turn, the one with the most grass left a step ahead. */
 const freshest = (a: Agent, turn: number, world: WildlifeWorld, rand: Rand): number => {
@@ -447,14 +476,15 @@ export function updateDeer(g: Group, dt: number, player: PlayerInfo, world: Wild
   if (grazes && g.state === 'graze' && world.eaten && g.timer > 1 && m.reduce((n, a) => n + world.eaten!(a.x, a.z), 0) > 0.6 * m.length) g.timer = 1;
 
   // Herd decisions.
-  if (g.state !== 'flee' && pd < fleeDist) {
+  g.sure = Math.max(0, (g.sure ?? 0) - dt);
+  if (g.state !== 'flee' && pd < fleeDist && g.sure === 0) {
     if (g.called) enough(g);
     takeFlight(g, player, rand, world);
   } else if (g.state === 'flee') {
     const there = Math.hypot(g.tx - cx, g.tz - cz) < 9;
     if ((g.timer <= 0 || there) && pd > T.calmDist) { g.state = 'alert'; g.timer = 3; }
     // Still after them, or at the end of the open ground they ran for: on, wherever there is room now.
-    else if (pd < alertDist && g.timer <= 0 || pd < T.calmDist && there) takeFlight(g, player, rand, world);
+    else if (g.sure === 0 && (pd < alertDist && g.timer <= 0 || pd < T.calmDist && there)) takeFlight(g, player, rand, world);
   } else if (pd < alertDist && g.state !== 'alert') {
     g.state = 'alert'; g.timer = 4 + rand() * 4;
   } else if (g.state === 'alert' && g.timer <= 0 && g.called) {
@@ -489,7 +519,6 @@ export function updateDeer(g: Group, dt: number, player: PlayerInfo, world: Wild
     else { g.state = 'graze'; g.timer = 1 + rand() * 4; }
   }
 
-  let lost = 0;
   const body = moverOf(g.kind), shun = [player, g.spared];
   for (let i = 0; i < m.length; i++) {
     const a = m[i];
@@ -536,7 +565,6 @@ export function updateDeer(g: Group, dt: number, player: PlayerInfo, world: Wild
     }
     const heading = Math.hypot(dirX, dirZ) > 1e-3 ? Math.atan2(dirX, dirZ) : a.yaw;
     move(a, body, { way: heading, far, speed: desired, quick: g.state === 'flee', face, settles: g.state === 'walk', mates: m, shun }, dt, world);
-    if (gaveUp(a)) lost++;
     const ns = Math.hypot(a.vx, a.vz);
     // Gait: phase advances with distance; amplitude from speed.
     a.phase += ns * dt * (ns > 4 ? 2.4 : 5.5);
@@ -547,7 +575,8 @@ export function updateDeer(g: Group, dt: number, player: PlayerInfo, world: Wild
     a.pitch = 0;
   }
   // No way there for half of them: somewhere else, then.
-  if (lost * 2 >= m.length) {
+  if (lostOnTheWay(g, dt) * 2 >= m.length) {
+    g.lost = undefined;
     if (g.state === 'walk') g.timer = 0;
     else if (g.state === 'flee') takeFlight(g, player, rand, world, Math.atan2(g.tx - cx, g.tz - cz));
     else if (g.state === 'drink') { g.state = 'graze'; g.timer = 2; needs.search = undefined; }
@@ -810,7 +839,8 @@ export function updateRootling(r: RootlingState, dt: number, player: PlayerInfo,
   // In the soil it stays where it is.
   if (r.mode === 'burrow') { a.vx = a.vz = 0; a.turnRate = 0; }
   else move(a, MOVERS.rootling, { way, far: r.mode === 'lead' ? td : Infinity, speed: want, quick: want > T.speed, face: want === 0, shun: [player], close: true }, dt, world);
-  gaveUp(a); // it never does: it tries the other side
+  // It tries the other side; then it goes by its own way, through the soil, and comes up nearer to you.
+  if (gaveUp(a) && r.mode === 'lead') { r.lost = (r.lost ?? 0) + 1; if (r.lost > 1) { r.mode = 'burrow'; r.timer = 1.8; } }
   const speed = Math.hypot(a.vx, a.vz);
   // Running: bounding gait (the shader reads this from the head channel).
   const run = smooth01(speed, 4.5, 7);

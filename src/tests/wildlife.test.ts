@@ -31,7 +31,7 @@ describe('wildlife behaviour', () => {
     expect(g.state).toBe('flee');
     const end = g.members.map((a) => Math.hypot(a.x - 5, a.z));
     // Every deer ran and ended farther from the player, at running speed.
-    g.members.forEach((a, i) => expect(end[i]).toBeGreaterThan(start[i] + 5));
+    g.members.forEach((_, i) => expect(end[i]).toBeGreaterThan(start[i] + 5));
     expect(Math.max(...g.members.map((a) => Math.hypot(a.vx, a.vz)))).toBeGreaterThan(TUNING.deer.walk * 2);
   });
 

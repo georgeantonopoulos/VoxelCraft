@@ -83,6 +83,7 @@ export const wayOff = (a: { x: number; z: number }, from: { x: number; z: number
   const straight = Math.atan2(a.x - from.x, a.z - from.z);
   let best = { x: a.x, z: a.z }, most = -Infinity;
   for (const turn of [0, 0.5, -0.5, 1, -1, 1.5, -1.5, 2.1, -2.1]) {
+    if (far - far * 0.45 * (1 - Math.cos(turn)) <= most) break; // nothing better to be had
     const sin = Math.sin(straight + turn), cos = Math.cos(straight + turn);
     const d = openWay(world, a.x, a.z, straight + turn, far);
     const worth = Math.min(d, far) - far * 0.45 * (1 - Math.cos(turn));

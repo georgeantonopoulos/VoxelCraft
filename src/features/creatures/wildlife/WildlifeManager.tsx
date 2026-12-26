@@ -440,10 +440,11 @@ export const WildlifeManager: React.FC<{ enabled: boolean }> = ({ enabled }) => 
           r.agent = makeAgent(sx, world.groundAt(sx, sz), sz, -1, rand);
           r.agent.yaw = dir + Math.PI;
           r.agent.species = 'rootling'; r.agent.air = -1;
-          r.active = true; r.mode = 'wait'; r.targetX = compass.x; r.targetZ = compass.z;
+          r.active = true; r.mode = 'wait'; r.lost = 0; r.targetX = compass.x; r.targetZ = compass.z;
           rootlingCooldown.current = 90;
         }
       }
+      if (r.active && r.mode === 'burrow' && (r.lost ?? 0) > 1) rootlingCooldown.current = Math.min(rootlingCooldown.current, 4); // no way on: it comes up elsewhere
       if (r.active && compass) { r.targetX = compass.x; r.targetZ = compass.z; }
       if (r.active && Math.hypot(r.agent.x - player.x, r.agent.z - player.z) > DESPAWN) r.active = false;
     }
