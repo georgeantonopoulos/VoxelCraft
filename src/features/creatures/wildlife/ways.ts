@@ -111,6 +111,8 @@ export const takeNotice = (g: Group, from: Spot & { y?: number }, rand: Rand, la
   for (const a of g.members) a.lag = a === first || !heeds ? late : late + within(heeds.notice, rand) + apart(a, first) / heeds.speed;
   g.source = { x: from.x, y: from.y ?? first.y + 1.6, z: from.z };
   g.first = first; g.was = g.state;
+  // Who does not know yet goes on, from this very frame: the news may come after their own turn, and one frame of a raised head is a twitch.
+  if (g.kind !== 'bird') for (const a of g.members) if (a.lag) a.acts ??= g.was;
   return first;
 };
 /** They look up and listen to where it is, for so many seconds; the first of them may have something to say (`warn`). */

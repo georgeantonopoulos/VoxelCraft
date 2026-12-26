@@ -8,7 +8,8 @@ import { threatTo, updateFox } from '@features/creatures/wildlife/hunting';
 import { chunkDataManager } from '@core/terrain/ChunkDataManager';
 import { depthOver, forget, keepUp } from '@features/creatures/wildlife/inTheWay';
 import { eventsOf, type Track } from '@/testing/animalFaults';
-import { makeAgent, updateBirds, updateDeer, updateHares, type Agent, type Group, type GroupKind, type PlayerInfo, type WildlifeWorld } from '@features/creatures/wildlife/wildlifeSim';
+import { makeAgent, updateBirds, updateBoars, updateDeer, updateHares, type Agent, type Group, type GroupKind, type PlayerInfo, type WildlifeWorld } from '@features/creatures/wildlife/wildlifeSim';
+import { lookUp } from '@features/creatures/wildlife/ways';
 import { mulberry32 } from './random';
 
 /** What the second independent reader found by letting the rules run, held down one by one. */
@@ -138,6 +139,14 @@ it('one that has not heard yet goes on with what it was at itself, not with what
   for (let i = 0; i < 6; i++) { updateDeer(g, DT, p, world, rand); if (late.lag) expect(late.acts, `frame ${i}`).toBe('alert'); }
   expect(g.state).toBe('flee');
   expect(late.lag).toBeGreaterThan(0);
+});
+
+it('news from another herd does not lift every head for one frame', () => {
+  const rand = mulberry32(5), g = group('boar', [[0, 0], [3, 1]], rand), seen = () => g.members.map((a) => a.acts ?? g.state);
+  lookUp(g, { x: 9, z: 9 }, 5, rand, 0.4);
+  expect(seen()).toEqual(['graze', 'graze']);
+  updateBoars(g, DT, { x: 0, y: 10, z: 90, speed: 0 }, land(), rand);
+  expect(seen()).toEqual(['graze', 'graze']);
 });
 
 describe('at a run', () => {
