@@ -42,7 +42,7 @@ export interface Mover {
 
 /** Turning and braking are set by what looks and feels right beside the speeds in `TUNING`: a body on grass holds about 0.6 to 1.5 g. */
 export const MOVERS = {
-  deer: { r: 0.3, nose: 0.55, tail: 0.5, tall: 1.4, ease: 2.2, accel: 8, brake: 8, grip: 9, turn: 2.8, up: 1.05, down: 1.25, leap: { high: 1.1, long: 6 }, room: 0.62 },
+  deer: { r: 0.3, nose: 0.55, tail: 0.5, tall: 1.4, ease: 2.2, accel: 8, brake: 8, grip: 9, turn: 3.2, up: 1.05, down: 1.25, leap: { high: 1.1, long: 6 }, room: 0.62 },
   boar: { r: 0.27, nose: 0.42, tail: 0.38, tall: 0.9, ease: 2.2, accel: 10, brake: 9, grip: 8, turn: 2.8, up: 0.95, down: 1.1, room: 0.5 },
   hare: { r: 0.12, nose: 0.14, tail: 0.12, tall: 0.3, ease: 9, accel: 22, brake: 22, grip: 30, turn: 9, up: 1.15, down: 1.6, wade: 0.05, leap: { high: 0.5, long: 2.6 }, room: 0.22 },
   fox: { r: 0.16, nose: 0.32, tail: 0.3, tall: 0.5, ease: 2.8, accel: 12, brake: 14, grip: 14, turn: 4, up: 1.15, down: 1.5, wade: 0.14, leap: { high: 0.8, long: 3.5 }, room: 0.35 },
@@ -457,7 +457,7 @@ export function move(a: Agent, m: Mover, w: Wish, dt: number, world: WildlifeWor
   }
 
   // Turning: quick on the spot, in ever wider bends the faster it goes. Never at once.
-  const off = goes && speed > 0 || w.face ? wrap(way - a.yaw) : 0, most = Math.min(m.turn, m.grip / Math.max(v, 0.1));
+  const off = goes && speed > 0 || w.face ? wrap(way - a.yaw) : 0, most = Math.min(quick && v < 1.5 ? m.turn * 1.4 : m.turn, m.grip / Math.max(v, 0.1));
   const rate = clamp(clamp(off * 5, -Math.abs(off) / dt, Math.abs(off) / dt), -most, most), was = a.turnRate ?? 0;
   a.turnRate = Math.abs(rate - was) > m.turn * 9 * dt ? was + Math.sign(rate - was) * m.turn * 9 * dt : rate;
   if (Math.abs(a.turnRate) > most) a.turnRate = Math.sign(a.turnRate) * most;
@@ -513,7 +513,7 @@ export function move(a: Agent, m: Mover, w: Wish, dt: number, world: WildlifeWor
   if (w.mates && !w.still) for (const b of w.mates) if (b !== a) ease(b.x, b.z, m.room * 2, 0.5);
   const push = Math.hypot(ex, ez), top = 0.5 * dt;
   if (push > top) { ex *= top / push; ez *= top / push; }
-  for (let i = 0; i < people; i++) { const s = g.shuns[i]; ease(s.ax, s.az, s.r + m.r, 2); }
+  for (let i = 0; i < people; i++) { const s = g.shuns[i]; ease(s.ax, s.az, s.r + m.r, 1); }
   if (ex !== 0 || ez !== 0) {
     const x = a.x, z = a.z;
     a.x += ex; a.z += ez;

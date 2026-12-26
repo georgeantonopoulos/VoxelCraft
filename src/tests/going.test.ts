@@ -119,6 +119,35 @@ describe('how an animal gets about', () => {
     expect(b.x - a.x).toBeGreaterThan(MOVERS.deer.room * 1.9);
   });
 
+  it('goes round one of its own that stands in its way, and the one that lies is not nudged', () => {
+    const a = at(0, 0), b = at(0, 6), mates = [a, b], world = land([]);
+    let near = Infinity;
+    const r = go(a, MOVERS.deer, 0, 14, world, { mates }, 20, 1 / 60, () => { near = Math.min(near, Math.hypot(a.x - b.x, a.z - b.z)); move(b, MOVERS.deer, { way: 0, speed: 0, mates, still: true }, 1 / 60, world); });
+    expect(r.there).toBe(true);
+    expect(near).toBeGreaterThan(0.9);
+    expect([b.x, b.z]).toEqual([0, 6]);
+  });
+
+  it('sees a boulder on a slope, from below it and from above', () => {
+    const slope = { groundAt: (_x: number, z: number) => z };
+    for (const [from, to] of [[0, 14], [14, 0]]) {
+      const rock = post(0.1, 7, 1.1, 7.7, 6.7), a = Object.assign(at(0, from, from ? Math.PI : 0), { y: from });
+      let near = Infinity;
+      expect(go(a, MOVERS.deer, 0, to, land([rock], slope), { speed: 7, quick: true }, 20, 0.05, () => { if (!a.air) near = Math.min(near, gapTo(rock, a.x, a.z)); }).there).toBe(true);
+      expect(near).toBeGreaterThan(0);
+    }
+  });
+
+  it('steps through a tongue of water, and wades no deeper than its kind does', () => {
+    const wet = (z: number): boolean => z > 5 && z < 5.25, brook = { waterAt: (_x: number, z: number) => (wet(z) ? 4.5 : null) };
+    expect(go(at(0, 0), MOVERS.deer, 0, 10, land([], brook), {}, 30).there).toBe(true);
+    const ford = land([], { depthAt: (_x, z) => (z > 5 && z < 8 ? 0.2 : -1) });
+    expect(go(at(0, 0), MOVERS.deer, 0, 12, ford).there).toBe(true);
+    const hare = at(0, 0);
+    go(hare, MOVERS.hare, 0, 12, ford);
+    expect(hare.z).toBeLessThan(5);
+  });
+
   it('flees along open ground, not into a wall or a lake', () => {
     const lake = land([], { waterAt: (x) => (x > 8 ? 0 : null) }), away = wayFrom(lake, 0, 0, { x: -10, z: 0 }, 40);
     expect(Math.sin(away.way) * away.far).toBeLessThan(9); expect(away.far).toBeGreaterThan(25);
@@ -159,12 +188,12 @@ describe('everybody through the wood', () => {
     }
   });
 
-  it('a flock flies round the trunks and mostly round the crowns', () => {
-    const count = (dodges: boolean): { trunk: number; crown: number } => {
-      const out = { trunk: 0, crown: 0 };
+  it('a flock flies round the trunks and mostly round the crowns, and through no bough', () => {
+    const count = (dodges: boolean): { trunk: number; crown: number; bough: number } => {
+      const out = { trunk: 0, crown: 0, bough: 0 };
       for (const seed of [3, 4, 5]) {
         const rand = mulberry32(seed), { world, solids } = makeWood(seed, 400), trees = solids.filter((s) => s.top - s.low > 5);
-        for (const s of trees) s.crown = { r: 2, low: s.low + 5, top: s.low + 11 };
+        for (const s of trees) { s.crown = { r: 2, low: s.low + 5, top: s.low + 11 }; s.boughs = new Float32Array([s.ax, s.low, s.az, s.ax, s.low + 10, s.az, s.r * 0.7, s.ax, s.low + 6, s.az, s.ax + 1.7, s.low + 7.5, s.az, 0.3]); }
         if (!dodges) world.solids = undefined;
         const g: Group = { kind: 'bird', state: 'fly', timer: 1e9, tx: 40, ty: 0, tz: 40, members: [0, 1, 2].map((i) => makeAgent(i, 18, 0, 0, rand)) };
         for (let i = 0; i < 60 * 90; i++) {
@@ -172,7 +201,8 @@ describe('everybody through the wood', () => {
           if (i % 360 === 0) { g.tx = -g.tx; if (i % 720 === 0) g.tz = -g.tz; g.ty = world.groundAt(g.tx, g.tz) + 4 + (i % 5); g.timer = 1e9; }
           updateBirds(g, 1 / 60, { x: 190, y: 14, z: 190 }, world, rand);
           for (const a of g.members) for (const s of trees) {
-            const d = gapTo(s, a.x, a.z);
+            const d = gapTo(s, a.x, a.z), k = Math.max(0, Math.min(1, ((a.x - s.ax) * 1.7 + (a.y - s.low - 6) * 1.5) / (1.7 * 1.7 + 1.5 * 1.5)));
+            if (Math.hypot(a.x - s.ax - 1.7 * k, a.y - s.low - 6 - 1.5 * k, a.z - s.az) < 0.3) out.bough++;
             if (d < 0 && a.y < s.top && a.y > s.low) out.trunk++;
             else if (d + s.r < s.crown!.r && a.y > s.crown!.low && a.y < s.crown!.top) out.crown++;
           }
@@ -184,5 +214,7 @@ describe('everybody through the wood', () => {
     expect(before.trunk).toBeGreaterThan(20);
     expect(now.trunk, `${JSON.stringify(before)} ${JSON.stringify(now)}`).toBeLessThan(before.trunk * 0.25);
     expect(now.crown, `${JSON.stringify(before)} ${JSON.stringify(now)}`).toBeLessThan(before.crown * 0.5);
+    expect(before.bough).toBeGreaterThan(5);
+    expect(now.bough).toBe(0);
   });
 });

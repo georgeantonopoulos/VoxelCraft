@@ -161,7 +161,6 @@ export const TUNING = {
 };
 
 const wrapAngle = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
-const approachAngle = (a: number, b: number, k: number) => a + wrapAngle(b - a) * k;
 
 export function makeAgent(x: number, y: number, z: number, group: number, rand: Rand): Agent {
   return {
@@ -209,7 +208,7 @@ function sit(a: Agent, dt: number, world: WildlifeWorld, rand: Rand): void {
     const dx = a.spot.x - a.x, dy = a.spot.y - a.y, dz = a.spot.z - a.z, near = Math.min(1, dt / Math.max(1e-3, Math.hypot(dx, dy, dz)));
     a.x += dx * near; a.y += dy * near; a.z += dz * near;
     if (a.t <= 0) { a.t = 3 + rand() * 9; if (rand() < 0.4) a.spot.yaw = a.yaw + Math.PI * (rand() < 0.5 ? 1 : -1) * (0.6 + 0.4 * rand()); }
-    if (a.spot.yaw !== undefined) a.yaw = approachAngle(a.yaw, a.spot.yaw, Math.min(1, dt * 12));
+    if (a.spot.yaw !== undefined) { const by = wrapAngle(a.spot.yaw - a.yaw); a.yaw += Math.sign(by) * Math.min(Math.abs(by) * Math.min(1, dt * 12), 13 * dt); }
     a.head = 0;
     return;
   }
@@ -357,6 +356,9 @@ export function updateBirds(g: Group, dt: number, player: PlayerInfo, world: Wil
       }
       const want = Math.min(T.speed, 0.7 + d * 1.5), k = Math.min(1, dt * (d < 3 ? 7 : 2.5));
       a.vx += ((dx / d) * want - a.vx) * k; a.vy += ((dy / d) * want - a.vy) * k; a.vz += ((dz / d) * want - a.vz) * k;
+      // Up a slope it comes in over the ground, not along it.
+      const low = flat > 1.5 ? world.groundAt(a.x + a.vx * 0.4, a.z + a.vz * 0.4) + 0.9 - a.y : 0;
+      if (low > 0) a.vy = Math.max(a.vy, Math.min(5, low * 4));
     } else {
       // Boids: separation, alignment, cohesion + goal seeking.
       let sx = 0, sy = 0, sz = 0, ax = 0, ay = 0, az = 0;
@@ -385,7 +387,10 @@ export function updateBirds(g: Group, dt: number, player: PlayerInfo, world: Wil
     a.x += a.vx * dt; a.y += a.vy * dt; a.z += a.vz * dt;
     if (world.solids) clearOfBoughs(a, dt);
     // (The ground height is remembered over a metre or so: near its own spot that would hold it off a slope.)
-    if (!a.spot || Math.hypot(a.spot.x - a.x, a.spot.z - a.z) > 1.5) a.y = Math.max(a.y, ground(a, world));
+    if (!a.spot || Math.hypot(a.spot.x - a.x, a.spot.z - a.z) > 1.5) {
+      const under = world.groundAt(a.x, a.z);
+      if (a.y < under) a.y = Math.min(under, a.y + 7 * dt);
+    }
     const flat = Math.hypot(a.vx, a.vz), before = a.yaw;
     if (flat > 0.3) { const by = wrapAngle(Math.atan2(a.vx, a.vz) - a.yaw); a.yaw += Math.sign(by) * Math.min(Math.abs(by) * Math.min(1, dt * 6), 9 * dt); }
     const bank = Math.max(-0.9, Math.min(0.9, -wrapAngle(a.yaw - before) / Math.max(dt, 1e-3) * 0.55));

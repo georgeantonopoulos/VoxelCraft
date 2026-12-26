@@ -41,7 +41,6 @@ export const gap = (s: Solid, x: number, z: number): number => {
   return Math.hypot(x - s.ax - dx * t, z - s.az - dz * t) - s.r;
 };
 
-export const stuckIn: Record<string, number> = {};
 export interface Tally { seconds: number; inside: number; stuck: number; still: number; spun: number; slid: number; stops: number; steps: number; wet: number; cliffs: number; close: number; ms: number; animalFrames: number }
 
 /** Runs one group through the wood with somebody walking after it now and then, and counts what looks wrong. */
@@ -85,7 +84,7 @@ export const runThrough = (kind: GroupKind | 'rootling', seed: number, seconds: 
         if (Math.abs(world.groundAt(a.x, a.z) - world.groundAt(w.x, w.z)) > 0.3 + moved * 2.5) t.cliffs++;
         // Wants to be elsewhere and gets nowhere, for more than a second.
         const wants = g.state === 'flee' || g.state === 'walk' && Math.hypot(g.tx - a.x, g.tz - a.z) > 6 || kind === 'rootling' && guide.mode === 'lead';
-        if (!wants || Math.hypot(a.x - w.px, a.z - w.pz) > 0.4) { w.px = a.x; w.pz = a.z; w.since = 0; } else { w.since += DT; if (w.since > 1) { t.stuck += DT; stuckIn[g.state + (a === g.members[0] ? ' first' : '')] = (stuckIn[g.state + (a === g.members[0] ? ' first' : '')] ?? 0) + DT; } }
+        if (!wants || Math.hypot(a.x - w.px, a.z - w.pz) > 0.4) { w.px = a.x; w.pz = a.z; w.since = 0; } else { w.since += DT; if (w.since > 1) t.stuck += DT; }
         Object.assign(w, { x: a.x, y: a.y, z: a.z, yaw: a.yaw, v });
       } else was.set(a, { x: a.x, y: a.y, z: a.z, yaw: a.yaw, v, px: a.x, pz: a.z, since: 0, wished: 0 });
     }
