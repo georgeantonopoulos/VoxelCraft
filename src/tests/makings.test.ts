@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { WATER_LEVEL } from '@/constants';
 import { ItemType } from '@/types';
 import { useInventoryStore } from '@/state/InventoryStore';
+import { useWorldStore } from '@/state/WorldStore';
 import { MATERIAL_IDS, savedMaterials, useMaterialsStore } from '@/state/MaterialsStore';
 import { initializeNoise } from '@core/math/noise';
 import { AGAINST_WATER } from '@features/terrain/logic/buoyancy';
@@ -12,7 +13,7 @@ import { COUNT_KEYS, getItemMetadata } from '@features/interaction/logic/ItemReg
 import { TreeType } from '@features/terrain/logic/VegetationConfig';
 import { FORAGE_TUNING, placesIn, type ForageLand } from '@features/making/forage';
 import { FORAGE, FORAGE_KINDS, MADE, MADE_ITEMS, MAKINGS, isSet, madeKey, missing, oneOf, type AtHand } from '@features/making/makings';
-import { placeOn } from '@features/making/setting';
+import { placeOn, setThingAhead } from '@features/making/setting';
 import { Wounds, WOUND } from '@features/making/resin';
 import { pull } from '@features/making/wind';
 
@@ -166,5 +167,16 @@ describe('wind', () => {
     expect(pull(0.5, 1)).toBeGreaterThan(pull(0.5, 0) + 0.2);
     expect(pull(1, 1)).toBe(1);
     expect(pull(0, 0)).toBeLessThan(0.1);
+  });
+});
+
+describe('what hangs on a wall', () => {
+  it('is reached from its own side only, however thin the wall', () => {
+    const q = new THREE.Quaternion(); // it faces +Z
+    useWorldStore.getState().addEntity({ id: 'far-side', type: ItemType.CHIME, position: new THREE.Vector3(0, 1.5, 0), rotation: q, held: 'side' });
+    const from = (z: number) => setThingAhead(new THREE.Vector3(0, 1.5, z), new THREE.Vector3(0, 0, -Math.sign(z)), 3)?.thing.id;
+    expect(from(1.2)).toBe('far-side');
+    expect(from(-1.2)).toBeUndefined();
+    useWorldStore.getState().removeEntity('far-side');
   });
 });

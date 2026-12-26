@@ -1,5 +1,8 @@
 import * as THREE from 'three';
 import { groundAtlas } from './groundAtlas';
+import { onPebbles } from './beaches';
+import { terrainRuntime } from './TerrainRuntime';
+import { MaterialType } from '@/types';
 
 /**
  * Footprints in snow and sand, one by one, as they were set down: the player's
@@ -11,7 +14,7 @@ import { groundAtlas } from './groundAtlas';
  * its square is written into the next one too, so a pixel asks only its own.
  * The wind fills them in (`fill`). Not saved: they are gone by next time.
  */
-export const PRINTS = ['boot', 'hoof', 'wolf', 'fox', 'hareHind', 'hareFore'] as const;
+export const PRINTS = ['boot', 'hoof', 'wolf', 'fox', 'hareHind', 'hareFore', 'boar'] as const;
 export type Print = (typeof PRINTS)[number];
 
 export const TRACKS = {
@@ -24,6 +27,8 @@ const METERS = 128, HELD = 6, FULL = 31;
 const REACH = 0.21;
 /** The ground was dug or filled under a print that is further off than this (m). */
 const MOVED = 0.2;
+/** A foot further than this off the ground stands on something else: a floor, a boulder (m). */
+const OFF = 0.5;
 const TICK = 2;
 const wrap = (v: number, n: number) => ((v % n) + n) % n;
 
@@ -33,6 +38,9 @@ export class Tracks {
   readonly texture = new THREE.DataTexture(this.bytes, METERS, METERS * HELD, THREE.RGBAFormat, THREE.UnsignedByteType);
   private readonly depth = new Float32Array(METERS * METERS * HELD);
   private readonly height = new Float32Array(METERS * METERS * HELD);
+  /** Which print it is: one that reaches over an edge lies in several squares under the same number. */
+  private readonly name = new Uint32Array(METERS * METERS * HELD);
+  private names = 0;
   private readonly used = new Set<number>();
   private middle = { x: NaN, z: NaN };
   private changed = false;
@@ -40,7 +48,7 @@ export class Tracks {
   private sinceShown = 0;
 
   /** Height of the bare ground at a place, or null where there is none or grass covers it. */
-  constructor(private readonly ground: (x: number, z: number) => number | null, private readonly seaLevel: number) {
+  constructor(private readonly ground: (x: number, z: number) => number | null, private readonly seaLevel: number, private readonly takes: (x: number, y: number, z: number) => boolean = () => true) {
     this.texture.magFilter = this.texture.minFilter = THREE.NearestFilter;
     this.texture.needsUpdate = true;
   }
@@ -59,7 +67,8 @@ export class Tracks {
   /** A foot comes down, pointing along (dx, dz); `firm` 0..1 is how hard. Nothing happens on grass or off the ground. */
   press(kind: Print, x: number, y: number, z: number, dx: number, dz: number, firm = 1): boolean {
     const h = this.ground(x, z);
-    if (h === null || Math.abs(h - y) > 1) return false;
+    if (h === null || Math.abs(h - y) > OFF || !this.takes(x, h, z)) return false;
+    const name = ++this.names;
     const heading = Math.round(wrap(Math.atan2(dx, dz) / (2 * Math.PI), 1) * 256) % 256;
     for (let cz = Math.floor(z - REACH); cz <= Math.floor(z + REACH); cz++) for (let cx = Math.floor(x - REACH); cx <= Math.floor(x + REACH); cx++) {
       if (Math.abs(cx - this.middle.x) >= METERS / 2 || Math.abs(cz - this.middle.z) >= METERS / 2) continue;
@@ -67,7 +76,9 @@ export class Tracks {
       // A free place, else that of the faintest.
       let at = 0;
       for (let k = 0; k < HELD; k++) if (this.depth[cell * HELD + k] < this.depth[cell * HELD + at]) at = k;
+      if (this.depth[cell * HELD + at]) at = this.forget(cx, cz, at);
       const s = cell * HELD + at, t = this.texel(cell, at);
+      this.name[s] = name;
       this.depth[s] = Math.min(1, Math.max(0.1, firm));
       this.height[s] = h;
       this.bytes[t] = Math.round((x - cx + 0.5) * 127.5);
@@ -104,24 +115,45 @@ export class Tracks {
     this.middle = { x: NaN, z: NaN };
   }
 
+  /** A print makes room: all of it goes, also what lies in the squares beside, or half a print would stay. Answers the free place in this square. */
+  private forget(cx: number, cz: number, k: number): number {
+    const cellOf = (x: number, z: number) => wrap(z, METERS) * METERS + wrap(x, METERS), name = this.name[cellOf(cx, cz) * HELD + k];
+    let free = k;
+    for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+      const cell = cellOf(cx + dx, cz + dz);
+      let last = HELD - 1;
+      while (last > 0 && !this.depth[cell * HELD + last]) last--;
+      for (let j = 0; j <= last; j++) {
+        if (this.name[cell * HELD + j] !== name) continue;
+        // The last one takes its place, so that the full ones stay in front.
+        const from = cell * HELD + last, to = cell * HELD + j;
+        this.depth[to] = this.depth[from]; this.height[to] = this.height[from]; this.name[to] = this.name[from];
+        this.bytes.copyWithin(this.texel(cell, j), this.texel(cell, last), this.texel(cell, last) + 4);
+        this.wipe(cell, last);
+        if (!dx && !dz) free = last;
+        break;
+      }
+    }
+    return free;
+  }
+
   private age(dt: number): void {
     for (const cell of this.used) {
-      const x = this.owner(cell % METERS, this.middle.x) + 0.5, z = this.owner(Math.floor(cell / METERS), this.middle.z) + 0.5, now = this.ground(x, z);
+      const x = this.owner(cell % METERS, this.middle.x), z = this.owner(Math.floor(cell / METERS), this.middle.z);
       let left = 0;
       for (let k = 0; k < HELD; k++) {
         const s = cell * HELD + k, from = this.texel(cell, k);
         if (!this.depth[s]) continue;
-        const px = Math.floor(x) + this.bytes[from] / 127.5 - 0.5, pz = Math.floor(z) + this.bytes[from + 1] / 127.5 - 0.5;
-        const h = now === null ? null : this.ground(px, pz);
+        const h = this.ground(x + this.bytes[from] / 127.5 - 0.5, z + this.bytes[from + 1] / 127.5 - 0.5);
         const seconds = this.height[s] < this.seaLevel + 0.7 ? TRACKS.washed : TRACKS.fill;
-        const depth = h === null || Math.abs(h - this.height[s]) > MOVED ? 0 : Math.max(0, this.depth[s] - dt / seconds), held = this.height[s];
+        const depth = h === null || Math.abs(h - this.height[s]) > MOVED ? 0 : Math.max(0, this.depth[s] - dt / seconds), held = this.height[s], name = this.name[s];
         const texel = [this.bytes[from], this.bytes[from + 1], this.bytes[from + 2], this.bytes[from + 3] & 224];
         this.wipe(cell, k);
         const shown = Math.round(depth * FULL);
         if (!shown) continue;
         // The full ones stay in front: the shader stops at the first empty place.
         const to = this.texel(cell, left);
-        this.depth[cell * HELD + left] = depth; this.height[cell * HELD + left] = held;
+        this.depth[cell * HELD + left] = depth; this.height[cell * HELD + left] = held; this.name[cell * HELD + left] = name;
         this.bytes.set([texel[0], texel[1], texel[2], texel[3] + shown], to);
         left++;
       }
@@ -137,7 +169,7 @@ export class Tracks {
   }
 
   private wipe(cell: number, k: number): void {
-    this.depth[cell * HELD + k] = 0;
+    this.depth[cell * HELD + k] = this.name[cell * HELD + k] = 0;
     this.bytes.fill(0, this.texel(cell, k), this.texel(cell, k) + 4);
   }
 
@@ -150,15 +182,23 @@ export class Tracks {
 /** Bare ground as the ground atlas has it. */
 const bareGround = (x: number, z: number): number | null => {
   const o = groundAtlas.at(x, z);
-  return o < 0 || groundAtlas.data[o + 1] > 0.9 ? null : groundAtlas.data[o];
+  if (o < 0 || groundAtlas.data[o + 1] > 0.9) return null;
+  // Between its corners, or a foot on a steep slope would seem to stand in the air.
+  const fx = x - Math.floor(x), fz = z - Math.floor(z), height = (dx: number, dz: number) => { const c = groundAtlas.at(x + dx, z + dz); return groundAtlas.data[c < 0 ? o : c]; };
+  return (height(0, 0) * (1 - fx) + height(1, 0) * fx) * (1 - fz) + (height(0, 1) * (1 - fx) + height(1, 1) * fx) * fz;
 };
 
-export const tracks = new Tracks(bareGround, 4.5);
+/** Snow and sand take a print; rock, hard earth and pebbles do not. */
+const SOFT = new Set<MaterialType | null>([MaterialType.SNOW, MaterialType.SAND, MaterialType.RED_SAND]);
+const takesPrints = (x: number, y: number, z: number): boolean =>
+  (SOFT.has(terrainRuntime.getMaterialAtWorld(x, y - 0.35, z)) || SOFT.has(terrainRuntime.getMaterialAtWorld(x, y - 1, z))) && !onPebbles(x, y, z);
+
+export const tracks = new Tracks(bareGround, 4.5, takesPrints);
 if (typeof window !== 'undefined') (window as unknown as { __tracks?: Tracks }).__tracks = tracks;
 
 /** How each animal sets its feet: print, metres between two of them, how far off its line. Hares go by leaps (`leap`). */
 export const GAITS = {
-  deer: { print: 'hoof', step: 0.68, aside: 0.07 }, boar: { print: 'hoof', step: 0.4, aside: 0.09 },
+  deer: { print: 'hoof', step: 0.68, aside: 0.07 }, boar: { print: 'boar', step: 0.4, aside: 0.09 },
   wolf: { print: 'wolf', step: 0.62, aside: 0.05 }, fox: { print: 'fox', step: 0.32, aside: 0.02 },
   hare: { print: 'hareHind', step: 0.75, aside: 0.055, leap: true },
 } as const satisfies Record<string, { print: Print; step: number; aside: number; leap?: boolean }>;
@@ -208,7 +248,9 @@ export const TRACKS_GLSL = /* glsl */ `
       float pad = roundIn(p, vec2(0.0, -0.022), vec2(0.031, 0.025));
       return min(pad, min(roundIn(p, vec2(0.015, 0.034), vec2(0.0115, 0.019)), roundIn(p, vec2(0.036, 0.012), vec2(0.0110, 0.018)))) * big;
     }
-    return kind < 4.5 ? roundIn(q, vec2(0.0), vec2(0.024, 0.062)) : roundIn(q, vec2(0.0), vec2(0.017, 0.023));
+    if (kind < 5.5) return kind < 4.5 ? roundIn(q, vec2(0.0), vec2(0.024, 0.062)) : roundIn(q, vec2(0.0), vec2(0.017, 0.023));
+    // Broad and blunt, with the two small claws behind it that a deer keeps off the ground.
+    return min(roundIn(vec2(m.x - (q.y + 0.03) * 0.12, q.y), vec2(0.021, 0.012), vec2(0.0185, 0.036)), roundIn(m, vec2(0.040, -0.044), vec2(0.0085, 0.013)));
   }
   float pressed(float d, float soft) {
     return 1.0 - smoothstep(-soft * 1.4, soft, d) - 0.13 * smoothstep(0.0, soft * 1.6, d) * (1.0 - smoothstep(soft * 1.6, soft * 5.0, d));

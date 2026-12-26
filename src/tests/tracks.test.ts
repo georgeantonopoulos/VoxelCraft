@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Feet, GAITS, TRACKS, Tracks } from '@features/terrain/logic/tracks';
+import { mulberry32 } from './random';
 
 const field = (ground: (x: number, z: number) => number | null = () => 20) => { const t = new Tracks(ground, 4.5); t.follow(0, 0); return t; };
 const pass = (t: Tracks, seconds: number) => { for (let s = 0; s < seconds; s += 2) t.update(2); };
@@ -20,6 +21,7 @@ describe('tracks', () => {
   it('nothing is printed on grass, in the air or in a cave below', () => {
     expect(field(() => null).press('boot', 0, 20, 0, 0, 1)).toBe(false);
     expect(field().press('boot', 0, 23, 0, 0, 1)).toBe(false);
+    expect(field().press('boot', 0, 20.8, 0, 0, 1)).toBe(false); // on a floor over it
     expect(field().press('boot', 0, 9, 0, 0, 1)).toBe(false);
   });
 
@@ -61,6 +63,22 @@ describe('tracks', () => {
     // No empty place before a full one.
     const alphas = Array.from({ length: 6 }, (_, k) => (t.texture.image.data as Uint8Array)[(k * 128 * 128) * 4 + 3]);
     expect(alphas.every((a) => a > 0)).toBe(true);
+  });
+
+  it('no print is ever cut in half, on trodden ground or beside grass', () => {
+    const rand = mulberry32(5);
+    for (const t of [field(), field((x) => (x < 1 ? null : 20))]) {
+      for (let i = 0; i < 400; i++) { t.press('boot', rand() * 4, 20, rand() * 1.4, 0, 1); if (i % 9 === 0) pass(t, 2); }
+      const squares = [...Array(7)].flatMap((_, i) => [...Array(5)].map((__, j) => [i - 1, j - 1]));
+      const prints = squares.flatMap(([x, z]) => t.at(x + 0.5, z + 0.5).map((p) => ({ ...p, sx: x, sz: z })));
+      expect(prints.length).toBeGreaterThan(20);
+      for (const p of prints) {
+        // Every square it reaches well into holds it too.
+        for (const [ox, oz] of [[0.15, 0], [-0.15, 0], [0, 0.15], [0, -0.15]]) {
+          expect(t.at(p.x + ox, p.z + oz).some((q) => Math.hypot(q.x - p.x, q.z - p.z) < 0.02)).toBe(true);
+        }
+      }
+    }
   });
 
   it('a deer goes left and right of its line, a hare leaps, a jump over the map prints nothing', () => {

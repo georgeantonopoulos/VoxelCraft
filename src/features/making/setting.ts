@@ -119,6 +119,8 @@ export const setThingAhead = (eye: THREE.Vector3, look: THREE.Vector3, reach: nu
   for (const thing of useWorldStore.getState().entities.values()) {
     if (!(thing.type in MADE)) continue;
     const use = MADE[thing.type as SetItem].use;
+    // What hangs on the far side of a wall, however thin the wall is.
+    if (use === 'hang' && thing.held === 'side' && thing.rotation && a.copy(eye).sub(thing.position).dot(axis.set(0, 0, 1).applyQuaternion(thing.rotation)) < 0) continue;
     // Long things are looked at anywhere along them.
     axis.copy(UP); if (thing.rotation) axis.applyQuaternion(thing.rotation);
     for (const along of thing.type === ItemType.ANTLERS ? [0.2, 0.4, 0.6] : use === 'hang' ? [-0.1, 0.05] : use === 'stand' ? [0.2, 0.5, 0.8] : [0.1, 0.35, 0.55]) {
