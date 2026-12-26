@@ -570,6 +570,8 @@ export function move(a: Agent, m: Mover, w: Wish, dt: number, world: WildlifeWor
   const on = Math.max(0, ((a.x - x0) * sx + (a.z - z0) * sz) / dt), gives = Math.min(Math.max(0.5, v * 0.28), Math.max(0.58 - on, on * 0.5));
   if (w.mates && !w.still) for (const b of w.mates) if (b !== a) ease(b.x, b.z, m.room * 2, gives, 4); // the nearer the more: all at once, it would be out and back in again, frame by frame
   for (let i = 0; i < people; i++) { const s = g.shuns[i]; ease(s.ax, s.az, s.r + m.r, 1); }
+  // At a run only aside: pushed on from behind and held back in front, one that overtakes another jerked from the one to the other.
+  if (v > 3) { const along = ex * sx + ez * sz; ex -= sx * along; ez -= sz * along; }
   const push = Math.hypot(ex, ez), top = Math.max(0, gives * dt - shoved);
   if (push > top) { ex *= top / push; ez *= top / push; }
   if (ex !== 0 || ez !== 0) {

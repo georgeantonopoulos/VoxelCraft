@@ -43,15 +43,15 @@ describe('2: a hare and a fox', () => {
     expect(stood).toBeLessThan(120);
     expect(longest).toBeLessThan(10);
   });
-  it('the fox still gets to run after them, about as often as before hares could see it (26 times in 200 minutes, then 37)', () => {
+  it('the fox still gets to run after them, about as often as before hares could see it (25 times in 200 minutes, then 37; with the fault 7)', () => {
     let hunts = 0, stalks = 0;
-    for (let seed = 1; seed <= 10; seed++) {
+    for (let seed = 1; seed <= 24; seed++) {
       const rand = mulberry32(seed), h = group('hare', [[0, 0], [1.5, 1]], rand), f = group('fox', [[30, 0]], rand), p: PlayerInfo = { x: 0, y: 10, z: 500, speed: 0 };
       const world = land({ prey: (x, z, reach) => h.members.filter((a) => Math.hypot(a.x - x, a.z - z) < reach).sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z))[0] ?? null });
       let was = '';
       for (let t = 0; t < 1200; t += 1 / 30) { updateHares(h, 1 / 30, threatTo(h, [f], p), world, rand); updateFox(f, 1 / 30, p, world, rand); if (f.state !== was) { was = f.state; if (was === 'hunt') hunts++; if (was === 'stalk') stalks++; } }
     }
-    expect(hunts).toBeGreaterThan(14);
+    expect(hunts).toBeGreaterThan(27);
     expect(stalks, 'and it is often seen in time').toBeGreaterThan(hunts * 1.2);
   });
   it('how long it was looked at the last time is not held against a new try', () => {
@@ -166,6 +166,18 @@ it('one that lets it be because another stands in between feeds there, and is no
 });
 
 describe('at a run', () => {
+  it('one that overtakes another is moved aside, neither pushed on nor held back', () => {
+    const slow = Object.assign(makeAgent(0.02, 10, 1.2, 0, mulberry32(3)), { yaw: 0, vz: 3 }), a = Object.assign(makeAgent(0, 10, 0, 0, mulberry32(2)), { yaw: 0, vz: 7 }), world = land();
+    let was = 7, worst = 0;
+    for (let i = 0; i < 90; i++) {
+      const x = a.x, z = a.z;
+      slow.z += 3 * DT; slow.x = a.x + 0.02; // dead ahead, whatever it does
+      move(a, MOVERS.deer, { way: 0, far: 90, speed: 7, quick: true, mates: [a, slow] }, DT, world);
+      const v = ((a.x - x) * Math.sin(a.yaw) + (a.z - z) * Math.cos(a.yaw)) / DT;
+      worst = Math.max(worst, Math.abs(v - was)); was = v;
+    }
+    expect(worst).toBeLessThan(0.9);
+  });
   it('nobody who runs right up to one that stands shoves it along sideways', () => {
     for (const kind of ['deer', 'boar', 'wolf'] as const) for (const speed of [0, 0.3, 1]) {
       const a = Object.assign(makeAgent(0, 10, 0, 0, mulberry32(2)), { yaw: 0 }), world = land();
