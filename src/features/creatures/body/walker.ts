@@ -92,14 +92,17 @@ export class Walker {
 
   /** Move on: the body's own time, and every foot's next step. `ground` is asked where feet come down. */
   step(a: Going, dt: number, size: number, ground: Ground): void {
-    const speed = Math.hypot(a.vx, a.vz), leg = this.height * size, { round, feet } = this;
+    const said = Math.hypot(a.vx, a.vz), leg = this.height * size, { round, feet } = this;
     this.size = size; this.x = a.x; this.z = a.z; this.air = a.air ?? 0;
-    if (!this.begun || Math.hypot(a.x - this.x0, a.z - this.z0) > 1.2 * leg + speed * dt * 2) this.settle(a, ground);
-    const walks = speed * dt, went = Math.hypot(a.x - this.x0, a.z - this.z0);
+    if (!this.begun || Math.hypot(a.x - this.x0, a.z - this.z0) > 1.2 * leg + said * dt * 2) this.settle(a, ground);
+    const walks = said * dt, went = Math.hypot(a.x - this.x0, a.z - this.z0);
     this.x0 = a.x; this.z0 = a.z;
     if (dt <= 0) return;
     // Held on the spot for a picture, or up against something: the ground goes by under it instead.
-    if (speed > 0.1 && went < 0.1 * walks) for (const f of feet) { f.x -= a.vx * dt; f.z -= a.vz * dt; f.fx -= a.vx * dt; f.fz -= a.vz * dt; f.ax = 1e9; }
+    const spot = said > 0.1 && went < 0.1 * walks;
+    if (spot) for (const f of feet) { f.x -= a.vx * dt; f.z -= a.vz * dt; f.fx -= a.vx * dt; f.fz -= a.vz * dt; f.ax = 1e9; }
+    // The legs go by the metres it really went, not by the speed it says: the two part when a frame is long.
+    const speed = spot ? said : went / dt;
 
     const off = nearest(a.yaw - this.yaw), before = this.yaw;
     this.yaw += clamp(off * (1 - Math.exp(-dt / 0.09)), -7 * dt, 7 * dt);

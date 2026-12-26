@@ -141,7 +141,7 @@ export class Manner {
 
     // ---- tail ----
     if (parts.tail) {
-      const up = this.lift.to(raise + (parts.rests?.tail ?? 0) * Math.sin(Math.PI * Math.min(0.75, lying)), dt, 8), k = parts.tail.length, swish = calm && !run ? flicker(time, seed + 0.7, 6, 1.1) * Math.sin(time * 15) * 0.5 : 0;
+      const up = this.lift.to(raise + (parts.rests?.tail ?? 0) * Math.sin(Math.PI * Math.min(0.85, lying)), dt, 8), k = parts.tail.length, swish = calm && !run ? flicker(time, seed + 0.7, 6, 1.1) * Math.sin(time * 15) * 0.5 : 0;
       parts.tail.forEach((j, i) => {
         pose.turn(j, 1, 0, 0, up * (i ? 0.25 : 1));
         pose.turn(j, 0, 1, 0, (swish + (walker ? -walker.bend * 0.5 : 0) + Math.sin(time * 1.1 + seed * 9 - i * 0.8) * 0.05) / (i ? 1.5 : 1) + (bent * 1.7) / k);
