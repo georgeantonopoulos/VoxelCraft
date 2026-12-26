@@ -70,7 +70,8 @@ const inPage = () => {
       if (y < low + (high - low) * 0.08 && (!paws.has(leg) || y < paws.get(leg).p[1])) paws.set(leg, { p: [x, y, z], j: at(j, i).map((v) => Math.round(v * 255)), w: at(w, i) });
     }
     const { uBones, uRows } = mesh.material.uniforms;
-    b = { mesh, paws: [...paws.values()], bones: uBones.value.image.data, row: uBones.value.image.data.length / uRows.value / 2 };
+    b = { mesh, paws: [...paws].sort(([a], [b]) => a - b).map(([, paw]) => paw), // the hind ones first
+      bones: uBones.value.image.data, row: uBones.value.image.data.length / uRows.value / 2 };
     bodies.set(species, b);
     return b;
   };
@@ -95,11 +96,18 @@ const inPage = () => {
   const look = () => {
     const now = window.__three.clock.elapsedTime, dt = Math.min(0.05, now - last), me = t.player();
     last = now;
-    const rows = new Map();
+    // Which drawn body is whose: each is one animal's, or two that run side by side change bodies from frame to frame.
+    const mine = new Map(), pairs = [], used = new Set();
+    for (const species of new Set(cast.map((c) => c.agent.species))) for (const r of drawn(species)) for (const { agent: a } of cast) {
+      if (a.species !== species) continue;
+      const d = Math.hypot(r.x - a.x, r.z - a.z);
+      if (d >= 0.8) continue;
+      const [k, f] = r.feet.length === 4 ? [r.feet.slice(0, 2), r.feet.slice(2)] : [], way = f ? Math.atan2(f[0][0] + f[1][0] - k[0][0] - k[1][0], f[0][2] + f[1][2] - k[0][2] - k[1][2]) - a.yaw : 0;
+      pairs.push({ a, r, cost: d + 0.15 * (1 - Math.cos(way)) });
+    }
+    for (const { a, r } of pairs.sort((p, q) => p.cost - q.cost)) if (!mine.has(a) && !used.has(r)) { mine.set(a, r); used.add(r); }
     return cast.map(({ kind, agent: a, group: g }) => {
-      if (!rows.has(a.species)) rows.set(a.species, drawn(a.species));
-      let row = null, near = 0.8;
-      for (const r of rows.get(a.species)) { const d = Math.hypot(r.x - a.x, r.z - a.z); if (d < near) { near = d; row = r; } }
+      const row = mine.get(a) ?? null;
       const state = kind === 'rootling' ? life.rootling().mode : a.acts ?? g.state; // (one that waits its turn, or has not noticed yet, goes nowhere)
       const free = kind === 'fish' || (kind === 'bird' && !(state === 'ground' && !a.spot?.high));
       const here = Math.abs(chunk(a.x) - chunk(me.x)) < 2 && Math.abs(chunk(a.z) - chunk(me.z)) < 2;

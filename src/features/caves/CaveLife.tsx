@@ -19,7 +19,7 @@ import { findWay, makeColony, takeWay, updateColony, type BatWorld, type Colony,
 import { BatPicture } from './batPicture';
 import { chosenByBats, roostIn } from './roosts';
 import { crackMany, cracksOf, type CrackStone } from './crackPicture';
-import { crackShape } from './crackShape';
+import { crackShape, standingBlocks } from './crackShape';
 import { useStaticBodies, type StaticThing } from '@core/physics/staticBodies';
 import { rollTreeCell, TREE_CELL } from '@features/terrain/logic/treePlacement';
 import { growing, STRIDE, WORM_STRIDE, type CaveGrowth } from './caveGrowth';
@@ -129,16 +129,15 @@ export const CaveLife: React.FC<{ seed: number; worldType: string }> = ({ seed, 
 
   const { rapier } = useRapier(), [solid, setSolid] = useState<CrackStone[]>([]);
   useEffect(() => { work.solid = ''; setSolid([]); }, [work]);
-  useStaticBodies(solid.length ? function* (): Generator<StaticThing> {
-    for (const { at, shape } of solid) yield {
-      userData: { type: 'standing_stone' }, at: [0, 0, 0],
-      shapes: crackShape(shape).blocks.map((block) => () => {
-        const own = new Float32Array(block.length), v = new THREE.Vector3();
-        for (let i = 0; i < block.length; i += 3) v.fromArray(block, i).applyMatrix4(at).toArray(own, i);
-        return rapier.ColliderDesc.convexHull(own)!;
-      }),
-    };
-  } : null, [solid], { hold: true });
+  const blocks = useMemo(() => solid.map(({ at, shape }) => crackShape(shape).blocks.map((block) => {
+    const own = new Float32Array(block.length), v = new THREE.Vector3();
+    for (let i = 0; i < block.length; i += 3) v.fromArray(block, i).applyMatrix4(at).toArray(own, i);
+    return own;
+  })), [solid]);
+  useEffect(() => { standingBlocks.all = blocks.flat(); return () => { standingBlocks.all = []; }; }, [blocks]);
+  useStaticBodies(blocks.length ? function* (): Generator<StaticThing> {
+    for (const stone of blocks) yield { userData: { type: 'standing_stone' }, at: [0, 0, 0], shapes: stone.map((own) => () => rapier.ColliderDesc.convexHull(own)!) };
+  } : null, [blocks], { hold: true });
 
   useEffect(() => {
     const w = window as unknown as { __caves?: unknown };

@@ -524,6 +524,13 @@ export function move(a: Agent, m: Mover, w: Wish, dt: number, world: WildlifeWor
     yaw = a.yaw;
   }
 
+  // Turning on the spot beside a wall pushes it off that wall: at the pace of a step, however quick the turn.
+  const shoved = long > 0.35 * dt ? 0 : Math.hypot(a.x - x0, a.z - z0);
+  if (shoved > 0.5 * dt) {
+    const k = (0.5 * dt) / shoved;
+    a.x = x0 + (a.x - x0) * k; a.z = z0 + (a.z - z0) * k; a.yaw = wrap(yaw0 + wrap(a.yaw - yaw0) * k); a.turnRate *= k;
+  }
+
   // Its own kind, and people, are eased apart, never thrown.
   let ex = 0, ez = 0;
   const ease = (x: number, z: number, keep: number, fast: number): void => {
@@ -532,8 +539,10 @@ export function move(a: Agent, m: Mover, w: Wish, dt: number, world: WildlifeWor
     const by = Math.min(keep - d, fast * dt), t = d > 1e-3 ? 0 : a.seed * 6.3;
     ex += (d > 1e-3 ? dx / d : Math.sin(t)) * by; ez += (d > 1e-3 ? dz / d : Math.cos(t)) * by;
   };
-  if (w.mates && !w.still) for (const b of w.mates) if (b !== a) ease(b.x, b.z, m.room * 2, 0.5);
-  const push = Math.hypot(ex, ez), top = 0.5 * dt;
+  // At a run it can give way in its stride; standing, by a step to the side and no more.
+  const gives = Math.max(0.5, v * 0.28);
+  if (w.mates && !w.still) for (const b of w.mates) if (b !== a) ease(b.x, b.z, m.room * 2, gives);
+  const push = Math.hypot(ex, ez), top = gives * dt;
   if (push > top) { ex *= top / push; ez *= top / push; }
   for (let i = 0; i < people; i++) { const s = g.shuns[i]; ease(s.ax, s.az, s.r + m.r, 1); }
   if (ex !== 0 || ez !== 0) {

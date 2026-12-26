@@ -80,4 +80,6 @@ const make = (shape: number): CrackShape => {
 };
 
 const made: CrackShape[] = [];
+/** Corners in the world (x, y, z) of every block that is solid now, for whoever asks what stands in the way. */
+export const standingBlocks: { all: Float32Array[] } = { all: [] };
 export const crackShape = (shape: number): CrackShape => (made[shape] ??= make(shape));

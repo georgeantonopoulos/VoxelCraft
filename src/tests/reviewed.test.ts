@@ -3,8 +3,8 @@ vi.mock('@/state/WorldDB', () => ({ saveChunkModificationsBulk: async () => {}, 
 import { WATER_LEVEL } from '@/constants';
 import { terrainRuntime } from '@features/terrain/logic/TerrainRuntime';
 import { gapTo, move, MOVERS, wayFrom, type Solid } from '@features/creatures/wildlife/going';
-import { depthOver, forget, waterOver } from '@features/creatures/wildlife/inTheWay';
-import { makeAgent, updateDeer, updateRootling, type Agent, type Group, type RootlingState, type WildlifeWorld } from '@features/creatures/wildlife/wildlifeSim';
+import { depthOver, forget, hullOf, waterOver } from '@features/creatures/wildlife/inTheWay';
+import { makeAgent, updateBoars, updateDeer, updateRootling, type Agent, type Group, type RootlingState, type WildlifeWorld } from '@features/creatures/wildlife/wildlifeSim';
 import { mulberry32 } from './random';
 
 /** What an independent reader of the mover found, held down one by one. */
@@ -121,4 +121,22 @@ it('a frame without time changes nothing, and breaks nothing', () => {
   const a = makeAgent(0, 10, 0, 0, mulberry32(1)), wall: Solid = { ax: -1, az: 0, bx: 1, bz: 0, r: 0.2, low: 8, top: 13 }, world = land({}, [wall]);
   for (let i = 0; i < 90; i++) move(a, MOVERS.deer, { way: 0, speed: 1 }, i % 3 ? DT : 0, world);
   expect([a.x, a.z, a.vx, a.vz, a.yaw].every(Number.isFinite)).toBe(true);
+});
+
+it('a block of stone is as long and as broad to them as its corners lie', () => {
+  const corners: number[] = [], c = Math.cos(0.6), s = Math.sin(0.6);
+  for (const u of [-1.4, 1.4]) for (const w of [-0.3, 0.3]) for (const y of [9, 11]) corners.push(5 + u * c - w * s, y, 7 + u * s + w * c);
+  const stone = hullOf(new Float32Array(corners));
+  for (let i = 0; i < corners.length; i += 3) expect(gapTo(stone, corners[i], corners[i + 2])).toBeLessThan(0.15);
+  expect(gapTo(stone, 5 - 1.2 * s, 7 + 1.2 * c)).toBeCloseTo(0.9, 1); // beside it there is room
+  expect([stone.low, stone.top]).toEqual([9, 11]);
+});
+
+it('a boar that makes up its mind to charge does not stop for it', () => {
+  const world = land(), g = herd(1, { kind: 'boar', state: 'graze' }), [a] = g.members;
+  Object.assign(a, { vz: 3 });
+  const z = a.z;
+  updateBoars(g, DT, { x: 0, y: 10, z: 6, speed: 3 }, world, () => 0);
+  expect(g.state).toBe('charge');
+  expect(a.z).toBeGreaterThan(z + 0.03);
 });

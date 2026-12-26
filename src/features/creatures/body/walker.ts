@@ -239,7 +239,7 @@ export class Walker {
     pose.turnAll(1, 0, 0, -this.nose, 0, 0.8 * h * this.planted, this.midZ); // sitting, about the ground it sits on
     if (this.rear > 0) pose.moveAll(0, this.rear * 0.1 * h, -this.rear * 0.3 * this.trunk); // over its hind feet
     // Into the turn, as far as its speed asks for; a little with the ground; and shaking off the rain.
-    const lean = clamp((this.turning * this.speed) / 9.81, -0.5, 0.5) * 0.7 + this.side * 0.3 + this.roll;
+    const lean = clamp((this.turning * this.speed) / 9.81, -0.5, 0.5) * 0.7 + this.side * (0.3 + 0.6 * t) + this.roll; // lying, it lies as the ground does, or the legs of the upper side go into it
     // Lying, it rolls onto one haunch; the breast stays upright on its keel.
     const over = frame.lies === 'cattle' ? 0.24 * this.haunch * ramp(t, 0.5, 1) : dogs ? 0.12 * this.haunch * ramp(t, 0.5, 1) * (1 - Math.abs(this.curl)) : 0;
     if (over) { pose.turnAll(0, 0, 1, -over, 0, this.belly + 0.1 * h, 0); for (const j of frame.spine) pose.turn(j, 0, 0, 1, (0.85 * over) / n); }
@@ -301,9 +301,10 @@ export class Walker {
       if (t > 0) {
         const w = l.fore ? (dogs ? ramp(t, 0.5, 0.95) : ramp(t, 0, 0.5)) : dogs ? ramp(t, 0, 0.45) : ramp(t, 0.35, 0.95);
         const z = l.fore ? l.hip[2] + (dogs ? 0.5 - 0.3 * Math.abs(this.curl) : 0.02) * h : l.hip[2] + (dogs ? 0.42 : 0.34) * h + (frame.lies === 'hare' && l.fore ? 0.3 * h : 0), up = dogs || frame.lies === 'hare' ? 0 : l.fore ? 0.05 * h : 0.015 * h;
+        const lies = to.free ? 0 : (f.y - this.groundY) / size + Math.tan(this.slope) * (z - dx * sy - dz * cy); // on the ground as it lies there, not as if it were level
         // On its haunch: the leg below comes out on the other side, the one above lies along the belly.
         const x = l.fore ? l.sole[0] * 0.9 : frame.lies === 'cattle' ? l.sole[0] * (l.side === this.haunch ? 0.5 : 1.15) : l.sole[0] * 1.35;
-        to.x += (x - to.x) * w; to.z += (z - to.z) * w; to.y += (up + 0.12 * h * Math.sin(Math.PI * w) * (dogs ? 0.3 : 1) - to.y) * w;
+        to.x += (x - to.x) * w; to.z += (z - to.z) * w; to.y += (up + lies + 0.12 * h * Math.sin(Math.PI * w) * (dogs ? 0.3 : 1) - to.y) * w;
         if (this.curl && l.fore) { // asleep: the forepaws drawn in under the breast, wherever the ring has taken it
           const c = Math.abs(this.curl), k = l.bones[0] * STRIDE, a = 1.6 * this.curl;
           to.x += (now[k] + 0.14 * h * Math.sin(a) - to.x) * c; to.z += (now[k + 2] + 0.14 * h * Math.cos(a) - to.z) * c; to.turn = a * c;

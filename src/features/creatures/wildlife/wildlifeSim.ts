@@ -717,6 +717,16 @@ export function updateDeer(g: Group, dt: number, player: PlayerInfo, world: Wild
 // ---------------------------------------------------------------------------
 
 /** A herd like the deer, except that the first of them may stand up to whoever comes too close. */
+/** From the very moment it makes up its mind: one frame in which nobody moved was a dead stop. */
+const chargeOn = (g: Group, dt: number, player: PlayerInfo, world: WildlifeWorld, reach: number): void => {
+  const T = TUNING.boar, M = MOVERS.boar, [first] = g.members;
+  for (const a of g.members) {
+    a.head = 0;
+    lying(a, false, dt, true); stampOn(a, dt);
+    move(a, M, a === first && !a.low ? { way: Math.atan2(player.x - a.x, player.z - a.z), far: reach, speed: Math.min(T.run, Math.sqrt(2 * M.brake * 0.8 * Math.max(0.1, reach - T.stopShort * 0.75))), quick: true } : { way: a.yaw, speed: 0, mates: g.members }, dt, world);
+  }
+};
+
 export function updateBoars(g: Group, dt: number, player: PlayerInfo, world: WildlifeWorld, rand: Rand): void {
   const T = TUNING.boar, [first] = g.members;
   const reach = Math.hypot(player.x - first.x, player.z - first.z);
@@ -724,18 +734,13 @@ export function updateBoars(g: Group, dt: number, player: PlayerInfo, world: Wil
     g.timer -= dt;
     // It runs straight at you, and thinks better of it at the last moment, or when something stands between.
     if (g.timer > 0 && reach > T.stopShort && !gaveUp(first)) {
-      const M = MOVERS.boar;
-      for (const a of g.members) {
-        a.head = 0;
-        lying(a, false, dt, true); stampOn(a, dt);
-        move(a, M, a === first && !a.low ? { way: Math.atan2(player.x - a.x, player.z - a.z), far: reach, speed: Math.min(T.run, Math.sqrt(2 * M.brake * 0.8 * Math.max(0.1, reach - T.stopShort * 0.75))), quick: true } : { way: a.yaw, speed: 0, mates: g.members }, dt, world);
-      }
+      chargeOn(g, dt, player, world, reach);
       return;
     }
     takeFlight(g, player, rand, world);
   } else if (g.state !== 'flee' && reach < T.fleeDist * wariness(first.x, first.z, player, world)) {
     // Too close: it makes up its mind once, to charge or to run.
-    if (reach > T.stopShort + 1 && rand() < T.bluff) { g.state = 'charge'; g.timer = 2.4; for (const a of g.members) Object.assign(a, { habit: undefined, trunk: undefined, acts: undefined, lag: 0 }); world.voice?.('huff', first, 0.35); return; }
+    if (reach > T.stopShort + 1 && rand() < T.bluff) { g.state = 'charge'; g.timer = 2.4; for (const a of g.members) Object.assign(a, { habit: undefined, trunk: undefined, acts: undefined, lag: 0 }); world.voice?.('huff', first, 0.35); chargeOn(g, dt, player, world, reach); return; }
     takeFlight(g, player, rand, world);
   }
   updateDeer(g, dt, player, world, rand, T);

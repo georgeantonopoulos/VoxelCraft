@@ -22,6 +22,7 @@ import { terrainRuntime } from '@features/terrain/logic/TerrainRuntime';
 import type { TreeType } from '@features/terrain/logic/VegetationConfig';
 import { fallenTreeBodies, useFelledTreeStore } from '@state/FelledTreeStore';
 import { useLogStore, type LogData } from '@state/LogStore';
+import { standingBlocks } from '@features/caves/crackShape';
 import type { Solid } from './going';
 
 /**
@@ -184,6 +185,20 @@ const piece = (l: LogData, p?: { x: number; y: number; z: number }, q?: { x: num
 };
 const pieces = new WeakMap<LogData, Solid>();
 
+/** A stone from the corners of its hull: as long and as broad as they lie, seen from above. */
+export const hullOf = (p: Float32Array): Solid => {
+  let x = 0, z = 0, xx = 0, xz = 0, zz = 0, low = Infinity, top = -Infinity;
+  const n = p.length / 3;
+  for (let i = 0; i < p.length; i += 3) { x += p[i] / n; z += p[i + 2] / n; low = Math.min(low, p[i + 1]); top = Math.max(top, p[i + 1]); }
+  for (let i = 0; i < p.length; i += 3) { const dx = p[i] - x, dz = p[i + 2] - z; xx += dx * dx; xz += dx * dz; zz += dz * dz; }
+  const way = Math.atan2(2 * xz, xx - zz) / 2, c = Math.cos(way), s = Math.sin(way);
+  let long = 0, wide = 0;
+  for (let i = 0; i < p.length; i += 3) { const dx = p[i] - x, dz = p[i + 2] - z; long = Math.max(long, Math.abs(dx * c + dz * s)); wide = Math.max(wide, Math.abs(dz * c - dx * s)); }
+  const r = Math.min(long, wide), a = Math.max(long, wide) - r, [ex, ez] = long >= wide ? [c, s] : [-s, c];
+  return { ax: x - ex * a, az: z - ez * a, bx: x + ex * a, bz: z + ez * a, r, low, top };
+};
+const hulls = new WeakMap<Float32Array, Solid>();
+
 /** Everything solid that no chunk has in its lists. */
 function* others(px: number, pz: number): Generator<Solid> {
   const near = (x: number, z: number): boolean => Math.abs(x - px) < FAR && Math.abs(z - pz) < FAR;
@@ -203,6 +218,12 @@ function* others(px: number, pz: number): Generator<Solid> {
       const lean = Math.sin(s.lean) * s.tall * 0.25, x = s.x - Math.sin(s.leanTo) * lean, z = s.z + Math.cos(s.leanTo) * lean, across = wide - thick;
       yield { ax: x - cos * across, az: z + sin * across, bx: x + cos * across, bz: z - sin * across, r: thick + 0.06, low: s.y - 1, top: s.y + s.tall };
     }
+  }
+  // The split outcrops bats come out of.
+  for (const block of standingBlocks.all) {
+    let stone = hulls.get(block);
+    if (!stone) hulls.set(block, stone = hullOf(block));
+    yield stone;
   }
   const { at, wood } = heartHere;
   if (at && wood && near(at.x, at.z)) {
