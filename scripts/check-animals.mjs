@@ -21,6 +21,8 @@ const ROUNDS = [
 const HUNTS = [{ fox: ['fox'], hare: ['hare', 'hare'], hunt: 11 }, { wolf: ['wolf', 'wolf', 'wolf'], deer: ['stag', 'doe'], hunt: 24 }];
 /** Then somebody stands quite still and blows the antler whistle, near deer, and near hares with a fox asleep 30 m from them: long enough to see who stares, and who cannot decide. */
 const QUIET = { hare: ['hare', 'hare'], fox: ['fox'], deer: ['stag', 'doe', 'doe'], quiet: { hare: [16, 16], fox: [30, -12], deer: [-20, 32] }, lasts: 22 };
+/** Deer by themselves, one of them with its feet in the water: it shakes itself once it is out, not for as long as it stands there. */
+const WADING = { deer: ['doe', 'doe', 'stag'], shallows: 'doe', lasts: 9 };
 const KINDS = ROUNDS.flatMap((r) => Object.keys(r));
 for (const r of rest) if (!PLACES[r] && !KINDS.includes(r)) { console.log(`no place and no animal is called ${r}`); process.exit(1); }
 const places = rest.filter((r) => PLACES[r]).length ? rest.filter((r) => PLACES[r]) : Object.keys(PLACES);
@@ -154,11 +156,16 @@ const inPage = () => {
     return null;
   };
 
-  /** Ankle-deep water, as near as there is, far enough from whoever stands there to feed in peace. */
-  const shallow = (me) => {
-    for (let r = 2; r < 45; r += 0.7) for (let k = 0; k < 16; k++) {
-      const x = middle.x + Math.cos(k * 0.393 + r) * r, z = middle.z + Math.sin(k * 0.393 + r) * r, y = dbg.rayDown(x, 200, z, 260);
-      if (y !== null && y < SEA - 0.08 && y > SEA - 0.27 && Math.hypot(x - me.x, z - me.z) > 25 && steep(x, z) < 0.6 && !solidAt(x, y + 0.6, z)) { taken.push({ x, z }); return { x, z, y }; }
+  /** Ankle-deep water where the bank is flattest, and a side to come from that is far enough from it to feed in peace and near enough for the land there to be solid. */
+  const shallow = () => {
+    const found = [];
+    for (let r = 2; r < 40; r += 0.3) for (let k = 0; k < 48; k++) { // (a band half a metre wide along the bank)
+      const x = middle.x + Math.cos(k * 0.131 + r) * r, z = middle.z + Math.sin(k * 0.131 + r) * r, y = dbg.rayDown(x, 200, z, 260);
+      if (y !== null && y < SEA - 0.1 && y > SEA - 0.27 && !solidAt(x, y + 0.6, z)) found.push({ x, z, y, steep: steep(x, z) });
+    }
+    for (const at of found.filter((f) => f.steep < 0.95).sort((a, b) => a.steep - b.steep)) for (let k = 0; k < 24; k++) {
+      const way = from + k * 0.262, x = middle.x + Math.sin(way) * 26, z = middle.z + Math.cos(way) * 26;
+      if (Math.abs(Math.hypot(at.x - x, at.z - z) - 32) < 2 && t.groundAt(x, z) > SEA + 0.3) { taken.push(at); from = way; return at; }
     }
     return null;
   };
@@ -189,15 +196,16 @@ const inPage = () => {
     /** Put them down in a ring, leave them be, run at them: every sample of every one. */
     async play({ hunt, quiet, lasts, shallows, ...round }, calm, chase) {
       taken.length = 0;
-      if (quiet) { calm = lasts; chase = 0; }
+      if (lasts) { calm = lasts; chase = 0; }
+      let wading = shallows ? shallow() : null, waits = wading;
       const start = quiet ? { ...middle } : { x: middle.x + Math.sin(from) * 26, z: middle.z + Math.cos(from) * 26 }, at = (p) => t.teleport(p.x, Math.max(SEA, t.groundAt(p.x, p.z)) + 1.2, p.z);
       const groups = Object.entries(round), list = [];
-      let wading = null;
       groups.forEach(([kind, who], i) => {
         const way = from + 1.2 + (i / groups.length) * Math.PI * 2, out = hunt ? hunt * i : 8;
-        const [cx, cz] = quiet ? [middle.x + quiet[kind][0], middle.z + quiet[kind][1]] : [middle.x + Math.sin(hunt ? from + 1.57 : way) * out, middle.z + Math.cos(hunt ? from + 1.57 : way) * out];
+        const [cx, cz] = wading ? [wading.x, wading.z] : quiet ? [middle.x + quiet[kind][0], middle.z + quiet[kind][1]] : [middle.x + Math.sin(hunt ? from + 1.57 : way) * out, middle.z + Math.cos(hunt ? from + 1.57 : way) * out];
         for (const species of who) {
-          const p = (shallows === species && !wading && (wading = shallow(start))) || free(cx, cz, kind === 'fish');
+          const p = (shallows === species && waits) || free(cx, cz, kind === 'fish');
+          if (p === waits) waits = null;
           if (p) list.push({ kind, x: p.x, z: p.z, yaw: way + 1.3 + list.length, pose: { species, seed: (list.length * 0.37 + 0.2) % 1, t: 0.5 + list.length * 0.3, y: kind === 'fish' ? SEA - 0.8 : p.y } });
         }
       });
@@ -214,8 +222,8 @@ const inPage = () => {
       at(start); t.lookAt(middle.x, t.groundAt(middle.x, middle.z), middle.z);
       await t.frames(20);
       life.release();
-      // The one in the water feeds there, and the others by it: nothing calls them out before they are run at.
-      if (wading) for (const g of all) if (g.kind === 'deer') { g.state = 'graze'; g.timer = calm; g.members.sort((a, b) => Math.hypot(a.x - wading.x, a.z - wading.z) - Math.hypot(b.x - wading.x, b.z - wading.z)); }
+      // The one in the water stays there with its head down, and the others by it: nothing calls them out before they are run at.
+      if (wading) for (const g of all) if (g.kind === 'deer') { g.state = 'graze'; g.timer = calm; g.members.sort((a, b) => Math.hypot(a.x - wading.x, a.z - wading.z) - Math.hypot(b.x - wading.x, b.z - wading.z)); g.members[0].holds = calm; }
       if (quiet) { const fox = all.find((g) => g.kind === 'fox'); if (fox) Object.assign(fox, { state: 'lie', timer: 99, fed: 0 }); }
       if (hungry) Object.assign(hungry, { hunger: 1, leave: 0, state: 'stalk', timer: 45 });
       look();
@@ -247,7 +255,7 @@ const inPage = () => {
         if (d > 0.5) { me.x += ((after.x - me.x) / d) * step; me.z += ((after.z - me.z) / d) * step; }
         at(me); t.lookAt(after.x, t.groundAt(after.x, after.z) + 0.6, after.z);
       }
-      return { tracks, waded: !!wading, came: quiet ? cast.filter((c) => c.kind === 'deer').map((c) => Math.hypot(c.agent.x - me.x, c.agent.z - me.z)) : null };
+      return { tracks, waded: tracks.some((q) => q.kind === 'deer' && q.samples.filter((s) => s.t - began < calm && s.depth > 0.05).reduce((n, s) => n + s.dt, 0) > 2), came: quiet ? cast.filter((c) => c.kind === 'deer').map((c) => Math.hypot(c.agent.x - me.x, c.agent.z - me.z)) : null };
     },
     /** Put the worst moment back, or several of them side by side, and stand where it can be seen. */
     async show(kind, species, seed, moments) {
@@ -297,10 +305,9 @@ for (const place of places) {
   const where = await page.evaluate((p) => window.__watch.choose(p), place), here = [];
   const wanted = new Set();
   let waded = false, came = null;
-  for (const round of place === 'hunt' ? [...HUNTS, QUIET] : ROUNDS) {
-    const cast = Object.fromEntries(Object.entries(round).filter(([k]) => ['hunt', 'quiet', 'lasts'].includes(k) || kinds.includes(k) && (k !== 'fish' || place === 'river')));
+  for (const round of place === 'hunt' ? [...HUNTS, QUIET] : place === 'river' ? [...ROUNDS, WADING] : ROUNDS) {
+    const cast = Object.fromEntries(Object.entries(round).filter(([k]) => ['hunt', 'quiet', 'lasts', 'shallows'].includes(k) || kinds.includes(k) && (k !== 'fish' || place === 'river')));
     const who = Object.keys(cast).filter((k) => KINDS.includes(k));
-    if (place === 'river' && cast.deer) cast.shallows = 'doe';
     if (!who.length || (cast.hunt && who.length < 2)) continue;
     who.forEach((k) => wanted.add(k));
     const played = await page.evaluate(([c, a, b]) => window.__watch.play(c, a, b), [cast, CALM, CHASE]);
