@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { rowsFromBelow } from '@core/gpu/readBack';
 import { FULLSCREEN_VERTEX, shaderMaterial, type UniformMap, type UniformMaterial } from '@core/render/materials';
 import { WATER_LEVEL } from '@/constants';
 import { groundAtlas, GROUND_ATLAS_GLSL } from '@features/terrain/logic/groundAtlas';
@@ -206,7 +207,7 @@ class LiveWater {
   private still = CALM;
   private frame = 0;
   private asking = false;
-  private felt: { data: Uint16Array; x: number; z: number; stride: number } | null = null;
+  private felt: { data: Uint16Array; x: number; z: number; stride: number; below: boolean } | null = null;
   /** Off: for looking at what it adds. */
   on = true;
 
@@ -229,8 +230,9 @@ class LiveWater {
     return { states, levels, show, tell, step, shrink, shown: pass(SHOW, { uState: { value: states[0].texture } }), told: pass(TELL, { uShow: { value: show.texture } }), stage, quad, lens: new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1) };
   }
 
-  /** Before the first frame that needs it: its shaders are built with everything else. */
-  prepare(): void { this.made ??= this.make(); }
+  /** Frames that are worked out while the game loads, though nothing stirs: its shaders are built then, not at the first splash. */
+  private warm = 4;
+  private prepare(): void { this.made ??= this.make(); }
 
   /** How far the surface stands above still water here (m), as it was two frames ago. */
   heave(x: number, z: number): number {
@@ -238,7 +240,7 @@ class LiveWater {
     if (!f || liveUniforms.uLiveAt.value.w <= 0) return 0;
     const u = ((x - f.x) / REACH) * FEEL - 0.5, v = ((z - f.z) / REACH) * FEEL - 0.5, i = Math.floor(u), j = Math.floor(v);
     if (i < 1 || j < 1 || i > FEEL - 3 || j > FEEL - 3) return 0;
-    const at = (a: number, b: number) => THREE.DataUtils.fromHalfFloat(f.data[b * f.stride + a * 4 + 2]), s = u - i, t = v - j;
+    const at = (a: number, b: number) => THREE.DataUtils.fromHalfFloat(f.data[(f.below ? FEEL - 1 - b : b) * f.stride + a * 4 + 2]), s = u - i, t = v - j;
     return (at(i, j) * (1 - s) + at(i + 1, j) * s) * (1 - t) + (at(i, j + 1) * (1 - s) + at(i + 1, j + 1) * s) * t;
   }
 
@@ -258,7 +260,7 @@ class LiveWater {
     this.x += cx * CELL; this.z += cz * CELL;
     const s = stirs.gather(time, this.x, this.z, lastX + cx * CELL, lastZ + cz * CELL, REACH);
     this.still = s.stirred ? 0 : this.still + time;
-    if (this.still >= CALM || !this.on) { share.w = 0; return; }
+    if ((this.still >= CALM || !this.on) && this.warm-- <= 0) { share.w = 0; return; }
 
     const u = m.step.uniforms;
     u.uCorner.value.set(this.x, this.z, cx, cz);
@@ -288,7 +290,7 @@ class LiveWater {
     this.asking = true;
     const { x, z } = this;
     const read = (renderer as unknown as { readRenderTargetPixelsAsync(t: unknown, x: number, y: number, w: number, h: number): Promise<Uint16Array> }).readRenderTargetPixelsAsync(from, 0, 0, FEEL, FEEL);
-    void read.then((data) => { this.felt = { data, x, z, stride: Math.max(FEEL * 4, Math.floor(data.length / FEEL)) }; }, () => { this.felt = null; }).finally(() => { this.asking = false; });
+    void read.then((data) => { this.felt = { data, x, z, stride: Math.max(FEEL * 4, Math.floor(data.length / FEEL)), below: rowsFromBelow(renderer) }; }, () => { this.felt = null; }).finally(() => { this.asking = false; });
   }
 
   stats() { return { still: this.still, share: liveUniforms.uLiveAt.value.w, x: this.x, z: this.z, bodies: stirs.out.bodies, felt: !!this.felt }; }

@@ -1,3 +1,5 @@
+import { burners } from '@features/air/burners';
+import { physicsItemBodies } from '@state/physicsItemBodies';
 import { foodOf, isSet } from '@features/making/makings';
 import { eatInHand } from '@features/food/eating';
 import { fishing } from '@features/food/fishingHand';
@@ -191,9 +193,13 @@ export const InteractionHandler: React.FC<InteractionHandlerProps> = () => {
     /** The fire or kiln looked at, within reach and with nothing before it: whose it is, which side of it the player stands on, and what it stands on. */
     const aimedHearth = (kind: string, reach = 3): { id: string; side: number; ground: THREE.Vector3 } | null => {
       const direction = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
-      const body = world.castRay(new rapier.Ray(camera.position, direction), reach, true, undefined, undefined, undefined, undefined,
+      const met = world.castRay(new rapier.Ray(camera.position, direction), reach, true, undefined, undefined, undefined, undefined,
         // The player's own body has no name.
-        (c: { parent: () => { userData?: unknown } | null }) => !!(c.parent()?.userData as { type?: string } | undefined)?.type)?.collider.parent();
+        (c: { parent: () => { userData?: unknown } | null }) => !!(c.parent()?.userData as { type?: string } | undefined)?.type);
+      let body = met?.collider.parent();
+      // Its flames count as the fire, and so does a stick that lies in it.
+      const flames = kind === ItemType.FIRE && (body?.userData as { type?: string } | undefined)?.type !== kind ? burners.inSight(camera.position, direction, reach) : null;
+      if (flames && (!met || met.timeOfImpact > flames.far - 0.5)) { const fire = physicsItemBodies.get(flames.id)?.(); if (fire?.isValid()) body = fire; }
       const { id, type } = (body?.userData ?? {}) as { id?: string; type?: string };
       if (!body || !id || type !== kind) return null;
       const at = body.translation(), turn = body.rotation();
@@ -431,16 +437,10 @@ export const InteractionHandler: React.FC<InteractionHandlerProps> = () => {
             return type === ItemType.FIRE || (!!kiln && alight(kiln.state));
           });
 
-          if (hit) {
-            const collider = hit.collider;
-            const rigidBody = collider.parent();
-
-            if (rigidBody) {
-              const inv = useInventoryStore.getState();
-              inv.removeItem(ItemType.STICK, 1);
-              inv.addItem(ItemType.TORCH, 1);
-              return;
-            }
+          if (hit || aimedFire()) {
+            const inv = useInventoryStore.getState();
+            inv.removeItem(ItemType.STICK, 1);
+            inv.addItem(ItemType.TORCH, 1);
           }
           return;
         }

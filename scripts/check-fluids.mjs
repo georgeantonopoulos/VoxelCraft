@@ -1,5 +1,5 @@
 // Water, fire and gas that are worked out, asked in the running game:
-//   node scripts/check-fluids.mjs [out dir] [url]
+//   node scripts/check-fluids.mjs [out dir] [url] [webgl]
 // Water: a stone makes waves that run outward and die down. Fire: it burns, leans with the wind, a stick laid on it with
 // a real click makes it burn higher and is gone after a while. Gas: smoke gathers under a roof, and rain ends it in steam.
 import { chromium } from 'playwright-core';
@@ -13,7 +13,7 @@ const say = (good, what) => { if (!good) bad++; console.log(good ? 'ok  ' : 'FAI
 const open = async (query) => {
   const page = await (await browser.newContext({ viewport: { width: 1280, height: 720 } })).newPage();
   page.on('pageerror', (e) => say(false, `page error: ${e.message}`));
-  await page.goto(`${url}/?test=${query}`);
+  await page.goto(`${url}/?test=${query}${process.argv[4] === 'webgl' ? '&gpu=webgl' : ''}`);
   await page.waitForFunction('!!window.__vcTest');
   const run = (body) => page.evaluate(`(async () => { const t = window.__vcTest; ${body} })()`);
   await run('await t.ready();');
@@ -29,6 +29,9 @@ const open = async (query) => {
   await run('__stirs.drop(W[0], W[1], 0.2, 0.08);');
   const [near, later] = [await run('return rough(900, 0.5);'), await run('return rough(1500, 1.8);')];
   await page.screenshot({ path: `${out}/1-water.png` });
+  // Felt where it is, not mirrored: something lifted 4 m to one side of the player, and nothing on the other.
+  const sides = await run(`const P = t.player(), one = async (s) => { let here = 0, there = 0; __stirs.drop(P.x, P.z + s * 4, 0.3, 0.1); for (let i = 0; i < 14; i++) { await t.frames(1); here = Math.max(here, Math.abs(__liveWater.heave(P.x, P.z + s * 4))); there = Math.max(there, Math.abs(__liveWater.heave(P.x, P.z - s * 4))); } await t.wait(5000); return [here, there]; }; return [await one(1), await one(-1)];`);
+  say(sides.some(([here]) => here > 0.004) && sides.every(([here, there]) => here < 0.004 || there < here / 4), `it is felt where it is (${sides.map((s) => s.map((v) => (v * 1000).toFixed(1)).join(' / ')).join(', ')} mm)`);
   await page.waitForTimeout(9000);
   const after = await run('return rough(500, 1);');
   say(near > calm + 0.003 && later > 0.0008 && after < near / 4, `a drop makes waves (${(calm * 1000).toFixed(1)} mm before, ${(near * 1000).toFixed(1)} near, ${(later * 1000).toFixed(1)} at 1.8 m, ${(after * 1000).toFixed(1)} mm after)`);

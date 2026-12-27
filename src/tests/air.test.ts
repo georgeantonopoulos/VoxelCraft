@@ -14,6 +14,14 @@ describe('what burns', () => {
     expect(b.nearest(3.6, 0, 0, 16, 'a')?.id).toBe('b');
     expect(b.nearest(60, 0, 0, 16, 'a')).toBeNull();
   });
+  it('is looked at through its flames, not only at its stones', () => {
+    const b = new Burners(), eye = { x: -2, y: 1.5, z: 0 }, to = (x: number, y: number) => { const l = Math.hypot(x - eye.x, y - eye.y); return { x: (x - eye.x) / l, y: (y - eye.y) / l, z: 0 }; };
+    b.light('a', 0, 0, 0);
+    expect(b.inSight(eye, to(0, 0.45), 3)?.id).toBe('a');
+    expect(b.inSight(eye, to(0, 1.5), 3)).toBeNull();
+    expect(b.inSight(eye, to(0, 0.2), 1.5)).toBeNull();
+    expect(b.inSight(eye, { x: -1, y: 0, z: 0 }, 3)).toBeNull();
+  });
   it('steams and smokes on when it goes out, for a while', () => {
     const b = new Burners();
     b.light('a', 0, 0, 0);

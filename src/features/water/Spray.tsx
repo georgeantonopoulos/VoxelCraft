@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo } from 'react';
 import * as THREE from 'three';
+import { useFrame } from '@react-three/fiber';
 import { sharedUniforms } from '@core/graphics/SharedUniforms';
 import { litMaterial } from '@core/render/materials';
 import type { ImpactOptions } from '@features/interaction/components/ImpactFX';
@@ -57,18 +58,17 @@ const FRAGMENT = /* glsl */ `
 `;
 
 export const Spray: React.FC = () => {
-  const { mesh, from, push } = useMemo(() => {
+  const { mesh, geometry, from, push, until } = useMemo(() => {
     const geometry = new THREE.InstancedBufferGeometry().copy(new THREE.IcosahedronGeometry(1, 1) as unknown as THREE.InstancedBufferGeometry);
     const from = new THREE.InstancedBufferAttribute(new Float32Array(MOST_SPRAY * 4), 4), push = new THREE.InstancedBufferAttribute(new Float32Array(MOST_SPRAY * 4), 4);
     geometry.setAttribute('aFrom', from); geometry.setAttribute('aPush', push);
-    geometry.instanceCount = MOST_SPRAY;
     const material = litMaterial({
       baseMaterial: THREE.MeshStandardMaterial, vertexShader: VERTEX, fragmentShader: FRAGMENT, roughness: 0.12, metalness: 0,
       uniforms: { uTime: sharedUniforms.uTime, uTimeLast: sharedUniforms.uTimeLast, uSkyTop: sharedUniforms.uSkyTop, uSkyBottom: sharedUniforms.uSkyBottom },
     });
     const mesh = new THREE.Mesh(geometry, material);
     mesh.frustumCulled = false;
-    return { mesh, from, push };
+    return { mesh, geometry, from, push, until: { is: 0 } };
   }, []);
   useEffect(() => {
     let next = 0;
@@ -79,6 +79,7 @@ export const Spray: React.FC = () => {
       for (const d of drops) {
         from.setXYZW(next, d.x, d.y, d.z, d.at);
         push.setXYZW(next, d.vx, d.vy, d.vz, d.size);
+        until.is = Math.max(until.is, d.at + (2 * d.vy) / FALL + 0.1);
         next = (next + 1) % MOST_SPRAY;
       }
       from.needsUpdate = push.needsUpdate = true;
@@ -86,6 +87,8 @@ export const Spray: React.FC = () => {
     };
     window.addEventListener('vc-impact', splash);
     return () => { window.removeEventListener('vc-impact', splash); mesh.geometry.dispose(); (mesh.material as THREE.Material).dispose(); };
-  }, [mesh, from, push]);
+  }, [mesh, from, push, until]);
+  // With nothing in the air one drop is left, far below: its shader stays built.
+  useFrame(() => { geometry.instanceCount = (sharedUniforms.uTime.value as number) < until.is ? MOST_SPRAY : 1; });
   return <primitive object={mesh} />;
 };

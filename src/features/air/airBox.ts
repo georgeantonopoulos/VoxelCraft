@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { rowsFromBelow } from '@core/gpu/readBack';
 import { FULLSCREEN_VERTEX, shaderMaterial, type UniformMap, type UniformMaterial } from '@core/render/materials';
 import { getNoiseTexture } from '@core/memory/sharedResources';
 import { sharedUniforms } from '@core/graphics/SharedUniforms';
@@ -143,10 +144,10 @@ export class AirBox {
   async stats(renderer: { readRenderTargetPixelsAsync: (t: THREE.WebGLRenderTarget, x: number, y: number, w: number, h: number) => Promise<unknown> }): Promise<{ flame: number; smoke: number; steam: number; smokeAt: number; leans: [number, number] }> {
     const g = this.grid, w = g.nx * g.across, h = g.ny * Math.ceil(g.nz / g.across), px = (await renderer.readRenderTargetPixelsAsync(this.gas[0], 0, 0, w, h)) as Uint16Array;
     // Rows may be padded.
-    const row = px.length / h, f = THREE.DataUtils.fromHalfFloat, out = { flame: 0, smoke: 0, steam: 0, smokeAt: 0, leans: [0, 0] as [number, number] };
+    const row = px.length / h, below = rowsFromBelow(renderer), f = THREE.DataUtils.fromHalfFloat, out = { flame: 0, smoke: 0, steam: 0, smokeAt: 0, leans: [0, 0] as [number, number] };
     let hot = 0;
     for (let z = 0; z < g.nz; z++) for (let y = 0; y < g.ny; y++) for (let x = 0; x < g.nx; x++) {
-      const i = (Math.floor(z / g.across) * g.ny + y) * row + ((z % g.across) * g.nx + x) * 4;
+      const at = Math.floor(z / g.across) * g.ny + y, i = (below ? h - 1 - at : at) * row + ((z % g.across) * g.nx + x) * 4;
       const heat = f(px[i]), gas = f(px[i + 1]), smoke = f(px[i + 2]);
       if (gas > 0.15 && heat > 0.15) out.flame = Math.max(out.flame, (y + 0.5) * g.cell);
       out.smoke += smoke; out.steam += f(px[i + 3]); out.smokeAt += smoke * (y + 0.5) * g.cell;

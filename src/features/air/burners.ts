@@ -41,6 +41,17 @@ export class Burners {
     this.puffs.push({ x, y, z, radius, gas: 0, smoke, steam, sparks: 0, flat: 1.6, left: lasts, lasts });
   }
 
+  /** The fire whose flames a line of sight goes through (the way is of length 1), and how far off. Its body is only a low ring. */
+  inSight(from: { x: number; y: number; z: number }, way: { x: number; y: number; z: number }, reach: number): { id: string; far: number } | null {
+    let best: { id: string; far: number } | null = null;
+    for (const [id, h] of this.hearths) {
+      const x = h.x - from.x, y = h.y + 0.2 - from.y, z = h.z - from.z, far = x * way.x + y * way.y + z * way.z;
+      if (far < 0 || far > (best?.far ?? reach)) continue;
+      if (Math.hypot(x - way.x * far, y - way.y * far, z - way.z * far) < 0.36) best = { id, far };
+    }
+    return best;
+  }
+
   share(id: string): number { return this.shares.get(id) ?? 0; }
   /** Only one fire at a time is worked out. */
   show(id: string | null, share: number): void { this.shares.clear(); if (id !== null) this.shares.set(id, share); }

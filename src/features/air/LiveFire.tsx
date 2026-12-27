@@ -87,9 +87,9 @@ export const LiveFire: React.FC = () => {
 
     const blows = WIND * stirAt(c.x + sx, c.z + sz) * (1 - 0.8 * Math.min(1, shelter * 1.6));
     breeze.set(WIND_WAY.x * blows, 0, WIND_WAY.z * blows);
-    // Further off every second frame is enough.
+    // Further off every second frame is enough, as long as they are quick.
     t.owed += dt;
-    if ((t.odd = !t.odd) && Math.hypot(c.x + sx - eye.x, c.z + sz - eye.z) > 7) return;
+    if ((t.odd = !t.odd) && Math.hypot(c.x + sx - eye.x, c.z + sz - eye.z) > 7 && dt < 0.02) return;
     const step = t.owed;
     t.owed = 0;
     const pushers: Pusher[] = [];
