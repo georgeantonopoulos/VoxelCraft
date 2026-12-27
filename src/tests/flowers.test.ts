@@ -154,7 +154,7 @@ describe('meadow flowers', () => {
       for (let i = 0; i < open.length / 3; i++) if (part[i * 4 + 3] === 1 && part[i * 4] === 1) { wide = Math.max(wide, Math.hypot(open[i * 3], open[i * 3 + 2])); narrow = Math.max(narrow, Math.hypot(shut[i * 3], shut[i * 3 + 2])); }
       const kind: FlowerKind = FLOWERS[id];
       if (!kind.form) expect(narrow, id).toBeLessThan(wide); // bells hang open, a fern has none
-      expect(g.getIndex()!.count / 3, id).toBeLessThan(kind.form === 'fern' || kind.form === 'bush' || kind.form === 'bramble' ? (fine ? 18500 : 3400) : fine ? 2600 : kind.form ? 420 : 260);
+      expect(g.getIndex()!.count / 3, id).toBeLessThan(kind.form === 'fern' || kind.form === 'bush' || kind.form === 'laurel' || kind.form === 'fan' || kind.form === 'bramble' ? (fine ? 18500 : 3400) : fine ? 2600 : kind.form ? 420 : 260);
     }
   });
 

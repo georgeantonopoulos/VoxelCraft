@@ -45,6 +45,7 @@ const RUSTLE_BY_TYPE: Record<number, number> = {
   [TreeType.JUNGLE]: 1.0,
   [TreeType.ACACIA]: 0.75,
   [TreeType.CACTUS]: 0,
+  [TreeType.GUM]: 1.1,
 };
 /** Trees farther than this are not heard individually. */
 const LEAF_HEAR_RADIUS = 30;

@@ -47,6 +47,7 @@ export const CREDITS: readonly CreditGroup[] = [
     from: 'The music, the weather, the water and the voices of the animals are played live by the game.',
     credits: [
       { what: 'Leaf sprays, menu pictures and sketches', who: 'made with OpenAI image generation', covers: [] },
+      { what: 'Bark and leaves of the river gum', who: 'made for the game', covers: [] },
       { what: 'Torch picture', who: 'made with Google Gemini', covers: ['torch_gemini.png'] },
       { what: 'Knocks of wood and stone', who: 'made for the game', covers: ['clunk.wav', 'stone_hit.wav'] },
       { what: 'Stick and stone drawings', who: 'made for the game', covers: ['stick.svg', 'stone.svg'] },

@@ -1,3 +1,4 @@
+import { builtGround } from '@features/building/logic/builtGround';
 import { hash01 } from '@core/math/noise';
 import { burntAt } from '@core/graphics/burns';
 import { swardWear } from '@features/terrain/logic/swardWear';
@@ -8,6 +9,7 @@ import { BIOME_IDS } from '@features/terrain/logic/biomeIds';
 import { groundAtlas, type GroundAtlas } from '@features/terrain/logic/groundAtlas';
 import { gustAt, swardHeight } from '@features/terrain/logic/meadowMap';
 import { RIVER_SPEED, RiverCurrent } from '@features/terrain/logic/waterFlow';
+import { columnInfo } from '@features/terrain/logic/terrainShape';
 import { TerrainService } from '@features/terrain/logic/terrainService';
 import { WATER_LEVEL } from '@/constants';
 import { FLOWERS, FLOWER_IDS, type FlowerId, type FlowerKind } from './flowerKinds';
@@ -35,6 +37,14 @@ export interface Flower {
 
 /** Damp ground beside a cave's mouth or a brook: ferns take hold there. */
 const dampAt = (x: number, z: number): number => Math.max(dampAtMouth(x, z), 0.55 * brooks.damp(x, z));
+
+/** How much a place is the bank of running water, 0..1: from its edge a few steps up. */
+const bankAt = (x: number, z: number, height: number): number => {
+  const run = brooks.all.length ? brooks.near(x, z, 5) : null, beside = run ? ease(0.1, 0.3, run.edge) * (1 - ease(2, 5, run.edge)) : 0;
+  if (run || height > WATER_LEVEL + 2.4 || height < WATER_LEVEL + 0.12) return beside;
+  const { river, riverHalf } = columnInfo(x, z);
+  return Math.abs(river) < riverHalf * 3 + 8 ? 1 - ease(0.9, 2.4, height - WATER_LEVEL) : 0;
+};
 
 /** Where the middle of a grown flower's head is now, in the wind (the same bend as the shader in FlowerField). */
 export function headOf(f: Flower, time: number, rain: number): { x: number; y: number; z: number } {
@@ -66,9 +76,10 @@ function hills(x: number, z: number, size: number, salt: number): number {
 
 /** How thickly a kind stands here, 0..1: broad drifts with ragged edges, and a few strays anywhere. */
 export function drift(kind: number, x: number, z: number): number {
-  const { woodland: wood, bare, wet } = FLOWERS[FLOWER_IDS[kind]] as FlowerKind;
+  const { woodland: wood, bare, wet, bank } = FLOWERS[FLOWER_IDS[kind]] as FlowerKind;
   const v = hills(x, z, 27, kind * 3) * 0.62 + hills(x, z, 9, kind * 3 + 1) * 0.38;
   if (wet) return ease(0.5, 0.62, v); // beds of it, and clean gravel between them
+  if (bank) return ease(0.40, 0.62, v) * 1.6 + 0.12; // thickets of one kind, and open bank between
   if (bare) return ease(0.42, 0.72, v) * 0.75 + 0.05; // room between them, nowhere none
   return wood ? ease(0.42, 0.68, v) * 0.6 + 0.03 : ease(0.6, 0.76, v) * 0.9 + 0.006;
 }
@@ -116,7 +127,7 @@ const current = new RiverCurrent(), pulled = { vx: 0, vz: 0 };
 function plant(atlas: GroundAtlas, asMade: AsMade | undefined, kind: FlowerId, x: number, z: number, seed: number, age: number): Flower | null {
   const g = groundUnder(atlas, x, z);
   if (!g || g.slope > 0.9) return null;
-  const { above, tall, bare, wet, mouths }: FlowerKind = FLOWERS[kind];
+  const { above, tall, bare, wet, mouths, bank }: FlowerKind = FLOWERS[kind];
   if (wet && tall) {
     const depth = WATER_LEVEL - g.y;
     if (depth < DEPTH.least || depth > DEPTH.most || g.slope > 0.7) return null;
@@ -124,7 +135,7 @@ function plant(atlas: GroundAtlas, asMade: AsMade | undefined, kind: FlowerId, x
     current.at(x, z, pulled);
     return { x, y: g.y, z, kind, seed, light: g.light, age, tall: Math.min(tall[0] + (tall[1] - tall[0]) * seed, depth - 0.12), drawn: { way: Math.atan2(-pulled.vz, pulled.vx), pull: Math.min(1, Math.hypot(pulled.vx, pulled.vz) / RIVER_SPEED) } };
   }
-  const rooted = g.cover >= 0.4 || !!mouths && dampAt(x, z) > 0 && (!asMade || Math.abs(asMade(x, z) - g.y) < BENDS);
+  const rooted = g.cover >= 0.4 || !!bank && bankAt(x, z, g.y) > 0 && !atlas.earth(x, z) || !!mouths && dampAt(x, z) > 0 && (!asMade || Math.abs(asMade(x, z) - g.y) < BENDS);
   if (bare ? !untouched(atlas, g, x, z, asMade) : !rooted) return null;
   const grass = swardHeight(x, z, g.biome) * (1 - (1 - SHADED_HEIGHT) * woodShade.at(x, z));
   return { x, y: g.y, z, kind, seed, light: g.light, age, tall: tall ? tall[0] + (tall[1] - tall[0]) * seed : grass * 1.12 + above[0] + (above[1] - above[0]) * seed };
@@ -133,10 +144,14 @@ function plant(atlas: GroundAtlas, asMade: AsMade | undefined, kind: FlowerId, x
 /** Ground a hollow brought back flowers this much more than any other. */
 const HEALED_BLOOM = 1.5;
 
+/** Shrubs of the bank leave this much room round anything built (m). */
+const OFF_BUILDS = 1.8;
+
 export class MeadowFlowers {
   private readonly cells = new Map<string, { stamp: number; list: Flower[]; growing: boolean }>();
   private readonly sown = new Map<string, Sown[]>();
   private seen = -1;
+  private built = -1;
   /** The sown flowers when they were last sorted into squares. */
   private had: readonly Sown[] = [];
   constructor(private readonly atlas: GroundAtlas = groundAtlas, private readonly asMade?: AsMade) {}
@@ -157,6 +172,7 @@ export class MeadowFlowers {
         if (there) there.push(s); else this.sown.set(k, [s]);
       }
     }
+    this.heedBuilds();
     const key = `${cx},${cz}`;
     const stamp = this.stamp(cx, cz), known = this.cells.get(key);
     if (known?.stamp === stamp && !known.growing) return known.list; // what still grows is looked at afresh
@@ -168,11 +184,16 @@ export class MeadowFlowers {
       const x = (cx + t(0)) * CELL + Math.cos(a) * r, z = (cz + t(1)) * CELL + Math.sin(a) * r;
       const o = this.atlas.at(x, z);
       if (o < 0 || (this.atlas.data[o] > WATER_LEVEL && brooks.at(x, z) > 0.45)) continue; // none in a brook
-      const here = abundance(this.atlas.biome(o)), shade = woodShade.at(x, z), sunk = this.atlas.data[o] < WATER_LEVEL - DEPTH.least, bloom = 1 + HEALED_BLOOM * this.atlas.life(o), damp = dampAt(x, z);
+      const here = abundance(this.atlas.biome(o)), shade = woodShade.at(x, z), sunk = this.atlas.data[o] < WATER_LEVEL - DEPTH.least, bloom = 1 + HEALED_BLOOM * this.atlas.life(o), damp = dampAt(x, z), bank = sunk ? 0 : bankAt(x, z, this.atlas.data[o]);
       // Each kind has its share of the chance; where drifts meet, they mingle.
       let roll = h(2), kind = -1;
-      for (let k = 0; k < here.length && kind < 0; k++) if (here[k] > 0 && !!(FLOWERS[FLOWER_IDS[k]] as FlowerKind).wet === sunk) { const p = Math.max((FLOWERS[FLOWER_IDS[k]] as FlowerKind).mouths ? damp * AT_MOUTHS : 0, here[k] * bloom * inShade(FLOWERS[FLOWER_IDS[k]], shade) * drift(k, x, z)); if (roll < p) kind = k; else roll -= p; }
-      if (kind < 0) continue;
+      for (let k = 0; k < here.length && kind < 0; k++) {
+        const own: FlowerKind = FLOWERS[FLOWER_IDS[k]];
+        if (here[k] <= 0 || !!own.wet !== sunk || (own.bank && bank <= 0)) continue;
+        const p = own.bank ? here[k] * own.bank * bank * drift(k, x, z) : Math.max(own.mouths ? damp * AT_MOUTHS : 0, here[k] * bloom * inShade(own, shade) * drift(k, x, z));
+        if (roll < p) kind = k; else roll -= p;
+      }
+      if (kind < 0 || ((FLOWERS[FLOWER_IDS[kind]] as FlowerKind).bank && builtGround.near(x, z, OFF_BUILDS))) continue;
       const f = plant(this.atlas, this.asMade, FLOWER_IDS[kind], x, z, h(3), 1);
       if (f) list.push(f);
     }
@@ -185,6 +206,11 @@ export class MeadowFlowers {
     if (this.cells.size > 6000) this.cells.clear();
     this.cells.set(key, { stamp, list, growing });
     return list;
+  }
+
+  /** Something was built or taken away: every square is looked at again, a few a frame. */
+  private heedBuilds(): void {
+    if (this.built !== builtGround.version) { this.cells.clear(); this.built = builtGround.version; }
   }
 
   /** Of all the ground a square's plants can stand on: tufts reach over its edges, and height leans on the next metre. */
@@ -201,6 +227,7 @@ export class MeadowFlowers {
 
   /** Whether a square is worked out already (doing it takes ~20 microseconds: do not ask for a thousand at once). */
   ready(cx: number, cz: number): boolean {
+    this.heedBuilds();
     return this.cells.get(`${cx},${cz}`)?.stamp === this.stamp(cx, cz);
   }
 

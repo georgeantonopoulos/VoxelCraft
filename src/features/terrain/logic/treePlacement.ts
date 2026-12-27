@@ -1,5 +1,6 @@
 import { hash01, noise as noise3D, noiseToUniform } from '@core/math/noise';
 import { BiomeManager, type BiomeType } from './BiomeManager';
+import { metresToRiver } from './terrainShape';
 import { TreeType, getTreeForBiome } from './VegetationConfig';
 
 /**
@@ -35,6 +36,18 @@ export function treeChance(wx: number, wz: number, climate: { temp: number; humi
   return Math.min(0.9, cover * (0.25 + 1.5 * smoothstep01(0.35, 0.75, forestPatch)));
 }
 
+/**
+ * How much of a broadleaf wood is river gums here, 0..1: they line the rivers of mild and warm
+ * land, and take over whole patches of it further off.
+ */
+export function gumShare(wx: number, wz: number, temp: number): number {
+  const warm = smoothstep01(-0.08, 0.1, temp);
+  if (warm === 0) return 0;
+  const patch = smoothstep01(0.76, 0.86, noiseToUniform(noise3D(wx * 0.011 + 31.7, 5.3, wz * 0.011 - 12.9)));
+  const bank = 1 - smoothstep01(20, 48, metresToRiver(wx, wz));
+  return warm * Math.max(0.62 * bank, 0.8 * patch);
+}
+
 /** The roll for the cell whose corner is (wx, wz); null when it stays empty. */
 export function rollTreeCell(wx: number, wz: number): TreeCell | null {
   const biome = BiomeManager.getBiomeAt(wx, wz);
@@ -49,6 +62,7 @@ export function rollTreeCell(wx: number, wz: number): TreeCell | null {
   let kind = getTreeForBiome(biome, hash);
   if (kind === null) return null;
   if (kind === TreeType.OAK && hash01(wx, 3, wz, 4421) < smoothstep01(0.02, 0.3, -climate.temp)) kind = TreeType.PINE;
+  else if (kind === TreeType.OAK && hash01(wx, 4, wz, 4423) < gumShare(wx, wz, climate.temp)) kind = TreeType.GUM;
   const size = 1 - 0.5 * smoothstep01(0.2, 0.7, climate.erosion);
   return { biome, kind, size, hash, offX: (hash * 13.3) % TREE_CELL, offZ: (hash * 77.7) % TREE_CELL };
 }

@@ -9,6 +9,7 @@ const HEIGHTS: Record<number, [number, number]> = {
   [TreeType.JUNGLE]: [12, 26],
   [TreeType.ACACIA]: [3.5, 10],
   [TreeType.CACTUS]: [2.5, 6],
+  [TreeType.GUM]: [8, 18],
 };
 
 describe('tree growth', () => {
@@ -45,7 +46,7 @@ describe('tree growth', () => {
   });
 
   it('keeps the same shape and leaves across LODs (no popping at LOD switches)', () => {
-    for (const type of [TreeType.OAK, TreeType.PINE, TreeType.PALM, TreeType.JUNGLE, TreeType.ACACIA]) {
+    for (const type of [TreeType.OAK, TreeType.PINE, TreeType.PALM, TreeType.JUNGLE, TreeType.ACACIA, TreeType.GUM]) {
       const high = growTree(type, 1, 'high');
       const low = growTree(type, 1, 'low');
       expect(low.height).toBeCloseTo(high.height, 5);

@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
+import { builtGround } from '@features/building/logic/builtGround';
 import { useFrame } from '@react-three/fiber';
 import { DRAW_ORDER } from '@core/render/drawOrder';
 import { litMaterial } from '@core/render/materials';
@@ -154,7 +155,7 @@ function createBed(kind: FlowerKind, variant: number, detail: number, material: 
   mesh.userData.cost = 'flowers';
   mesh.renderOrder = DRAW_ORDER.grassNear;
   mesh.frustumCulled = false; mesh.receiveShadow = true;
-  mesh.castShadow = (!!kind.bare || !!kind.fruit) && detail < 2; // on open sand a plant without a shadow floats
+  mesh.castShadow = ((!!kind.bare || !!kind.fruit) && detail < 2) || ((kind.form === 'fan' || kind.form === 'laurel') && detail === 0); // on open sand a plant without a shadow floats
   return { geometry, mesh, at, look, room };
 }
 
@@ -186,7 +187,7 @@ export const FlowerField: React.FC<{ seed: number; worldType: string }> = ({ see
     for (const b of beds) b.asleep.value = l.night * b.kind.sleeps;
 
     l.wait -= delta;
-    const seen = `${groundAtlas.version}|${woodShade.version}|${sownFlowers.version}|${taken.kept.version}|${share}`, moved = Math.hypot(x - l.x, z - l.z);
+    const seen = `${groundAtlas.version}|${woodShade.version}|${sownFlowers.version}|${taken.kept.version}|${builtGround.version}|${share}`, moved = Math.hypot(x - l.x, z - l.z);
     // Young ones are looked at again now and then: they grow.
     if (moved < 1.5 && (seen === l.seen || l.wait > 0) && (l.wait > -6 || !sownFlowers.growing)) return;
     if (l.wait > 0 && moved < 3) return;

@@ -642,7 +642,9 @@ export const triplanarFragmentShader = `
       float lum = clamp(dot(albedoH.rgb, vec3(0.2126, 0.7152, 0.0722)) / 0.10, 0.5, 1.6);
       vec3 earth = vec3(0.050, 0.035, 0.022) * mix(0.75, 1.25, surfNoise(P.xz * 11.0)) * mix(1.0, lum, 0.4);
       vec3 gravel = pa.rgb * vec3(0.62, 0.52, 0.38) * mix(0.35, 1.0, smoothstep(0.1, 0.6, pa.w));
-      float stones = smoothstep(0.0, 0.2, pa.w - (1.0 - mix(0.35, 0.9, bed)) + (surfNoise(P.xz * 0.7) - 0.5) * 0.5) * bank;
+      float stones = smoothstep(0.0, 0.2, pa.w - (1.0 - mix(0.35, 1.25, bed)) + (surfNoise(P.xz * 0.7) - 0.5) * 0.4) * bank;
+      // Under water they are grown over: olive and brown, each its own shade.
+      gravel *= mix(vec3(1.0), mix(vec3(0.62, 0.56, 0.34), vec3(0.95, 0.80, 0.62), smoothstep(0.35, 0.65, surfNoise(P.xz * 2.7 + 4.0))), bed);
       vec2 t = pb.xy * 2.0 - 1.0;
       albedoH.rgb = mix(albedoH.rgb, mix(earth, gravel, stones), bank);
       Nm = normalize(mix(Nm, normalize(vec3(N.x + t.x, N.y, N.z + t.y)), stones));
@@ -650,6 +652,27 @@ export const triplanarFragmentShader = `
       albedoH.rgb *= mix(1.0, 0.62, brookWet);
       rough = mix(rough, 0.95, bank); // no shine of its own: that is the water's, and damp earth with one stood white in the sun
       turfUp *= 1.0 - bank;
+    }
+
+    // The bed of a river and its water's edge: cobbles in silt, dark with algae, and only silt where it is deep.
+    float overBed = P.y - uWaterLevel;
+    if (overBed < 0.35 && overBed > -4.5 && distSq < 16900.0 && N.y > 0.5) {
+      float e = overBed + (surfNoise(P.xz * 0.9) - 0.5) * 0.30 + (surfNoise(P.xz * 5.0) - 0.5) * 0.08;
+      float cobbles = (1.0 - smoothstep(0.02, 0.16, e)) * smoothstep(-4.5, -2.0, overBed) * (1.0 - smoothstep(0.02, 0.2, beachAt(P.xz).w)) * smoothstep(0.35, 0.7, DAYLIGHT) * (1.0 - snow);
+      if (cobbles > 0.01) {
+        vec4 pa; vec4 pb;
+        pebbleBed(P.xz + 11.3, 0.42, pa, pb);
+        float laid = smoothstep(0.0, 0.2, pa.w - 0.42 + (surfNoise(P.xz * 0.45 + 2.0) - 0.42) * 0.9);
+        vec3 silty = vec3(0.105, 0.080, 0.050) * mix(0.8, 1.2, surfNoise(P.xz * 9.0));
+        vec3 grown = mix(vec3(0.60, 0.54, 0.34), vec3(0.95, 0.82, 0.64), smoothstep(0.35, 0.65, surfNoise(P.xz * 1.7 + 4.0)));
+        vec3 cobble = pa.rgb * mix(vec3(0.72, 0.64, 0.52), grown * 0.75, 1.0 - smoothstep(-0.05, 0.03, overBed)) * mix(0.35, 1.0, smoothstep(0.1, 0.6, pa.w));
+        vec2 t = pb.xy * 2.0 - 1.0;
+        albedoH.rgb = mix(albedoH.rgb, mix(silty, cobble, laid), cobbles);
+        Nm = normalize(mix(Nm, normalize(vec3(N.x + t.x, N.y, N.z + t.y)), laid * cobbles));
+        albedoH.rgb *= mix(1.0, 0.7, (1.0 - smoothstep(0.0, 0.12, e)) * cobbles);
+        rough = mix(rough, 0.9, cobbles);
+        turfUp *= 1.0 - cobbles;
+      }
     }
 
     vec3 accColor = albedoH.rgb;

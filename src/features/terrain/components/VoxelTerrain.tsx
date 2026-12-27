@@ -18,6 +18,7 @@ import { Brooks } from './Brooks';
 import { StoneRings } from './StoneRings';
 import { ChunkTreeCards } from './ChunkTreeCards';
 import { FallenLeaves } from './FallenLeaves';
+import { DriftingLeaves } from './DriftingLeaves';
 import { BeachStones } from './BeachStones';
 import { GrassField } from './GrassField';
 import { FlowerField } from '@features/flora/flowers/FlowerField';
@@ -726,7 +727,13 @@ export const VoxelTerrain: React.FC<VoxelTerrainProps> = React.memo(({
         if (removedTrees.size > 0 && updatedChunk.treePositions) {
           const filtered = filterRemovedTrees(updatedChunk.treePositions, removedTrees);
           if (filtered !== updatedChunk.treePositions) {
-            updatedChunk.felledStumps = addFelledStumps(updatedChunk.felledStumps, removedTreeEntries(updatedChunk.treePositions, removedTrees));
+            const stumps = removedTreeEntries(updatedChunk.treePositions, removedTrees), lying = useFelledTreeStore.getState().trees;
+            // The trunk that lies there says what tree it was: the kind rolled for the place may have changed since.
+            for (let i = 0; i < stumps.length; i += 5) {
+              const x = generated.cx * CHUNK_SIZE_XZ + stumps[i], z = generated.cz * CHUNK_SIZE_XZ + stumps[i + 2];
+              stumps[i + 3] = lying.find((t) => Math.hypot(t.position.x - x, t.position.z - z) < 0.3)?.type ?? stumps[i + 3];
+            }
+            updatedChunk.felledStumps = addFelledStumps(updatedChunk.felledStumps, stumps);
             updatedChunk.treePositions = filtered;
             updatedChunk.treeInstanceBatches = undefined; // TreeLayer recomputes from positions
             modified = true;
@@ -1651,6 +1658,7 @@ export const VoxelTerrain: React.FC<VoxelTerrainProps> = React.memo(({
       <GrassField />
       <FallenLeaves />
       <BeachStones />
+      <DriftingLeaves />
       <FlowerField seed={seed} worldType={worldType} />
       <SwardWearDirector key={`${seed}:${worldType}`} />
       <BrushDirector />

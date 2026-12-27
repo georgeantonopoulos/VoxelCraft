@@ -16,7 +16,7 @@ const LEAN = 0.02, START = 0.09;
 const FALL_GRAVITY = 12;
 /** How much of its swing is left after it has hit the ground. */
 const REBOUND = 0.22;
-const LEAF_COLOR: Partial<Record<number, string>> = { [TreeType.PINE]: '#3f5a38', [TreeType.ACACIA]: '#7a8446', [TreeType.PALM]: '#6d8a3e' };
+const LEAF_COLOR: Partial<Record<number, string>> = { [TreeType.PINE]: '#3f5a38', [TreeType.ACACIA]: '#7a8446', [TreeType.PALM]: '#6d8a3e', [TreeType.GUM]: '#74845a' };
 
 const woodSound = (kind: 'fell' | 'crash', at: THREE.Vector3, eye: THREE.Vector3) =>
     window.dispatchEvent(new CustomEvent('vc-audio-woodwork', { detail: { kind, loudness: THREE.MathUtils.clamp(1.2 - at.distanceTo(eye) / 70, 0.1, 1.2) } }));

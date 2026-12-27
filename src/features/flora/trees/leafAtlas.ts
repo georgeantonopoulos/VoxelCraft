@@ -13,6 +13,7 @@ const FILES: Partial<Record<number, string>> = {
   [TreeType.JUNGLE]: 'jungle',
   [TreeType.ACACIA]: 'acacia',
   [TreeType.PALM]: 'palm',
+  [TreeType.GUM]: 'gum', // drawn by make-gum.mjs
 };
 const cache = new Map<string, THREE.Texture>();
 

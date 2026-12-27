@@ -5,7 +5,7 @@
  */
 export interface FlowerKind {
   /** How the plant is built; missing = open heads on their stems. */
-  form?: 'bells' | 'fern' | 'bush' | 'tussock' | 'ribbons' | 'bramble';
+  form?: 'bells' | 'fern' | 'bush' | 'tussock' | 'ribbons' | 'bramble' | 'fan' | 'laurel';
   /** Grows in the shade of trees; missing = in the open. */
   woodland?: boolean;
   /** At the edge of the wood: half in its shade. */
@@ -16,6 +16,8 @@ export interface FlowerKind {
   bare?: boolean;
   /** Grows at cave mouths too, on bare rock, out of the sun. */
   mouths?: boolean;
+  /** Grows only on the banks of brooks and rivers: how many of the chances there become one. */
+  bank?: number;
   /** Grows on the bed, under water; the current lays it over. */
   wet?: boolean;
   /** A height of its own (metres), whatever the grass does. */
@@ -141,6 +143,30 @@ export const FLOWERS = {
     leaf: { count: 17, length: 0.088, width: 0.066 },
     fruit: { clusters: 15, radius: 0.0125, ripe: [0.012, 0.008, 0.018], red: [0.32, 0.018, 0.022] },
     lands: { THE_GROVE: 0.0045, PLAINS: 0.004, JUNGLE: 0.004, MOUNTAINS: 0.003, SKY_ISLANDS: 0.005, SAVANNA: 0.0015 }, sleeps: 0,
+  },
+  sedge: {
+    form: 'tussock', bank: 0.30, tall: [0.42, 0.85],
+    above: [0, 0], heads: [0, 0],
+    petals: { count: 0, rings: 0, length: 0, width: 0, open: 0, shut: 0, curl: 0, widest: 0.5, notch: 0, base: [0.030, 0.062, 0.014], tip: [0.105, 0.165, 0.038] },
+    disc: { radius: 0, height: 0, colour: [0, 0, 0], rim: [0, 0, 0] },
+    leaf: { count: 90, length: 0.34, width: 0.0085 },
+    lands: { THE_GROVE: 1, PLAINS: 1, JUNGLE: 1, SAVANNA: 0.8, MOUNTAINS: 0.7, DESERT: 0.4, RED_DESERT: 0.4 }, sleeps: 0,
+  },
+  fanpalm: {
+    form: 'fan', bank: 0.045, tall: [0.75, 1.55],
+    above: [0, 0], heads: [0, 0],
+    petals: { count: 0, rings: 0, length: 0, width: 0, open: 0, shut: 0, curl: 0, widest: 0.5, notch: 0, base: [0.034, 0.075, 0.018], tip: [0.090, 0.165, 0.040] },
+    disc: { radius: 0, height: 0, colour: [0, 0, 0], rim: [0, 0, 0] },
+    leaf: { count: 11, length: 0.62, width: 0.034 },
+    lands: { THE_GROVE: 0.7, PLAINS: 0.7, JUNGLE: 1.3, SAVANNA: 1, DESERT: 0.8, RED_DESERT: 0.8 }, sleeps: 0,
+  },
+  laurel: {
+    form: 'laurel', bank: 0.06, tall: [1.1, 2.3],
+    above: [0, 0], heads: [0, 0],
+    petals: { count: 0, rings: 0, length: 0, width: 0, open: 0, shut: 0, curl: 0, widest: 0.5, notch: 0, base: [0.026, 0.060, 0.020], tip: [0.085, 0.140, 0.045] },
+    disc: { radius: 0, height: 0, colour: [0, 0, 0], rim: [0, 0, 0] },
+    leaf: { count: 34, length: 0.105, width: 0.036 },
+    lands: { THE_GROVE: 1, PLAINS: 1, JUNGLE: 1, SAVANNA: 0.6, MOUNTAINS: 0.4 }, sleeps: 0,
   },
 } satisfies Record<string, FlowerKind>;
 

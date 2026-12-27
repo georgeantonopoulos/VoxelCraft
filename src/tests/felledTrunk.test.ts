@@ -6,7 +6,7 @@ import { TreeGeometryFactory } from '@features/flora/logic/TreeGeometryFactory';
 import { TreeType } from '@features/terrain/logic/VegetationConfig';
 
 describe('a felled trunk', () => {
-  for (const type of [TreeType.OAK, TreeType.PINE, TreeType.PALM, TreeType.JUNGLE, TreeType.ACACIA]) {
+  for (const type of [TreeType.OAK, TreeType.PINE, TreeType.PALM, TreeType.JUNGLE, TreeType.ACACIA, TreeType.GUM]) {
     it(`leaves its roots with the stump: ${TreeType[type]}`, () => {
       const { wood, face, pieces, cut } = getFelledTrunk(type, 1);
       const { topAt } = felledCut(type);

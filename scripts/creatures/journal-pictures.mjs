@@ -23,11 +23,11 @@ const ANIMALS = {
   butterfly: { who: 'butterfly', ahead: 2, turn: 2.6, wide: 0.2, up: 0.02, lift: 0.75, state: 'fly', pose: { sat: true } },
   rootling: { who: 'rootling', ahead: 4, turn: 2.8, wide: 1.4, up: 0.45, state: 'wait' },
 };
-const FLOWERS = ['daisy', 'buttercup', 'poppy', 'cornflower', 'knapweed', 'bluebell', 'anemone', 'fern', 'brittlebush', 'needlegrass', 'bramble'];
+const FLOWERS = ['daisy', 'buttercup', 'poppy', 'cornflower', 'knapweed', 'bluebell', 'anemone', 'fern', 'brittlebush', 'needlegrass', 'bramble', 'sedge', 'fanpalm', 'laurel'];
 /** Taken whole, not by their heads: metres across. */
 /** What lives in the water, taken there: how wide the picture is (metres). */
 const WET = { fish: 0.7, pike: 1.3, ribbonweed: 2.6 };
-const WHOLE = { fern: 1.1, brittlebush: 1.15, needlegrass: 0.75, bramble: 1.5 };
+const WHOLE = { fern: 1.1, brittlebush: 1.15, needlegrass: 0.75, bramble: 1.5, sedge: 1.1, fanpalm: 2.0, laurel: 2.2 };
 /** The finds, and how many metres of ground the picture shows. */
 const FINDS = { flute: 0.36, comb: 0.32, amber: 0.22, whorl: 0.22, arrowhead: 0.22 };
 /** What lives in the caves, and how wide the picture is. */
@@ -124,7 +124,7 @@ for (const name of animals) {
 }
 
 const flowers = wanted.filter((n) => FLOWERS.includes(n));
-for (const scene of flowers.length ? ['meadow', 'forest', 'desert'] : []) {
+for (const scene of flowers.length ? ['meadow', 'forest', 'desert', 'brook'] : []) {
   const left = flowers.filter((n) => !taken.has(n));
   if (!left.length) break;
   await open(scene, '&time=10');

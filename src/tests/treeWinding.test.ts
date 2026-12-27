@@ -23,7 +23,7 @@ const facing = (pos: ArrayLike<number>, nrm: ArrayLike<number>, idx: ArrayLike<n
 };
 
 describe('wood faces outward', () => {
-  for (const type of [TreeType.OAK, TreeType.PINE, TreeType.PALM, TreeType.JUNGLE, TreeType.ACACIA, TreeType.CACTUS]) {
+  for (const type of [TreeType.OAK, TreeType.PINE, TreeType.PALM, TreeType.JUNGLE, TreeType.ACACIA, TreeType.CACTUS, TreeType.GUM]) {
     it(`type ${TreeType[type]}`, () => {
       const { wood } = growTree(type, 1, 'high');
       // The combs of spines on a cactus are seen from both sides.

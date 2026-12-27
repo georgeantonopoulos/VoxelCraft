@@ -1199,6 +1199,7 @@ export class TerrainService {
             [TreeType.ACACIA]: { factor: 0.8, attempts: 2 },
             [TreeType.PINE]: { factor: 0.7, attempts: 2 },
             [TreeType.PALM]: { factor: 0.5, attempts: 2 },
+            [TreeType.GUM]: { factor: 0.85, attempts: 3 },
         };
         const treeOrder = Array.from({ length: treeCandidates.length / TREE_STRIDE }, (_, k) => k * TREE_STRIDE)
             .map((i) => ({ i, r: hash01p(treeCandidates[i] + worldOffsetX, 0, treeCandidates[i + 2] + worldOffsetZ, 3099) }))

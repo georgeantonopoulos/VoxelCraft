@@ -109,6 +109,16 @@ const shoreSpot = (riverOnly: boolean, fits?: (x: number, z: number) => boolean)
     return null;
   });
 
+/** The kinds of the trees that stand within `reach` metres. */
+const treesNear = (x: number, z: number, reach: number): TreeType[] => {
+  const out: TreeType[] = [], c = (v: number) => Math.floor(v / TREE_CELL);
+  for (let i = c(x - reach); i <= c(x + reach); i++) for (let k = c(z - reach); k <= c(z + reach); k++) {
+    const t = rollTreeCell(i * TREE_CELL, k * TREE_CELL);
+    if (t && Math.hypot(i * TREE_CELL + t.offX - x, k * TREE_CELL + t.offZ - z) < reach) out.push(t.kind);
+  }
+  return out;
+};
+
 /** Open ground at (x, z) from which (tx, tz) can be seen: no tree within a few metres, no rise in between. */
 const sees = (x: number, z: number, tx: number, tz: number, eye = 2): boolean => {
   const y0 = columnInfo(x, z).height + eye, y1 = columnInfo(tx, tz).height + 1;
@@ -350,15 +360,25 @@ export const SCENARIOS: Record<string, Scenario> = {
     description: 'On a river bank looking across the water (current, ripples).',
     spawn: () => shoreSpot(true),
   },
+  gums: {
+    description: 'Among the river gums on a bank, looking over the water.',
+    spawn: () => shoreSpot(true, (x, z) => !treesNear(x, z, 3).length && treesNear(x, z, 20).filter((k) => k === TreeType.GUM).length >= 4),
+  },
   brook: {
     description: 'Beside a brook, a third of the way up from its mouth, looking up along it.',
     spawn: () => {
       const found = [[0, 0], [-1, 0], [0, -1], [-1, -1]].flatMap(([x, z]) => findBrooks(x, z));
       const p = found.sort((a, b) => b.points.length - a.points.length)[0]?.points;
       if (!p) return null;
-      const n = p.length / STRIDE, at = (i: number) => ({ x: p[i * STRIDE], z: p[i * STRIDE + 1] }), i = Math.floor(n * 0.66), a = at(i), b = at(i - 9);
-      const yaw = Math.atan2(-(b.x - a.x), -(b.z - a.z));
-      return { x: a.x + Math.cos(yaw) * 1.7, z: a.z - Math.sin(yaw) * 1.7, yaw: yaw + 0.2, pitch: -0.32 };
+      const n = p.length / STRIDE, at = (i: number) => ({ x: p[i * STRIDE], z: p[i * STRIDE + 1] });
+      // On the bank, and not in a tree.
+      const stand = (i: number): SpawnSpot => {
+        const a = at(i), b = at(i - 9), yaw = Math.atan2(-(b.x - a.x), -(b.z - a.z));
+        return { x: a.x + Math.cos(yaw) * 2.6, z: a.z - Math.sin(yaw) * 2.6, yaw: yaw + 0.25, pitch: -0.32 };
+      };
+      const from = Math.floor(n * 0.66);
+      for (let i = from; i > n * 0.3 && i > 9; i--) { const s = stand(i); if (!treesNear(s.x, s.z, 3.5).length) return s; }
+      return stand(from);
     },
   },
   afloat: {

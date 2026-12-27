@@ -4,7 +4,7 @@ import { hash01 } from '@core/math/noise';
 import { BiomeManager, WorldType, type BiomeType } from '@features/terrain/logic/BiomeManager';
 import { TerrainService } from '@features/terrain/logic/terrainService';
 import { columnInfo } from '@features/terrain/logic/terrainShape';
-import { treeChance } from '@features/terrain/logic/treePlacement';
+import { gumShare, treeChance } from '@features/terrain/logic/treePlacement';
 import { getTreeForBiome, TreeType } from '@features/terrain/logic/VegetationConfig';
 import { dots, drifted, dune, hill, luck, mountain, treePicture, tuft, type Dab, type Picture } from './glyphs';
 import { drift, evenly, lengthOf, onPaper, soften, tremble, type Line } from './pen';
@@ -271,6 +271,7 @@ export const drawTile = (tx: number, tz: number): Tile => {
     if (r() < 0.02 + chance * 0.4 + 0.76 * wood) {
       let kind = getTreeForBiome(biome, r()) ?? TreeType.OAK;
       if (kind === TreeType.OAK && climate.temp < -0.08) kind = TreeType.PINE;
+      else if (kind === TreeType.OAK && c && hash01(cx, 11, cz, 9211) < gumShare(x, z, climate.temp)) kind = TreeType.GUM;
       place(x, z, treePicture(kind, r, 0.8 + r() * 0.45 + 0.1 * wood));
       continue;
     }

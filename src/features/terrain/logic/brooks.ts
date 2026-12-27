@@ -27,7 +27,7 @@ export const BROOK = {
   /** Mouths of two brooks are this far apart (m), and a square has so many. */
   apart: 75, share: 3,
   /** Half its width at the spring, and lower down (m). */
-  narrow: 0.3, wide: 0.95,
+  narrow: 0.32, wide: 1.6,
 } as const;
 
 export const brooksKey = (seed: number, worldType: string): string => `vc-brooks-v1-${seed}:${worldType}`;
@@ -90,7 +90,7 @@ const paced = (p: P[], gap: number): P[] => {
   return out;
 };
 
-const halfAt = (land: number): number => Math.min(BROOK.wide, BROOK.narrow + 0.62 * Math.sqrt(Math.max(0, land - BROOK.gathers) / 60000));
+const halfAt = (land: number): number => Math.min(BROOK.wide, BROOK.narrow + 1.15 * Math.sqrt(Math.max(0, land - BROOK.gathers) / 60000));
 
 /** Trees whose foot is within `reach` of a place: where, and how much room they take. */
 const trunksNear = (x: number, z: number, reach: number): { x: number; z: number; r: number }[] => {
@@ -191,7 +191,7 @@ export const findBrooks = (cx: number, cz: number): Brook[] => {
     const points = new Float32Array(p.length * STRIDE);
     p.forEach((q, i) => {
       // It begins as a wet place in the grass, and breathes a little on its way.
-      const half = halfAt(q.land) * Math.min(1, 0.35 + i / 12) * (0.82 + 0.36 * hash01(Math.floor(q.x / 3), 0, Math.floor(q.z / 3), 812));
+      const half = halfAt(q.land) * Math.min(1, 0.35 + i / 12) * (0.52 + 0.88 * hash01(Math.floor(q.x / 4), 0, Math.floor(q.z / 4), 812));
       points.set([q.x, q.z, half], i * STRIDE);
     });
     // Widths follow one another.
@@ -205,7 +205,7 @@ export const findBrooks = (cx: number, cz: number): Brook[] => {
 export const BANK = 2;
 
 /** Wider than a piece of a brook and half its width together (m). */
-const LONGEST = 3;
+const LONGEST = 3.4;
 /** Where somebody lives none springs up: this far from what is built or was set down (m). */
 const CLEAR = 4;
 
@@ -215,6 +215,9 @@ export const livedBy = (brook: Brook, spots: readonly { x: number; z: number }[]
   one.set([brook]);
   return spots.some((s) => one.near(s.x, s.z, CLEAR) !== null);
 };
+
+/** The same brook as slim as brooks once were, for one that somebody already lives by. */
+export const slimmed = (brook: Brook): Brook => ({ ...brook, points: brook.points.map((v, i) => (i % STRIDE === 2 ? Math.min(0.9, v * 0.6) : v)) });
 
 /** The brooks of a world as everything that lives beside them asks for them. */
 export class Brooks {

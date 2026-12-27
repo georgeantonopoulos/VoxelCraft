@@ -153,15 +153,17 @@ export const treeBarkColor = (type: number): string => {
   if (type === TreeType.ACACIA) return '#6e5b45';
   if (type === TreeType.CACTUS) return '#66704a';
   if (type === TreeType.JUNGLE) return '#56483a';
+  if (type === TreeType.GUM) return '#a1937e';
   return '#3e2723';
 };
 
-const BARK_FILES: Partial<Record<number, Exclude<WoodSkin, 'timber'>>> = {
+export const BARK_FILES: Partial<Record<number, Exclude<WoodSkin, 'timber'>>> = {
   [TreeType.OAK]: 'oak',
   [TreeType.PINE]: 'pine',
   [TreeType.JUNGLE]: 'jungle',
   [TreeType.ACACIA]: 'acacia',
   [TreeType.PALM]: 'palm',
+  [TreeType.GUM]: 'gum',
 };
 
 /** The bark a log wears, known by the colour it was cut with. */
@@ -309,6 +311,12 @@ const WOOD_FRAGMENT = /* glsl */ `
       vec3 surf = textureGrad(uBarkSurface, buv, gx, gy).rgb;
       float lum = dot(bark, vec3(0.2126, 0.7152, 0.0722));
       vec3 col = bark * mix(0.78, 1.22, broad) * mix(0.9, 1.1, vTreeIs.x);
+      #ifdef GUM_SKIN
+        // Whole sheets of it are fresh, others weathered; the foot keeps its old rough coat.
+        float old = smoothstep(0.44, 0.60, broad + 0.22 * (1.0 - smoothstep(0.2, 2.2, vPos.y)) + (fine - 0.5) * 0.12);
+        col *= mix(vec3(1.10, 1.03, 0.93), vec3(0.50, 0.46, 0.42), old);
+        lum = dot(col, vec3(0.2126, 0.7152, 0.0722));
+      #endif
       float faded = uFade;
       #ifdef HEART
         faded *= 1.0 - 0.8 * vHeart.w;
@@ -394,11 +402,11 @@ const glsl = (text: string, lumina?: LuminaUniforms | HeartUniforms): string => 
 
 function createWood(type: number, { moss = 1, around = 0, fade = 0, lumina }: WoodOptions): THREE.Material {
   const bark = BARK_FILES[type] ?? 'oak';
-  const dry = type === TreeType.ACACIA || type === TreeType.PALM;
+  const dry = type === TreeType.ACACIA || type === TreeType.PALM || type === TreeType.GUM;
   return litMaterial({
     baseMaterial: THREE.MeshStandardMaterial,
     vertexShader: glsl((type === TreeType.CACTUS ? '#define CACTUS_SKIN\n' : '') + WOOD_VERTEX, lumina),
-    fragmentShader: glsl((type === TreeType.CACTUS ? '#define CACTUS_SKIN\n' : '') + WOOD_FRAGMENT, lumina),
+    fragmentShader: glsl((type === TreeType.CACTUS ? '#define CACTUS_SKIN\n' : type === TreeType.GUM ? '#define GUM_SKIN\n' : '') + WOOD_FRAGMENT, lumina),
     uniforms: {
       ...lumina,
       uColorBase: { value: new THREE.Color(treeBarkColor(type)) },
@@ -511,6 +519,9 @@ const LEAF_FRAGMENT = /* glsl */ `
     // Each tree and each spray has its own green.
     float warm = fract(vLeafIs.x * 7.13) * 0.6 + vLeafIs.z * 0.4;
     vec3 col = leaf.rgb * mix(vec3(0.80, 0.90, 0.86), vec3(1.22, 1.10, 0.82), warm) * mix(0.86, 1.14, fract(vLeafIs.x * 23.7));
+    #ifdef GUM_SKIN
+      col = mix(vec3(dot(col, vec3(0.3, 0.6, 0.1))), col, 0.72) * vec3(0.98, 1.06, 1.12);
+    #endif
     // Snow lies on the upper side of a bough: seen from below it is green.
     vec3 lies = cross(dFdx(vStands.xyz), dFdy(vStands.xyz));
     lies *= (dot(lies, vStands.xyz) > 0.0 ? -1.0 : 1.0) / max(length(lies), 1e-9);
@@ -558,10 +569,13 @@ const LEAF_DEPTH_FRAGMENT = /* glsl */ `
   }
 `;
 
+/** Thick, waxy leaves let little light through, and what comes is hardly yellower. */
+const WAXY = 'vec3(0.72, 0.84, 0.50)';
+
 const createLeaves = (type: number, lumina?: LuminaUniforms | HeartUniforms): THREE.Material => litMaterial({
   baseMaterial: THREE.MeshStandardMaterial,
   vertexShader: glsl(LEAF_VERTEX, lumina),
-  fragmentShader: glsl(LEAF_FRAGMENT, lumina),
+  fragmentShader: glsl(type === TreeType.GUM ? '#define GUM_SKIN\n' + LEAF_FRAGMENT.replace('vec3(1.5, 1.55, 0.45)', WAXY) : LEAF_FRAGMENT, lumina),
   shadow: { vertexShader: glsl(LEAF_DEPTH_VERTEX, lumina), fragmentShader: glsl(LEAF_DEPTH_FRAGMENT, lumina) },
   uniforms: {
     ...(lumina && { ...lumina, uNoiseTexture: { value: getNoiseTexture() } }),
