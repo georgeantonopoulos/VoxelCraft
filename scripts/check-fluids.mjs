@@ -57,15 +57,16 @@ const open = async (query) => {
   say(fed.flame > plain.flame * 1.08, `it burns higher for them (${plain.flame.toFixed(2)} m, ${fed.flame.toFixed(2)} m)`);
 
   // Walked past, once each way: it leans after the walker.
-  const pulled = [];
+  const pulled = [], ways = [], stood = await run('const p = t.player(); return [p.x, p.y, p.z];');
   for (const d of [1, -1]) {
     const lean = 'const s = []; for (let i = 0; i < 5; i++) { s.push((await __air.stats(__three.gl)).leans[1]); await t.wait(60); } return s.reduce((a, b) => a + b) / 5;';
-    await run(`t.fly(true); t.teleport(H.x - 0.85, H.y + 0.9, H.z - ${d} * 2.6); await t.wait(700); t.lookAt(H.x - 0.85, H.y + 0.9, H.z + ${d} * 9); await t.wait(1500);`);
+    await run(`t.teleport(H.x - 0.85, H.y + 0.9, H.z - ${d} * 2.6); await t.wait(700); t.lookAt(H.x - 0.85, H.y + 0.9, H.z + ${d} * 9); await t.wait(1500);`);
     const was = await run(lean);
-    await page.keyboard.down('w'); await page.waitForTimeout(1100); await page.keyboard.up('w'); await page.waitForTimeout(150);
-    pulled.push((await run(lean) - was) * d);
+    await page.keyboard.down('w'); await page.waitForTimeout(1100); await page.keyboard.up('w'); await page.waitForTimeout(450);
+    pulled.push((await run(lean) - was) * d); ways.push(await run('return t.player().z - H.z;'));
   }
-  say(pulled[0] + pulled[1] > 0.12, `it leans after somebody who walks past (${pulled.map((v) => (v * 100).toFixed(0)).join(', ')} cm)`);
+  say(pulled[0] + pulled[1] > 0.12, `it leans after somebody who walks past (${pulled.map((v) => (v * 100).toFixed(0)).join(', ')} cm; they came to ${ways.map((v) => v.toFixed(1)).join(', ')} m)`);
+  await run(`t.teleport(${stood}); t.lookAt(H.x, H.y + 0.05, H.z);`);
   await run(`window.__logStore.getState().addLogs(Array.from({ length: 14 }, (_, i) => ({ id: 'roof' + i, kind: 'plank', state: 'placed', length: 3, radius: 0.14, bark: '#5b4a38', position: [H.x - 1.8 + i * 0.27, H.y + 2.3, H.z], rotation: [0.7071, 0, 0, 0.7071] }))); await t.wait(9000);`);
   const roofed = await run('return mean(8);');
   await page.screenshot({ path: `${out}/4-roof.png` });
