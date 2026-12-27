@@ -27,6 +27,7 @@ import { WeatherDirector } from '@features/environment/components/WeatherDirecto
 import { RainFX } from '@features/environment/components/RainFX';
 import { SnowFX } from '@features/environment/components/SnowFX';
 import { DousingDirector } from '@features/environment/components/DousingDirector';
+import { Spray } from '@features/water/Spray';
 import { BubbleSystem } from '@features/environment/BubbleSystem';
 import { CraftingInterface } from '@features/crafting/components/CraftingInterface';
 import { CarpentryInterface } from '@features/building/components/CarpentryInterface';
@@ -802,6 +803,7 @@ const App: React.FC = () => {
           <SparkSystem />
           <ImpactFX />
           <BubbleSystem />
+          <Spray />
         </Canvas>
 
         {gameStarted && (

@@ -24,6 +24,7 @@ import { onLeaves } from '@features/terrain/logic/fallenLeaves';
 import { onPebbles } from '@features/terrain/logic/beaches';
 import { terrainRuntime } from '@features/terrain/logic/TerrainRuntime';
 import { addWaterRipple } from '@core/graphics/waterRipples';
+import { stirs } from '@features/water/stirs';
 import { brooks } from '@features/terrain/logic/brooks';
 import { bedOfBrook } from '@features/terrain/logic/brookBed';
 import { laid, levelOn, topOver } from '@features/terrain/logic/ledges';
@@ -135,7 +136,6 @@ export const Player = ({ position = [16, 32, 16], yaw = null }: { position?: [nu
   /** Strides walked: whole numbers are footfalls. */
   const strides = useRef(0);
   // Rings on the water around the body (wading, swimming, landing in it).
-  const rippleTimer = useRef(0);
   // Swim strokes / treading sounds while floating or underwater.
   const swimSoundTimer = useRef(0);
   const wasAtSurface = useRef(false);
@@ -581,7 +581,8 @@ export const Player = ({ position = [16, 32, 16], yaw = null }: { position?: [nu
         const halfHeight = isCrouching.current ? CAPSULE_HALF_HEIGHT_CROUCHED : CAPSULE_HALF_HEIGHT_NORMAL;
         const feetY = pos.y - halfHeight - CAPSULE_RADIUS;
         const ankleDeep = !inWater && walker.grounded && inBrook(pos.x, feetY, pos.z);
-        if (ankleDeep) addWaterRipple(pos.x, pos.z, 0.5);
+        // The foot comes down in it, left and right in turn.
+        if (inWater || ankleDeep) { const side = Math.floor(strides.current) % 2 ? 0.13 : -0.13; stirs.drop(pos.x + scratchSide.x * side + scratchForward.x * 0.2, pos.z + scratchSide.z * side + scratchForward.z * 0.2, 0.12, 0.012 + 0.012 * Math.min(1, horizSpeed / PLAYER_SPEED)); }
         const surface = inWater || ankleDeep ? 'water' : walker.grounded
           ? (footstepSurface(terrainRuntime.getMaterialAtWorld(pos.x, feetY - 0.35, pos.z))
             ?? footstepSurface(terrainRuntime.getMaterialAtWorld(pos.x, feetY - 1.0, pos.z)))
@@ -609,17 +610,16 @@ export const Player = ({ position = [16, 32, 16], yaw = null }: { position?: [nu
     if (atSurface && seaSurfaceY != null) {
       if (!wasAtSurface.current && fallSpeed < -3) {
         const strength = Math.min(2, -fallSpeed / 6);
-        addWaterRipple(pos.x, pos.z, 1.2 + strength * 0.5);
+        addWaterRipple(pos.x, pos.z, 1.2 + strength * 0.9);
         window.dispatchEvent(new CustomEvent('vc-audio-water', { detail: { kind: 'plunge', depth: strength, loudness: 1 } }));
         emitImpact({ position: new THREE.Vector3(pos.x, seaSurfaceY, pos.z), kind: 'water', color: '#d6e4e2', strength, floorY: seaSurfaceY });
       }
-      rippleTimer.current -= delta;
-      if (rippleTimer.current <= 0) {
-        const moving = Math.min(1, horizSpeed / 3);
-        rippleTimer.current = moving > 0.15 ? 0.45 : 2.2;
-        addWaterRipple(pos.x, pos.z, 0.15 + 0.45 * moving);
-      }
     }
+    // Whatever part of the body is in the water moves it (`features/water`): deep down it is hardly noticed above. Treading water it goes up and down a little.
+    if (inWater && seaSurfaceY != null) {
+      const over = Math.max(0, seaSurfaceY - headY), tread = swimming && over === 0 ? 0.05 * Math.sin(state.clock.elapsedTime * 2.6) : 0;
+      stirs.body('player', pos.x, pos.z, Math.max(0, Math.min(waterAtFeet, 1.7) + tread) * Math.exp(-over / 0.3), 0.27);
+    } else if (inBrook(pos.x, bodyFeetY, pos.z)) stirs.body('player', pos.x, pos.z, 0.06, 0.14);
     wasAtSurface.current = atSurface;
 
     // Sync camera to body eye level with wall collision detection

@@ -8,6 +8,7 @@ import { GROUND_ATLAS_GLSL } from '../logic/groundAtlas';
 import { WATER_LEVEL } from '@/constants';
 import { BEACH_MAP_GLSL } from '../logic/beachMap';
 import { SWASH_GLSL } from './swash';
+import { LIVE_GLSL } from '@features/water/liveWater';
 
 /**
  * Water, the same from your feet to the horizon.
@@ -177,6 +178,7 @@ export const WATER_FRAGMENT = /* glsl */ `
     uniform float uHasFlow;
     ${BEACH_MAP_GLSL}
     ${SWASH_GLSL}
+    ${LIVE_GLSL}
     float bedDepth(vec2 local) { return ${WATER_LEVEL.toFixed(2)} - texture2D(uSeabed, (local + 0.5) / uChunkSize).r; }
 
     float hash12(vec2 p) {
@@ -393,9 +395,20 @@ export const WATER_FRAGMENT = /* glsl */ `
           rough += 0.004 * boil;
         }
       #endif
-      vec2 touched = touchSlope(xz, uTime);
+      // Close by the water is worked out (liveWater.ts); the drawn rings are for further off.
+      float alive = liveShare(xz);
+      vec4 live = vec4(0.0);
+      if (alive > 0.0) { 
+        live = liveAt(xz) * alive;
+        // Drawn steeper than it is, and through calmer water: beside the river's own ripples true rings are hardly seen.
+        live.xy *= 1.9 / sqrt(1.0 + dot(live.xy, live.xy) * 2.5);
+        slope *= 1.0 - 0.55 * smoothstep(0.02, 0.22, length(live.xy));
+      }
+      if (uDebugMode == 5) { gl_FragColor = vec4(live.z * 8.0 + 0.5, live.xy * 1.5 + 0.5, 1.0); return; }
+      vec2 touched = live.xy;
+      if (alive < 1.0) touched += touchSlope(xz, uTime) * (1.0 - alive);
       slope += touched;
-      rough += dot(touched, touched) * 0.07; // stirred water is finely broken up as well
+      rough += dot(touched, touched) * mix(0.07, 0.002, alive); // stirred water is finely broken up as well
       #ifdef BROOK
         slope = slope * 0.8 - vRun.zw; // the whole of it leans down the hill
       #else
@@ -456,12 +469,19 @@ export const WATER_FRAGMENT = /* glsl */ `
       float zBed = viewZ(textureLod(uBehindDepth, screen, 0.0).r);
       float thick = max(zBed - zHere, 0.0);
       exact = thick * dist / zHere * V.y; // straight down to the ground as drawn
+      #ifndef FAR_WATER
+        exact += live.z; // a crest runs up the bank a little, a hollow bares it
+      #endif
       #ifdef BROOK
         // No ruler drew its edge: it ends sooner here and later there.
         if (abs(vBrook.x) > 0.2 && vBrook.z < 0.07 * surfNoise(xz * 1.7) + 0.035 * surfNoise(xz * 6.0) - 0.022) discard;
       #endif
       vec2 bend = (viewMatrix * vec4(N.x, 0.0, N.z, 0.0)).xy * min(thick, 2.5) * 0.42 / max(zHere, 1.0);
       bend.y = -bend.y;
+      // Steep waves do not throw the picture about without end, and at its rim there is nothing more to see: it bends less there.
+      bend /= 1.0 + length(bend) * 9.0;
+      vec2 rim = max(min(screen, 1.0 - screen), 0.0);
+      bend *= rim / (rim + abs(bend) + 0.0001);
       vec2 uv = clamp(screen + bend, 0.002, 0.998);
       float zBent = viewZ(textureLod(uBehindDepth, uv, 0.0).r);
       if (zBent < zHere) { uv = screen; zBent = zBed; } // something in front of the water: not seen through it
@@ -470,6 +490,7 @@ export const WATER_FRAGMENT = /* glsl */ `
       drop = path * V.y;
       #ifndef FAR_WATER
         if (dist < 40.0 && drop < 6.0) behind *= mix(webOn(behind, uKeyLight * daylight, skyLight, xz - V.xz * path, sun, drop, smoothstep(6.0, 25.0, dist), uOvercast), 1.0, smoothstep(25.0, 40.0, dist));
+        if (alive > 0.0 && dist < 20.0) behind *= mix(1.0, liveLens(xz - V.xz * path + sun.xz / max(sun.y, 0.25) * drop * 0.75, drop), alive * daylight * (1.0 - 0.85 * uOvercast) * smoothstep(0.05, 0.4, sun.y) * exp(-drop * 0.5));
       #endif
       #ifdef FAR_WATER
         water = drop;
@@ -517,6 +538,7 @@ export const WATER_FRAGMENT = /* glsl */ `
       #endif
       if (density > 0.02 && sea > 0.0) density *= foamSpread(xz, length(toDeep));
       density = max(density, flecks * 0.8);
+      density = max(density, live.w);
       float foam = density > 0.02 ? foamShows(clamp(density, 0.0, 1.0), foamLace(xz + uTime * 0.013)) * (1.0 - smoothstep(90.0, 150.0, dist)) : 0.0;
       if (foam > 0.0) {
         // Froth has a body: heaped and hollow, and thin enough in places for the water to show.
