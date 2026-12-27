@@ -216,6 +216,9 @@ export const livedBy = (brook: Brook, spots: readonly { x: number; z: number }[]
   return spots.some((s) => one.near(s.x, s.z, CLEAR) !== null);
 };
 
+/** The same brook as slim as brooks once were, for one that somebody already lives by. */
+export const slimmed = (brook: Brook): Brook => ({ ...brook, points: brook.points.map((v, i) => (i % STRIDE === 2 ? Math.min(0.9, v * 0.6) : v)) });
+
 /** The brooks of a world as everything that lives beside them asks for them. */
 export class Brooks {
   /** Pieces of about a metre, from one point to the next, by the square they begin in. */

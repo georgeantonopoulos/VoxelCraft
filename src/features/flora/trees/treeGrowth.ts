@@ -227,8 +227,12 @@ export function growTree(type: TreeType, variant = 0, lod: Lod = 'high', stage?:
     const p = start.clone();
     // Palms lean and curve; cacti bend sharply upward after leaving the trunk.
     const lean = type === TreeType.PALM ? new THREE.Vector3(rr(-1, 1), 0, rr(-1, 1)).normalize().multiplyScalar(0.07) : null;
+    // A leaning trunk stands straight as far as the axe's cut, where its stump will be, and bends over from there.
+    const over = depth === 0 && !young && sp.lean ? d.clone() : null;
+    if (over) d.set(over.x * 0.2, 1, over.z * 0.2).normalize();
     for (let i = 1; i <= steps; i++) {
-      tmp.set(rand() - 0.5, rand() - 0.5, rand() - 0.5).multiplyScalar(sp.wobble * segLen * 2);
+      if (over && p.y > 0.7 && p.y < 3.2) d.addScaledVector(over, 0.4).normalize();
+      tmp.set(rand() - 0.5, rand() - 0.5, rand() - 0.5).multiplyScalar(sp.wobble * segLen * (over && p.y < 0.7 ? 0.5 : 2));
       d.add(tmp);
       d.addScaledVector(up, (sp.leafHang && !young && depth >= 2 ? -0.42 * sp.leafHang : sp.gravitropism) * segLen * (depth === 0 ? 0.3 : 1));
       if (lean && i < steps * 0.8) d.add(lean);

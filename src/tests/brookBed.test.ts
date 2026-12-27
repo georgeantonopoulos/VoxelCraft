@@ -1,7 +1,11 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { initializeNoise } from '@core/math/noise';
+import { useLogStore } from '@/state/LogStore';
+import { builtGround } from '@features/building/logic/builtGround';
+import { growTree } from '@features/flora/trees/treeGrowth';
+import { TreeType } from '@features/terrain/logic/VegetationConfig';
 import { bedOfBrook, depthAt, PER_METRE, speedAt } from '@features/terrain/logic/brookBed';
-import { findBrooks, STRIDE, type Brook } from '@features/terrain/logic/brooks';
+import { findBrooks, slimmed, STRIDE, type Brook } from '@features/terrain/logic/brooks';
 import { BiomeManager } from '@features/terrain/logic/BiomeManager';
 import { gumShare } from '@features/terrain/logic/treePlacement';
 import { metresToRiver } from '@features/terrain/logic/terrainShape';
@@ -37,5 +41,29 @@ describe('the bed of a brook', () => {
     }
     expect(bank / banks).toBeGreaterThan(0.55);
     expect(far / fars).toBeLessThan(0.35);
+  });
+});
+
+describe('old worlds and builds', () => {
+  it('a brook somebody already lives by stays slim', () => {
+    const brook: Brook = { id: 'a', points: new Float32Array([1, 2, 0.5, 3, 4, 1.8]) }, thin = slimmed(brook).points;
+    expect([...thin.slice(0, 2), ...thin.slice(3, 5)]).toEqual([1, 2, 3, 4]);
+    expect(thin[2]).toBeCloseTo(0.3); expect(thin[5]).toBeCloseTo(0.9);
+    expect(brook.points[5]).toBeCloseTo(1.8);
+  });
+  it('knows where something is built, and when that changes', () => {
+    const at = (state: 'placed' | 'loose') => useLogStore.setState({ logs: { a: { id: 'a', kind: 'log', state, length: 3, radius: 0.2, bark: '#5b4a38', position: [10, 5, 10], rotation: [0, 0, 0, 1] } } });
+    at('loose'); const before = builtGround.version;
+    expect(builtGround.near(10, 10, 1.8)).toBe(false);
+    at('placed');
+    expect(builtGround.version).not.toBe(before);
+    expect(builtGround.near(11, 10, 1.8)).toBe(true); expect(builtGround.near(13, 10, 1.8)).toBe(false);
+  });
+  it('a gum stands over its stump as an oak does', () => {
+    for (let v = 0; v < 3; v++) {
+      const { wood } = growTree(TreeType.GUM, v, 'high'), p = wood.positions; let x = 0, z = 0, n = 0;
+      for (let i = 0; i < p.length; i += 3) if (p[i + 1] > 0.35 && p[i + 1] < 0.9 && Math.hypot(p[i], p[i + 2]) < 0.8) { x += p[i]; z += p[i + 2]; n++; }
+      expect(n).toBeGreaterThan(5); expect(Math.hypot(x / n, z / n)).toBeLessThan(0.17);
+    }
   });
 });

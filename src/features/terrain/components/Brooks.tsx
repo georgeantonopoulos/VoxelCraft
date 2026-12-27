@@ -6,7 +6,7 @@ import { SavedList } from '@/state/savedList';
 import { leftIn } from '@/state/openMouths';
 import { DRAW_ORDER } from '@core/render/drawOrder';
 import { WorldType } from '../logic/BiomeManager';
-import { BROOK, brooks, brooksKey, livedBy, STRIDE, type Brook } from '../logic/brooks';
+import { BROOK, brooks, brooksKey, livedBy, slimmed, STRIDE, type Brook } from '../logic/brooks';
 import { columnInfo } from '../logic/terrainShape';
 import { bedOfBrook, PER_METRE, type BrookBed } from '../logic/brookBed';
 import { BrookStones } from './BrookStones';
@@ -19,8 +19,8 @@ const SEEN = 130, SOUGHT = 330;
 const SETTLE = 30;
 
 /** Those of a world that stay away, because somebody lived there before they were first found. For one version of the land. */
-interface Met { id: string; gen: number; dry: boolean }
-const met = new SavedList<Met>(brooksKey, (s) => (typeof s.id === 'string' && s.gen === GEN_VERSION ? { id: s.id, gen: s.gen, dry: !!s.dry } : null), 4000);
+interface Met { id: string; gen: number; dry: boolean; /** Found before brooks were made wider, with somebody living by it: it stays slim. Missing: not yet asked. */ slim?: boolean }
+const met = new SavedList<Met>(brooksKey, (s) => (typeof s.id === 'string' && s.gen === GEN_VERSION ? { id: s.id, gen: s.gen, dry: !!s.dry, ...(typeof s.slim === 'boolean' && { slim: s.slim }) } : null), 4000);
 
 const known = (): void => {
   brooks.shut = new Set(met.all.filter((m) => m.dry).map((m) => m.id));
@@ -94,12 +94,14 @@ export const Brooks: React.FC<{ seed: number | undefined; worldType: string }> =
     worker.onmessage = ({ data }: MessageEvent<BrooksReply>) => {
       if (data.error) console.error('[Brooks]', data.error);
       const fresh = data.brooks.filter((b) => !met.all.some((m) => m.id === b.id));
-      if (fresh.length) {
+      const unasked = met.all.some((m) => m.slim === undefined && data.brooks.some((b) => b.id === m.id));
+      if (fresh.length || unasked) {
         const left = leftIn(worldType, seed);
-        met.set([...met.all, ...fresh.map((b): Met => ({ id: b.id, gen: GEN_VERSION, dry: livedBy(b, left) }))]);
+        const asked = met.all.map((m) => { const b = m.slim === undefined && data.brooks.find((o) => o.id === m.id); return b ? { ...m, slim: livedBy(b, left) } : m; });
+        met.set([...asked, ...fresh.map((b): Met => ({ id: b.id, gen: GEN_VERSION, dry: livedBy(b, left), slim: false }))]);
       }
       known();
-      const run = data.brooks.filter((b) => !brooks.shut.has(b.id));
+      const slim = new Set(met.all.filter((m) => m.slim).map((m) => m.id)), run = data.brooks.filter((b) => !brooks.shut.has(b.id)).map((b) => (slim.has(b.id) ? slimmed(b) : b));
       brooks.found.set(`${data.x},${data.z}`, run);
       w.looking = false; w.wait = 0;
       if (run.length) brooks.set([...brooks.all, ...run]);

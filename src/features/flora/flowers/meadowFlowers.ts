@@ -1,3 +1,4 @@
+import { builtGround } from '@features/building/logic/builtGround';
 import { hash01 } from '@core/math/noise';
 import { burntAt } from '@core/graphics/burns';
 import { swardWear } from '@features/terrain/logic/swardWear';
@@ -143,10 +144,14 @@ function plant(atlas: GroundAtlas, asMade: AsMade | undefined, kind: FlowerId, x
 /** Ground a hollow brought back flowers this much more than any other. */
 const HEALED_BLOOM = 1.5;
 
+/** Shrubs of the bank leave this much room round anything built (m). */
+const OFF_BUILDS = 1.8;
+
 export class MeadowFlowers {
   private readonly cells = new Map<string, { stamp: number; list: Flower[]; growing: boolean }>();
   private readonly sown = new Map<string, Sown[]>();
   private seen = -1;
+  private built = -1;
   /** The sown flowers when they were last sorted into squares. */
   private had: readonly Sown[] = [];
   constructor(private readonly atlas: GroundAtlas = groundAtlas, private readonly asMade?: AsMade) {}
@@ -167,6 +172,7 @@ export class MeadowFlowers {
         if (there) there.push(s); else this.sown.set(k, [s]);
       }
     }
+    this.heedBuilds();
     const key = `${cx},${cz}`;
     const stamp = this.stamp(cx, cz), known = this.cells.get(key);
     if (known?.stamp === stamp && !known.growing) return known.list; // what still grows is looked at afresh
@@ -187,7 +193,7 @@ export class MeadowFlowers {
         const p = own.bank ? here[k] * own.bank * bank * drift(k, x, z) : Math.max(own.mouths ? damp * AT_MOUTHS : 0, here[k] * bloom * inShade(own, shade) * drift(k, x, z));
         if (roll < p) kind = k; else roll -= p;
       }
-      if (kind < 0) continue;
+      if (kind < 0 || ((FLOWERS[FLOWER_IDS[kind]] as FlowerKind).bank && builtGround.near(x, z, OFF_BUILDS))) continue;
       const f = plant(this.atlas, this.asMade, FLOWER_IDS[kind], x, z, h(3), 1);
       if (f) list.push(f);
     }
@@ -200,6 +206,11 @@ export class MeadowFlowers {
     if (this.cells.size > 6000) this.cells.clear();
     this.cells.set(key, { stamp, list, growing });
     return list;
+  }
+
+  /** Something was built or taken away: every square is looked at again, a few a frame. */
+  private heedBuilds(): void {
+    if (this.built !== builtGround.version) { this.cells.clear(); this.built = builtGround.version; }
   }
 
   /** Of all the ground a square's plants can stand on: tufts reach over its edges, and height leans on the next metre. */
@@ -216,6 +227,7 @@ export class MeadowFlowers {
 
   /** Whether a square is worked out already (doing it takes ~20 microseconds: do not ask for a thousand at once). */
   ready(cx: number, cz: number): boolean {
+    this.heedBuilds();
     return this.cells.get(`${cx},${cz}`)?.stamp === this.stamp(cx, cz);
   }
 
