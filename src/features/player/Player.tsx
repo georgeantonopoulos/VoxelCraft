@@ -25,6 +25,8 @@ import { onPebbles } from '@features/terrain/logic/beaches';
 import { terrainRuntime } from '@features/terrain/logic/TerrainRuntime';
 import { addWaterRipple } from '@core/graphics/waterRipples';
 import { brooks } from '@features/terrain/logic/brooks';
+import { bedOfBrook } from '@features/terrain/logic/brookBed';
+import { levelOn } from '@features/terrain/logic/ledges';
 import { groundAtlas } from '@features/terrain/logic/groundAtlas';
 import { emitImpact } from '@features/interaction/components/ImpactFX';
 import { usePlayerInput } from './usePlayerInput';
@@ -54,7 +56,8 @@ const withCover = <S,>(surface: S, x: number, feet: number, z: number): S | 'lea
 /** Ankle deep in a brook (on the ground, not on a bridge over it). */
 const inBrook = (x: number, feet: number, z: number): boolean => {
   if (brooks.at(x, z) < 0.53) return false;
-  const o = groundAtlas.at(x, z);
+  const o = groundAtlas.at(x, z), run = brooks.near(x, z, 0.5), level = run && levelOn(bedOfBrook(run.brook).ledges, run.i);
+  if (level !== null && Math.abs(level - feet) < 0.25) return true;
   return o >= 0 && Math.abs(groundAtlas.data[o] - feet) < 0.5;
 };
 /** Surface family for footstep sounds (null = nothing solid underfoot). */

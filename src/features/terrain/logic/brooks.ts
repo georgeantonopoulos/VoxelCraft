@@ -33,7 +33,13 @@ export const BROOK = {
 export const brooksKey = (seed: number, worldType: string): string => `vc-brooks-v1-${seed}:${worldType}`;
 
 /** A brook from its spring down: a point every metre or so, x, z and half its width there. */
-export interface Brook { id: string; points: Float32Array }
+export interface Brook {
+  id: string; points: Float32Array;
+  /** Without falls: somebody lived by it before there were any. */
+  flat?: boolean;
+  /** Lips of falls that lost their ground to digging, or were buried. */
+  gone?: readonly number[];
+}
 export const STRIDE = 3;
 
 const heightAt = (x: number, z: number): number => columnInfo(x, z).height;
@@ -93,7 +99,7 @@ const paced = (p: P[], gap: number): P[] => {
 const halfAt = (land: number): number => Math.min(BROOK.wide, BROOK.narrow + 1.15 * Math.sqrt(Math.max(0, land - BROOK.gathers) / 60000));
 
 /** Trees whose foot is within `reach` of a place: where, and how much room they take. */
-const trunksNear = (x: number, z: number, reach: number): { x: number; z: number; r: number }[] => {
+export const trunksNear = (x: number, z: number, reach: number): { x: number; z: number; r: number }[] => {
   const from = (v: number) => Math.floor((v + 2) / TREE_CELL) * TREE_CELL - 2, out: { x: number; z: number; r: number }[] = [];
   for (let tz = from(z - reach); tz <= z + reach; tz += TREE_CELL) for (let tx = from(x - reach); tx <= x + reach; tx += TREE_CELL) {
     const tree = rollTreeCell(tx, tz);

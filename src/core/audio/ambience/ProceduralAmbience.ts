@@ -155,6 +155,8 @@ export class ProceduralAmbience {
   private leaves!: GainNode;
   private leafEmitters: LeafEmitter[] = [];
   private water!: GainNode;
+  /** The nearest fall in a brook, where it is; `might` 0..1 is how much falls how far. */
+  private fall!: { panner: PannerNode; level: GainNode; at: { x: number; y: number; z: number; might: number } | null };
   /** The nearest stretch of a brook, where it is; `lively` 0..1 is how steeply it falls there. */
   private brook!: { panner: PannerNode; level: GainNode; drops: GainNode; body: BiquadFilterNode; at: { x: number; y: number; z: number; lively: number } | null; next: number };
   private waterFilter!: BiquadFilterNode;
@@ -286,6 +288,20 @@ export class ProceduralAmbience {
       drops.connect(level);
       level.connect(panner).connect(this.muffle);
       this.brook = { panner, level, drops, body, at: null, next: 0 };
+    }
+
+    // A small fall: a steady, fuller pour with a hiss on it, from one place.
+    {
+      const panner = ctx.createPanner();
+      panner.panningModel = 'HRTF'; panner.distanceModel = 'inverse'; panner.refDistance = 1.6; panner.rolloffFactor = 1.5; panner.maxDistance = 60;
+      const level = ctx.createGain(); level.gain.value = 0;
+      const pour = ctx.createBiquadFilter(); pour.type = 'bandpass'; pour.frequency.value = 480; pour.Q.value = 0.45;
+      const hiss = ctx.createBiquadFilter(); hiss.type = 'bandpass'; hiss.frequency.value = 3400; hiss.Q.value = 0.5;
+      const thin = ctx.createGain(); thin.gain.value = 0.22;
+      this.loop(pink, 0.83).connect(pour).connect(level);
+      this.loop(white, 1.13).connect(hiss).connect(thin).connect(level);
+      level.connect(panner).connect(this.muffle);
+      this.fall = { panner, level, at: null };
     }
 
     // Cicadas: a narrow noise band with fast amplitude modulation.
@@ -462,6 +478,17 @@ export class ProceduralAmbience {
     }
   }
 
+  /** The fall that is heard, or none. */
+  setFall(at: { x: number; y: number; z: number; might: number } | null): void {
+    const f = this.fall, ctx = this.ctx;
+    if (!ctx || !f) return;
+    if (at) for (const k of ['x', 'y', 'z'] as const) {
+      const p = k === 'x' ? f.panner.positionX : k === 'y' ? f.panner.positionY : f.panner.positionZ;
+      if (f.at) p.setTargetAtTime(at[k], ctx.currentTime, 0.4); else { p.cancelScheduledValues(ctx.currentTime); p.setValueAtTime(at[k], ctx.currentTime); }
+    }
+    f.at = at;
+  }
+
   /** The brook that is heard: its nearest place, or none. */
   setBrook(at: { x: number; y: number; z: number; lively: number } | null): void {
     const b = this.brook, ctx = this.ctx;
@@ -550,6 +577,7 @@ export class ProceduralAmbience {
       scene: { ...this.scene },
       gust: this.gust,
       brook: this.brook?.at ?? null,
+      fall: this.fall?.at ?? null,
       leafEmitters: this.leafEmitters.map((e) => ({
         tree: e.key,
         level: +e.level.gain.value.toFixed(4),
@@ -593,6 +621,8 @@ export class ProceduralAmbience {
     const swell = s.sea ? 0.55 + 0.45 * Math.sin(this.seaPhase) : 1;
     this.water.gain.setTargetAtTime(0.16 * s.water * swell * hush, t, s.sea ? 0.8 : 0.5);
     this.waterFilter.Q.setTargetAtTime(s.sea ? 0.5 : 1.1, t, 1);
+    const pours = this.fall;
+    pours.level.gain.setTargetAtTime(pours.at ? (0.10 + 0.16 * pours.at.might) * outside : 0, t, pours.at ? 0.5 : 0.8);
     const run = this.brook;
     run.level.gain.setTargetAtTime(run.at ? (0.10 + 0.10 * run.at.lively) * outside : 0, t, run.at ? 0.5 : 0.8);
     if (run.at && outside > 0.02) {

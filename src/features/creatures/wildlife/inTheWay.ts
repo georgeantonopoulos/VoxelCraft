@@ -17,6 +17,8 @@ import { heartHere } from '@features/heart/heart';
 import { KILN_RADIUS } from '@features/kiln/kiln';
 import { hearths } from '@features/making/fires';
 import { rafts } from '@features/raft/rafts';
+import { bedOfBrook } from '@features/terrain/logic/brookBed';
+import { brooks, STRIDE } from '@features/terrain/logic/brooks';
 import { TerrainService } from '@features/terrain/logic/terrainService';
 import { terrainRuntime } from '@features/terrain/logic/TerrainRuntime';
 import type { TreeType } from '@features/terrain/logic/VegetationConfig';
@@ -229,6 +231,16 @@ function* others(px: number, pz: number): Generator<Solid> {
     } else {
       const lean = Math.sin(s.lean) * s.tall * 0.25, x = s.x - Math.sin(s.leanTo) * lean, z = s.z + Math.cos(s.leanTo) * lean, across = wide - thick;
       yield { ax: x - cos * across, az: z + sin * across, bx: x + cos * across, bz: z - sin * across, r: thick + 0.06, low: s.y - 1, top: s.y + s.tall };
+    }
+  }
+  // The rocks of the falls in the brooks.
+  for (const b of brooks.all) {
+    let by = false;
+    for (let i = 0; i < b.points.length && !by; i += STRIDE * 8) by = near(b.points[i], b.points[i + 1]);
+    if (by) for (const l of bedOfBrook(b).ledges) {
+      const back = 0.3, wide = l.half + 0.1;
+      yield { ax: l.x - l.dx * back - l.dz * wide, az: l.z - l.dz * back + l.dx * wide, bx: l.x - l.dx * back + l.dz * wide, bz: l.z - l.dz * back - l.dx * wide, r: 0.3, low: l.foot - 1, top: l.level };
+      for (const s of l.boulders) if (s.r > 0.22) yield post(s.x, s.z, s.r * 0.85, s.y - 1, s.y + s.r * 0.7);
     }
   }
   // The split outcrops bats come out of.

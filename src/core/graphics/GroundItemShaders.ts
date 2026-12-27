@@ -359,6 +359,10 @@ export const STANDING_STONE_SHADER = {
     varying float vUpIt; // metres over the grass at its foot
     varying float vWinter; // how deep in snow it stands
     ${WINTER_GLSL}
+    #ifdef WASHED // the rocks of a fall (BrookFalls.tsx)
+      attribute vec2 aWash;  // metres over the ground at its foot, how wet it is kept
+      varying float vWash;
+    #endif
     #ifdef SPLIT
       attribute float aDeep; // 1: down in the split, where no daylight comes
       varying vec2 vSplit;   // that, and 1 out in the open, 0 hanging from the roof of a cave
@@ -378,6 +382,11 @@ export const STANDING_STONE_SHADER = {
         #endif
         vWinter = winterAt(mid.xz);
         vFacing = facing(normal);
+        #ifdef WASHED
+          // Its beds lie flat, those of a standing stone stand.
+          vOwn = vOwn.xzy; vCut = vCut.xzy;
+          vUpIt = aWash.x; vWash = aWash.y;
+        #endif
         csm_Position = position;
         csm_Normal = normal;
     }
@@ -386,6 +395,9 @@ export const STANDING_STONE_SHADER = {
     ${SURFACE_FRAGMENT}
     ${SCAN_UNIFORMS}
     uniform float uMoss;
+    #ifdef WASHED
+      varying float vWash;
+    #endif
     varying float vUpIt;
     varying float vWinter;
     ${SNOW_ON_GLSL}
@@ -399,6 +411,9 @@ export const STANDING_STONE_SHADER = {
         #ifdef SPLIT
           open = 0.6 * vSplit.y * (1.0 - smoothstep(0.15, 0.55, vSplit.x));
           deep = vSplit.x;
+        #endif
+        #ifdef WASHED
+          open = 1.0 - smoothstep(0.08, 0.4, vWash); // no lichen where water keeps running
         #endif
         vec3 w = pow(abs(normalize(vCut)) + 1e-4, vec3(6.0));
         w /= w.x + w.y + w.z;
@@ -446,7 +461,15 @@ export const STANDING_STONE_SHADER = {
 
         // Moss in the shade low down, and on what faces the sky; earth thrown up on the foot.
         float moss = uMoss * smoothstep(0.50, 0.66, mid * 0.4 + fine * 0.2 + 0.42 * (1.0 - smoothstep(0.0, 0.75, vUpIt)) + 0.22 * (0.5 - sunny) + 0.10 * max(geo.y, 0.0));
+        #ifdef WASHED
+          // Cushions on all that faces up and is not swept by the water; that is bare and dark, with a film of algae.
+          moss = smoothstep(0.42, 0.56, mid * 0.45 + fine * 0.25 + 0.30 * smoothstep(-0.1, 0.7, geo.y) - 0.05) * (1.0 - smoothstep(0.35, 0.85, vWash));
+          col *= mix(1.0, 0.36, smoothstep(0.1, 0.8, vWash));
+          col = mix(col, vec3(0.040, 0.045, 0.016), 0.35 * vWash * smoothstep(0.45, 0.65, mid));
+          col = mix(col, mix(vec3(0.012, 0.020, 0.004), vec3(0.062, 0.088, 0.014), fine * 0.7 + grit * 0.4), moss * 0.94);
+        #else
         col = mix(col, mix(vec3(0.022, 0.028, 0.008), vec3(0.072, 0.082, 0.022), fine), moss * 0.92);
+        #endif
         float soil = 1.0 - smoothstep(0.02, 0.16, vUpIt + (fine - 0.5) * 0.12);
         col = mix(col, vec3(0.055, 0.043, 0.029), soil * 0.8);
 
@@ -462,6 +485,9 @@ export const STANDING_STONE_SHADER = {
         csm_DiffuseColor = vec4(col, 1.0);
         csm_AO = clamp(max(cleft * 0.4 + soil * 0.35, deep * 0.8) * (1.0 - snow), 0.0, 1.0);
         csm_Roughness = clamp(mix(mix(mix(rough, 0.95, max(moss, pale)), 0.34, uRain * 0.6), 0.85, snow), 0.3, 1.0);
+        #ifdef WASHED
+          csm_Roughness = mix(csm_Roughness, 0.24, vWash * (1.0 - moss) * (1.0 - snow));
+        #endif
         vec3 N = normalize(geo + lean * uRelief * (1.0 - moss * 0.6) * (1.0 - snow * 0.85));
         csm_FragNormal = normalize((viewMatrix * vec4(N, 0.0)).xyz);
     }
