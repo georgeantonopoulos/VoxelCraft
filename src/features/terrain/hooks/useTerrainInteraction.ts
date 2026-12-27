@@ -123,7 +123,7 @@ export interface ParticleState {
 
 /** Fragments a dug or struck terrain material throws. */
 /** When the shovel was last told that rock is not for it. */
-let toldRock = -1e9;
+let toldRock = -1e9, toldClay = -1e9;
 
 export const impactKindForMaterial = (mat: MaterialType): ImpactKind => {
   switch (mat) {
@@ -570,8 +570,8 @@ export function useTerrainInteraction(
             window.dispatchEvent(new CustomEvent('tool-impact', { detail: { action, ok: damage > 0 } }));
             if (damage <= 0) {
               playSound('rock_hit', { pitch: 0.7 });
-              if (performance.now() - toldRock > 15000) {
-                toldRock = performance.now();
+              if (performance.now() - toldClay > 15000) {
+                toldClay = performance.now();
                 window.dispatchEvent(new CustomEvent('vc-hud-note', { detail: { text: 'The baked clay is too hard for this. A pickaxe or a stone breaks it' } }));
               }
               return;

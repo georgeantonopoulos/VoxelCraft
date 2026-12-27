@@ -23,6 +23,8 @@ export const KILN = {
   /** Blows until it breaks down. */
   /** What each round of wall withstands: a closed kiln falls to six blows of a pickaxe. */
   round: 6,
+  /** The most one blow takes, however many edges a tool has: a closed kiln stands four, the first round one. */
+  blow: 4,
 } as const;
 
 export const kilnsKey = (seed: number, worldType: string): string => `vc-kilns-v1-${seed}:${worldType}`;
@@ -52,7 +54,7 @@ export const hot = (k: KilnState): boolean => k.heat >= KILN.melts;
 /** What its wall withstands: the more of it stands, the more. */
 export const strength = (k: KilnState): number => k.built * KILN.round;
 /** What one blow does to it. Clay by the fire is as hard as stone: an edge cuts it, a weight shatters it, and what bites on no stone does nothing. */
-export const blowTo = (tool: { stoneDamage: number; shatterForce: number }): number => (tool.stoneDamage > 0 ? tool.stoneDamage + tool.shatterForce : 0);
+export const blowTo = (tool: { stoneDamage: number; shatterForce: number }): number => (tool.stoneDamage > 0 ? Math.min(KILN.blow, tool.stoneDamage + tool.shatterForce) : 0);
 
 /** One round more. Returns whether it is closed with this. */
 export const raise = (k: KilnState): boolean => { k.built = Math.min(KILN.rounds, k.built + 1); return closed(k); };

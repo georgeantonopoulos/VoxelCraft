@@ -150,5 +150,10 @@ describe('knocking a kiln down', () => {
     expect(blow(ItemType.SHARD)).toBeLessThan(blow(ItemType.PICKAXE));
     expect(Math.ceil(strength(shut()) / blow(ItemType.PICKAXE))).toBe(6);
   });
+  it('and no tool brings it down in a stroke or two, a saw of three flakes neither', () => {
+    const saw = blowTo({ stoneDamage: 4.5, shatterForce: 1.5 });
+    expect(Math.ceil(strength(shut()) / saw)).toBeGreaterThan(4);
+    expect(strength(newKiln())).toBeGreaterThan(saw);
+  });
   it('and by how much of the wall stands', () => { expect(strength(newKiln())).toBeLessThan(strength(shut())); });
 });
