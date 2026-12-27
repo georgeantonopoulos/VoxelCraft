@@ -73,7 +73,7 @@ export const windPass = (g: AirGrid) => /* glsl */ `
     w = mix(w, breeze, clamp(max(off.x, off.z) * 2.0, 0.0, 1.0));
 
     vec4 gas = airAt(uGas, p);
-    w.y += dt * (uStep.w * gas.x + 0.9 * gas.w - 0.25 * gas.z);
+    w.y += dt * (uStep.w * gas.x + 4.5 * gas.w - 0.25 * gas.z);
 
     // Cells blur the small eddies away: give them back what they lost (vorticity confinement).
     ivec3 q = ivec3(floor(p));
@@ -322,7 +322,7 @@ export const lookFrag = (g: AirGrid, steps: number) => /* glsl */ `
             clear *= 1.0 - hides;
           }
         }
-        float thick = s.z * 1.45 + s.w * 5.0;
+        float thick = s.z * 1.45 + s.w * 3.6;
         if (thick > 0.004) {
           vec3 k = p * 1.7 - vec3(0.0, uTime * 0.35, 0.0);
           float wisp = textureLod(uNoiseTexture, k, 0.0).g * 0.65 + textureLod(uNoiseTexture, k.yzx * 2.9, 0.0).r * 0.35;

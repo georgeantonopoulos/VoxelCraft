@@ -93,6 +93,7 @@ export const LiveFire: React.FC = () => {
       if (v.length() < 15 && Math.hypot(eye.x - c.x - sx, eye.z - c.z - sz) < 2.2) pushers.push({ x: eye.x, y: eye.y, z: eye.z, radius: 0.27, half: 0.6, vx: v.x, vy: v.y, vz: v.z });
     }
     t.last.set(eye.x, eye.y, eye.z);
+    const fire = t.id === null ? undefined : burners.hearths.get(t.id);
     for (const body of physicsItemBodies.values()) {
       const b = body();
       if (pushers.length >= 6) break;
@@ -100,7 +101,9 @@ export const LiveFire: React.FC = () => {
       const p = b.translation();
       if (Math.abs(p.x - c.x - sx) > sx || Math.abs(p.z - c.z - sz) > sz || p.y < c.y || p.y > c.y + high) continue;
       const v = b.linvel();
-      if (Math.hypot(v.x, v.y, v.z) > 0.5) pushers.push({ x: p.x, y: p.y, z: p.z, radius: 0.13, half: 0.03, vx: v.x, vy: v.y, vz: v.z });
+      const fast = Math.hypot(v.x, v.y, v.z);
+      if (fire && fast > 1.5 && Math.hypot(p.x - fire.x, p.z - fire.z) < 0.45 && p.y - fire.y < 0.4) burners.strike(t.id!);
+      if (fast > 0.5) pushers.push({ x: p.x, y: p.y, z: p.z, radius: 0.13, half: 0.03, vx: v.x, vy: v.y, vz: v.z });
     }
     box.update(gl, dt, burners.within(c, top.copy(c).add(box.size)), pushers, breeze, t.share, flameDay(sharedUniforms.uFogColor.value as THREE.Color));
   });

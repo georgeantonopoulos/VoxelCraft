@@ -457,6 +457,14 @@ export const InteractionHandler: React.FC<InteractionHandlerProps> = () => {
         // Poured from here, the earth would land behind it.
         if (selectedItem === ItemType.BAG && (aimedHearth('kiln', 5) || aimedHearth(ItemType.FIRE, 5))) { window.dispatchEvent(new CustomEvent('vc-hud-note', { detail: { text: 'A step closer' } })); return; }
         if (fire && (!selectedItem || selectedItem === ItemType.STONE) && useMaterialsStore.getState().copper > 1) { window.dispatchEvent(new CustomEvent('vc-hud-note', { detail: { text: COPPER_WORDS() } })); return; }
+        // A stick is laid across the ring: it catches, and the fire burns higher for a while.
+        if (fire && selectedItem === ItemType.STICK) {
+          const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(Math.cos(fire.side + 0.9), 0.06, Math.sin(fire.side + 0.9)).normalize());
+          spawnPhysicsItem(ItemType.STICK, [fire.ground.x, fire.ground.y + 0.42, fire.ground.z], [0, -0.4, 0], undefined, undefined, [q.x, q.y, q.z, q.w]);
+          removeItem(ItemType.STICK, 1);
+          window.dispatchEvent(new CustomEvent('vc-swing', { detail: { style: 'CHOP' } }));
+          return;
+        }
         if (ropes.use(camera.position, look)) return;
         // With the line out, the button is for that.
         if (selectedItem === ItemType.ROD && fishing.out()) { fishing.use(); return; }

@@ -339,7 +339,9 @@ export const PhysicsItem: React.FC<PhysicsItemProps> = ({ item }) => {
 
       {item.type === ItemType.FIRE && (
         <>
-          <CuboidCollider args={[0.4, FIRE_HALF_HEIGHT, 0.4]} />
+          {/* A bed of coals in a ring of stones: what is thrown in stays in, a stick lies across it. */}
+          <CuboidCollider args={[0.4, 0.05, 0.4]} position={[0, 0.05 - FIRE_HALF_HEIGHT, 0]} />
+          {[0, 1, 2, 3].map((i) => <CuboidCollider key={i} args={[0.46, 0.13, 0.07]} position={[Math.sin(i * Math.PI / 2) * 0.43, 0.13 - FIRE_HALF_HEIGHT, Math.cos(i * Math.PI / 2) * 0.43]} rotation={[0, i * Math.PI / 2, 0]} friction={1.2} />)}
           <Campfire
             id={item.id}
             intensity={1.15}

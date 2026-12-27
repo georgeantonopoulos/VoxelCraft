@@ -28,6 +28,7 @@ import { RainFX } from '@features/environment/components/RainFX';
 import { SnowFX } from '@features/environment/components/SnowFX';
 import { DousingDirector } from '@features/environment/components/DousingDirector';
 import { Spray } from '@features/water/Spray';
+import { FireFeeding } from '@features/air/FireFeeding';
 import { LiveFire } from '@features/air/LiveFire';
 import { BubbleSystem } from '@features/environment/BubbleSystem';
 import { CraftingInterface } from '@features/crafting/components/CraftingInterface';
@@ -772,6 +773,7 @@ const App: React.FC = () => {
               {bedrockPlaneEnabled && <BedrockPlane />}
               <PhysicsItemRenderer />
               <LiveFire />
+              <FireFeeding />
               {gameStarted && <RainFX />}
               {gameStarted && <SnowFX />}
               {gameStarted && <DousingDirector />}

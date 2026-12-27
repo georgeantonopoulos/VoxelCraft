@@ -12,21 +12,30 @@ export interface Pusher { x: number; y: number; z: number; radius: number; half:
 /** A fire's bed of coals. */
 export const HEARTH = { radius: 0.27, gas: 1, smoke: 0.06, steam: 0, sparks: 1, flat: 2.2 } as const;
 
+/** `fed`: seconds it still flares; `struck`: how freshly something fell into the coals (1..0); `wet`: how near the rain is to putting it out (0..1). */
+interface Hearth { x: number; y: number; z: number; since: number; fed: number; struck: number; wet: number }
 interface Puff extends Burner { left: number; lasts: number }
 
 export class Burners {
-  readonly hearths = new Map<string, { x: number; y: number; z: number; fed: number; since: number }>();
+  readonly hearths = new Map<string, Hearth>();
+  /** The torch in the hand (`HandFire.tsx`); how much of its flame is worked out. */
+  torch: { x: number; y: number; z: number; seen: number; share: number } = { x: 0, y: 0, z: 0, seen: -9, share: 0 };
   private puffs: Puff[] = [];
   private shares = new Map<string, number>();
   time = 0;
 
   light(id: string, x: number, y: number, z: number): void {
     const h = this.hearths.get(id);
-    if (h) { h.x = x; h.y = y; h.z = z; } else this.hearths.set(id, { x, y, z, fed: 0, since: this.time });
+    if (h) { h.x = x; h.y = y; h.z = z; } else this.hearths.set(id, { x, y, z, since: this.time, fed: 0, struck: 0, wet: 0 });
   }
   out(id: string): void { this.hearths.delete(id); this.shares.delete(id); }
   /** Something thrown on it: it flares up, for so many seconds. */
   feed(id: string, seconds: number): void { const h = this.hearths.get(id); if (h) h.fed = Math.min(20, h.fed + seconds); }
+
+  /** Something hard fell into the coals: sparks. */
+  strike(id: string): void { const h = this.hearths.get(id); if (h) h.struck = 1; }
+  /** Rain on it. */
+  rainOn(id: string, wet: number): void { const h = this.hearths.get(id); if (h) h.wet = Math.min(1, Math.max(0, wet)); }
 
   /** Something that goes out: a burst of steam, and smoke that thins out behind it. */
   puff(x: number, y: number, z: number, steam: number, smoke: number, lasts: number, radius = 0.3): void {
@@ -40,7 +49,7 @@ export class Burners {
 
   step(dt: number): void {
     this.time += dt;
-    for (const h of this.hearths.values()) h.fed = Math.max(0, h.fed - dt);
+    for (const h of this.hearths.values()) { h.fed = Math.max(0, h.fed - dt); h.struck = Math.max(0, h.struck - dt * 2.5); }
     this.puffs = this.puffs.filter((p) => (p.left -= dt) > 0);
   }
 
@@ -60,8 +69,8 @@ export class Burners {
   within(min: { x: number; y: number; z: number }, max: { x: number; y: number; z: number }): Burner[] {
     const inside = (p: { x: number; y: number; z: number }) => p.x > min.x && p.x < max.x && p.y > min.y - 0.5 && p.y < max.y && p.z > min.z && p.z < max.z, out: Burner[] = [];
     for (const h of this.hearths.values()) if (inside(h)) {
-      const fresh = Math.min(1, 0.35 + (this.time - h.since) * 0.5), more = Math.min(1, h.fed / 2);
-      out.push({ x: h.x, y: h.y, z: h.z, ...HEARTH, gas: HEARTH.gas * fresh * (1 + 0.35 * more), radius: HEARTH.radius * (1 + 0.15 * more), sparks: HEARTH.sparks * (1 + 3 * more), smoke: HEARTH.smoke * (1 + 4 * more) });
+      const fresh = Math.min(1, 0.35 + (this.time - h.since) * 0.5), more = Math.min(1, h.fed / 2), dry = 1 - h.wet;
+      out.push({ x: h.x, y: h.y, z: h.z, ...HEARTH, gas: HEARTH.gas * fresh * (1 + 0.35 * more) * (0.45 + 0.55 * dry), radius: HEARTH.radius * (1 + 0.15 * more), sparks: HEARTH.sparks * dry * (1 + 3 * more) + 26 * h.struck, smoke: HEARTH.smoke * (1 + 4 * more + 8 * h.wet), steam: 0.35 * h.wet });
     }
     for (const p of this.puffs) if (inside(p)) {
       const k = p.left / p.lasts;
