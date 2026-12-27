@@ -51,7 +51,6 @@ export const windPass = (g: AirGrid) => /* glsl */ `
   uniform sampler2D uWind, uGas, uLand;
   uniform highp sampler3D uNoiseTexture;
   uniform vec4 uStep;    // seconds, 1: begin anew, time, how hard heat climbs
-  uniform vec3 uShift;   // cells the box was moved by
   uniform vec3 uBreeze;  // the wind outside (m/s)
   uniform vec4 uPusher[${MOST_PUSHERS}];   // place (cells), radius (cells)
   uniform vec4 uPushing[${MOST_PUSHERS}];  // its speed (m/s), half its height (cells)
@@ -63,7 +62,7 @@ export const windPass = (g: AirGrid) => /* glsl */ `
     vec3 breeze = uBreeze * smoothstep(-0.5, 2.0, (float(c.y) + 0.5) * ${g.cell.toFixed(4)});
     if (uStep.y > 0.5) { gl_FragColor = vec4(breeze, 0.0); return; }
     if (solidAt(uLand, c) > 0.5) { gl_FragColor = vec4(0.0); return; }
-    vec3 p = vec3(c) + 0.5 + uShift;
+    vec3 p = vec3(c) + 0.5;
     vec3 v = airAt(uWind, p).xyz;
     vec3 mid = p - v * dt * ${(0.5 / g.cell).toFixed(4)};
     vec3 from = p - airAt(uWind, mid).xyz * dt * ${(1 / g.cell).toFixed(4)};
@@ -111,7 +110,6 @@ export const gasPass = (g: AirGrid) => /* glsl */ `
   uniform sampler2D uWind, uGas, uLand;
   uniform highp sampler3D uNoiseTexture;
   uniform vec4 uStep;
-  uniform vec3 uShift;
   uniform vec4 uBurner[${MOST_BURNERS}];  // place, radius (cells)
   uniform vec4 uGives[${MOST_BURNERS}];   // gas, smoke, steam, flatness (1 a ball, 3 a disc)
   uniform float uBurners;
@@ -120,7 +118,7 @@ export const gasPass = (g: AirGrid) => /* glsl */ `
     ivec3 c = here();
     float dt = uStep.x;
     if (uStep.y > 0.5 || solidAt(uLand, c) > 0.5) { gl_FragColor = vec4(0.0); return; }
-    vec3 p = vec3(c) + 0.5 + uShift;
+    vec3 p = vec3(c) + 0.5;
     vec3 mid = p - airAt(uWind, p).xyz * dt * ${(0.5 / g.cell).toFixed(4)};
     vec3 from = p - airAt(uWind, mid).xyz * dt * ${(1 / g.cell).toFixed(4)};
     vec4 s = airAt(uGas, from);
@@ -227,7 +225,6 @@ export const sparkPass = (g: AirGrid) => /* glsl */ `
   varying vec2 vUv;
   uniform sampler2D uSparks, uWind;
   uniform vec4 uStep;
-  uniform vec3 uShift;
   uniform vec4 uFrom;  // the fire (m in the box), how lively (0 none)
   float dice(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
   void main() {
@@ -235,7 +232,6 @@ export const sparkPass = (g: AirGrid) => /* glsl */ `
     vec4 s = texelFetch(uSparks, ivec2(int(i), 0), 0);
     float dt = uStep.x;
     if (uStep.y > 0.5) s = vec4(0.0, -9.0, 0.0, 0.0);
-    s.xyz -= uShift * ${g.cell.toFixed(4)};
     s.w -= dt;
     if (s.w <= 0.0) {
       s = vec4(0.0, -9.0, 0.0, 0.0);

@@ -32,7 +32,7 @@ const breeze = new THREE.Vector3(), top = new THREE.Vector3();
 export const LiveFire: React.FC = () => {
   const { world, rapier } = useRapier();
   const box = useMemo(() => new AirBox(GRID), []);
-  const s = useRef({ frame: 0, id: null as string | null, on: false, age: 0, share: 0, look: 0, covered: new Uint8Array(LAND * LAND), last: new THREE.Vector3(), empty: 0 });
+  const s = useRef({ frame: 0, id: null as string | null, on: false, age: 0, share: 0, look: 0, covered: new Uint8Array(LAND * LAND), last: new THREE.Vector3(), empty: 0, owed: 0, odd: false });
   useEffect(() => {
     (window as unknown as Record<string, unknown>).__air = box;
     return () => burners.clear();
@@ -87,6 +87,11 @@ export const LiveFire: React.FC = () => {
 
     const blows = WIND * stirAt(c.x + sx, c.z + sz) * (1 - 0.8 * Math.min(1, shelter * 1.6));
     breeze.set(WIND_WAY.x * blows, 0, WIND_WAY.z * blows);
+    // Further off every second frame is enough.
+    t.owed += dt;
+    if ((t.odd = !t.odd) && Math.hypot(c.x + sx - eye.x, c.z + sz - eye.z) > 7) return;
+    const step = t.owed;
+    t.owed = 0;
     const pushers: Pusher[] = [];
     if (t.last.lengthSq() > 0 && delta > 0) {
       const v = t.last.set((eye.x - t.last.x) / delta, (eye.y - t.last.y) / delta, (eye.z - t.last.z) / delta);
@@ -105,7 +110,7 @@ export const LiveFire: React.FC = () => {
       if (fire && fast > 1.5 && Math.hypot(p.x - fire.x, p.z - fire.z) < 0.45 && p.y - fire.y < 0.4) burners.strike(t.id!);
       if (fast > 0.5) pushers.push({ x: p.x, y: p.y, z: p.z, radius: 0.13, half: 0.03, vx: v.x, vy: v.y, vz: v.z });
     }
-    box.update(gl, dt, burners.within(c, top.copy(c).add(box.size)), pushers, breeze, t.share, flameDay(sharedUniforms.uFogColor.value as THREE.Color));
+    box.update(gl, step, burners.within(c, top.copy(c).add(box.size)), pushers, breeze, t.share, flameDay(sharedUniforms.uFogColor.value as THREE.Color));
   });
   return <><primitive object={box.picture} /><primitive object={box.sparks} /></>;
 };

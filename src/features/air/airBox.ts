@@ -9,7 +9,7 @@ import {
 import type { Burner, Pusher } from './burners';
 
 /** Steps to the pressure each frame. The last frame's is where it starts from, so few are enough. */
-const PRESSES = 7;
+const PRESSES = 5;
 
 /**
  * One box of air that is worked out (`airShaders.ts`): its maps, one frame's work, and its picture. Where it stands,
@@ -29,7 +29,6 @@ export class AirBox {
   private readonly quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2));
   private readonly lens = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   private readonly step = new THREE.Vector4();
-  private readonly shift = new THREE.Vector3();
   /** Off: for looking at what it adds. */
   on = true;
   private fresh = true;
@@ -45,15 +44,15 @@ export class AirBox {
     this.wind = [map(), map()]; this.gas = [map(), map()]; this.press = [map(w, h, false), map(w, h, false)]; this.flying = [map(SPARKS, 1, false), map(SPARKS, 1, false)];
     this.land.minFilter = this.land.magFilter = THREE.NearestFilter;
     const at = (t: THREE.WebGLRenderTarget) => ({ value: t.texture as THREE.Texture }), list = (n: number) => ({ value: Array.from({ length: n }, () => new THREE.Vector4()) });
-    const noise = { value: getNoiseTexture() }, uStep = { value: this.step }, uShift = { value: this.shift }, uLand = { value: this.land as THREE.Texture };
+    const noise = { value: getNoiseTexture() }, uStep = { value: this.step }, uLand = { value: this.land as THREE.Texture };
     const pass = (fragmentShader: string, uniforms: UniformMap) => shaderMaterial({ vertexShader: FULLSCREEN_VERTEX, fragmentShader, uniforms, depthTest: false, depthWrite: false, toneMapped: false, blending: THREE.NoBlending });
     this.m = {
-      wind: pass(windPass(g), { uWind: at(this.wind[0]), uGas: at(this.gas[0]), uLand, uNoiseTexture: noise, uStep, uShift, uBreeze: { value: new THREE.Vector3() }, uPusher: list(MOST_PUSHERS), uPushing: list(MOST_PUSHERS), uPushers: { value: 0 } }),
-      gas: pass(gasPass(g), { uWind: at(this.wind[0]), uGas: at(this.gas[0]), uLand, uNoiseTexture: noise, uStep, uShift, uBurner: list(MOST_BURNERS), uGives: list(MOST_BURNERS), uBurners: { value: 0 }, uBurnt: { value: looks.burnt } }),
+      wind: pass(windPass(g), { uWind: at(this.wind[0]), uGas: at(this.gas[0]), uLand, uNoiseTexture: noise, uStep, uBreeze: { value: new THREE.Vector3() }, uPusher: list(MOST_PUSHERS), uPushing: list(MOST_PUSHERS), uPushers: { value: 0 } }),
+      gas: pass(gasPass(g), { uWind: at(this.wind[0]), uGas: at(this.gas[0]), uLand, uNoiseTexture: noise, uStep, uBurner: list(MOST_BURNERS), uGives: list(MOST_BURNERS), uBurners: { value: 0 }, uBurnt: { value: looks.burnt } }),
       squeeze: pass(squeezePass(g), { uWind: at(this.wind[0]), uPress: at(this.press[0]), uGas: at(this.gas[0]), uLand, uStep }),
       press: pass(pressPass(g), { uPress: at(this.press[0]) }),
       free: pass(freePass(g), { uWind: at(this.wind[0]), uPress: at(this.press[0]) }),
-      spark: pass(sparkPass(g), { uSparks: at(this.flying[0]), uWind: at(this.wind[0]), uStep, uShift, uFrom: { value: new THREE.Vector4() } }),
+      spark: pass(sparkPass(g), { uSparks: at(this.flying[0]), uWind: at(this.wind[0]), uStep, uFrom: { value: new THREE.Vector4() } }),
     };
     this.quad.frustumCulled = false;
     this.stage.add(this.quad);
@@ -92,19 +91,12 @@ export class AirBox {
   /** Set it down elsewhere, empty. */
   place(x: number, y: number, z: number): void { this.corner.set(x, y, z); this.fresh = true; }
 
-  /** Carry it along with something that moves, by whole cells: the air in it stays where it is. */
-  follow(x: number, y: number, z: number): void {
-    const c = this.grid.cell, s = this.shift.set(Math.round((x - this.corner.x) / c), Math.round((y - this.corner.y) / c), Math.round((z - this.corner.z) / c));
-    if (Math.max(Math.abs(s.x), Math.abs(s.y), Math.abs(s.z)) > this.grid.nx / 2) { this.place(x, y, z); s.set(0, 0, 0); return; }
-    this.corner.addScaledVector(s, c);
-  }
-
   /** One frame on, outside any other drawing. */
   update(renderer: THREE.WebGLRenderer, dt: number, burners: readonly Burner[], pushers: readonly Pusher[], breeze: THREE.Vector3, share: number, day: number): void {
     const { m, grid: { cell } } = this;
     this.time += dt;
     // Two short steps are as good as a long one, and a stutter is no storm.
-    this.step.set(Math.min(dt, 0.033), this.fresh ? 1 : 0, this.time % 600, this.step.w);
+    this.step.set(Math.min(dt, 0.04), this.fresh ? 1 : 0, this.time % 600, this.step.w);
     const local = (to: THREE.Vector4, x: number, y: number, z: number, w: number) => to.set((x - this.corner.x) / cell, (y - this.corner.y) / cell, (z - this.corner.z) / cell, w);
     const wu = m.wind.uniforms, gu = m.gas.uniforms;
     wu.uBreeze.value.copy(breeze);
@@ -134,7 +126,6 @@ export class AirBox {
     renderer.setRenderTarget(before);
     renderer.shadowMap.autoUpdate = shadows;
     this.fresh = false;
-    this.shift.set(0, 0, 0);
 
     const look = (this.picture.material as UniformMaterial).uniforms, fly = (this.sparks.material as UniformMaterial).uniforms, fog = sharedUniforms.uFogColor.value as THREE.Color;
     look.uGas.value = gas[0].texture;

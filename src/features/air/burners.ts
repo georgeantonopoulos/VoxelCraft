@@ -18,8 +18,6 @@ interface Puff extends Burner { left: number; lasts: number }
 
 export class Burners {
   readonly hearths = new Map<string, Hearth>();
-  /** The torch in the hand (`HandFire.tsx`); how much of its flame is worked out. */
-  torch: { x: number; y: number; z: number; seen: number; share: number } = { x: 0, y: 0, z: 0, seen: -9, share: 0 };
   private puffs: Puff[] = [];
   private shares = new Map<string, number>();
   time = 0;
