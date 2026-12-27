@@ -476,6 +476,8 @@ export const InteractionHandler: React.FC<InteractionHandlerProps> = () => {
           return;
         }
         // BUILD with pickaxe or digging tools
+        // Only now: a kiln, a raft or a door looked at has had the click, and the torch stays in the hand.
+        if (selectedItem === ItemType.TORCH || selectedItem === ItemType.FLORA) { window.dispatchEvent(new CustomEvent('vc-set-light')); return; }
         if (isSet(selectedItem)) { setInPlace(selectedItem, world, rapier, camera.position.clone(), look); return; }
         if (selectedItem === ItemType.WHISTLE) { blowWhistle(); return; }
         if (foodOf(selectedItem)) { eatInHand(selectedItem as ItemType); return; }

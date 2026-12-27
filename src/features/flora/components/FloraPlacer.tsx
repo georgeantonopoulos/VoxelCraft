@@ -8,19 +8,10 @@ import { emitGroveEvent } from '@features/grove/groveEvents';
 import { PlacedTorch } from '@features/interaction/components/PlacedTorch';
 import { ItemType } from '@/types';
 import { frameProfiler } from '@core/utils/FrameProfiler';
-import { isPointerCaptured } from '@core/input/pointerCapture';
 import { useRapier } from '@react-three/rapier';
 import { isAsleep } from '@features/rest/sleep';
 import { woodAhead } from '@features/making/setting';
-import { bellAhead } from '@features/making/bell';
-import { usesBuildPiece } from '@features/building/useBuildPiece';
 import { PooledPointLight, type VirtualPointLight } from '@core/graphics/PointLightPool';
-
-function isTextInputTarget(target: EventTarget | null): boolean {
-    if (!(target instanceof HTMLElement)) return false;
-    const tag = target.tagName.toLowerCase();
-    return tag === 'input' || tag === 'textarea' || target.isContentEditable;
-}
 
 export const FloraPlacer: React.FC = () => {
     const { camera, scene, raycaster } = useThree();
@@ -137,22 +128,6 @@ export const FloraPlacer: React.FC = () => {
             console.log('[FloraPlacer]', message);
         };
 
-        const handleDown = (e: MouseEvent) => {
-            // Right mouse button = "use/build" for the currently selected item.
-            if (e.button !== 2) return;
-            // Only place items when in gameplay (pointer lock).
-            if (!isPointerCaptured()) return;
-            // Avoid stealing focus from UI inputs/debug panels.
-            if (isTextInputTarget(e.target)) return;
-            e.preventDefault();
-            place();
-        };
-        // The button on a touch screen: there is no mouse to hold there.
-        const handleTouch = (e: Event) => {
-            const d = (e as CustomEvent<{ button: number; pressed: boolean }>).detail;
-            if (d?.button === 2 && d.pressed) place();
-        };
-
         const place = () => {
             emitDebug('place');
             if (isAsleep()) return;
@@ -171,10 +146,6 @@ export const FloraPlacer: React.FC = () => {
                 const now = performance.now();
                 if (now - lastPlaceTime.current < 200) return; // Debounce
                 emitDebug('placement attempt');
-                // A door swings, a bed is lain down on, a bell rings: the torch stays in the hand.
-                const ahead = new Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
-                if (usesBuildPiece(world, rapier, camera.position, ahead) || bellAhead(world, rapier, camera.position, ahead)) return;
-
                 raycaster.setFromCamera(new Vector2(0, 0), camera);
                 // Optimize: instead of whole-scene traversal, just find top-level terrain or physics groups
                 terrainTargets.current = scene.children.filter(obj =>
@@ -256,19 +227,9 @@ export const FloraPlacer: React.FC = () => {
                 }
             }
         };
-        // Capture phase ensures we still receive the event even if another handler stops propagation.
-        // We attach to both `window` and `document` because some pointer-lock/controls setups
-        // can behave differently across browsers.
-        const opts: AddEventListenerOptions = { capture: true };
-        window.addEventListener('mousedown', handleDown, opts);
-        document.addEventListener('mousedown', handleDown, opts);
-        window.addEventListener('vc-touch-action', handleTouch);
-        emitDebug('mounted (mousedown listener active on window+document, capture=true)');
-        return () => {
-            window.removeEventListener('mousedown', handleDown, opts);
-            document.removeEventListener('mousedown', handleDown, opts);
-            window.removeEventListener('vc-touch-action', handleTouch);
-        };
+        // Whose the right click is, InteractionHandler alone decides: listening to the mouse here as well, a click on a kiln or raft also planted the torch behind it.
+        window.addEventListener('vc-set-light', place);
+        return () => window.removeEventListener('vc-set-light', place);
     }, [camera, scene, raycaster, addEntity, debugMode, world, rapier]);
 
     return (

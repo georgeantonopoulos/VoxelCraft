@@ -25,6 +25,9 @@ const go = async (more = '') => {
 };
 await go();
 const ids = await run(`return __brooks.all.map((b) => b.id).sort();`);
+/** Every square looked at so far, and the whole course of each brook in it. */
+const courses = () => run(`await t.wait(3000); return Object.fromEntries([...__brooks.found].map(([k, all]) => [k, all.map((b) => b.id + ' ' + [...b.points].map((v) => v.toFixed(3)).join()).sort()]));`);
+const before = await courses();
 check('there is a brook', ids.length > 0, ids.length);
 const p = await run(`const p = t.player(), n = __brooks.near(p.x, p.z, 9); window.__n = n; return n && { edge: n.edge, i: n.i, long: n.brook.points.length / 3 };`);
 check('one begins beside it', !!p && p.edge > 0 && p.edge < 4, JSON.stringify(p));
@@ -54,7 +57,9 @@ await page.keyboard.press('KeyM'); await page.waitForTimeout(6000); await shot('
 await page.keyboard.press('KeyM'); await page.waitForTimeout(500);
 // The same after a reload; and where somebody lived before it was ever found, none.
 await go('keep=1');
-check('they are the same after a reload', JSON.stringify(await run(`return __brooks.all.map((b) => b.id).sort();`)) === JSON.stringify(ids));
+// (A far square more or less may have been looked at while the player was still being set down.)
+const after = await courses(), both = Object.keys(before).filter((k) => after[k]), many = both.reduce((n, k) => n + before[k].length, 0);
+check('they are the same after a reload', many >= 3 && both.every((k) => JSON.stringify(after[k]) === JSON.stringify(before[k])), `${many} brooks in ${both.length} squares`);
 const home = await run(`const p = t.player(), n = __brooks.near(p.x, p.z, 9); const key = Object.keys(localStorage).find((k) => k.startsWith('vc-brooks-v1-')); await t.wait(2600);
   __logStore.getState().addLogs([{ id: 'log-home', kind: 'log', state: 'placed', length: 3, radius: 0.2, bark: '#5b4a38', position: [n.x, t.groundAt(n.x, n.z) + 0.2, n.z], rotation: [0.7071, 0, 0, 0.7071] }]);
   await t.wait(1500); window.dispatchEvent(new Event('beforeunload')); window.dispatchEvent(new Event('pagehide')); return { key, id: n.brook.id };`);

@@ -34,13 +34,6 @@ const workAt = (piece: LogData, all: LogData[]): { benchId?: string; waiting: bo
   return { benchId, waiting: !!benchId && !!workpieceOn(benchId, all) };
 };
 
-/** Would a right click here use a piece of a build? Then what is in the hand is not set down as well. */
-export const usesBuildPiece = (world: World, rapier: RapierApi, origin: THREE.Vector3, dir: THREE.Vector3): boolean => {
-  const { logs, carriedId } = useLogStore.getState();
-  const piece = carriedId ? undefined : pieceAhead(world, rapier, origin, dir);
-  return !!piece && (piece.kind === 'door' || piece.kind === 'bed' || (piece.kind === 'stool' && !isSeatedOn(piece.id)) || workAt(piece, Object.values(logs)).waiting);
-};
-
 /**
  * Right click on a placed piece: swing a door, lie down on a bed, sit down on a stool, or go back
  * to a workbench that has a piece waiting on it. Returns true if used.

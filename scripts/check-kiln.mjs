@@ -93,8 +93,17 @@ if (wants('kiln')) {
   await go('fire', 'keep=1');
   await run(`t.teleport(${where.p.x}, ${where.p.y + 0.3}, ${where.p.z}); await t.wait(1200); const k = __kilns.all[0]; if (k) t.lookAt(k.at.x, k.at.y + 0.7, k.at.z); await t.wait(400);`);
   check('it stands there after a reload', await run(`const k = __kilns.all[0]; return !!k && k.state.glass === 4 && Math.abs(k.at.x - ${where.at[0]}) < 0.01;`), JSON.stringify(await run('return __kilns.all.map((k) => k.state);')));
+  // With a torch in the hand: the click is the kiln's alone, and the next one, on the ground, is the torch's.
+  await run(`__inventoryStore.getState().addItem('torch', 1); await t.wait(300);`);
+  await select('torch');
+  const torches = () => run(`return __inventoryStore.getState().getItemCount('torch');`), had = await torches();
   await click();
   check('right click takes the glass out', (await pouch()).glass === 4, await said());
+  check('and the torch stays in the hand', await torches() === had, `${had}, then ${await torches()}`);
+  await run(`const k = __kilns.all[0], p = t.player(), dx = p.x - k.at.x, dz = p.z - k.at.z, l = Math.hypot(dx, dz), x = p.x + dx / l * 1.6, z = p.z + dz / l * 1.6; t.lookAt(x, t.groundAt(x, z), z); await t.wait(400);`);
+  await click();
+  check('on the ground it is planted', await torches() === had - 1, `${had}, then ${await torches()}`);
+  await run('const k = __kilns.all[0]; t.lookAt(k.at.x, k.at.y + 0.7, k.at.z); await t.wait(400);');
   // One bumps into it.
   const near = await run(`const k = __kilns.all[0], p = t.player(); return Math.hypot(p.x - k.at.x, p.z - k.at.z);`);
   await page.keyboard.down('KeyW'); await page.waitForTimeout(1500); await page.keyboard.up('KeyW');
