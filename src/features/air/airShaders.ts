@@ -96,6 +96,8 @@ export const windPass = (g: AirGrid) => /* glsl */ `
       if (float(i) < uPushers) {
         vec3 a = p - uPusher[i].xyz;
         a.y -= clamp(a.y, -uPushing[i].w, uPushing[i].w);
+        // It drags the air about it along, further out the less.
+        w = mix(w, uPushing[i].xyz, 1.0 - exp(-dt * 9.0 * (1.0 - smoothstep(uPusher[i].w, uPusher[i].w * 4.0, length(a)))));
         // A little ahead of the skin air is on the move already.
         w = mix(w, uPushing[i].xyz, 1.0 - smoothstep(uPusher[i].w * 0.8, uPusher[i].w * 1.5 + 1.0, length(a)));
       }
