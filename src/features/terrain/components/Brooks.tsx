@@ -10,7 +10,7 @@ import { BROOK, brooks, brooksKey, livedBy, slimmed, STRIDE, type Brook } from '
 import { TerrainService } from '../logic/terrainService';
 import { groundAtlas } from '../logic/groundAtlas';
 import { groundUnder } from '@features/flora/flowers/meadowFlowers';
-import { bedOfBrook, PER_METRE, type BrookBed } from '../logic/brookBed';
+import { bedOfBrook, knowBed, PER_METRE, type BrookBed } from '../logic/brookBed';
 import { BrookStones } from './BrookStones';
 import { BrookFalls } from './BrookFalls';
 import { lipAt, stands, widthOn, type Ledge } from '../logic/ledges';
@@ -99,7 +99,7 @@ const Strip: React.FC<{ brook: Brook }> = React.memo(({ brook }) => {
 /** The brooks round the player (`brooks.ts` says where), found square by square aside, and drawn close by. */
 export const Brooks: React.FC<{ seed: number | undefined; worldType: string }> = ({ seed, worldType }) => {
   const [close, setClose] = useState<readonly Brook[]>([]);
-  const work = useRef({ looking: false, frames: 0, wait: 0, ids: '', ask: null as ((x: number, z: number) => void) | null });
+  const work = useRef({ looking: false, frames: 0, wait: 0, ids: '', ask: null as ((x: number, z: number) => void) | null, bed: null as ((brooks: Brook[], then: () => void) => void) | null, /** Brooks whose bed is being laid anew. */ anew: new Set<string>() });
 
   useEffect(() => {
     if (seed === undefined || worldType === WorldType.SKY_ISLANDS) return;
@@ -110,8 +110,18 @@ export const Brooks: React.FC<{ seed: number | undefined; worldType: string }> =
     const worker = new Worker(new URL('../workers/brooks.worker.ts', import.meta.url), { type: 'module' });
     const send = (m: BrooksMessage) => worker.postMessage(m);
     send({ type: 'CONFIGURE', payload: { seed, worldType: worldType as WorldType } });
+    // Nothing is drawn, heard or walked in before its bed is there.
+    const waiting: { of: Brook[]; then: () => void }[] = [];
+    w.anew.clear();
+    w.bed = (of, then) => { waiting.push({ of, then }); send({ type: 'BEDS', payload: { brooks: of } }); };
     worker.onmessage = ({ data }: MessageEvent<BrooksReply>) => {
       if (data.error) console.error('[Brooks]', data.error);
+      if (data.type === 'BEDS') {
+        const asked = waiting.shift();
+        data.beds.forEach((bed, i) => asked && knowBed(asked.of[i], bed));
+        asked?.then();
+        return;
+      }
       const fresh = data.brooks.filter((b) => !met.all.some((m) => m.id === b.id));
       const unasked = met.all.some((m) => (m.slim === undefined || m.flat === undefined) && data.brooks.some((b) => b.id === m.id));
       if (fresh.length || unasked) {
@@ -123,11 +133,11 @@ export const Brooks: React.FC<{ seed: number | undefined; worldType: string }> =
       const slim = new Set(met.all.filter((m) => m.slim).map((m) => m.id)), flat = new Set(met.all.filter((m) => m.flat).map((m) => m.id));
       const run = data.brooks.filter((b) => !brooks.shut.has(b.id)).map((b) => (slim.has(b.id) ? slimmed(b) : b)).map((b) => { const gone = met.all.find((m) => m.id === b.id)?.gone; return flat.has(b.id) || gone ? { ...b, flat: flat.has(b.id), gone } : b; });
       brooks.found.set(`${data.x},${data.z}`, run);
-      w.looking = false; w.wait = 0;
-      if (run.length) brooks.set([...brooks.all, ...run]);
+      const done = () => { w.looking = false; w.wait = 0; };
+      if (run.length) w.bed?.(run, () => { brooks.set([...brooks.all, ...run]); done(); }); else done();
     };
     w.ask = (x, z) => { w.looking = true; send({ type: 'LOOK', payload: { x, z } }); };
-    return () => { worker.terminate(); w.ask = null; release(); brooks.found.clear(); brooks.set([]); setClose([]); };
+    return () => { worker.terminate(); w.ask = null; w.bed = null; release(); brooks.found.clear(); brooks.set([]); setClose([]); };
   }, [seed, worldType]);
 
   useFrame(({ camera }, delta) => {
@@ -146,15 +156,19 @@ export const Brooks: React.FC<{ seed: number | undefined; worldType: string }> =
     const near = brooks.all.filter(({ points }) => { for (let i = 0; i < points.length; i += STRIDE * 8) if (Math.abs(points[i] - x) < SEEN && Math.abs(points[i + 1] - z) < SEEN) return true; return false; });
     // A shelf whose ground was dug away, or that was buried, is gone, and the brook runs over the ground as it is.
     for (const b of near) {
+      if (w.anew.has(b.id)) continue;
       const lost = bedOfBrook(b).ledges.filter((l) => {
         if (Math.hypot(l.x - x, l.z - z) > 40) return false;
         return !stands(l, (px, pz) => (groundAtlas.owns(px, pz) ? groundUnder(groundAtlas, px, pz)?.y ?? null : null));
       });
       if (!lost.length) continue;
       const next = { ...b, gone: [...(b.gone ?? []), ...lost.map((l) => l.lip)] };
-      for (const [key, all] of brooks.found) if (all.includes(b)) brooks.found.set(key, all.map((o) => (o === b ? next : o)));
-      brooks.set(brooks.all.map((o) => (o === b ? next : o)));
-      near[near.indexOf(b)] = next;
+      w.anew.add(b.id);
+      w.bed?.([next], () => {
+        w.anew.delete(b.id);
+        for (const [key, all] of brooks.found) if (all.includes(b)) brooks.found.set(key, all.map((o) => (o === b ? next : o)));
+        brooks.set(brooks.all.map((o) => (o === b ? next : o)));
+      });
       met.set(met.all.map((m) => (m.id === b.id ? { ...m, gone: next.gone } : m)));
     }
     const ids = near.map((b) => `${b.id}/${b.gone?.join() ?? ''}`).join(' ');

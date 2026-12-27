@@ -78,6 +78,8 @@ const LAND: LedgeLand = {
   taken: (x, z, r) => trunksNear(x, z, r + 2).some((t) => Math.hypot(t.x - x, t.z - z) < t.r * 0.6 + r),
 };
 const beds = new WeakMap<Brook, BrookBed>();
+/** A bed worked out elsewhere (`brooks.worker.ts`): it takes tens of ms, too long for the page. */
+export const knowBed = (brook: Brook, bed: BrookBed): void => { beds.set(brook, bed); };
 /** The bed of a brook on its own land, worked out once. */
 export const bedOfBrook = (brook: Brook): BrookBed => {
   let bed = beds.get(brook);
