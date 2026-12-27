@@ -43,6 +43,6 @@ describe('where leaves hang', () => {
   });
 
   it('every kind of tree has individuals that can be mapped', () => {
-    for (const type of [TreeType.OAK, TreeType.PINE, TreeType.JUNGLE, TreeType.ACACIA]) for (let v = 0; v < TREE_VARIANTS[type]; v++) expect(crown(type, v).map.reach).toBeGreaterThan(1);
+    for (const type of [TreeType.OAK, TreeType.PINE, TreeType.JUNGLE, TreeType.ACACIA, TreeType.GUM]) for (let v = 0; v < TREE_VARIANTS[type]; v++) expect(crown(type, v).map.reach).toBeGreaterThan(1);
   });
 });

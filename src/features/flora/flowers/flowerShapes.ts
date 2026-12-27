@@ -120,6 +120,76 @@ function buildTussock(kind: FlowerKind, seed: number, detail: number): THREE.Buf
   return finish(m);
 }
 
+/**
+ * A dwarf fan palm: from one foot, stalks that arch out, each with a round fan of folded blades split nearly to its
+ * heart, their tips hanging; the lowest ones old and brown. `detail` 0 at your feet .. 2 far off.
+ */
+function buildFan(kind: FlowerKind, seed: number, detail: number): THREE.BufferGeometry {
+  const m = new Mesh(), rand = rng(seed * 2903 + 53), { leaf, petals } = kind, straw = [0.30, 0.22, 0.115];
+  const fans = detail === 2 ? 7 : leaf.count, blades = detail === 0 ? 23 : detail === 1 ? 13 : 7;
+  for (let f = 0; f < fans; f++) {
+    const age = f / (fans - 1), a = f * 2.39996 + rand() * 0.5, ca = Math.cos(a), sa = Math.sin(a), dead = age > 0.86 ? 1 : age > 0.7 ? 0.35 * rand() : 0;
+    // Young ones upright in the middle, old ones leaning out and down.
+    const lean = 0.18 + age * 1.05 + (rand() - 0.5) * 0.2, reach = 0.10 + 0.42 * Math.sin(lean), top = Math.max(0.16, 0.80 * Math.cos(lean * 0.86) - 0.1 * rand());
+    const stalk = (v: number) => ({ r: reach * v ** 1.3, t: top * v });
+    let last: number[] = [];
+    if (detail < 2) for (let r = 0; r <= 4; r++) {
+      const v = r / 4, p = stalk(v), w = 0.007 * (1.3 - v * 0.6), row = [-1, 1].map((s) => { const at: V3 = [ca * p.r - sa * w * s, 0, sa * p.r + ca * w * s]; return m.vertex(at, at, [p.t, s, v * 0.4, 0], lerp(lerp(petals.base, petals.tip, 0.6), straw, dead)); });
+      if (last.length) m.quad(last[0], last[1], row[0], row[1]);
+      last = row;
+    }
+    const heart = stalk(1), tilt = 0.55 - age * 0.95 + (rand() - 0.5) * 0.4, long = leaf.length * (0.78 + rand() * 0.35) * (1 - age * 0.12);
+    for (let b = 0; b < blades; b++) {
+      // Spread over most of a circle, the middle ones longest.
+      const spread = ((b + 0.5) / blades - 0.5) * 2, way = spread * 2.25 + (rand() - 0.5) * 0.05, l = long * (1 - 0.30 * spread * spread) * (0.93 + rand() * 0.12), half = leaf.width * (detail === 0 ? 0.62 : detail === 1 ? 1.05 : 2.0) * 0.5;
+      const out = Math.cos(way), side = Math.sin(way), hang = 0.16 + rand() * 0.22 + dead * 0.8;
+      const point = (u: number, across: number): number => {
+        const fold = detail === 0 ? (across === 0 ? -half * 0.55 : 0) : 0, d = l * u, droop = hang * l * Math.max(0, u - 0.35) ** 2 * 1.9;
+        const fo = out * d - side * half * across, fs = side * d + out * half * across, y = fo * Math.sin(tilt) - droop + fold - Math.abs(fs) * 0.12, r = heart.r + fo * Math.cos(tilt);
+        const at: V3 = [ca * r - sa * fs, y, sa * r + ca * fs];
+        return m.vertex(at, at, [heart.t, across, 0.35 + u * 0.65, 0], lerp(lerp(petals.base, petals.tip, 0.15 + u * 0.55 + (across === 0 ? 0.25 : 0)), straw, Math.max(dead, u > 0.93 ? 0.6 : 0)));
+      };
+      const root = point(0.04, 0), end = point(1, 0);
+      if (detail > 0) { m.quad(root, point(0.5, 1), point(0.5, -1), end); continue; }
+      const rows = [0.34, 0.74].map((u) => [-1, 0, 1].map((s) => point(u, s * (u > 0.5 ? 0.8 : 1))));
+      m.i.push(root, rows[0][1], rows[0][0], root, rows[0][2], rows[0][1]);
+      m.quad(rows[0][0], rows[0][1], rows[1][0], rows[1][1]); m.quad(rows[0][1], rows[0][2], rows[1][1], rows[1][2]);
+      m.i.push(rows[1][0], rows[1][1], end, rows[1][1], rows[1][2], end);
+    }
+  }
+  return finish(m);
+}
+
+/** A laurel: many bare shoots from one foot, each with a tuft of long stiff leaves, dark, the youngest lighter, here and there one gone yellow. */
+function buildLaurel(kind: FlowerKind, seed: number, detail: number): THREE.BufferGeometry {
+  const m = new Mesh(), rand = rng(seed * 7237 + 19), { leaf, petals } = kind, wood = [0.085, 0.066, 0.050], yellow = [0.34, 0.25, 0.030];
+  const shoots = detail === 2 ? 20 : leaf.count, big = detail === 0 ? 1.08 : detail === 1 ? 1.75 : 3.2, leaves = detail === 0 ? 20 : detail === 1 ? 8 : 4;
+  for (let k = 0; k < shoots; k++) {
+    // Tips all through an egg of leaves, more of them at its skin.
+    const up = 0.16 + 0.80 * ((k + 0.5) / shoots), a = k * 2.39996 + rand() * 0.6, wide = 0.62 * Math.sin(Math.PI * Math.min(1, 0.22 + up * 0.72)) ** 0.7 * (0.55 + 0.45 * Math.sqrt(rand()));
+    const ca = Math.cos(a), sa = Math.sin(a), shoot = (v: number) => ({ r: 0.05 + wide * v ** 1.35, t: up * (1 - (1 - v) ** 1.4) });
+    let last: number[] = [];
+    if (detail < 2) for (let r = 0; r <= 3; r++) {
+      const v = r / 3, p = shoot(v), w = 0.006 * (1.25 - v), row = [-1, 1].map((s) => { const at: V3 = [ca * p.r - sa * w * s, 0, sa * p.r + ca * w * s]; return m.vertex(at, at, [p.t, s, v, 0], wood); });
+      if (last.length) m.quad(last[0], last[1], row[0], row[1]);
+      last = row;
+    }
+    for (let l = 0; l < leaves; l++) {
+      const v = 0.42 + 0.58 * (l + rand() * 0.5) / leaves, p = shoot(v), b = a + l * 2.4 + rand() * 0.6, long = leaf.length * big * (0.75 + rand() * 0.5), half = leaf.width * big * 0.5, lift = 0.15 + rand() * 0.8, cb = Math.cos(b), sb = Math.sin(b);
+      const shade = rand() < 0.025 ? yellow : lerp(petals.base, petals.tip, Math.min(1, rand() * 0.45 + (l / leaves) * 0.35 + up * 0.2));
+      const point = (u: number, across: number) => {
+        const r = Math.cos(lift) * long * u, at: V3 = [ca * p.r + cb * r - sb * half * across, Math.sin(lift) * long * u - u * u * long * 0.32 + Math.abs(across) * half * 0.35, sa * p.r + sb * r + cb * half * across];
+        return m.vertex(at, at, [p.t, across, 0.3 + u * 0.7, 0], across === 0 ? lerp(shade, petals.tip, 0.35) : shade);
+      };
+      const root = point(0, 0), end = point(1, 0);
+      if (detail > 0) { m.quad(root, point(0.5, 1), point(0.5, -1), end); continue; }
+      const rib = point(0.5, 0), [l1, r1, l2, r2] = [point(0.3, -0.85), point(0.3, 0.85), point(0.68, -0.8), point(0.68, 0.8)];
+      m.i.push(root, rib, l1, root, r1, rib, l1, rib, l2, r1, r2, rib, l2, rib, end, r2, end, rib);
+    }
+  }
+  return finish(m);
+}
+
 /** Ribbon weed: long flat leaves from one foot. The water shapes them (`WET` in FlowerField); here they only stand. */
 function buildRibbons(kind: FlowerKind, seed: number, detail: number): THREE.BufferGeometry {
   const m = new Mesh(), rand = rng(seed * 3571 + 29), { leaf, petals } = kind;
@@ -221,6 +291,8 @@ export function buildSpeck(kind: FlowerKind): THREE.BufferGeometry {
   if (kind.form === 'tussock') return buildTussock(kind, 1, 2);
   if (kind.form === 'ribbons') return buildRibbons(kind, 1, 2);
   if (kind.form === 'bramble') return buildBramble(kind, 1, 2);
+  if (kind.form === 'fan') return buildFan(kind, 1, 2);
+  if (kind.form === 'laurel') return buildLaurel(kind, 1, 2);
   if (kind.form === 'bush') {
     const m = new Mesh(), rand = rng(77);
     bushLeaves(m, kind, 1, 2);
@@ -259,6 +331,8 @@ export function buildFlower(kind: FlowerKind, seed: number, fine: boolean): THRE
   if (kind.form === 'tussock') return buildTussock(kind, seed, fine ? 0 : 1);
   if (kind.form === 'ribbons') return buildRibbons(kind, seed, fine ? 0 : 1);
   if (kind.form === 'bramble') return buildBramble(kind, seed, fine ? 0 : 1);
+  if (kind.form === 'fan') return buildFan(kind, seed, fine ? 0 : 1);
+  if (kind.form === 'laurel') return buildLaurel(kind, seed, fine ? 0 : 1);
   const m = new Mesh(), rand = rng(seed * 7919 + 13);
   const { petals, disc, leaf } = kind;
   const heads = kind.heads[0] + Math.round(rand() * (kind.heads[1] - kind.heads[0]));

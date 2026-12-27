@@ -28,9 +28,10 @@ export const WATER_VERTEX = /* glsl */ `
   #ifdef BROOK
     ${GROUND_ATLAS_GLSL}
     attribute vec4 aBrook;  // across (-1..1), metres along, half its width, how steeply it falls
-    attribute vec2 aFlow;   // the way it runs
+    attribute vec3 aFlow;   // the way it runs; how still it stands
     varying vec4 vBrook;    // metres across, along, depth, steepness
     varying vec4 vRun;      // the way it runs, the ground's slope
+    varying float vCalm;
   #endif
   void main() {
     vLocal = position.xz;
@@ -39,11 +40,16 @@ export const WATER_VERTEX = /* glsl */ `
       vec3 up; float land;
       vec4 g = groundAt(world.xz, vec2(0.0), up, land);
       float side = aBrook.x * aBrook.x;
-      float deep = (0.075 + 0.05 * aBrook.z) * (1.0 - side) - 0.02 * side;
+      float full = (0.07 + 0.05 * aBrook.z) * (1.0 + 0.8 * aFlow.z), film = full * (1.0 - side) - 0.02 * side; // depthAt in brookBed.ts
+      // Level from bank to bank where the ground allows it, or a film over the ground where that falls away to a side.
+      vec3 up2; float land2;
+      vec4 mid = groundAt(world.xz - vec2(-aFlow.y, aFlow.x) * aBrook.x * (aBrook.z + 0.12), vec2(0.0), up2, land2);
+      float deep = min(mid.x + full - g.x, film + 0.10 * (1.0 - side));
       // Off the map of the ground there is none of it: it ends in the haze there.
-      world.y = g.w > 0.5 ? g.x + deep : -999.0;
+      world.y = g.w > 0.5 && mid.w > 0.5 ? g.x + deep : -999.0;
       vBrook = vec4(aBrook.x * (aBrook.z + 0.12), aBrook.y, max(deep, 0.0), aBrook.w);
-      vRun = vec4(aFlow, up.xz / max(up.y, 0.2));
+      vRun = vec4(aFlow.xy, mix(up2.xz / max(up2.y, 0.2), up.xz / max(up.y, 0.2), side));
+      vCalm = aFlow.z;
     #endif
     vWorldPos = world.xyz;
     gl_Position = projectionMatrix * viewMatrix * world;
@@ -71,6 +77,11 @@ export const WATER_FRAGMENT = /* glsl */ `
   ${AIR_GLSL}
   ${SKY_LOOKUP_GLSL}
   const float PI = 3.14159265;
+  #ifdef BROOK
+    const float GLINT = 7.0; // broken small by its many ripples
+  #else
+    const float GLINT = 60.0;
+  #endif
 
   // The waves without the squares of their map (a cubic read in four taps).
   vec4 smoothWaves(vec2 uv) {
@@ -86,28 +97,65 @@ export const WATER_FRAGMENT = /* glsl */ `
   #ifdef BROOK
     varying vec4 vBrook;
     varying vec4 vRun;
+    varying float vCalm;
+    uniform sampler2D uStones; // a row for each metre: along in it, across, half length, how much it reaches the surface
+    // The stones of its bed (brookBed.ts). x: how far aside the water goes round them, yz: slope of what it heaps up
+    // before them and trails behind, w: broken water.
+    vec4 roundStones(vec2 p, float quick) {
+      vec4 all = vec4(0.0);
+      int row = int(floor(p.x)), rows = textureSize(uStones, 0).y;
+      for (int i = -2; i < 2; i++) {
+        int at = row + i;
+        if (at >= 0 && at < rows) {
+          for (int k = 0; k < 3; k++) {
+            vec4 s = texelFetch(uStones, ivec2(k, at), 0);
+            if (s.w > 0.01) {
+              vec2 d = p - vec2(float(at) + s.x, s.y);
+              float R = s.z, side = d.y / R;
+              all.x -= d.y * min(R * R / max(dot(d, d), 1e-4), 1.0) * s.w;
+              vec2 e = (d + vec2(R * 1.15, 0.0)) / (R * vec2(0.45, 1.0));
+              all.yz -= e * exp(-dot(e, e)) * s.w * (0.25 + 0.75 * quick);
+              if (d.x > -R * 0.4) {
+                float far = max(d.x, 0.0) / R, arm = abs(side) - 0.95 - far * 0.30, fade = exp(-far * 0.22) * s.w;
+                float line = exp(-arm * arm * 14.0) * fade;
+                all.z += sign(side) * line * sin(arm * 9.0) * (0.3 + 0.7 * quick);
+                all.w += (exp(-side * side * 1.6) * exp(-far * 0.75) * smoothstep(-0.4, 0.5, d.x / R) + line * 0.35) * s.w;
+              }
+            }
+          }
+        }
+      }
+      return all;
+    }
     // Little waves carried down it, faster and rougher where it falls; z: broken water.
     vec3 brookSlope(float t, float dist) {
       vec2 dir = normalize(vRun.xy), perp = vec2(-dir.y, dir.x);
-      float steep = smoothstep(0.10, 0.55, vBrook.w), speed = mix(0.55, 1.5, steep);
+      float steep = smoothstep(0.10, 0.55, vBrook.w), quick = 1.0 - vCalm, speed = mix(0.55, 1.5, steep) * (1.0 - 0.72 * vCalm); // speedAt in brookBed.ts
       vec2 p = vec2(vBrook.y, vBrook.x); // measured from its own middle: from the world's, every bend shears them into grooves
+      vec4 stones = dist < 45.0 ? roundStones(p, quick) : vec4(0.0);
+      p.y += stones.x; // along the way the water takes
       vec3 acc = vec3(0.0);
       for (int k = 0; k < 2; k++) {
         const float PERIOD = 2.1;
         float ph = fract(t / PERIOD + float(k) * 0.5);
         vec2 q = p - vec2(speed * PERIOD * ph, 0.0) + float(k) * vec2(5.3, 2.7);
-        vec4 s = texture(uWaves, q * vec2(0.8, 1.7) / ${RIPPLE_TILE.toFixed(1)});
-        vec4 s2 = texture(uWaves, (q * vec2(1.9, 2.6) + 1.7) / ${RIPPLE_TILE.toFixed(1)});
+        vec4 s = texture(uWaves, q * vec2(1.3, 2.3) / ${RIPPLE_TILE.toFixed(1)});
+        vec4 s2 = texture(uWaves, (q * vec2(3.1, 4.4) + 1.7) / ${RIPPLE_TILE.toFixed(1)});
+        // The finest close by: they break the sun into sparks.
+        vec4 s3 = dist < 22.0 ? texture(uWaves, (q * vec2(8.3, 11.7) + 3.1) / ${RIPPLE_TILE.toFixed(1)}) : vec4(0.0);
+        s2 += s3 * 1.3 * (1.0 - smoothstep(10.0, 22.0, dist));
         float w = 1.0 - abs(2.0 * ph - 1.0);
-        float froth = textureLod(uNoiseTexture, vec3(q.x * 0.55, 0.23 + float(k) * 0.37, q.y * 1.5), 0.0).b;
-        acc += vec3(dir * (s.x + s2.x * 0.7) + perp * (s.y + s2.y * 0.7), froth) * w;
+        float froth = textureLod(uNoiseTexture, vec3(q.x * mix(0.9, 0.5, steep), 0.23 + float(k) * 0.37, q.y * mix(1.7, 3.4, steep)), 0.0).b;
+        acc += vec3(dir * (s.x * 0.8 + s2.x * 0.8) + perp * (s.y * 0.8 + s2.y * 0.8), froth) * w;
       }
-      // Standing humps over the stones of its bed: they stay where they are while the water goes through them.
-      vec2 b = vec2(p.x * 1.6, p.y * 2.4);
+      // Standing waves over the stones under it: they stay where they are while the water goes through them.
+      vec2 b = vec2(p.x * 4.6, p.y * 3.4);
       float hump = surfNoise(b);
       vec2 lie = vec2(surfNoise(b + vec2(0.3, 0.0)) - hump, surfNoise(b + vec2(0.0, 0.3)) - hump);
-      vec2 slope = acc.xy * mix(1.0, 1.7, steep) + (dir * lie.x + perp * lie.y) * mix(0.35, 0.9, steep);
-      float white = smoothstep(mix(0.80, 0.46, steep), mix(0.95, 0.66, steep), acc.z + hump * 0.12 * steep) * (0.15 + 0.85 * steep);
+      vec2 slope = acc.xy * mix(1.0, 1.9, steep) + (dir * lie.x + perp * lie.y) * mix(0.55, 1.0, steep);
+      slope = slope * mix(0.38, 1.35, quick) + (dir * stones.y + perp * stones.z) * mix(0.35, 0.75, steep);
+      float churn = clamp(stones.w * quick, 0.0, 1.0) * mix(0.22, 0.40, steep);
+      float white = smoothstep(mix(0.84, 0.50, steep), mix(0.98, 0.70, steep), acc.z + hump * 0.12 * steep + churn) * (0.25 + 0.75 * steep) * quick;
       return vec3(slope * (1.0 - smoothstep(10.0, 60.0, dist) * 0.7), white);
     }
   #endif
@@ -321,7 +369,7 @@ export const WATER_FRAGMENT = /* glsl */ `
       }
       #ifdef BROOK
         vec3 bs = brookSlope(uTime, dist);
-        slope = bs.xy; flecks = bs.z * (1.0 - smoothstep(30.0, 90.0, dist)); silt = 0.35;
+        slope = bs.xy; flecks = bs.z * (1.0 - smoothstep(30.0, 90.0, dist)); silt = 0.35; rough += mix(0.0009, 0.0003, vCalm);
       #endif
       vec2 touched = touchSlope(xz, uTime);
       slope += touched;
@@ -386,6 +434,10 @@ export const WATER_FRAGMENT = /* glsl */ `
       float zBed = viewZ(textureLod(uBehindDepth, screen, 0.0).r);
       float thick = max(zBed - zHere, 0.0);
       exact = thick * dist / zHere * V.y; // straight down to the ground as drawn
+      #ifdef BROOK
+        // No ruler drew its edge: it ends sooner here and later there.
+        if (abs(vBrook.x) > 0.2 && vBrook.z < 0.07 * surfNoise(xz * 1.7) + 0.035 * surfNoise(xz * 6.0) - 0.022) discard;
+      #endif
       vec2 bend = (viewMatrix * vec4(N.x, 0.0, N.z, 0.0)).xy * min(thick, 2.5) * 0.42 / max(zHere, 1.0);
       bend.y = -bend.y;
       vec2 uv = clamp(screen + bend, 0.002, 0.998);
@@ -427,7 +479,7 @@ export const WATER_FRAGMENT = /* glsl */ `
     float spread = rough + mix(0.00003, 0.00015, smoothstep(0.006, 0.05, px));
     float D = exp((hn2 - 1.0) / (hn2 * 2.0 * spread)) / (2.0 * PI * spread * hn2 * hn2);
     float Fh = 0.02 + 0.98 * pow(1.0 - max(dot(V, H), 0.0), 5.0);
-    vec3 glitter = uKeyLight * daylight * min(D * Fh / (4.0 * max(cosV, 0.12)), 60.0) * smoothstep(-0.01, 0.04, sun.y) * (1.0 - bank.a) * (1.0 - 0.97 * uOvercast); // no disc to mirror behind clouds
+    vec3 glitter = uKeyLight * daylight * min(D * Fh / (4.0 * max(cosV, 0.12)), GLINT) * smoothstep(-0.01, 0.04, sun.y) * (1.0 - bank.a) * (1.0 - 0.97 * uOvercast); // no disc to mirror behind clouds
 
     #ifdef BROOK
       water = min(water, exact) - 0.045 * surfNoise(xz * 3.1) + 0.018 * surfNoise(xz * 9.0) - 0.012; // ragged at its edge

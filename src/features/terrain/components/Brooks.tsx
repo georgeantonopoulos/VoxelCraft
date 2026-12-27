@@ -8,6 +8,8 @@ import { DRAW_ORDER } from '@core/render/drawOrder';
 import { WorldType } from '../logic/BiomeManager';
 import { BROOK, brooks, brooksKey, livedBy, STRIDE, type Brook } from '../logic/brooks';
 import { columnInfo } from '../logic/terrainShape';
+import { bedOfBrook, PER_METRE, type BrookBed } from '../logic/brookBed';
+import { BrookStones } from './BrookStones';
 import { beforeWater, createBrookMaterial } from '../materials/WaterMaterial';
 import type { BrooksMessage, BrooksReply } from '../workers/brooks.worker';
 
@@ -25,45 +27,59 @@ const known = (): void => {
   brooks.runs = new Set(met.all.filter((m) => !m.dry).map((m) => m.id));
 };
 
-const ACROSS = [-1, -0.6, -0.25, 0.25, 0.6, 1];
+const ACROSS = [-1, -0.78, -0.5, -0.2, 0.2, 0.5, 0.78, 1];
 /** The strip a brook is drawn with: the shader lays it on the ground. */
-const stripOf = ({ points }: Brook): THREE.BufferGeometry => {
-  const n = points.length / STRIDE, w = ACROSS.length, pos = new Float32Array(n * w * 3), brook = new Float32Array(n * w * 4), flow = new Float32Array(n * w * 2), index: number[] = [];
+const stripOf = ({ points }: Brook, { steep, calm }: BrookBed): THREE.BufferGeometry => {
+  const n = points.length / STRIDE, w = ACROSS.length, pos = new Float32Array(n * w * 3), brook = new Float32Array(n * w * 4), flow = new Float32Array(n * w * 3), index: number[] = [];
   const at = (i: number) => { const k = Math.min(n - 1, Math.max(0, i)) * STRIDE; return [points[k], points[k + 1], points[k + 2]]; };
   const high = Array.from({ length: n }, (_, i) => columnInfo(at(i)[0], at(i)[1]).height);
   for (let i = 0; i < n; i++) {
     const [x, z, half] = at(i), [ax, az] = at(i - 1), [bx, bz] = at(i + 1), long = Math.hypot(bx - ax, bz - az) || 1, dx = (bx - ax) / long, dz = (bz - az) / long;
-    const a = Math.max(0, i - 2), b = Math.min(n - 1, i + 2), steep = Math.max(0, (high[a] - high[b]) / Math.max(1, b - a));
     ACROSS.forEach((s, k) => {
       const o = i * w + k;
       // Wider than its water: the ground cuts it off where it rises.
       pos.set([x - dz * s * (half + 0.12), high[i], z + dx * s * (half + 0.12)], o * 3);
-      brook.set([s, i, half, steep], o * 4);
-      flow.set([dx, dz], o * 2);
+      brook.set([s, i, half, steep[i]], o * 4);
+      flow.set([dx, dz, calm[i]], o * 3);
       if (i && k) index.push(o - w - 1, o - 1, o - w, o - w, o - 1, o);
     });
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   g.setAttribute('aBrook', new THREE.BufferAttribute(brook, 4));
-  g.setAttribute('aFlow', new THREE.BufferAttribute(flow, 2));
+  g.setAttribute('aFlow', new THREE.BufferAttribute(flow, 3));
   g.setIndex(index);
   g.computeBoundingSphere();
   if (g.boundingSphere) g.boundingSphere.radius += 3;
   return g;
 };
 
-const Strip: React.FC<{ brook: Brook; material: THREE.Material }> = React.memo(({ brook, material }) => {
-  const geometry = useMemo(() => stripOf(brook), [brook]);
-  useEffect(() => () => geometry.dispose(), [geometry]);
-  return <mesh geometry={geometry} material={material} renderOrder={DRAW_ORDER.water} onBeforeRender={beforeWater} userData={{ cost: 'brooks' }} />;
+/** The stones as the water's shader reads them: a row for each metre. */
+const stonesMap = ({ stones }: BrookBed, metres: number): THREE.DataTexture => {
+  const data = new Uint16Array(PER_METRE * metres * 4), had = new Uint8Array(metres), half = THREE.DataUtils.toHalfFloat;
+  for (const s of stones) { const row = Math.floor(s.along), o = (row * PER_METRE + had[row]++) * 4; data.set([half(s.along - row), half(s.across), half(s.r), half(s.proud)], o); }
+  const map = new THREE.DataTexture(data, PER_METRE, metres, THREE.RGBAFormat, THREE.HalfFloatType);
+  map.needsUpdate = true;
+  return map;
+};
+
+const Strip: React.FC<{ brook: Brook }> = React.memo(({ brook }) => {
+  const { geometry, map, material, bed } = useMemo(() => {
+    const bed = bedOfBrook(brook), map = stonesMap(bed, brook.points.length / STRIDE);
+    return { bed, map, geometry: stripOf(brook, bed), material: createBrookMaterial(map) };
+  }, [brook]);
+  useEffect(() => () => { geometry.dispose(); material.dispose(); map.dispose(); }, [geometry, material, map]);
+  return (
+    <>
+      <mesh geometry={geometry} material={material} renderOrder={DRAW_ORDER.water} onBeforeRender={beforeWater} userData={{ cost: 'brooks' }} />
+      <BrookStones brook={brook} bed={bed} />
+    </>
+  );
 });
 
 /** The brooks round the player (`brooks.ts` says where), found square by square aside, and drawn close by. */
 export const Brooks: React.FC<{ seed: number | undefined; worldType: string }> = ({ seed, worldType }) => {
   const [close, setClose] = useState<readonly Brook[]>([]);
-  const material = useMemo(() => createBrookMaterial(), []);
-  useEffect(() => () => material.dispose(), [material]);
   const work = useRef({ looking: false, frames: 0, wait: 0, ids: '', ask: null as ((x: number, z: number) => void) | null });
 
   useEffect(() => {
@@ -110,5 +126,5 @@ export const Brooks: React.FC<{ seed: number | undefined; worldType: string }> =
     if (ids !== w.ids) { w.ids = ids; setClose(near); }
   });
 
-  return <>{close.map((b) => <Strip key={b.id} brook={b} material={material} />)}</>;
+  return <>{close.map((b) => <Strip key={b.id} brook={b} />)}</>;
 };

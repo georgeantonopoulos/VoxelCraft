@@ -68,7 +68,11 @@ const VERTEX = /* glsl */ `
     float brook = brookAt(xz), inBrook = smoothstep(0.38, 0.52, brook + (r2.x - 0.5) * 0.12);
     float laid = step(r.y, inBrook * mix(0.12, 0.75, smoothstep(0.4, 0.65, surfNoise(xz * 0.9 + 3.0)))) * step(0.3, h) * step(0.5, g.w) * step(0.3, g.z);
     float ofBrook = step(0.5, laid) * (1.0 - step(0.5, there));
-    there = max(there, laid);
+    // At a river's edge and under its shallows, as the ground shows them (TriplanarShader).
+    float margin = smoothstep(-0.8, -0.35, h) * (1.0 - smoothstep(0.02, 0.22, h + (surfNoise(xz * 0.9) - 0.5) * 0.3)) * (1.0 - smoothstep(0.02, 0.2, kind.w));
+    float river = step(r.y, margin * mix(0.05, 0.6, smoothstep(0.35, 0.65, surfNoise(xz * 0.45 + 2.0)))) * step(0.5, g.w) * step(0.3, g.z) * (1.0 - step(0.5, max(there, laid)));
+    ofBrook = max(ofBrook, river);
+    there = max(max(there, laid), river);
     there *= step(aStone.z, uShare * mix(1.0, 0.5, smoothstep(5.0, ${FAR.toFixed(1)}, dist)));
     there *= 1.0 - smoothstep(${(FAR - 5).toFixed(1)}, ${(FAR - 0.5).toFixed(1)}, dist + r.z * 2.0);
 
@@ -104,13 +108,14 @@ const VERTEX = /* glsl */ `
       vOnStone = position * (shell > 0.5 ? 9.0 : 1.0) + r.xyz * 7.0;
       float damp = 1.0 - mix(smoothstep(0.02, 0.08, h), smoothstep(0.17, 0.25, h), kind.w), shine = 0.0;
       if (h > -0.1 && h < 0.34) { shine = swashAt(xz, h, uTime, kind.w).z; damp = max(damp, shine); }
-      if (ofBrook > 0.5) { damp = 1.0 - smoothstep(0.055, 0.10, sunk + dims.y * 0.6) * 0.8; shine = 0.25 * damp; vStoneColor *= vec3(0.80, 0.76, 0.66); }
+      if (ofBrook > 0.5) { damp = 1.0 - smoothstep(0.055, 0.10, sunk + dims.y * 0.6) * 0.8; if (river > 0.5) damp = 1.0 - smoothstep(0.01, 0.05, h + sunk + dims.y); shine = 0.25 * damp; vStoneColor *= vec3(0.80, 0.76, 0.66); }
       vWetGi = vec3(damp, shine, g.z);
     }
   }
 `;
 
-const FRAGMENT = /* glsl */ `
+/** The stone itself, wet or dry; BrookStones are made of it too. */
+export const STONE_FRAGMENT = /* glsl */ `
   #define SUN_CHEAP
   uniform sampler3D uNoiseTexture;
   varying vec3 vStoneColor;
@@ -169,7 +174,7 @@ export const BeachStones: React.FC = () => {
   const share = useSettingsStore((s) => s.grassDensity);
   const { sets, material } = useMemo(() => {
     const material = litMaterial({
-      baseMaterial: THREE.MeshStandardMaterial, vertexShader: VERTEX, fragmentShader: FRAGMENT, roughness: 0.78, metalness: 0,
+      baseMaterial: THREE.MeshStandardMaterial, vertexShader: VERTEX, fragmentShader: STONE_FRAGMENT, roughness: 0.78, metalness: 0,
       uniforms: { uGround: { value: groundAtlas.texture }, uBeach: { value: beachMap.texture }, uShade: { value: woodShade.texture }, uNoiseTexture: { value: getNoiseTexture() }, uTime: sharedUniforms.uTime, uShare: { value: 1 } },
     });
     const sets = [1, 0].map((detail) => {
@@ -210,7 +215,8 @@ export const BeachStones: React.FC = () => {
           lo = Math.min(lo, groundAtlas.data[o]); hi = Math.max(hi, groundAtlas.data[o]);
           beach ||= groundAtlas.biome(o) === BIOME_IDS.BEACH;
         }
-        if ((!beach || hi < WATER_LEVEL + LOW || lo > WATER_LEVEL + HIGH) && !(brook && hi > lo - 1 && brooks.near(mx, mz, PATCH) !== null)) continue;
+        const river = lo < WATER_LEVEL + 0.35 && hi > WATER_LEVEL - 0.8;
+        if (!river && (!beach || hi < WATER_LEVEL + LOW || lo > WATER_LEVEL + HIGH) && !(brook && hi > lo - 1 && brooks.near(mx, mz, PATCH) !== null)) continue;
         sphere.center.set(mx, (lo + hi) / 2, mz); sphere.radius = Math.hypot(PATCH * 0.75, (hi - lo) / 2 + 0.1);
         if (!frustum.intersectsSphere(sphere)) continue;
         const set = away < NEAR ? 0 : 1, n = counts[set];

@@ -48,6 +48,7 @@ const SKINS = {
   pine: bark('pine', [0.120, 0.082, 0.058]),
   jungle: bark('jungle', [0.092, 0.068, 0.050]),
   acacia: bark('acacia', [0.145, 0.120, 0.090]),
+  gum: bark('gum', [0.330, 0.270, 0.200]), // drawn by make-gum.mjs
   palm: bark('palm', [0.165, 0.135, 0.100]),
 } satisfies Record<string, Skin>;
 export type SkinName = keyof typeof SKINS;

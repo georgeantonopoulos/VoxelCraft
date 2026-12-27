@@ -79,6 +79,10 @@ interface Species {
   leafDensity: number; // cards per metre of twig
   leafFlat?: number;   // 0..1 how horizontal the cards lie (acacia)
   leafAlong?: boolean; // elongated cards aligned with the twig (pine sprays)
+  /** 0..1: how limp its twigs are, and how straight down its sprays hang from them (gum). */
+  leafHang?: number;
+  /** How far the trunk may lean (0.06 when left out). */
+  lean?: number;
   /** Root flare / buttresses at the trunk base. */
   buttress: number;
 }
@@ -118,6 +122,13 @@ const SPECIES: Record<number, Species> = {
     lengthRatio: 0.48, radiusRatio: 0.55, gravitropism: 0.02, wobble: 0.3,
     crown: { limbs: [7, 9], radius: [3.2, 4.4], center: 1.0, tall: 0.45 },
     crownCenter: 0.7, crownFlatten: 0.7, leafSize: [1.1, 1.1], leafDensity: 5.5, leafFlat: 0.55, buttress: 0.2,
+  },
+  [TreeType.GUM]: {
+    trunkLength: [8.5, 11.5], trunkRadius: 0.36, taper: 0.3, step: 0.6, depth: 3,
+    children: [3, 4], childStart: 0.4, angle: 40 * DEG, angleJitter: 16 * DEG,
+    lengthRatio: 0.46, radiusRatio: 0.6, gravitropism: 0.09, wobble: 0.3,
+    crown: { limbs: [7, 9], radius: [3.0, 4.2], center: 0.92, tall: 0.5 },
+    crownCenter: 0.7, crownFlatten: 0.8, leafSize: [1.25, 1.25], leafDensity: 6.4, leafHang: 0.72, lean: 0.24, buttress: 0.18,
   },
   [TreeType.CACTUS]: {
     trunkLength: [3.0, 4.2], trunkRadius: 0.3, taper: 0.85, step: 0.22, depth: 1,
@@ -219,7 +230,7 @@ export function growTree(type: TreeType, variant = 0, lod: Lod = 'high', stage?:
     for (let i = 1; i <= steps; i++) {
       tmp.set(rand() - 0.5, rand() - 0.5, rand() - 0.5).multiplyScalar(sp.wobble * segLen * 2);
       d.add(tmp);
-      d.addScaledVector(up, sp.gravitropism * segLen * (depth === 0 ? 0.3 : 1));
+      d.addScaledVector(up, (sp.leafHang && !young && depth >= 2 ? -0.42 * sp.leafHang : sp.gravitropism) * segLen * (depth === 0 ? 0.3 : 1));
       if (lean && i < steps * 0.8) d.add(lean);
       d.normalize();
       p.addScaledVector(d, segLen);
@@ -239,7 +250,8 @@ export function growTree(type: TreeType, variant = 0, lod: Lod = 'high', stage?:
   };
 
   const trunkLen = rr(sp.trunkLength[0], sp.trunkLength[1]);
-  const trunkDir = new THREE.Vector3(rr(-0.06, 0.06), 1, rr(-0.06, 0.06));
+  const lean = young ? 0.06 : sp.lean ?? 0.06;
+  const trunkDir = new THREE.Vector3(rr(-lean, lean), 1, rr(-lean, lean));
   const sunk = young ? 0.06 : 0.4;
   const trunk = growBranch(new THREE.Vector3(0, -sunk, 0), trunkDir, trunkLen + sunk, sp.trunkRadius, 0);
 
@@ -588,6 +600,11 @@ export function growTree(type: TreeType, variant = 0, lod: Lod = 'high', stage?:
               .lerp(outward, 0.35).lerp(up, flat).normalize();
             // A spray grows on from its twig, outward and toward the light.
             tangent = new THREE.Vector3(rr(-1, 1), rr(-0.7, 0.9), rr(-1, 1)).multiplyScalar(0.8).addScaledVector(dirN, 0.7).addScaledVector(outward, 0.6).normalize();
+            if (sp.leafHang && !young) {
+              // Limp sprays: down from the twig, turned any way about it.
+              tangent.lerp(up.clone().negate(), sp.leafHang).normalize();
+              normal = new THREE.Vector3(rr(-1, 1), rr(-0.15, 0.15), rr(-1, 1)).lerp(outward, 0.3).normalize();
+            }
           }
           const s = rr(0.8, 1.2);
           // Anchored at the cut end: the middle of the card sits half a spray out.

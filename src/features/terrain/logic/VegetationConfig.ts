@@ -23,7 +23,8 @@ export enum TreeType {
   PALM = 2,
   JUNGLE = 3,
   ACACIA = 4,
-  CACTUS = 5
+  CACTUS = 5,
+  GUM = 6
 }
 
 // Visual definition for each type
@@ -139,6 +140,7 @@ export const getTreeName = (type: TreeType): string => {
     case TreeType.JUNGLE: return 'Jungle Tree';
     case TreeType.ACACIA: return 'Acacia Tree';
     case TreeType.CACTUS: return 'Cactus';
+    case TreeType.GUM: return 'River Gum';
     default: return 'Tree';
   }
 };

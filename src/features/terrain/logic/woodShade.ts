@@ -18,7 +18,7 @@ export const SHADE = {
   follow: 150,
   /** How wide the shade of a tree of size 1 reaches (m), and how deep it is. */
   crown: {
-    [TreeType.OAK]: [6.4, 1], [TreeType.PINE]: [5, 0.95], [TreeType.JUNGLE]: [9, 1], [TreeType.ACACIA]: [7, 0.55], [TreeType.PALM]: [4, 0.25],
+    [TreeType.OAK]: [6.4, 1], [TreeType.PINE]: [5, 0.95], [TreeType.JUNGLE]: [9, 1], [TreeType.ACACIA]: [7, 0.55], [TreeType.PALM]: [4, 0.25], [TreeType.GUM]: [6, 0.6],
   } as Partial<Record<number, [number, number]>>,
   /** Moss reaches this far from the middle of a trunk (m, size 1). */
   foot: 1.9,

@@ -154,7 +154,7 @@ function createBed(kind: FlowerKind, variant: number, detail: number, material: 
   mesh.userData.cost = 'flowers';
   mesh.renderOrder = DRAW_ORDER.grassNear;
   mesh.frustumCulled = false; mesh.receiveShadow = true;
-  mesh.castShadow = (!!kind.bare || !!kind.fruit) && detail < 2; // on open sand a plant without a shadow floats
+  mesh.castShadow = ((!!kind.bare || !!kind.fruit) && detail < 2) || ((kind.form === 'fan' || kind.form === 'laurel') && detail === 0); // on open sand a plant without a shadow floats
   return { geometry, mesh, at, look, room };
 }
 

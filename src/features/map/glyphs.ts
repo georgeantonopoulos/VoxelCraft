@@ -78,6 +78,12 @@ const cactus = (r: Luck, s: number): Picture => {
   return { cover: column(0, 0, -h, w), pulls: [pull(column(0, 0.2, -h, w)), bowed(0.1, -h + 1.8, 0.1, -1.2, 0.1, 0.45), arm(side, -h * 0.42, 2.8 * s), ...(r() < 0.6 ? [arm(-side, -h * 0.58, 2 * s)] : [])], dabs: [{ tone: 'leaf', x: 0, z: -h * 0.5, r: 3.4 * s, much: 0.45 }] };
 };
 
+/** Tall and open: a leaning stem that forks, and leaves in loose hanging clouds. */
+const gum = (r: Luck, s: number): Picture => {
+  const h = 11 * s, d = r() < 0.5 ? -1 : 1, clouds = [[d * 2.6, -h, 2.7], [-d * 1.9, -h * 0.86, 2.2], [d * 4.1, -h * 0.68, 1.8]].map(([x, z, w]) => crown(r, x * s, z, w * s, w * 0.62 * s, 5));
+  return { cover: clouds[0], pulls: [...clouds.map((c) => pull(c)), bowed(0, 0.2, d * 1.6 * s, -h * 0.8, d * 0.5, 1), bowed(d * 0.6 * s, -h * 0.45, -d * 1.6 * s, -h * 0.72, -0.3, 0.6)], dabs: [{ tone: 'leaf', x: d * s, z: -h * 0.86, r: 4 * s, much: 0.45 }] };
+};
+
 /** The same picture drawn larger, with the same pen. */
 export const larger = ({ pulls, cover, dabs }: Picture, by: number): Picture => ({
   pulls: pulls.map((p) => ({ ...p, line: p.line.map((v) => v * by), w: p.w * Math.sqrt(by) })),
@@ -86,7 +92,7 @@ export const larger = ({ pulls, cover, dabs }: Picture, by: number): Picture => 
 });
 
 /** Trees by the numbers of `TreeType`. */
-export const treePicture = (kind: number, r: Luck, size: number): Picture => [oak, pine, palm, jungle, acacia, cactus][kind](r, size);
+export const treePicture = (kind: number, r: Luck, size: number): Picture => [oak, pine, palm, jungle, acacia, cactus, gum][kind](r, size);
 
 /** A mountain as one draws it from the valley: a broken ridge, one side in shade. `rise` 0..1 from hill to peak. */
 export const mountain = (r: Luck, wide: number, rise: number, white: boolean): Picture => {

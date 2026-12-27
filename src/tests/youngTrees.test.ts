@@ -29,7 +29,7 @@ describe('young trees', () => {
   });
 
   it('have a shape of about the stated height, with leaves on it, at every stage', () => {
-    for (const type of [TreeType.OAK, TreeType.PINE, TreeType.JUNGLE, TreeType.ACACIA]) for (let v = 0; v < 3; v++) for (const stage of [0, 1, 2] as YoungStage[]) {
+    for (const type of [TreeType.OAK, TreeType.PINE, TreeType.JUNGLE, TreeType.ACACIA, TreeType.GUM]) for (let v = 0; v < 3; v++) for (const stage of [0, 1, 2] as YoungStage[]) {
       const g = growTree(type, v, 'high', stage);
       let top = 0;
       for (let i = 1; i < g.leaves.positions.length; i += 3) top = Math.max(top, g.leaves.positions[i]);

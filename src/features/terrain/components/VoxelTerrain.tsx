@@ -18,6 +18,7 @@ import { Brooks } from './Brooks';
 import { StoneRings } from './StoneRings';
 import { ChunkTreeCards } from './ChunkTreeCards';
 import { FallenLeaves } from './FallenLeaves';
+import { DriftingLeaves } from './DriftingLeaves';
 import { BeachStones } from './BeachStones';
 import { GrassField } from './GrassField';
 import { FlowerField } from '@features/flora/flowers/FlowerField';
@@ -1651,6 +1652,7 @@ export const VoxelTerrain: React.FC<VoxelTerrainProps> = React.memo(({
       <GrassField />
       <FallenLeaves />
       <BeachStones />
+      <DriftingLeaves />
       <FlowerField seed={seed} worldType={worldType} />
       <SwardWearDirector key={`${seed}:${worldType}`} />
       <BrushDirector />

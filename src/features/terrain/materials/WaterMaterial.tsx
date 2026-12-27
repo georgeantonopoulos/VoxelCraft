@@ -63,7 +63,7 @@ const createWaterMaterial = (uniforms: Record<string, THREE.IUniform>, far: bool
 /** `onBeforeRender` of every mesh of water: takes the copy its shader looks through. On the mesh, because the renderer never calls a material's. */
 export const beforeWater: THREE.Object3D['onBeforeRender'] = (renderer, _scene, camera) => sceneBehind.capture(renderer, camera);
 
-const createChunkWaterMaterial = (seabed: THREE.Texture | null, flow: THREE.Texture | null, brook = false): UniformMaterial => createWaterMaterial({
+const createChunkWaterMaterial = (seabed: THREE.Texture | null, flow: THREE.Texture | null, stones: THREE.Texture | null = null): UniformMaterial => createWaterMaterial({
   uChunkSize: { value: CHUNK_SIZE_XZ },
   uRipples: waterRippleUniform,
   uFlow: { value: flow ?? noMap() },
@@ -72,10 +72,11 @@ const createChunkWaterMaterial = (seabed: THREE.Texture | null, flow: THREE.Text
   uHasSeabed: { value: seabed ? 1 : 0 },
   uBeach: { value: beachMap.texture },
   uGround: { value: groundAtlas.texture },
-}, false, brook);
+  ...(stones ? { uStones: { value: stones } } : {}),
+}, false, !!stones);
 
-/** The water of brooks (Brooks.tsx). */
-export const createBrookMaterial = (): UniformMaterial => createChunkWaterMaterial(null, null, true);
+/** The water of one brook (Brooks.tsx), with the map of the stones in it. */
+export const createBrookMaterial = (stones: THREE.Texture): UniformMaterial => createChunkWaterMaterial(null, null, stones);
 
 /** Water beyond the loaded chunks (FarLand). */
 export const createFarWaterMaterial = (): UniformMaterial => createWaterMaterial({ uGround: { value: groundAtlas.texture } }, true);

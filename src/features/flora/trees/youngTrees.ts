@@ -57,7 +57,7 @@ export type SeedWay = 'bird' | 'wind' | 'fall';
 export const youngKey = (seed: number, worldType: string): string => `vc-trees-v1-${seed}:${worldType}`;
 
 /** Kinds that spread by themselves. */
-const SPREADS: ReadonlySet<number> = new Set([TreeType.OAK, TreeType.PINE, TreeType.JUNGLE, TreeType.ACACIA]);
+const SPREADS: ReadonlySet<number> = new Set([TreeType.OAK, TreeType.PINE, TreeType.JUNGLE, TreeType.ACACIA, TreeType.GUM]);
 
 /** Finest place a tree can have: exact in a chunk's list, so its record and its stump find it again. */
 const snap = (v: number): number => Math.round(v * 16) / 16;
@@ -102,7 +102,9 @@ const real: TreeGround = {
     const biome = BiomeManager.getBiomeAt(x, z), { climate } = BiomeManager.getGround(x, z);
     if (BiomeManager.getTreeCover(climate.temp, climate.humid, climate.erosion, biome) < 0.04) return false;
     if (type === TreeType.PINE && climate.temp < -0.02) return true;
-    for (let i = 0; i < 8; i++) if (getTreeForBiome(biome, i / 8) === type) return true;
+    if (type === TreeType.GUM && climate.temp < 0) return false;
+    const as = type === TreeType.GUM ? TreeType.OAK : type; // it grows where oaks do
+    for (let i = 0; i < 8; i++) if (getTreeForBiome(biome, i / 8) === as) return true;
     return false;
   },
   trees: (x, z, reach) => {

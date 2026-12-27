@@ -153,6 +153,9 @@ export const FLOWER_PAGES = {
   needlegrass: { ...flower('Needlegrass', 'Looks dead. It is only waiting for rain.', 'Dry tufts, where nothing else will grow.'), notIn: NO_DESERT },
   ribbonweed: { ...flower('Ribbon weed', 'It always shows which way the water runs. Small fish hide in it, and so does the pike.', 'Long green leaves, under water.'), notIn: ['SKY_ISLANDS'] },
   bramble: flower('Bramble', 'It keeps its fruit behind thorns, and shares it with everybody.', 'Dark berries, where the wood ends.'),
+  sedge: { ...flower('Sedge', 'Its blades have edges. It holds the bank together when the water is high.', 'Long green tufts, at the water.'), notIn: ['SKY_ISLANDS'] },
+  fanpalm: { ...flower('Fan palm', 'A palm that never bothered to grow a trunk. The old fans stay on, dry and rattling.', 'Green fans, along brooks and rivers.'), notIn: ['SKY_ISLANDS'] },
+  laurel: { ...flower('Laurel', 'Green all year. Break a leaf and it smells of somebody\'s kitchen.', 'Dark thickets, along brooks and rivers.'), notIn: ['SKY_ISLANDS'] },
   fern: flower('Fern', 'No flowers at all. It likes the shade more than the sun.', 'Green and feathered, under trees.'),
 } satisfies Record<string, JournalPage>;
 

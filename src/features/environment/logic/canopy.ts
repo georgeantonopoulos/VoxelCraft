@@ -10,6 +10,7 @@ const CROWN_RADIUS: Record<number, number> = {
   [TreeType.JUNGLE]: 5.2,
   [TreeType.ACACIA]: 4.2,
   [TreeType.CACTUS]: 0,
+  [TreeType.GUM]: 4,
 };
 
 /** Trees count less with distance: a Gaussian of this width (m). */

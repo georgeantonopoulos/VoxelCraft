@@ -9,7 +9,7 @@ import { FAR_TREE_ROWS, FAR_TREE_STRIDE } from '@features/terrain/logic/farLand'
 import { TreeType } from '@features/terrain/logic/VegetationConfig';
 import { GROUND_ATLAS_GLSL, groundAtlas } from '@features/terrain/logic/groundAtlas';
 import { getLeafTexture } from './leafAtlas';
-import { TREE_SWAP_GLSL, getBarkTexture, treeBarkColor } from './treeMaterials';
+import { BARK_FILES, TREE_SWAP_GLSL, getBarkTexture, treeBarkColor } from './treeMaterials';
 
 /**
  * Distant trees: each kind of tree is photographed once from eight sides
@@ -67,7 +67,7 @@ const loaded = (tex: THREE.Texture): Promise<void> => new Promise((resolve) => {
 async function bake(renderer: THREE.WebGLRenderer): Promise<FarTreeSheet> {
   const maps = FAR_TREE_ROWS.map(({ type }) => ({
     leaf: type === TreeType.CACTUS ? null : getLeafTexture(type),
-    bark: type === TreeType.CACTUS ? null : getBarkTexture(({ [TreeType.PINE]: 'pine', [TreeType.PALM]: 'palm', [TreeType.JUNGLE]: 'jungle', [TreeType.ACACIA]: 'acacia' } as Record<number, string>)[type] ?? 'oak', 'color'),
+    bark: type === TreeType.CACTUS ? null : getBarkTexture(BARK_FILES[type] ?? 'oak', 'color'),
   }));
   await Promise.all(maps.flatMap((m) => [m.leaf, m.bark]).filter((t): t is THREE.Texture => !!t).map(loaded));
 

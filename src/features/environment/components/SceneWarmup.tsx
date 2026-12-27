@@ -52,7 +52,7 @@ const DRAWN_MS = 700;
 /** A computer that builds shaders this slowly may start anyway. */
 const LONGEST_MS = 25000;
 
-const TREES = [TreeType.OAK, TreeType.PINE, TreeType.PALM, TreeType.JUNGLE, TreeType.ACACIA, TreeType.CACTUS];
+const TREES = [TreeType.OAK, TreeType.PINE, TreeType.PALM, TreeType.JUNGLE, TreeType.ACACIA, TreeType.CACTUS, TreeType.GUM];
 const ONE_OF_EACH_TREE = new Float32Array(TREES.flatMap((type, i) => [i * 8, 0, 0, type, 1]));
 const ONE_HOLLOW = new Float32Array([0, 0, 0, 0, 1, 0]);
 const TREES_BELOW = ONE_OF_EACH_TREE.map((v, i) => (i % 5 === 1 ? -4000 : v));
