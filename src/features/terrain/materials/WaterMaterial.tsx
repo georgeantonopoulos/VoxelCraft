@@ -36,11 +36,11 @@ const noMap = (): THREE.Texture => (blank ??= (() => {
 })());
 let blank: THREE.Texture | null = null;
 
-const createWaterMaterial = (uniforms: Record<string, THREE.IUniform>, far: boolean): UniformMaterial => {
+const createWaterMaterial = (uniforms: Record<string, THREE.IUniform>, far: boolean, brook = false): UniformMaterial => {
   const material = shaderMaterial({
     vertexShader: WATER_VERTEX,
     fragmentShader: WATER_FRAGMENT,
-    defines: far ? { FAR_WATER: '' } : {},
+    defines: far ? { FAR_WATER: '' } : brook ? { BROOK: '' } : {},
     transparent: true, // drawn after everything solid: it looks through to it
     side: THREE.DoubleSide,
     uniforms: {
@@ -63,7 +63,7 @@ const createWaterMaterial = (uniforms: Record<string, THREE.IUniform>, far: bool
 /** `onBeforeRender` of every mesh of water: takes the copy its shader looks through. On the mesh, because the renderer never calls a material's. */
 export const beforeWater: THREE.Object3D['onBeforeRender'] = (renderer, _scene, camera) => sceneBehind.capture(renderer, camera);
 
-const createChunkWaterMaterial = (seabed: THREE.Texture | null, flow: THREE.Texture | null): UniformMaterial => createWaterMaterial({
+const createChunkWaterMaterial = (seabed: THREE.Texture | null, flow: THREE.Texture | null, brook = false): UniformMaterial => createWaterMaterial({
   uChunkSize: { value: CHUNK_SIZE_XZ },
   uRipples: waterRippleUniform,
   uFlow: { value: flow ?? noMap() },
@@ -72,7 +72,10 @@ const createChunkWaterMaterial = (seabed: THREE.Texture | null, flow: THREE.Text
   uHasSeabed: { value: seabed ? 1 : 0 },
   uBeach: { value: beachMap.texture },
   uGround: { value: groundAtlas.texture },
-}, false);
+}, false, brook);
+
+/** The water of brooks (Brooks.tsx). */
+export const createBrookMaterial = (): UniformMaterial => createChunkWaterMaterial(null, null, true);
 
 /** Water beyond the loaded chunks (FarLand). */
 export const createFarWaterMaterial = (): UniformMaterial => createWaterMaterial({ uGround: { value: groundAtlas.texture } }, true);
@@ -127,7 +130,7 @@ if (typeof window !== 'undefined') {
 }
 
 export interface WaterMaterialProps {
-  /** Chunk surface heights (world Y, 32x32), i.e. chunk.grassHeightTex. */
+  /** Chunk surface heights (world Y, 32x32), i.e. chunk.waterBedTex. */
   seabedHeights?: Float32Array;
   /** Chunk coordinates, for the river current. */
   cx: number;

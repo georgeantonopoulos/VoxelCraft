@@ -1,10 +1,11 @@
 import { DRAW_ORDER } from '@core/render/drawOrder';
-import React, { useEffect, useMemo, useState } from 'react';
+import { crowds } from '@core/render/crowd';
+import React, { useEffect, useState } from 'react';
 import * as THREE from 'three';
 import { useThree } from '@react-three/fiber';
 import { CHUNK_SIZE_XZ } from '@/constants';
 import { treeRotationY, treeVariant } from '@features/flora/logic/treeInstance';
-import { createFarTreeGeometry, createFarTreeMaterial, getFarTreeSheet } from '@features/flora/trees/farTrees';
+import { CARD_ROWS, cardTroop, createFarTreeMaterial, farTreeQuad, getFarTreeSheet } from '@features/flora/trees/farTrees';
 import { FAR_TREE_STRIDE, farTreeRow } from '../logic/farLand';
 
 /** Shared by every loaded chunk: beside real trees, and alone. */
@@ -27,21 +28,16 @@ export const ChunkTreeCards: React.FC<{ cx: number; cz: number; trees?: Float32A
     return () => { gone = true; };
   }, [gl]);
 
-  const mesh = useMemo(() => {
-    if (!materials || !trees || trees.length === 0) return null;
+  useEffect(() => {
+    if (!materials || !trees || trees.length === 0) return;
     const count = trees.length / 5;
     const list = new Float32Array(count * FAR_TREE_STRIDE);
     for (let i = 0; i < count; i++) {
       const [x, y, z, type, scale] = trees.subarray(i * 5, i * 5 + 5);
       list.set([cx * CHUNK_SIZE_XZ + x, y, cz * CHUNK_SIZE_XZ + z, scale, farTreeRow(type, treeVariant(type, x, z)), treeRotationY(x, z)], i * FAR_TREE_STRIDE);
     }
-    const m = new THREE.Mesh(createFarTreeGeometry(list), materials[0]);
-    m.castShadow = m.receiveShadow = true;
-    m.userData.cost = 'far trees';
-    m.renderOrder = DRAW_ORDER.farTrees;
-    return m;
-  }, [cx, cz, trees, materials]);
-  useEffect(() => () => mesh?.geometry.dispose(), [mesh]);
+    return crowds.join(real ? 'cards' : 'cards alone', () => ({ layout: CARD_ROWS, cost: 'far trees', parts: [{ geometry: farTreeQuad, material: materials[real ? 0 : 1], order: DRAW_ORDER.farTrees }] }), cardTroop(list));
+  }, [cx, cz, trees, materials, real]);
 
-  return mesh && materials ? <primitive object={mesh} material={materials[real ? 0 : 1]} /> : null;
+  return null;
 });

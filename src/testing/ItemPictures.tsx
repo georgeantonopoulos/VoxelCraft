@@ -6,6 +6,8 @@ import { UniversalTool } from '@features/interaction/components/UniversalTool';
 import { ItemType, type CustomTool } from '@/types';
 import { ForageMesh } from '@features/making/MadeMeshes';
 import type { ForageKind } from '@features/making/makings';
+import { RaftSmall } from '@features/raft/RaftLayer';
+import { KilnSmall } from '@features/kiln/KilnLayer';
 import { POUCH_THINGS } from './PouchPictures';
 
 /**
@@ -16,7 +18,7 @@ const S = ItemType.SHARD, C = ItemType.BLADE;
 const tool = (attachments: CustomTool['attachments']): CustomTool => ({ id: 'tool_picture', baseType: ItemType.STICK, attachments });
 
 /** What it is, and how it lies in its place: turned in the picture, then towards the eye. */
-const PICTURES: Record<string, { item?: ItemType | CustomTool; find?: ForageKind; pouch?: keyof typeof POUCH_THINGS; roll: number; yaw?: number; pitch?: number }> = {
+const PICTURES: Record<string, { item?: ItemType | CustomTool; find?: ForageKind; pouch?: keyof typeof POUCH_THINGS; see?: React.FC; roll: number; yaw?: number; pitch?: number }> = {
   stick: { item: ItemType.STICK, roll: -0.8, yaw: 0.5 },
   stone: { item: ItemType.STONE, roll: 0.3, yaw: 0.6, pitch: 0.5 },
   shard: { item: ItemType.SHARD, roll: -0.65, yaw: 3.5, pitch: 0.2 },
@@ -39,12 +41,30 @@ const PICTURES: Record<string, { item?: ItemType | CustomTool; find?: ForageKind
   chime: { item: ItemType.CHIME, roll: 0, yaw: 0.35, pitch: 0.1 },
   whistle: { item: ItemType.WHISTLE, roll: -0.7, yaw: 0.5, pitch: 0.2 },
   lantern: { item: ItemType.LANTERN, roll: 0, yaw: 0.6, pitch: 0.3 },
+  ladder: { item: ItemType.LADDER, roll: 0.35, yaw: 0.6, pitch: 0.45 },
+  shovel: { item: ItemType.SHOVEL, roll: -0.7, yaw: 0.35 },
   resin: { find: 'resin', roll: 0.5, pitch: 1.0 },
   feather: { find: 'feather', roll: 0.75, pitch: 1.15 },
   shell: { find: 'shell', roll: 0.6, pitch: 1.0 },
   antler: { find: 'antler', roll: 0.5, pitch: 1.1 },
   copper: { pouch: 'copper', roll: 0.3, yaw: 0.5, pitch: 0.4 },
   hinges: { pouch: 'hinges', roll: 0.5, yaw: 0.25, pitch: 0.2 },
+  sand: { pouch: 'sand', roll: 0, yaw: 0.4, pitch: 0.55 },
+  earth: { pouch: 'earth', roll: 0, yaw: 0.4, pitch: 0.55 },
+  glass: { pouch: 'glass', roll: 0, yaw: 0.3, pitch: 0.6 },
+  bag: { item: ItemType.BAG, roll: 0, yaw: -0.35, pitch: 0.15 },
+  glasslamp: { item: ItemType.GLASSLAMP, roll: 0, yaw: 0.3, pitch: 0.12 },
+  hanging: { item: ItemType.HANGING, roll: 0, yaw: 0.25, pitch: 0.05 },
+  antlers: { item: ItemType.ANTLERS, roll: 0, yaw: 0.35, pitch: 0.1 },
+  bell: { item: ItemType.BELL, roll: 0, yaw: 0.5, pitch: 0.12 },
+  berries: { item: ItemType.BERRIES, roll: 0, yaw: 0.5, pitch: 0.85 },
+  skewer: { item: ItemType.SKEWER, roll: -0.7, yaw: 0.4 },
+  roast: { item: ItemType.ROAST, roll: -0.75, yaw: 0.35 },
+  rod: { item: ItemType.ROD, roll: -0.7, yaw: 0.4 },
+  mushroom: { find: 'mushroom', roll: 0.12, yaw: 0.4, pitch: 0.25 },
+  fish: { pouch: 'fish', roll: 0.35, yaw: 0.25, pitch: 0.1 },
+  kiln: { see: KilnSmall, roll: 0, yaw: -0.45, pitch: 0.28 },
+  raft: { see: RaftSmall, roll: 0, yaw: 0.75, pitch: 0.6 },
   fibre: { pouch: 'fibre', roll: -0.55, yaw: 0.3 },
   staff: { item: tool({ side_right: ItemType.STICK }), roll: -0.75, yaw: 0.3 },
 };
@@ -76,7 +96,7 @@ export const ItemPictures: React.FC = () => {
       <style>{'html, body, #root { background: transparent !important; }'}</style>
       <ItemStage camera={{ position: [0, 0, 4], fov: 20 }} near={1} far={9} light={1.25} shadow={{ y: -50, size: 0.01 }}>
         <Framed>
-          <group rotation={[p.pitch ?? 0, 0, 0]}><group rotation={[0, 0, p.roll]}><group rotation={[0, p.yaw ?? 0, 0]}>{p.pouch ? React.createElement(POUCH_THINGS[p.pouch]) : p.find ? <ForageMesh kind={p.find} /> : <UniversalTool item={p.item!} />}</group></group></group>
+          <group rotation={[p.pitch ?? 0, 0, 0]}><group rotation={[0, 0, p.roll]}><group rotation={[0, p.yaw ?? 0, 0]}>{p.see ? React.createElement(p.see) : p.pouch ? React.createElement(POUCH_THINGS[p.pouch]) : p.find ? <ForageMesh kind={p.find} /> : <UniversalTool item={p.item!} />}</group></group></group>
         </Framed>
       </ItemStage>
     </div>

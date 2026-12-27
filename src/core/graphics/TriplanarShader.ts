@@ -4,7 +4,9 @@ import { GROUND_ATLAS_GLSL } from '@features/terrain/logic/groundAtlas';
 import { MEADOW_TINT_GLSL } from '@features/terrain/shaders/meadowTint';
 import { BURN_GLSL } from './burns';
 import { BEACH_MAP_GLSL } from '@features/terrain/logic/beachMap';
+import { ROCK_GLSL } from '@features/terrain/shaders/rock';
 import { BEACH_TINT_GLSL } from '@features/terrain/logic/beaches';
+import { TRACKS_GLSL } from '@features/terrain/logic/tracks';
 import { SWASH_GLSL } from '@features/terrain/shaders/swash';
 
 export const triplanarVertexShader = `
@@ -55,6 +57,7 @@ export const triplanarFragmentShader = `
   ${BEACH_MAP_GLSL}
   ${BEACH_TINT_GLSL}
   ${SWASH_GLSL}
+  ${TRACKS_GLSL}
   uniform vec3 uSkyTop;
   uniform vec3 uSkyBottom;
   uniform vec3 uColorStone;
@@ -187,43 +190,35 @@ export const triplanarFragmentShader = `
 
   float isRock(int c) { return c == 1 || c == 2 ? 1.0 : (c == 9 ? 0.6 : 0.0); }
 
-  // How far a bed of rock stands out at this height (0..1): hard beds and soft
-  // ones in turn, some thick, some thin, dipping and rolling across the land.
-  float bedAt(vec3 p, float y) {
-    vec2 far = p.xz * 0.0045;
-    return texture(uNoiseTexture, vec3(y * 0.05, far)).r * 0.65 + texture(uNoiseTexture, vec3(y * 0.17 + 0.4, far.yx + 0.3)).g * 0.35;
-  }
-
+  ${ROCK_GLSL}
   // Living rock: the scan is a flat grey face; a cliff is beds laid on beds,
   // split by upright joints, stained where water runs and pale with lichen on top.
-  void beddedRock(vec3 p, float dist, inout vec3 col, inout vec3 n, inout float ao) {
-    float roll = (texture(uNoiseTexture, p * vec3(0.011, 0.004, 0.011)).b - 0.5) * 7.0;
-    float y = p.y + roll + p.x * 0.07 - p.z * 0.045;
-    float bed = bedAt(p, y);
-    float hard = smoothstep(0.40, 0.60, bed);
+  void beddedRock(vec3 p, vec3 face, float dist, inout vec3 col, inout vec3 n, inout float ao) {
+    float y = bedLevel(p);
+    float hard = smoothstep(0.40, 0.60, bedAt(p, y));
     float upright = 1.0 - smoothstep(0.55, 0.9, abs(n.y));
-    // Colour of the bed: slate, grey, buff.
-    float kind = texture(uNoiseTexture, vec3(y * 0.023, 0.71, p.x * 0.003)).g;
-    vec3 tone = mix(vec3(0.44, 0.46, 0.50), vec3(0.72, 0.66, 0.56), smoothstep(0.38, 0.62, kind));
-    tone *= mix(0.72, 1.12, hard);
+    vec3 tone = bedTone(p, y, hard);
     float near = 1.0 - smoothstep(60.0, 140.0, dist);
-    // Joints: straight upright cracks in two directions, each stopping at its bed.
-    float layerNo = floor(y * 0.31 + bed * 1.5);
-    float shift = fract(sin(layerNo * 12.9898) * 43.758);
-    float wander = texture(uNoiseTexture, p * 0.13).g;
-    float along = abs(n.x) > abs(n.z) ? p.z * 0.29 + p.x * 0.08 : p.x * 0.29 - p.z * 0.08;
-    float joint = abs(fract(along + shift + wander * 0.12) - 0.5);
-    float crack = (1.0 - smoothstep(0.004, 0.022 + dist * 0.0006, joint)) * smoothstep(0.42, 0.58, texture(uNoiseTexture, p * 0.055 + 0.37).r);
-    crack *= upright * (1.0 - smoothstep(35.0, 90.0, dist));
-    // Water stains run down from the ledges.
-    float stain = smoothstep(0.52, 0.70, texture(uNoiseTexture, vec3(p.x * 0.21, p.y * 0.018, p.z * 0.21)).b) * upright;
+    float stain = rockStain(p) * upright;
     // Lichen on what the rain and light reach, crumbling at its edges; none in a cave.
-    float crust = texture(uNoiseTexture, p * 0.9).g + (texture(uNoiseTexture, p * 5.3 + 0.21).r - 0.5) * 0.35;
-    float lichen = smoothstep(0.56, 0.70, crust) * smoothstep(0.1, 0.7, n.y) * near * smoothstep(0.15, 0.5, DAYLIGHT);
+    float crust = texture(uNoiseTexture, p * 0.9).g + (texture(uNoiseTexture, p * 5.3 + 0.21).r - 0.5) * 0.35 + (texture(uNoiseTexture, p * 17.0 + 0.5).g - 0.5) * 0.35;
+    float lichen = smoothstep(0.52, 0.82, crust) * smoothstep(0.1, 0.7, n.y) * near * smoothstep(0.15, 0.5, DAYLIGHT);
     col *= tone * mix(1.0, 0.55, stain * 0.7);
+    // Broken into blocks along its beds, large ones and, close by, small ones in them.
+    vec3 bent = vec3(p.x, y, p.z);
+    if (dist < 110.0) {
+      vec3 w1 = wander(p), w2 = wander(p * 6.1 + 2.0);
+      float grime = texture(uNoiseTexture, p * 0.21 + 0.6).g;
+      vec3 q = bent + w1 * vec3(0.7, 0.35, 0.7) + w2 * vec3(0.16, 0.10, 0.16);
+      broken(q, face, vec3(2.6, 0.95, 2.3), 0.85 * (1.0 - smoothstep(60.0, 110.0, dist)), grime, col, n, ao);
+      if (dist < 32.0) {
+        vec3 w3 = wander(p * 21.0 + 5.0);
+        float shattered = smoothstep(-0.10, 0.08, wander(p * 0.6 + 9.0).y); // some faces are whole
+        broken(q + w3 * vec3(0.07, 0.035, 0.07), face, vec3(0.62, 0.19, 0.55), 0.7 * mix(0.25, 1.0, shattered) * (1.0 - smoothstep(14.0, 32.0, dist)), grime + 0.1, col, n, ao);
+      }
+    }
     col = mix(col, vec3(0.30, 0.31, 0.22), lichen * 0.35);
-    col *= 1.0 - crack * 0.6;
-    ao *= 1.0 - crack * 0.5 - (1.0 - hard) * upright * 0.3;
+    ao *= 1.0 - (1.0 - hard) * upright * 0.3;
     // Each hard bed overhangs the soft one below: its lip catches the light.
     float lip = (bedAt(p, y + 0.35) - bedAt(p, y - 0.35)) * upright * near;
     n = normalize(n - vec3(0.0, lip * 3.2, 0.0));
@@ -254,6 +249,7 @@ export const triplanarFragmentShader = `
 
   // Loose sand the wind can move.
   float isSand(int c) { return c == 5 || c == 10 ? 1.0 : 0.0; }
+  float isSnow(int c) { return c == 6 ? 1.0 : 0.0; }
 
   // Wind ripples: long low waves, small ones riding on them, steep on the lee side. They wander, fork and die out.
   // Returns height 0..1 and slope along the wind.
@@ -264,8 +260,8 @@ export const triplanarFragmentShader = `
   }
   void sandRipples(vec3 p, float up, float amount, inout vec3 n, inout vec3 col, inout float ao) {
     vec2 wind = normalize(vec2(0.92, 0.38));
-    float bend = texture(uNoiseTexture, vec3(p.xz * 0.035, 0.37)).r - 0.5, wander = texture(uNoiseTexture, vec3(p.xz * 0.16, 0.71)).g - 0.5;
-    float patchy = smoothstep(0.34, 0.60, texture(uNoiseTexture, vec3(p.xz * 0.021, 0.13)).b);
+    float bend = (surfNoise(p.xz * 0.15 + 11.0) - 0.5) * 0.7, wander = (surfNoise(p.xz * 0.7 + 23.0) - 0.5) * 0.7; // not from uNoiseTexture: it has seams
+    float patchy = smoothstep(0.22, 0.60, surfNoise(p.xz * 0.09 + 41.0));
     amount *= patchy * smoothstep(0.86, 0.96, up);
     if (amount < 0.01) return;
     float along = dot(p.xz, wind);
@@ -276,6 +272,55 @@ export const triplanarFragmentShader = `
     // Coarse dark grains gather in the hollows.
     col *= 1.0 + (small.x - 0.5) * 0.26 * a + (big.x - 0.5) * 0.12 * b;
     ao *= 1.0 - (1.0 - small.x) * 0.22 * a;
+  }
+
+  // What the wind carves in snow: broken, curling crests a long step apart, a gentle back to the wind and a sharp fall behind.
+  // q in metres, along the wind and across it. (Not from uNoiseTexture: its seams would cut straight through the crests.)
+  float driftAt(vec2 q) {
+    float curl = surfNoise(q * vec2(0.20, 0.27) + 7.0) - 0.5, nick = surfNoise(q * vec2(0.45, 1.20) + 31.0) - 0.5;
+    float t = fract(q.x * 0.42 + curl * 3.0 + nick * 1.0);
+    float tall = smoothstep(0.48, 0.86, surfNoise(q * vec2(0.42, 0.72) + 53.0));
+    return smoothstep(0.0, 0.82, t) * (1.0 - smoothstep(0.80, 1.0, t)) * (0.10 + 0.90 * tall);
+  }
+  void snowDrifts(vec3 p, float up, float far, float amount, inout vec3 n, inout vec3 col, inout float rough, inout float ao) {
+    // Clean: of the photo only its fine grain stays, not its twigs and stains.
+    float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));
+    vec3 clean = vec3(0.80, 0.835, 0.885) * mix(1.0, clamp(lum / 0.78, 0.9, 1.05), 0.6);
+    float open = amount * smoothstep(0.72, 0.92, up) * (1.0 - smoothstep(35.0, 70.0, far));
+    if (open > 0.01) {
+      vec2 wind = normalize(vec2(0.92, 0.38)), side = vec2(-wind.y, wind.x), q = vec2(dot(p.xz, wind), dot(p.xz, side));
+      float h = driftAt(q), reach = 0.035 + far * 0.004;
+      vec2 slope = vec2(driftAt(q + vec2(reach, 0.0)), driftAt(q + vec2(0.0, reach))) - h;
+      slope *= 0.10 / reach * open;
+      n = normalize(n - vec3(wind.x, 0.0, wind.y) * slope.x - vec3(side.x, 0.0, side.y) * slope.y);
+      // The hollows hold the blue of the sky.
+      clean *= mix(vec3(1.0), mix(vec3(0.86, 0.92, 1.0), vec3(1.06, 1.05, 1.03), smoothstep(0.0, 0.7, h)), open);
+      ao *= 1.0 - 0.18 * open * (1.0 - smoothstep(0.0, 0.35, h));
+    }
+    col = mix(col, clean, amount);
+    // Here and there a crystal lies just so, and flashes.
+    float close = 1.0 - smoothstep(3.0, 7.5, far);
+    if (close * amount > 0.01) {
+      vec3 cell = mod(floor(p * 170.0), 251.0); // small numbers, or the chip's quick sine knows no difference between them
+      vec3 any = fract(sin(vec3(dot(cell, vec3(12.99, 78.23, 37.72)), dot(cell, vec3(39.35, 11.14, 83.16)), dot(cell, vec3(73.16, 52.24, 9.15)))) * 4375.85);
+      if (any.x > 0.978) {
+        n = normalize(n + vec3(any.y - 0.5, 0.0, any.z - 0.5) * 0.7 * close * amount);
+        rough = mix(rough, 0.16, close * amount);
+      }
+    }
+  }
+
+  // Feet have gone over it: a pit with a soft brim, blue at the bottom in snow, dark in sand.
+  void footprints(vec3 p, float far, float inSnow, float inSand, inout vec3 n, inout vec3 col, inout float ao) {
+    float amount = (inSnow + inSand) * (1.0 - smoothstep(30.0, 48.0, far)) * smoothstep(0.55, 0.75, n.y) * step(abs(p.y - groundTexel(ivec2(floor(p.xz))).x), 1.2);
+    if (amount < 0.05) return;
+    vec4 t = tracksAt(p, airSun.xyz, mix(0.030, 0.070, inSnow), mix(0.012, 0.009, inSnow), surfNoise(p.xz * 46.0) * 0.6 + surfNoise(p.xz * 130.0) * 0.4 - 0.5);
+    // Too small to shape from afar: there only its shade is left.
+    n = normalize(n + vec3(t.y, 0.0, t.z) * amount * (1.0 - smoothstep(8.0, 22.0, far)));
+    float down = clamp(t.x, 0.0, 1.0) * amount;
+    col *= mix(vec3(1.0), mix(vec3(0.80, 0.78, 0.76), vec3(0.62, 0.72, 0.87), inSnow), down);
+    col *= mix(vec3(1.0), mix(vec3(0.60, 0.58, 0.58), vec3(0.50, 0.60, 0.76), inSnow), t.w * amount);
+    ao *= 1.0 - 0.35 * down;
   }
 
   // Pebbles, tiles shifted in patches so that no stone comes back at every step.
@@ -467,6 +512,7 @@ export const triplanarFragmentShader = `
     float turf = isTurf(c0); // share of the surface that is turf
     float ore = isOre(c0);
     float sand = isSand(c0);
+    float snow = isSnow(c0);
     float rock = isRock(c0);
     float kLayer1 = 0.0; // share of the second layer in the final blend (for anti-tiling)
     if (w1 > 0.02 * wSum && !(distSq > 6400.0 && w1 < 0.25 * wSum)) {
@@ -505,6 +551,7 @@ export const triplanarFragmentShader = `
       turf = isTurf(c0) * k0 + isTurf(c1) * k1;
       ore = isOre(c0) * k0 + isOre(c1) * k1;
       sand = isSand(c0) * k0 + isSand(c1) * k1;
+      snow = isSnow(c0) * k0 + isSnow(c1) * k1;
       rock = isRock(c0) * k0 + isRock(c1) * k1;
       albedoH = A0 * k0 + A1 * k1;
       Nm = normalize(N0 * k0 + N1 * k1);
@@ -533,7 +580,7 @@ export const triplanarFragmentShader = `
 
     if (rock > 0.01) {
       vec3 rc = albedoH.rgb; vec3 rn = Nm; float ra = ao;
-      beddedRock(P, sqrt(distSq), rc, rn, ra);
+      beddedRock(P, N, sqrt(distSq), rc, rn, ra);
       albedoH.rgb = mix(albedoH.rgb, rc, rock);
       Nm = normalize(mix(Nm, rn, rock));
       ao = mix(ao, ra, rock);
@@ -546,6 +593,9 @@ export const triplanarFragmentShader = `
     if (shoreSand > 0.01) beachGround(P, N, sqrt(distSq), shoreSand, albedoH.rgb, Nm, rough, ao, beachWet, beachShine, beachFoam);
     float dune = sand * smoothstep(1.5, 5.0, P.y - uWaterLevel) * smoothstep(0.35, 0.7, DAYLIGHT);
     if (dune > 0.01 && distSq < 4900.0) sandRipples(P, N.y, dune, Nm, albedoH.rgb, ao);
+
+    if (snow > 0.01) snowDrifts(P, N.y, sqrt(distSq), snow, Nm, albedoH.rgb, rough, ao);
+    if (snow + sand > 0.05 && distSq < 2304.0) footprints(P, sqrt(distSq), snow, sand, Nm, albedoH.rgb, ao);
 
     if (vBaked.w > 0.02 && ore > 0.02) {
       vec3 cc = albedoH.rgb; float cr = rough;
@@ -580,6 +630,26 @@ export const triplanarFragmentShader = `
       }
       albedoH.rgb = mix(albedoH.rgb, mix(thatch, sward, whole), turfUp);
       Nm = normalize(mix(Nm, N, turfUp * whole * 0.6));
+    }
+
+    float brook = brookAt(P.xz) * step(abs(P.y - groundTexel(ivec2(floor(P.xz))).x), 1.5);
+    if (brook > 0.1 && distSq < 16900.0) {
+      // Beside a brook: dark trodden earth, ragged at the turf; in it, gravel washed out of the earth.
+      float e = brook + (surfNoise(P.xz * 1.9) - 0.5) * 0.11 + (surfNoise(P.xz * 6.0) - 0.5) * 0.05;
+      float bank = smoothstep(0.34, 0.43, e), bed = smoothstep(0.42, 0.56, e);
+      vec4 pa; vec4 pb;
+      pebbleBed(P.xz, 0.6, pa, pb);
+      float lum = clamp(dot(albedoH.rgb, vec3(0.2126, 0.7152, 0.0722)) / 0.10, 0.5, 1.6);
+      vec3 earth = vec3(0.050, 0.035, 0.022) * mix(0.75, 1.25, surfNoise(P.xz * 11.0)) * mix(1.0, lum, 0.4);
+      vec3 gravel = pa.rgb * vec3(0.62, 0.52, 0.38) * mix(0.35, 1.0, smoothstep(0.1, 0.6, pa.w));
+      float stones = smoothstep(0.0, 0.2, pa.w - (1.0 - mix(0.35, 0.9, bed)) + (surfNoise(P.xz * 0.7) - 0.5) * 0.5) * bank;
+      vec2 t = pb.xy * 2.0 - 1.0;
+      albedoH.rgb = mix(albedoH.rgb, mix(earth, gravel, stones), bank);
+      Nm = normalize(mix(Nm, normalize(vec3(N.x + t.x, N.y, N.z + t.y)), stones));
+      float brookWet = smoothstep(0.38, 0.5, e);
+      albedoH.rgb *= mix(1.0, 0.62, brookWet);
+      rough = mix(rough, 0.95, bank); // no shine of its own: that is the water's, and damp earth with one stood white in the sun
+      turfUp *= 1.0 - bank;
     }
 
     vec3 accColor = albedoH.rgb;

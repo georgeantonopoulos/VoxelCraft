@@ -1,30 +1,29 @@
 import { ItemType } from '@/types';
 import { useInventoryStore } from '@/state/InventoryStore';
 import { useCraftingStore } from '@/state/CraftingStore';
+import { MATERIAL_IDS, useMaterialsStore } from '@/state/MaterialsStore';
+import { tellInTurn } from '@features/grove/FieldNotes';
+import { towards, type Laid } from '@features/making/stump';
+import { isEdge } from './CraftingData';
 
-/** Can the selected item be worked on the bench (a stick, or a tool to rework)? */
-export const canCraftSelected = (): boolean => {
-  const inv = useInventoryStore.getState();
-  const item = inv.inventorySlots[inv.selectedSlotIndex];
-  return item === ItemType.STICK || (typeof item === 'string' && item.startsWith('tool_'));
+/** Is there anything to work with: a stick, a tool, or something others can be made of? */
+export const canCraft = (): boolean => {
+  const inv = useInventoryStore.getState(), pouch = useMaterialsStore.getState();
+  return inv.stickCount > 0 || inv.customToolIds.length > 0 || inv.ropeCount > 0 || MATERIAL_IDS.some((id) => id !== 'mined' && pouch[id] > 0 && towards([id]).length > 0);
 };
 
-/**
- * Opens the crafting bench for the selected stick or tool (key C, or the touch
- * Craft button). Returns false when the selection cannot be crafted.
- */
-export const openCraftingForSelected = (): boolean => {
-  const inv = useInventoryStore.getState();
-  const item = inv.inventorySlots[inv.selectedSlotIndex];
-  const crafting = useCraftingStore.getState();
-  if (crafting.isOpen || !canCraftSelected()) return false;
-  document.exitPointerLock?.();
-  if (typeof item === 'string' && item.startsWith('tool_')) {
-    const tool = inv.customTools[item];
-    if (!tool) return false;
-    crafting.openCrafting(tool.baseType, tool.id, { ...tool.attachments });
-  } else {
-    crafting.openCrafting(ItemType.STICK);
+/** Opens the stump (key C, or the touch Craft button). A stick, a tool or a rope in the hand lies on it already. */
+export const openStump = (): boolean => {
+  const inv = useInventoryStore.getState(), item = inv.inventorySlots[inv.selectedSlotIndex], crafting = useCraftingStore.getState();
+  if (crafting.isOpen) return false;
+  if (!canCraft()) {
+    tellInTurn('Nothing to work with yet. Pick up a stick, or cut fibre from long grass with a flint');
+    return false;
   }
+  document.exitPointerLock?.();
+  const tool = item ? inv.customTools[item] : undefined;
+  if (tool) crafting.openCrafting(tool.baseType, tool.id, { ...tool.attachments });
+  else if (item === ItemType.STICK) crafting.openCrafting(ItemType.STICK);
+  else crafting.openCrafting(ItemType.STICK, undefined, undefined, item && !isEdge(item) && towards([item as Laid]).length ? [item as Laid] : []);
   return true;
 };

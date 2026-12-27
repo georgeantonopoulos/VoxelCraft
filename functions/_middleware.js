@@ -1,14 +1,16 @@
 /**
  * Cloudflare Pages: a preview that only opens with its link (`/?key=...`).
  * The first visit stores the key in a cookie; every file is behind it.
- * The key is the Pages secret PREVIEW_KEY. Without that secret the site stays shut.
+ * The keys are the Pages secrets PREVIEW_KEY and FRIEND_KEY: two links, so that one can be shut (delete its secret, publish again) and the
+ * other goes on. With neither secret the site stays shut.
  */
 const COOKIE = 'grove_key';
 
 export async function onRequest({ request, env, next }) {
   const url = new URL(request.url);
-  const key = env.PREVIEW_KEY;
-  if (key && url.searchParams.get('key') === key) {
+  const keys = [env.PREVIEW_KEY, env.FRIEND_KEY].filter(Boolean);
+  const key = url.searchParams.get('key');
+  if (keys.includes(key)) {
     url.searchParams.delete('key');
     return new Response(null, {
       status: 302,
@@ -21,7 +23,7 @@ export async function onRequest({ request, env, next }) {
     });
   }
   const cookies = (request.headers.get('Cookie') ?? '').split(/;\s*/);
-  if (!key || !cookies.includes(`${COOKIE}=${key}`)) {
+  if (!keys.some((k) => cookies.includes(`${COOKIE}=${k}`))) {
     return new Response('This preview opens with its link.', {
       status: 401,
       headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex' },

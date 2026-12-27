@@ -18,7 +18,7 @@ import { litMaterial, shaderMaterial } from '@core/render/materials';
  * the future, so they never appeared.
  */
 
-export type ImpactKind = 'stone' | 'earth' | 'sand' | 'wood' | 'leaf' | 'snow' | 'water';
+export type ImpactKind = 'stone' | 'earth' | 'sand' | 'wood' | 'leaf' | 'snow' | 'shed' | 'water';
 
 export interface ImpactOptions {
   position: THREE.Vector3;
@@ -38,8 +38,8 @@ export const emitImpact = (opts: ImpactOptions) => {
   window.dispatchEvent(new CustomEvent<ImpactOptions>('vc-impact', { detail: opts }));
 };
 
-const MAX_CHIPS = 384;
-const MAX_DUST = 48;
+const MAX_CHIPS = 640;
+const MAX_DUST = 96;
 const GRAVITY = 15.0;
 
 interface KindProfile {
@@ -64,6 +64,8 @@ const PROFILES: Record<ImpactKind, KindProfile> = {
   // Droplets: short hops that vanish as they fall back (floorY = the surface).
   water: { chips: 9, size: [0.018, 0.034], shape: [1.0, 1.0, 1.0], speed: [1.4, 3.0], life: [0.35, 0.6], dust: 0.5, dustTint: 0.6, gravity: GRAVITY },
   snow: { chips: 6, size: [0.025, 0.05], shape: [1.0, 0.9, 1.0], speed: [1.2, 2.4], life: [0.8, 1.2], dust: 1, dustTint: 0.1, gravity: GRAVITY },
+  // Lumps that slide off a bough, and the powder that hangs in the air behind them.
+  shed: { chips: 24, size: [0.003, 0.012], shape: [1.0, 0.8, 1.0], speed: [0.1, 0.5], life: [1.6, 2.4], dust: 3, dustTint: 0, gravity: 7 },
 };
 
 const CHIP_VERT = /* glsl */ `
@@ -254,7 +256,7 @@ export const ImpactFX: React.FC = () => {
       for (let i = 0; i < n; i++) {
         const idx = nextChip.current;
         nextChip.current = (nextChip.current + 1) % MAX_CHIPS;
-        const jitter = o.kind === 'leaf' ? 0.6 : 0.04;
+        const jitter = o.kind === 'leaf' ? 0.6 : o.kind === 'shed' ? 0.3 : 0.04;
         aOrigin.setXYZW(idx, o.position.x + rand(-jitter, jitter), o.position.y + rand(-0.02, 0.05) + (o.kind === 'leaf' ? rand(-0.4, 0.4) : 0), o.position.z + rand(-jitter, jitter), prof.gravity);
         // A cone around the launch direction, always with some lift.
         const speed = rand(prof.speed[0], prof.speed[1]) * Math.sqrt(strength);
@@ -284,7 +286,7 @@ export const ImpactFX: React.FC = () => {
           const idx = nextDust.current;
           nextDust.current = (nextDust.current + 1) % MAX_DUST;
           dPos.setXYZ(idx, o.position.x + rand(-0.1, 0.1), o.position.y + rand(0, 0.1), o.position.z + rand(-0.1, 0.1));
-          dVel.setXYZW(idx, dir.x * 0.6 + rand(-0.5, 0.5), rand(0.2, 0.6), dir.z * 0.6 + rand(-0.5, 0.5), now);
+          dVel.setXYZW(idx, dir.x * 0.6 + rand(-0.5, 0.5), o.kind === 'shed' ? rand(-2.4, -0.8) : rand(0.2, 0.6), dir.z * 0.6 + rand(-0.5, 0.5), now);
           dParams.setXYZ(idx, rand(1.0, 1.6), rand(0.5, 0.9) * (strength > 1.5 ? 1.6 : 1), rand(0.22, 0.34));
           dColor.setXYZ(idx, tint.r, tint.g, tint.b);
         }

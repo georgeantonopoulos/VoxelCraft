@@ -1,9 +1,9 @@
-import { ItemType } from '@/types';
+import { hearths } from '@features/making/fires';
 import { useGroveStore } from '@/state/GroveStore';
 import { useLogStore } from '@/state/LogStore';
-import { usePhysicsItemStore } from '@/state/PhysicsItemStore';
+import { heartHere } from '@features/heart/heart';
 import type { DrawnMap } from './drawnMap';
-import { beginning, fire, hollow, larger, luck, roof, stones, type Picture } from './glyphs';
+import { beginning, fire, heart, hollow, larger, luck, roof, stones, type Picture } from './glyphs';
 import type { Placed } from './land';
 import { onPaper } from './pen';
 import { cellAt } from './seen';
@@ -42,13 +42,14 @@ export const landmarks = (map: DrawnMap): Placed[] => {
   };
   if (map.from) put(...map.from, beginning(), 1.1);
   for (const [x, z] of map.stones) put(x, z, stones(luck(x, z, 9401)));
-  const { foundHollows, restoredHollows } = useGroveStore.getState();
+  const { foundHollows, restoredHollows, heart: { woken } } = useGroveStore.getState();
+  if (heartHere.at) put(heartHere.at.x, heartHere.at.z, heart(luck(Math.round(heartHere.at.x), Math.round(heartHere.at.z), 9405), woken > 0));
   for (const id of new Set([...Object.keys(foundHollows), ...Object.keys(restoredHollows)])) {
     const [x, z] = id.split(',').map(Number);
     if (Number.isFinite(x) && Number.isFinite(z)) put(x, z, hollow(luck(x, z, 9402), !!restoredHollows[id]));
   }
   const placed = Object.values(useLogStore.getState().logs).filter((l) => l.state === 'placed').map((l) => [l.position[0], l.position[2]] as const);
   for (const [x, z] of builds(placed)) put(x, z, roof(luck(Math.round(x / 8), Math.round(z / 8), 9403)));
-  for (const it of usePhysicsItemStore.getState().items) if (it.type === ItemType.FIRE) put(it.position[0], it.position[2], fire(luck(Math.round(it.position[0]), Math.round(it.position[2]), 9404)), 1.2);
+  for (const f of hearths(true)) put(f.x, f.z, fire(luck(Math.round(f.x), Math.round(f.z), 9404)), 1.2);
   return out;
 };

@@ -4,7 +4,9 @@ import { useGroveStore } from '@/state/GroveStore';
 import { emitImpact } from '@features/interaction/components/ImpactFX';
 import { COPPER_COLOR, COPPER_TRACE_COLOR, Prospect, type CopperFind } from './logic/copperVeins';
 import type { MaterialType } from '@/types';
-import { WORKS } from './logic/smithing';
+import { note } from '@core/log/gameLog';
+import { veinStrengthInDig } from './logic/copperVeins';
+import { COPPER_WORDS } from '@features/making/atHand';
 import { showNugget } from './components/NuggetFlight';
 import { useHudPresence } from '@/state/HudPresenceStore';
 
@@ -16,7 +18,9 @@ const HINTS = { near: 'Green in the chips: copper is close. Keep striking here',
 /** A blow that strikes the ground at `hit` (the rock itself, not the ball that cuts it, which stands before the face): what comes out of it, and a word on where to look. */
 export const digForCopper = (hit: THREE.Vector3, material: MaterialType, surfaceY: number, at: THREE.Vector3, dir: THREE.Vector3): void => {
   const { find, hint } = prospect.strike(hit.x, hit.y, hit.z, material, surfaceY, Math.random());
+  const r = (v: number) => Math.round(v * 10) / 10;
   revealCopper(find, at, dir);
+  note('dig', { rock: material, under: r(surfaceY - hit.y), green: r(veinStrengthInDig(hit.x, hit.y, hit.z)), find, copper: useMaterialsStore.getState().copper, at: [hit.x, hit.y, hit.z].map(r) });
   if (hint && useMaterialsStore.getState().copper < 2) window.dispatchEvent(new CustomEvent('vc-hud-note', { detail: { text: HINTS[hint] } }));
 };
 
@@ -40,7 +44,7 @@ export const revealCopper = (find: CopperFind, at: THREE.Vector3, dir: THREE.Vec
   mats.add('copper', 1);
   mats.add('mined', 1);
   if (first) {
-    useGroveStore.getState().announce({ kind: 'discovery', title: 'Copper', detail: 'Soft metal in the rock, for hinges and blades' });
+    useGroveStore.getState().announce({ kind: 'discovery', title: 'Copper', detail: 'Soft metal in the rock, for hinges, blades and bells' });
   }
-  window.dispatchEvent(new CustomEvent('vc-hud-note', { detail: { text: useMaterialsStore.getState().copper === WORKS.hinges.copper ? 'Two copper nuggets: heat them in a campfire to make hinges. Three make a blade' : `A copper nugget, ${useMaterialsStore.getState().copper} in your pouch` } }));
+  window.dispatchEvent(new CustomEvent('vc-hud-note', { detail: { text: useMaterialsStore.getState().copper === 2 ? `Two copper nuggets. ${COPPER_WORDS()}` : `A copper nugget, ${useMaterialsStore.getState().copper} in your pouch` } }));
 };

@@ -7,7 +7,7 @@ import { generateMesh } from '@features/terrain/logic/mesher';
 import { BiomeManager, WorldType } from '@features/terrain/logic/BiomeManager';
 import { initializeNoise } from '@core/math/noise';
 import { TerrainRuntime } from '@features/terrain/logic/TerrainRuntime';
-import { biteOf, clearOfBody } from '@features/terrain/logic/digging';
+import { biteOf, clearOfBody, isSoft, powerIn } from '@features/terrain/logic/digging';
 import { LooseBodies, landOf } from '@features/terrain/logic/looseBodies';
 import { ISO_LEVEL, WATER_LEVEL } from '@/constants';
 import { MaterialType } from '@/types';
@@ -95,6 +95,31 @@ describe('digging', () => {
     expect(biteOf(0, 1, rock)).toBe(0);
     // A thin crust before a cave goes in one blow.
     expect(biteOf(1, 1, (d) => d > 0.9)).toBeGreaterThan(1);
+  });
+
+  it('a shovel is for soft ground and leaves the rock beside it; a pick is for rock', () => {
+    expect(powerIn('soft', 1, MaterialType.STONE)).toBe(0);
+    expect(powerIn('soft', 1, MaterialType.ICE)).toBe(0);
+    for (const rock of [MaterialType.STONE, MaterialType.OBSIDIAN]) expect(powerIn('rock', 1, rock)).toBe(1);
+    for (const soft of [MaterialType.DIRT, MaterialType.SAND, MaterialType.SNOW]) {
+      const shovel = biteOf(powerIn('soft', 1, soft), 1, () => false);
+      // The strongest pick is still slower than a carved shovel, and a plain one still gets through.
+      expect(shovel).toBeGreaterThan(biteOf(powerIn('rock', 9, soft), 1, () => false) * 1.9);
+      expect(biteOf(powerIn('rock', 1, soft), 1, () => false)).toBeGreaterThan(0.3);
+    }
+    // Earth on one side, rock on the other.
+    const { density, material } = TerrainService.generateChunk(0, 0), X = 36, Y = density.length / X / X;
+    const at = (x: number, y: number, z: number) => x + 2 + (y + 37) * X + (z + 2) * X * Y;
+    for (let i = 0; i < density.length; i++) {
+      const y = Math.floor(i / X) % Y - 37, x = i % X - 2;
+      density[i] = ISO_LEVEL + Math.max(-3, Math.min(3, 0.5 - y)); material[i] = y > 0 ? MaterialType.AIR : x < 16 ? MaterialType.DIRT : MaterialType.STONE;
+    }
+    const was = density.slice();
+    TerrainService.scoop(density, material, undefined, { x: 15.5, y: 0.57, z: 16 }, 0.98, 0, 0, undefined, isSoft);
+    expect(density[at(15, 0, 16)]).toBeLessThan(ISO_LEVEL);
+    for (let x = 16; x < 19; x++) for (let y = -2; y <= 0; y++) expect(density[at(x, y, 16)]).toBe(was[at(x, y, 16)]);
+    TerrainService.scoop(density, material, undefined, { x: 15.5, y: 0.57, z: 16 }, 0.98, 0, 0);
+    expect(density[at(16, 0, 16)]).toBeLessThan(was[at(16, 0, 16)]);
   });
 
   it('a crust of any rock before a cave opens from the front, with no pocket behind the face', () => {

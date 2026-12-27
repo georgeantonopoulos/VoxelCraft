@@ -110,6 +110,10 @@ const VERTEX = /* glsl */ `
     float tuft = wood.x > 0.02 ? tuftAt(xz) : 1.0;
     grow *= 1.0 - step(fract(r.x * 5.77 + r.w), wood.x * mix(0.94, 0.30, tuft));
     grow *= 1.0 - step(fract(r.y * 7.31 + r.z), wood.y * 0.85);
+    // None in a brook or on its trodden bank; long and green just beyond.
+    float brook = brookAt(xz);
+    grow *= 1.0 - smoothstep(0.33, 0.45, brook + (r.w - 0.5) * 0.16);
+    float lush = smoothstep(0.02, 0.25, brook);
 
     vT = position.y; vSide = position.x; vGi = g.z; vStalk = 0.0; vDepthIn = 0.0; vFlat = 0.0;
     vBladeColor = vec3(0.0); vBladeN = up;
@@ -120,6 +124,7 @@ const VERTEX = /* glsl */ `
     } else {
       Meadow m = meadowAt(xz, biome);
       m.height *= mix(1.0, mix(${(SHADED_HEIGHT * 0.65).toFixed(3)}, ${(SHADED_HEIGHT * 1.15).toFixed(3)}, tuft), wood.x);
+      m.height *= 1.0 + 0.45 * lush; m.dry *= 1.0 - 0.9 * lush;
       m.seed *= 1.0 - wood.x; m.dry *= 1.0 - 0.7 * wood.x;
       m.tip = mix(m.tip, m.tip * vec3(0.72, 0.92, 0.78), wood.x);
       float t = position.y;

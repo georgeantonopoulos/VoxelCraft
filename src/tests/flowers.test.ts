@@ -154,13 +154,14 @@ describe('meadow flowers', () => {
       for (let i = 0; i < open.length / 3; i++) if (part[i * 4 + 3] === 1 && part[i * 4] === 1) { wide = Math.max(wide, Math.hypot(open[i * 3], open[i * 3 + 2])); narrow = Math.max(narrow, Math.hypot(shut[i * 3], shut[i * 3 + 2])); }
       const kind: FlowerKind = FLOWERS[id];
       if (!kind.form) expect(narrow, id).toBeLessThan(wide); // bells hang open, a fern has none
-      expect(g.getIndex()!.count / 3, id).toBeLessThan(kind.form === 'fern' || kind.form === 'bush' ? (fine ? 6000 : 1300) : fine ? 2600 : kind.form ? 420 : 260);
+      expect(g.getIndex()!.count / 3, id).toBeLessThan(kind.form === 'fern' || kind.form === 'bush' || kind.form === 'bramble' ? (fine ? 18500 : 3400) : fine ? 2600 : kind.form ? 420 : 260);
     }
   });
 
   it('meadow flowers keep to the open, woodland ones to the shade, and nobody feeds on a fern', () => {
     for (const id of FLOWER_IDS) {
       const kind: FlowerKind = FLOWERS[id];
+      if (kind.edge) { expect(inShade(kind, 0.4), id).toBeGreaterThan(inShade(kind, 1)); continue; }
       expect(inShade(kind, 0), id).toBe(kind.woodland ? 0 : 1);
       expect(inShade(kind, 1), id).toBeCloseTo(kind.wet ? 0.5 : kind.woodland ? 1 : 0.03);
     }

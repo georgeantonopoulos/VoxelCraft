@@ -2,6 +2,7 @@ import { GEN_VERSION, WATER_LEVEL } from '@/constants';
 import { ItemType } from '@/types';
 import type { LogData } from './LogStore';
 import { besidePiece } from '@features/building/logic/beside';
+import { kilnsKey } from '@features/kiln/kiln';
 import { settleLogs } from '@features/building/logic/settleLogs';
 import { dryGround } from '@features/player/startSpot';
 import { placeKey, type SavedPlace } from './placePersistence';
@@ -17,7 +18,10 @@ import { worldObjectsKey, type SavedWorldObjects } from './worldObjectsPersisten
 type HeightAt = (x: number, z: number) => number;
 type Vec3 = [number, number, number];
 
-export interface Belongings { logs: LogData[]; objects: SavedWorldObjects; place: SavedPlace | null }
+/** What stands on the land by itself, saved with its place and the version of the land. */
+interface Standing { gen?: number; p: Vec3 }
+
+export interface Belongings { logs: LogData[]; objects: SavedWorldObjects; place: SavedPlace | null; kilns?: Standing[] }
 export interface Resettled extends Belongings {
   /** How far builds had to move to stay out of the water (metres, the furthest one). */
   moved: number;
@@ -56,12 +60,13 @@ const homesteads = (things: Thing[]): number[] => {
   return of;
 };
 
-export const resettle = ({ logs, objects, place }: Belongings, heightAt: HeightAt): Resettled => {
+export const resettle = ({ logs, objects, place, kilns = [] }: Belongings, heightAt: HeightAt): Resettled => {
   const items = objects.items ?? [], entities = objects.entities ?? [];
   const things: Thing[] = [
     ...logs.map((l) => ({ p: l.position, built: l.state === 'placed' })),
     ...items.map((i) => ({ p: i.position, built: false })),
     ...entities.map((e) => ({ p: e.p, built: false })),
+    ...kilns.map((k) => ({ p: k.p, built: false })),
   ];
   const home = homesteads(things);
   const shifts: { x: number; z: number }[] = [];
@@ -110,6 +115,7 @@ export const resettle = ({ logs, objects, place }: Belongings, heightAt: HeightA
       items: items.map((it, i) => ({ ...it, position: seat(it.position, logs.length + i, it.isPlanted ? PLANTED_STICK : it.isAnchored ? 0.12 : 0.4) })),
       entities: entities.map((e, i) => ({ ...e, p: seat(e.p, logs.length + items.length + i, e.type === ItemType.FLORA ? 0.2 : 0) })),
     },
+    kilns: kilns.map((k, i) => ({ ...k, gen: GEN_VERSION, p: seat(k.p, logs.length + items.length + entities.length + i, 0) })),
     // Its version stays the old one: the game then looks for a good spot near it.
     place: to, moved,
   };
@@ -135,10 +141,13 @@ export const resettleWorld = (type: string, seed: number, heightAt: HeightAt, fl
     const logs = Array.isArray(savedLogs) ? savedLogs : savedLogs?.logs ?? [];
     const oldLogs = logs.length > 0 && (Array.isArray(savedLogs) || savedLogs?.gen !== GEN_VERSION);
     const oldObjects = !!objects && objects.gen !== GEN_VERSION;
-    if (floating || (!oldLogs && !oldObjects)) return 0;
-    const out = resettle({ logs: oldLogs ? logs : [], objects: oldObjects ? objects : { items: [], entities: [] }, place: place && place.gen !== GEN_VERSION ? place : null }, heightAt);
+    const stood = read<Standing[]>(kilnsKey(seed, type)), kilns = (Array.isArray(stood) ? stood : []).filter((k) => k && Array.isArray(k.p) && k.p.length === 3 && k.p.every(Number.isFinite));
+    const oldKilns = kilns.some((k) => k.gen !== GEN_VERSION);
+    if (floating || (!oldLogs && !oldObjects && !oldKilns)) return 0;
+    const out = resettle({ logs: oldLogs ? logs : [], objects: oldObjects ? objects : { items: [], entities: [] }, place: place && place.gen !== GEN_VERSION ? place : null, kilns: oldKilns ? kilns : [] }, heightAt);
     if (oldLogs) window.localStorage.setItem(logsKey(seed), JSON.stringify({ gen: GEN_VERSION, logs: out.logs }));
     if (oldObjects) window.localStorage.setItem(worldObjectsKey(type, seed), JSON.stringify(out.objects));
+    if (oldKilns) window.localStorage.setItem(kilnsKey(seed, type), JSON.stringify(out.kilns));
     if (out.place) window.localStorage.setItem(placeKey(type, seed), JSON.stringify(out.place));
     return out.moved;
   } catch (e) {

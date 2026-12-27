@@ -5,16 +5,15 @@ import { sharedUniforms } from '@core/graphics/SharedUniforms';
 import type { Agent, WildlifeWorld } from '../wildlife/wildlifeSim';
 import { CreatureBody, loadCreatureFile } from './creatureBody';
 import { Pose } from './pose';
+import { Walker } from './walker';
 import { SPECIES, type Species, type SpeciesName } from './species';
 
-/** Beyond this the ground's shape under an animal is not worth asking the physics for. */
-const NEAR = 24;
-const { clamp } = THREE.MathUtils;
+/** Beyond this land has no body for the physics; the height map there may be half a metre off, which feet show. */
+const NEAR = 48;
 
 interface Body { species: Species; body: CreatureBody }
 /** Animals drawn together: a group of the simulation, or the guide on its own. */
 interface Drawn { state: string; members: Agent[] }
-interface Slope { rise: number; lean: number; y: number }
 
 const loadColours = (url: string): Promise<THREE.Texture> => new THREE.TextureLoader().loadAsync(url).then((t) => {
   t.colorSpace = THREE.SRGBColorSpace;
@@ -28,7 +27,9 @@ export const useCreatureBodies = () => {
     const root = new THREE.Group();
     const ready = new Map<string, Body>();
     const poses = new WeakMap<Agent, Pose>();
-    const slopes = new WeakMap<Agent, Slope>();
+    const walkers = new WeakMap<Agent, Walker>();
+    const settled = new WeakMap<Agent, number>();
+    const watch = { distance: 0, angle: 0, up: 0 }, other = { distance: 0, angle: 0, up: 0 };
     let time = 0;
 
     /** Loads them; the answer takes them away again. (React may do both more than once.) */
@@ -50,25 +51,39 @@ export const useCreatureBodies = () => {
       };
     };
 
-    /** The ground under its feet, eased: height, rise ahead and lean to its left. */
-    const footing = (a: Agent, size: number, speed: number, distance: number, dt: number, world: WildlifeWorld): Slope => {
-      const at = (x: number, z: number) => (distance < NEAR ? world.surfaceAt?.(x, z, a.y) : null) ?? world.groundAt(x, z);
-      const r = 0.45 * size, fx = Math.sin(a.yaw) * r, fz = Math.cos(a.yaw) * r;
-      const front = at(a.x + fx, a.z + fz), back = at(a.x - fx, a.z - fz);
-      const left = at(a.x + fz * 0.5, a.z - fx * 0.5), right = at(a.x - fz * 0.5, a.z + fx * 0.5);
-      const rise = clamp((front - back) / (2 * r), -0.8, 0.8), lean = clamp((left - right) / r, -0.5, 0.5), y = (front + back) / 2;
-      let s = slopes.get(a);
-      if (!s) slopes.set(a, s = { rise, lean, y });
-      const k = 1 - Math.exp(-dt * (4 + speed * 2));
-      s.rise += (rise - s.rise) * k;
-      s.lean += (lean - s.lean) * k;
-      s.y += (y - s.y) * Math.min(1, k * 2);
-      if (s.y < y - 0.02) s.y = y - 0.02; // running uphill, never into the ground
-      return s;
+    const angle = (a: Agent, dx: number, dz: number): number => { const off = Math.atan2(dx, dz) - a.yaw; return Math.atan2(Math.sin(off), Math.cos(off)); };
+    // Close by the ground is the one the physics feels, further off the one the land is made from.
+    const here: { world?: WildlifeWorld; near: boolean; y: number } = { near: false, y: 0 };
+    const ground = (x: number, z: number, about = here.y): number => {
+      const world = here.world!;
+      if (!here.near || !world.surfaceAt) return world.groundAt(x, z);
+      let y = world.surfaceAt(x, z, about) ?? (about === here.y ? null : world.surfaceAt(x, z, here.y));
+      // Far below what lies around it: a ray may slip between two triangles of the land and find a cave. A hand's breadth on it does not.
+      if (y !== null && y < about - 0.6) y = Math.max(y, world.surfaceAt(x + 0.05, z + 0.03, about) ?? y);
+      return y ?? world.groundAt(x, z);
+    };
+    /** What a bird knows of the ground is its height metre by metre; on a crooked slope it would sit a hand's breadth above the grass. Close by it is drawn on the ground itself. */
+    const onGround = (a: Agent, distance: number, dt: number, world: WildlifeWorld): number => {
+      const has = settled.get(a) ?? 0, known = a.sat && !a.spot?.high && distance < NEAR ? world.groundAt(a.x, a.z) : null;
+      const felt = known === null ? null : world.surfaceAt?.(a.x, a.z, known) ?? null, want = felt === null || Math.abs(felt - known!) > 0.6 ? 0 : felt - known!;
+      if (has === 0 && want === 0) return 0;
+      const now = has + Math.max(-0.8 * dt, Math.min(0.8 * dt, want - has));
+      settled.set(a, now);
+      return now;
+    };
+    /** Who stands nearest to it, whatever it is. */
+    const nearestTo = (a: Agent, groups: Drawn[]): typeof other => {
+      other.distance = 1e9;
+      for (const g of groups) for (const b of g.members) {
+        const d = b === a || !b.species ? 1e9 : Math.hypot(b.x - a.x, b.z - a.z);
+        if (d < other.distance) { other.distance = d; other.angle = angle(a, b.x - a.x, b.z - a.z); other.up = b.y - a.y; }
+      }
+      return other;
     };
 
     const draw = (groups: Drawn[], dt: number, world: WildlifeWorld) => {
       time += dt;
+      const rain = Math.max(sharedUniforms.uRain.value, sharedUniforms.uSnowfall.value);
       for (const { body } of ready.values()) body.begin();
       for (const g of groups) for (const a of g.members) {
         const found = a.species ? ready.get(a.species) : undefined;
@@ -77,17 +92,20 @@ export const useCreatureBodies = () => {
         let pose = poses.get(a);
         if (!pose) poses.set(a, pose = new Pose(body.file));
         const dx = playerState.x - a.x, dz = playerState.z - a.z, distance = Math.hypot(dx, dz);
-        const off = Math.atan2(dx, dz) - a.yaw;
-        const speed = Math.hypot(a.vx, a.vz);
-        species.move(pose, { agent: a, state: g.state, dt, time, speed, watch: { distance, angle: Math.atan2(Math.sin(off), Math.cos(off)), up: playerState.y - a.y - 0.6 } });
-
-        const size = species.size[0] + (species.size[1] - species.size[0]) * a.seed;
-        if (species.lives === 'water') body.add(pose, { x: a.x, y: a.y, z: a.z, yaw: a.yaw, size, pitch: a.pitch, afloat: true }, distance);
-        else if (species.lives === 'air') body.add(pose, { x: a.x, y: a.y, z: a.z, yaw: a.yaw, size, pitch: a.pitch, roll: a.roll, afloat: !a.sat || a.spot?.high }, distance);
-        else {
-          const s = footing(a, size, speed, distance, dt, world);
-          body.add(pose, { x: a.x, y: s.y + (a.air ?? 0), z: a.z, yaw: a.yaw, size, rise: s.rise, lean: s.lean, pitch: a.pitch, afloat: (a.air ?? 0) > 0.05 }, distance);
+        const speed = Math.hypot(a.vx, a.vz), size = species.size[0] + (species.size[1] - species.size[0]) * a.seed;
+        let walker: Walker | undefined;
+        if (species.frame) {
+          walker = walkers.get(a);
+          if (!walker) walkers.set(a, walker = new Walker(body.file, species.frame, a.seed));
+          here.world = world; here.near = distance < NEAR; here.y = a.y;
+          walker.step(a, dt, size, ground);
         }
+        watch.distance = distance; watch.angle = angle(a, dx, dz); watch.up = playerState.y - a.y - 0.6;
+        species.move(pose, { agent: a, state: a.acts ?? g.state, dt, time, speed, watch, other: walker && nearestTo(a, groups), rain, walker });
+
+        if (species.lives === 'water') body.add(pose, { x: a.x, y: a.y, z: a.z, yaw: a.yaw, size, pitch: a.pitch, afloat: true }, distance);
+        else if (species.lives === 'air') body.add(pose, { x: a.x, y: a.y + onGround(a, distance, dt, world), z: a.z, yaw: a.yaw, size, pitch: a.pitch, roll: a.roll, afloat: !a.sat || a.spot?.high }, distance);
+        else if (walker) body.add(pose, walker.carry(pose), distance);
       }
       for (const { body } of ready.values()) body.end();
     };

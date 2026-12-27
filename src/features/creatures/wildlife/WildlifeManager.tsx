@@ -1,5 +1,5 @@
-import { answerCall } from './called';
-import { isTorch } from '@features/making/makings';
+import { flameInHand, flames } from '@features/making/fires';
+import { answerCall, hearBell } from './called';
 import { GIFT } from '@features/grove/gifts';
 import { FLOWERS } from '@features/flora/flowers/flowerKinds';
 import { headOf, meadowFlowers } from '@features/flora/flowers/meadowFlowers';
@@ -8,7 +8,6 @@ import { useFrame } from '@react-three/fiber';
 import { wildlifeInSight, type Seen } from '@features/grove/FieldNotes';
 import { useRapier } from '@react-three/rapier';
 import * as THREE from 'three';
-import { TerrainService } from '@features/terrain/logic/terrainService';
 import { BiomeManager, BiomeType } from '@features/terrain/logic/BiomeManager';
 import { CHUNK_SIZE_XZ, WATER_LEVEL } from '@/constants';
 import { chunkDataManager } from '@core/terrain/ChunkDataManager';
@@ -18,10 +17,6 @@ import { treeRotationY, treeVariant } from '@features/flora/logic/treeInstance';
 import { playerState } from '@core/player/PlayerState';
 import { sharedUniforms } from '@core/graphics/SharedUniforms';
 import { gifted, useGroveStore } from '@state/GroveStore';
-import { useInventoryStore } from '@state/InventoryStore';
-import { usePhysicsItemStore } from '@state/PhysicsItemStore';
-import { useWorldStore } from '@state/WorldStore';
-import { ItemType } from '@/types';
 import { PooledPointLight, VirtualPointLight } from '@core/graphics/PointLightPool';
 import { frameProfiler } from '@core/utils/FrameProfiler';
 import { useCreatureBodies } from '../body/useCreatureBodies';
@@ -29,12 +24,18 @@ import {
   Group, GroupKind, PlayerInfo, RootlingState, WildlifeWorld, makeAgent,
   updateBirds, updateBoars, updateButterflies, updateDeer, updateFish, updateHares, updateRootling,
 } from './wildlifeSim';
-import { NEEDS, spreadAlarm } from './needs';
+import { dryWay, NEEDS, spreadAlarm } from './needs';
 import { threatTo, updateFox } from './hunting';
 import { updatePack } from './pack';
+import { freeSpot, moverOf } from './going';
+import { depthOver, forget, groundUnder, keepUp, solidsNear, waterOver } from './inTheWay';
 import { updatePike } from './pike';
+import { woodShade } from '@features/terrain/logic/woodShade';
 import { groundAtlas } from '@features/terrain/logic/groundAtlas';
+import type { Agent } from './wildlifeSim';
 import { swardWear } from '@features/terrain/logic/swardWear';
+import { Feet, GAITS, tracks } from '@features/terrain/logic/tracks';
+import { brooks } from '@features/terrain/logic/brooks';
 import { healedLand } from '@features/terrain/logic/healedLand';
 
 /**
@@ -156,6 +157,7 @@ const foodAt: NonNullable<WildlifeWorld['food']> = (kind, x, z) => {
   if (kind === 'boar') return findCover(x, z, 7) ? 1 : 0.35;
   const o = groundAtlas.at(x, z), land = BiomeManager.getBiomeAt(x, z);
   const grass = o < 0 ? 0.5 : 0.2 + 0.8 * groundAtlas.data[o + 1] * (1 - swardWear.at(x, z).eaten);
+  if (kind === 'bird') return grass * (1 - 0.8 * woodShade.at(x, z)); // how thick it stands: under crowns it is thin
   return land === 'SNOW' || land === 'ICE_SPIKES' ? Math.max(0.45, grass) : grass; // lichen, and mice, under the snow
 };
 
@@ -168,17 +170,15 @@ const grazeAt: NonNullable<WildlifeWorld['graze']> = (kind, x, z, dt) => {
 };
 
 /** Hooves and paws leave their tracks in long grass: how wide, and how flat. */
-const HOOVES: Partial<Record<GroupKind, { reach: number; most: number }>> = { deer: { reach: 0.05, most: 0.45 }, boar: { reach: 0.15, most: 0.6 }, fox: { reach: 0, most: 0.3 }, wolf: { reach: 0.05, most: 0.45 } };
+const HOOVES: Partial<Record<GroupKind, { reach: number; most: number; /** How far out a lying body presses the grass (m). */ bed?: number }>> = { deer: { reach: 0.05, most: 0.45, bed: 0.6 }, boar: { reach: 0.15, most: 0.6, bed: 0.65 }, fox: { reach: 0, most: 0.3, bed: 0.3 }, wolf: { reach: 0.05, most: 0.45, bed: 0.55 } };
 
-const torchInHand = (): boolean => { const { inventorySlots, selectedSlotIndex } = useInventoryStore.getState(); return isTorch(inventorySlots[selectedSlotIndex]); };
+/** The feet of everyone who walks, by animal. */
+const feet = new WeakMap<Agent, Feet>();
 
 /** Fires and torches that burn, and the torch in the player's hand. */
 const fireNear: NonNullable<WildlifeWorld['fire']> = (x, z, reach) => {
   let best: { x: number; z: number } | null = null, near = reach;
-  const ask = (fx: number, fz: number) => { const d = Math.hypot(fx - x, fz - z); if (d < near) { near = d; best = { x: fx, z: fz }; } };
-  for (const it of usePhysicsItemStore.getState().items) if (it.type === ItemType.FIRE) ask(it.position[0], it.position[2]);
-  for (const e of useWorldStore.getState().entities.values()) if (isTorch(e.type) && e.position) ask(e.position.x, e.position.z);
-  if (torchInHand()) ask(playerState.x, playerState.z);
+  for (const f of flames()) { const d = Math.hypot(f.x - x, f.z - z); if (d < near) { near = d; best = { x: f.x, z: f.z }; } }
   return best;
 };
 
@@ -188,6 +188,7 @@ const answers = new Set<ReturnType<typeof setTimeout>>();
 /** A howl is heard from where the wolf stands; an answer from far away, a while later. */
 const heard: NonNullable<WildlifeWorld['voice']> = (what, from, seconds) => {
   const howl = (x: number, y: number, z: number, seed: number, lasts: number) => window.dispatchEvent(new CustomEvent('vc-audio-howl', { detail: { x, y, z, seed, seconds: lasts, away: Math.hypot(x - playerState.x, z - playerState.z) } }));
+  if (what === 'bark' || what === 'huff' || what === 'seep') { window.dispatchEvent(new CustomEvent('vc-audio-animal', { detail: { what, x: from.x, y: from.y, z: from.z, seed: from.seed } })); return; }
   if (what === 'howl') { howl(from.x, from.y, from.z, from.seed, seconds); return; }
   const way = Math.random() * Math.PI * 2, far = 190 + Math.random() * 60;
   for (let i = 0; i < 3; i++) {
@@ -226,31 +227,20 @@ const findPerches: NonNullable<WildlifeWorld['perches']> = (x, z, n, rand) => {
   return [];
 };
 
-/** Terrain adapter with a 1 m height cache: creatures query the ground a lot. */
-function createWorld(): WildlifeWorld & { clear: () => void } {
-  const cache = new Map<number, number>();
-  const key = (ix: number, iz: number) => ix * 100003 + iz;
-  const groundAt = (x: number, z: number) => {
-    const ix = Math.round(x), iz = Math.round(z);
-    const k = key(ix, iz);
-    let h = cache.get(k);
-    if (h === undefined) {
-      if (cache.size > 60000) cache.clear();
-      h = TerrainService.getHeightAt(ix, iz);
-      cache.set(k, h);
-    }
-    return h;
-  };
+/** The land as the animals ask it: ground, water and what stands on it come from `inTheWay.ts`. */
+function createWorld(): WildlifeWorld {
   return {
-    groundAt,
-    waterAt: (x, z) => (groundAt(x, z) < WATER_LEVEL - 0.3 ? WATER_LEVEL : null),
+    groundAt: groundUnder,
+    waterAt: waterOver,
+    depthAt: depthOver,
+    solids: solidsNear,
+    brook: (x, z, reach) => brooks.near(x, z, reach),
     habitat: (kind, x, z) => {
-      const depth = WATER_LEVEL - groundAt(x, z), here = KINDS[kind].suits(BiomeManager.getBiomeAt(x, z), depth);
+      const depth = WATER_LEVEL - groundUnder(x, z), here = KINDS[kind].suits(BiomeManager.getBiomeAt(x, z), depth);
       const life = here < 1 ? healedLand.at(x, z) : 0;
       return life > 0 ? Math.max(here, life * KINDS[kind].suits('THE_GROVE', depth)) : here; // healed desert or snow is grove
     },
     haven: (x, z, within) => healedLand.haven(x, z, within),
-    clear: () => cache.clear(),
   };
 }
 
@@ -274,7 +264,7 @@ export const WildlifeManager: React.FC<{ enabled: boolean }> = ({ enabled }) => 
     };
     w.weed = (x, z) => meadowFlowers.weedAt(x, z);
     w.pollinated = (f, rand) => { meadowFlowers.setSeed(f, rand); };
-    w.perches = findPerches; w.plantSeed = (type, x, z) => { youngTrees.sow(type, x, z, 'bird'); }; w.cover = findCover; w.food = foodAt; w.graze = grazeAt; w.eaten = (x, z) => swardWear.at(x, z).eaten; w.conditions = { daylight: 1, rain: 0 }; w.fire = fireNear; w.voice = heard;
+    w.perches = findPerches; w.plantSeed = (type, x, z) => { youngTrees.sow(type, x, z, 'bird'); }; w.cover = findCover; w.food = foodAt; w.graze = grazeAt; w.wooded = (x, z) => woodShade.at(x, z); w.eaten = (x, z) => swardWear.at(x, z).eaten; w.conditions = { daylight: 1, rain: 0 }; w.fire = fireNear; w.voice = heard;
     // The rootling walks right beside the player: stand it on the real terrain
     // collider (digs included). The 1 m analytic grid sat it up to half a metre
     // into slopes. A hit far above the creature is a roof overhead: ignore it.
@@ -316,7 +306,7 @@ export const WildlifeManager: React.FC<{ enabled: boolean }> = ({ enabled }) => 
   useEffect(() => {
     wildlifeInSight.all = () => {
       const r = rootling.current, out: Seen[] = r.active ? [{ page: 'rootling', state: r.mode, agent: r.agent }] : [];
-      for (const g of groups.current) for (const agent of g.members) out.push({ page: g.kind, state: g.state, agent });
+      for (const g of groups.current) for (const agent of g.members) out.push({ page: g.kind, state: agent.acts ?? g.state, agent });
       return out;
     };
     return () => { wildlifeInSight.all = () => []; };
@@ -333,12 +323,15 @@ export const WildlifeManager: React.FC<{ enabled: boolean }> = ({ enabled }) => 
         window.dispatchEvent(new CustomEvent('vc-audio-bird', { detail: { pan: side * 0.85, night: who === 'owl', after: 1.5 + rand() * 1.1, loudness: 0.75 + 0.6 / (1 + away / 25) } }));
       }
     };
+    // The bell: wolves go, and a rootling that has something to show comes at once.
+    const rung = (e: Event) => { hearBell(groups.current, (e as CustomEvent<{ x: number; y: number; z: number }>).detail, rand, world); rootlingCooldown.current = Math.min(rootlingCooldown.current, 3); };
     window.addEventListener('vc-audio-whistle', blown);
-    return () => window.removeEventListener('vc-audio-whistle', blown);
+    window.addEventListener('vc-audio-bell', rung);
+    return () => { window.removeEventListener('vc-audio-whistle', blown); window.removeEventListener('vc-audio-bell', rung); };
   }, [world, rand]);
 
   useEffect(() => () => {
-    world.clear();
+    forget();
     answers.forEach(clearTimeout); answers.clear();
   }, [world]);
 
@@ -375,6 +368,7 @@ export const WildlifeManager: React.FC<{ enabled: boolean }> = ({ enabled }) => 
     if (!enabled) return;
     frameProfiler.begin('wildlife');
     const dt = Math.min(delta, 0.05);
+    keepUp(dt, playerState.x, playerState.z);
     // Player's horizontal speed (smoothed) so the rootling can keep ahead of them.
     const lp = lastPlayer.current;
     const inst = lp && dt > 0 ? Math.min(40, Math.hypot(playerState.x - lp.x, playerState.z - lp.z) / dt) : 0;
@@ -382,9 +376,9 @@ export const WildlifeManager: React.FC<{ enabled: boolean }> = ({ enabled }) => 
     lastPlayer.current = { x: playerState.x, z: playerState.z, speed: playerSpeed };
     const player = { x: playerState.x, y: playerState.y, z: playerState.z, speed: playerSpeed, softly: gifted('softStep') ? GIFT.softStep : 1 };
     const daylight = THREE.MathUtils.smoothstep(sharedUniforms.uSunDir.value.y, -0.1, 0.15);
-    const rain = sharedUniforms.uRain.value;
+    const rain = Math.max(sharedUniforms.uRain.value, sharedUniforms.uSnowfall.value); // snow drives them under trees too
     if (world.conditions) { world.conditions.daylight = daylight; world.conditions.rain = rain; }
-    sharedUniforms.uEyeshine.value = (1 - daylight) ** 2 * (torchInHand() ? 6 : 1.6);
+    sharedUniforms.uEyeshine.value = (1 - daylight) ** 2 * (flameInHand() ? 6 : 1.6);
     const vitality = useGroveStore.getState().vitality;
     const life = 0.35 + 0.65 * vitality;
 
@@ -421,12 +415,19 @@ export const WildlifeManager: React.FC<{ enabled: boolean }> = ({ enabled }) => 
         const g: Group = { kind, state: k.begins, timer: 2 + rand() * 6, tx: x, ty: world.groundAt(x, z) + 15, tz: z, members: [] };
         for (let i = 0; i < n; i++) {
           let mx = x + (rand() - 0.5) * k.spread, mz = z + (rand() - 0.5) * k.spread;
-          if (k.begins === 'graze' && world.waterAt(mx, mz) !== null) { mx = x + (rand() - 0.5) * 0.8; mz = z + (rand() - 0.5) * 0.8; } // not in the shallows
+          if (k.begins === 'graze') {
+            // On its feet, on dry ground, and in nothing: where there is no such place, not at all.
+            const room = moverOf(kind).room, clear = (p: { x: number; z: number } | null) => !!p && g.members.every((m) => Math.hypot(m.x - p.x, m.z - p.z) > room * 2);
+            let spot = freeSpot(world, mx, mz, room + 0.1, 3);
+            if (!clear(spot)) spot = freeSpot(world, x + (rand() - 0.5) * 6, z + (rand() - 0.5) * 6, room + 0.1, 4);
+            if (!spot || !clear(spot) || !dryWay(x, z, spot.x, spot.z, world)) continue;
+            mx = spot.x; mz = spot.z;
+          }
           const a = makeAgent(mx, k.height(world.groundAt(mx, mz), rand), mz, groups.current.length, rand);
           a.species = k.body(i, rand);
           g.members.push(a);
         }
-        groups.current.push(g);
+        if (g.members.length) groups.current.push(g);
       }
 
       // Rootling guide: appears when the Lumina compass has somewhere to go.
@@ -435,15 +436,18 @@ export const WildlifeManager: React.FC<{ enabled: boolean }> = ({ enabled }) => 
       const compass = useGroveStore.getState().compass;
       if (!r.active && compass && compass.distance > 30 && compass.distance < 400 && rootlingCooldown.current <= 0 && daylight > 0.1) {
         const dir = Math.atan2(compass.x - player.x, compass.z - player.z);
-        const sx = player.x + Math.sin(dir) * 10, sz = player.z + Math.cos(dir) * 10;
-        if (world.waterAt(sx, sz) === null) {
+        const spot = freeSpot(world, player.x + Math.sin(dir) * 10, player.z + Math.cos(dir) * 10, 0.4, 3);
+        // On ground one can see from here: not up on a cliff.
+        if (spot && Math.abs(world.groundAt(spot.x, spot.z) - player.y) < 7) {
+          const { x: sx, z: sz } = spot;
           r.agent = makeAgent(sx, world.groundAt(sx, sz), sz, -1, rand);
           r.agent.yaw = dir + Math.PI;
           r.agent.species = 'rootling'; r.agent.air = -1;
-          r.active = true; r.mode = 'wait'; r.targetX = compass.x; r.targetZ = compass.z;
+          r.active = true; r.mode = 'wait'; r.lost = 0; r.targetX = compass.x; r.targetZ = compass.z;
           rootlingCooldown.current = 90;
         }
       }
+      if (r.active && r.mode === 'burrow' && (r.lost ?? 0) > 1) rootlingCooldown.current = Math.min(rootlingCooldown.current, 4); // no way on: it comes up elsewhere
       if (r.active && compass) { r.targetX = compass.x; r.targetZ = compass.z; }
       if (r.active && Math.hypot(r.agent.x - player.x, r.agent.z - player.z) > DESPAWN) r.active = false;
     }
@@ -461,6 +465,14 @@ export const WildlifeManager: React.FC<{ enabled: boolean }> = ({ enabled }) => 
       if (h) for (const a of g.members) if (!a.air) {
         const step = Math.hypot(a.vx, a.vz) * dt;
         if (step > 0.004) swardWear.tread(a.x, a.z, a.vx, a.vz, h.reach, step * 0.8, h.most);
+        // Who lies has a bed: pressed flat by the body, it lets one see who is in it, and is still there when they have gone.
+        else if (a.low === 1 && h.bed) for (const by of [-0.35, 0.35]) swardWear.tread(a.x + Math.sin(a.yaw) * by, a.z + Math.cos(a.yaw) * by, Math.sin(a.yaw), Math.cos(a.yaw), h.bed, dt * 0.5, 0.92);
+      }
+      const gait = (GAITS as Partial<Record<GroupKind, (typeof GAITS)[keyof typeof GAITS]>>)[g.kind];
+      if (gait) for (const a of g.members) if (!a.air || g.kind === 'hare') {
+        let f = feet.get(a);
+        if (!f) feet.set(a, f = new Feet(gait));
+        f.walk(tracks, a.x, a.y, a.z, Math.hypot(a.vx, a.vz));
       }
     }
     spreadAlarm(groups.current, rand);

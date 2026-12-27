@@ -5,6 +5,7 @@ import { useFrame } from '@react-three/fiber';
 import { RigidBody, CylinderCollider, useRapier, type RapierRigidBody } from '@react-three/rapier';
 import { getTreeLeafMaterial, getTreeWoodMaterial, treeBarkColor } from '@features/flora/trees/treeMaterials';
 import { getFelledTrunk } from '@features/flora/trees/felledTrunk';
+import { shedSnow } from '../logic/snowShed';
 import { emitImpact } from '@features/interaction/components/ImpactFX';
 import { TreeType } from '@features/terrain/logic/VegetationConfig';
 import { fallenTreeBodies, type FelledTree } from '@state/FelledTreeStore';
@@ -121,6 +122,7 @@ export const FallingTree: React.FC<FelledTree> = React.memo(({ id, position, typ
         if (type !== TreeType.CACTUS) for (const share of [0.55, 0.8, 1]) {
             const there = p.clone().addScaledVector(crown, tall * share);
             emitImpact({ position: there.setY(there.y + 0.8), direction: UP, kind: 'leaf', color: leaf, strength: 3 * force, floorY: ground.y });
+            shedSnow(there.x, there.y, there.z, ground.y, 1.6, 4);
         }
     });
 

@@ -1,14 +1,18 @@
+import { kilns } from '@features/kiln/kilns';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { useFrame, useThree } from '@react-three/fiber';
 import { useRapier } from '@react-three/rapier';
-import { useLogStore, lastPlaced, BENCH_SIZE, PLANK_THICKNESS, ROOF_THICKNESS, DOOR_THICKNESS, type LogData } from '@/state/LogStore';
+import { useLogStore, lastPlaced, BENCH_SIZE, pieceHalfDepth, type LogData } from '@/state/LogStore';
+import { furnitureOf, ruleOf, type Furniture } from '../logic/pieces';
 import { emitImpact } from '@features/interaction/components/ImpactFX';
 import { TerrainService } from '@features/terrain/logic/terrainService';
 import { computePlacement, benchLegPairNear, logPairNear, type Placement } from '../logic/buildSnap';
 import { SAWHORSE_MAX_LENGTH, type Bench } from '../logic/benches';
 import { frameOf, isUpright } from '../logic/pieceFrame';
-import { benchInSight, boardsForBench, LEGS } from '../logic/workbench';
+import { gablePlate } from './GableMesh';
+import { boardsForBench } from '../logic/workbench';
+import { furnitureInSight } from '../logic/furniture';
 import { useBuildModeStore, placeModeOf, turnPiece } from '../buildModeStore';
 import { isHeld, supportedSet } from '../logic/support';
 import { makeGroundProbe } from '../groundProbe';
@@ -32,17 +36,13 @@ const ghostMaterial = new THREE.MeshStandardMaterial({
 });
 
 const ghostGeometry = (p: LogData): THREE.BufferGeometry => {
-  switch (p.kind) {
-    case 'plank': return new THREE.BoxGeometry(p.radius * 2, p.length, PLANK_THICKNESS);
-    case 'roof': return new THREE.BoxGeometry(p.radius * 2, p.length, ROOF_THICKNESS);
-    case 'door': return new THREE.BoxGeometry(p.radius * 2, p.length, DOOR_THICKNESS);
-    case 'post': return new THREE.BoxGeometry(p.radius * 2, p.length, p.radius * 2);
-    case 'bench': return new THREE.BoxGeometry(BENCH_SIZE.halfWidth * 2, BENCH_SIZE.length, BENCH_SIZE.top).translate(0, 0, (BENCH_SIZE.height - BENCH_SIZE.top) / 2);
-    default: return new THREE.CylinderGeometry(p.radius * 0.95, p.radius, p.length, 14);
-  }
+  const { furniture: f, round } = ruleOf(p.kind);
+  if (p.peak) return gablePlate(p.length, p.radius, p.peak);
+  if (f) return new THREE.BoxGeometry(f.halfWidth * 2, f.length, f.top).translate(0, 0, (f.height - f.top) / 2);
+  return round ? new THREE.CylinderGeometry(p.radius * 0.95, p.radius, p.length, 14) : new THREE.BoxGeometry(p.radius * 2, p.length, pieceHalfDepth(p) * 2);
 };
 
-/** A short note walking the player through a workbench, after each piece that starts one. */
+/** A short note after a piece that asks for a next step: what to do with it now. */
 const benchHint = (id: string) => {
   const all = Object.values(useLogStore.getState().logs).filter((l) => l.state === 'placed');
   const piece = all.find((l) => l.id === id);
@@ -55,7 +55,8 @@ const benchHint = (id: string) => {
     else if (!all.some((o) => o.id !== id && o.kind === 'plank' && isUpright(frameOf(o)) && Math.hypot(o.position[0] - p.x, o.position[2] - p.z) < 1.8)) {
       note('A bench leg. Set a second standing plank beside it');
     }
-  } else if ((piece.kind ?? 'log') === 'log' && !isUpright(f) && piece.length <= SAWHORSE_MAX_LENGTH && logPairNear(all, p, 3.1)) {
+  } else if (ruleOf(piece.kind).hint) note(ruleOf(piece.kind).hint!);
+  else if ((piece.kind ?? 'log') === 'log' && !isUpright(f) && piece.length <= SAWHORSE_MAX_LENGTH && logPairNear(all, p, 3.1)) {
     note('Two sawhorses. Lay a plank flat across them for a bench');
   }
 };
@@ -64,8 +65,12 @@ export const BuildPreview: React.FC<{ benches: Bench[] }> = ({ benches }) => {
   const { camera } = useThree();
   const { world, rapier } = useRapier();
   const carried = useLogStore((s) => (s.carriedId ? s.logs[s.carriedId] : null));
-  /** What the ghost shows: the piece in hand, or the bench its boards would make. */
+  /** The ghost shows the bench the boards in hand would make, not the board. */
   const [asBench, setAsBench] = useState(false);
+  const size: Furniture | undefined = asBench ? BENCH_SIZE : furnitureOf(carried?.kind);
+  /** The outline the gable in hand would get here: its ghost is made anew when that changes. */
+  const [cut, setCut] = useState<Placement['size']>(undefined);
+  const cutKey = useRef('');
   const legs = useRef<(THREE.Mesh | null)[]>([]);
   const ghost = useRef<THREE.Group>(null);
   const placement = useRef<Placement | null>(null);
@@ -96,6 +101,7 @@ export const BuildPreview: React.FC<{ benches: Bench[] }> = ({ benches }) => {
       const p = placement.current;
       if (!id || !p || !p.valid) {
         e.preventDefault();
+        if (p && id && !p.onBench && logs.logs[id]?.kind === 'gable') window.dispatchEvent(new CustomEvent('vc-hud-note', { detail: { text: 'A gable goes on the top of a wall with a roof over it' } }));
         window.dispatchEvent(new CustomEvent('vc-audio-play', { detail: { soundId: 'wood_hit', options: { pitch: 1.6, volume: 0.25 } } }));
         return;
       }
@@ -135,6 +141,7 @@ export const BuildPreview: React.FC<{ benches: Bench[] }> = ({ benches }) => {
         rotation: [p.rotation.x, p.rotation.y, p.rotation.z, p.rotation.w],
         onBench: p.onBench,
         ...(p.swing ? { swing: p.swing, open: false } : {}),
+        ...p.size,
         ...(p.feet ? { feet: p.feet } : {}),
       });
       logs.release(id);
@@ -142,6 +149,7 @@ export const BuildPreview: React.FC<{ benches: Bench[] }> = ({ benches }) => {
       for (const a of p.adjust ?? []) logs.updateLog(a.id, a.rotation ? { position: a.position, rotation: a.rotation } : { position: a.position });
       Object.assign(lastPlaced, { id, at: performance.now(), made: false });
       const base = p.position.clone();
+      base.y -= (furnitureOf(logs.logs[id]?.kind)?.height ?? 0) / 2;
       if (p.onBench) {
         window.dispatchEvent(new CustomEvent('vc-audio-play', { detail: { soundId: 'wood_hit', options: { pitch: 0.8, volume: 0.6 } } }));
         window.dispatchEvent(new CustomEvent('vc-carpentry-open', { detail: { benchId: p.onBench } }));
@@ -166,17 +174,20 @@ export const BuildPreview: React.FC<{ benches: Bench[] }> = ({ benches }) => {
       (c: { parent: () => { userData?: unknown } | null }) => {
         const ud = c.parent()?.userData as { type?: string; id?: string } | undefined;
         if (ud?.type === 'terrain') return true;
+        // Firewood held before a kiln is for its fire.
+        if (ud?.type === 'kiln') return kilns.takes(kilns.byId(ud.id ?? ''), carried);
         return ud?.type === 'log' && all[ud.id ?? '']?.state === 'placed';
       });
     if (!hit) { g.visible = false; placement.current = null; return; }
     const point = new THREE.Vector3().copy(origin).addScaledVector(dir, hit.timeOfImpact);
     const ud = hit.collider.parent()?.userData as { type?: string; id?: string } | undefined;
+    if (ud?.type === 'kiln') { g.visible = false; placement.current = null; return; }
     let target: LogData | undefined = ud?.type === 'log' ? all[ud.id ?? ''] : undefined;
     // A piece already waiting on a bench stands for the bench (it is busy).
     if (target?.onBench) target = all[target.onBench];
     // Between the legs of a bench is still the bench.
-    const sight = benchInSight(Object.values(all), origin, dir, REACH);
-    if (sight && hit.timeOfImpact >= sight.enter && !(target && hit.timeOfImpact <= sight.leave)) target = sight.bench;
+    const sight = furnitureInSight(Object.values(all), origin, dir, REACH);
+    if (sight && hit.timeOfImpact >= sight.enter && !(target && hit.timeOfImpact <= sight.leave)) target = sight.piece;
     const placed = Object.values(all).filter((l) => l.state === 'placed');
     const mode = placeModeOf(useLogStore.getState(), useBuildModeStore.getState());
     if ((mode === 'bench') !== asBench) setAsBench(mode === 'bench');
@@ -199,32 +210,38 @@ export const BuildPreview: React.FC<{ benches: Bench[] }> = ({ benches }) => {
       supportCache.current = { logs: all, pieces: placedNow.filter((l) => held.has(l.id)) };
     }
     heldRef.current = !!p.onBench || isHeld({
-      ...carried, ...(p.feet ? { kind: 'bench' as const, feet: p.feet, length: BENCH_SIZE.length, radius: BENCH_SIZE.halfWidth } : {}), state: 'placed', onBench: p.onBench,
+      ...carried, ...p.size, ...(mode === 'bench' ? { kind: 'bench' as const, length: BENCH_SIZE.length, radius: BENCH_SIZE.halfWidth } : {}), ...(p.feet ? { feet: p.feet } : {}), state: 'placed', onBench: p.onBench,
       position: [p.position.x, p.position.y, p.position.z],
       rotation: [p.rotation.x, p.rotation.y, p.rotation.z, p.rotation.w],
     }, supportCache.current.pieces, probe);
     g.visible = true;
     g.position.copy(p.position);
     g.quaternion.copy(p.rotation);
+    const key = p.size?.peak ? [p.size.length, p.size.radius, ...p.size.peak].map((v) => v.toFixed(3)).join() : '';
+    if (key !== cutKey.current) { cutKey.current = key; setCut(key ? p.size : undefined); }
+    // A window stretches to the hole it is held at.
+    if (p.size?.peak) g.scale.set(1, 1, 1);
+    else g.scale.set(p.size ? p.size.radius / carried.radius : 1, p.size ? p.size.length / carried.length : 1, 1);
     // Each leg down to the ground under it.
-    if (p.feet) legs.current.forEach((leg, k) => {
+    const f = mode === 'bench' ? BENCH_SIZE : furnitureOf(carried.kind);
+    if (f && p.feet) legs.current.forEach((leg, k) => {
       if (!leg) return;
-      const tall = BENCH_SIZE.height - BENCH_SIZE.top + p.feet![k];
+      const tall = f.height - f.top + p.feet![k];
       leg.scale.z = tall;
-      leg.position.z = BENCH_SIZE.height / 2 - BENCH_SIZE.top - tall / 2;
+      leg.position.z = f.height / 2 - f.top - tall / 2;
     });
     const tone = !p.valid ? '#b4745f' : p.onBench ? '#e0b86a' : !heldRef.current ? '#e08a3c' : '#9dbd62';
     ghostMaterial.color.set(tone);
     ghostMaterial.emissive.set(tone);
   });
 
-  const geo = useMemo(() => (carried ? ghostGeometry(asBench ? { ...carried, kind: 'bench' } : carried) : null), [carried?.id, carried?.length, carried?.radius, carried?.kind, asBench]); // eslint-disable-line react-hooks/exhaustive-deps
+  const geo = useMemo(() => (carried ? ghostGeometry(asBench ? { ...carried, kind: 'bench' } : carried.peak ? { ...carried, ...cut } : carried) : null), [carried?.id, carried?.length, carried?.radius, carried?.kind, asBench, carried?.peak && cut]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => { geo?.dispose(); }, [geo]);
 
   return (
     <group ref={ghost} visible={false}>
       {geo && <mesh geometry={geo} material={ghostMaterial} renderOrder={3} />}
-      {geo && asBench && LEGS.map(({ foot }, k) => (
+      {geo && size && size.legs.map(({ foot }, k) => (
         <mesh key={k} ref={(m) => { legs.current[k] = m; }} position={[foot[0], foot[1], 0]} material={ghostMaterial} renderOrder={3}>
           <boxGeometry args={[0.13, 0.1, 1]} />
         </mesh>

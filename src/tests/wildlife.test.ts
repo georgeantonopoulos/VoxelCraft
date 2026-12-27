@@ -7,9 +7,9 @@ function mulberry32(seed: number) {
   return () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 }
 
-/** Flat meadow at y=10 with a lake for x < -20 (bed at 0, surface at 4.5). */
+/** Flat meadow at y=10 that slopes down to a lake for x < -20 (bed at 0, surface at 4.5): down a cliff nobody would go to drink. */
 const world: WildlifeWorld = {
-  groundAt: (x) => (x < -20 ? 0 : 10),
+  groundAt: (x) => (x < -20 ? 0 : Math.min(10, 4.6 + (x + 20) * 0.54)),
   waterAt: (x) => (x < -20 ? 4.5 : null),
   habitat: (kind, x) => (kind === 'fish' ? (x < -20 ? 1 : 0) : x < -20 ? 0 : 1),
 };
@@ -31,7 +31,7 @@ describe('wildlife behaviour', () => {
     expect(g.state).toBe('flee');
     const end = g.members.map((a) => Math.hypot(a.x - 5, a.z));
     // Every deer ran and ended farther from the player, at running speed.
-    g.members.forEach((a, i) => expect(end[i]).toBeGreaterThan(start[i] + 5));
+    g.members.forEach((_, i) => expect(end[i]).toBeGreaterThan(start[i] + 5));
     expect(Math.max(...g.members.map((a) => Math.hypot(a.vx, a.vz)))).toBeGreaterThan(TUNING.deer.walk * 2);
   });
 
@@ -54,8 +54,8 @@ describe('wildlife behaviour', () => {
     const g = herd(3, rand);
     g.timer = 1; g.needs = { thirst: 0.9, aim: 'eat' };
     expect(until(g, 'drink', world, rand)).toBe(true);
-    let heads = 0;
-    for (let i = 0; i < 30 * 13; i++) { updateDeer(g, 1 / 30, { x: 400, y: 10, z: 400 }, world, rand); heads = Math.max(heads, g.members.filter((a) => a.head > 0.5).length); }
+    let heads = 0; // (they come down in a file now: the last is a few seconds behind the first)
+    for (let i = 0; i < 30 * 18; i++) { updateDeer(g, 1 / 30, { x: 400, y: 10, z: 400 }, world, rand); heads = Math.max(heads, g.members.filter((a) => a.head > 0.5).length); }
     expect(heads).toBe(3);
     for (const a of g.members) { expect(a.x).toBeGreaterThan(-21); expect(a.x).toBeLessThan(-17); }
     expect(g.needs.thirst).toBeLessThan(0.1);

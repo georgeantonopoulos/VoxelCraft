@@ -19,16 +19,15 @@ export const InventoryInput: React.FC<{ enabled: boolean }> = ({ enabled }) => {
     if (!enabled) return;
 
     const stepper = createWheelStepper();
-    const STEP_GAP_MS = 140;
-    const ROTATE_GAP_MS = 320; // turning a carried log is a bigger change
 
     const handleWheel = (e: WheelEvent) => {
       // Inventory scrolling is a gameplay input; only respond when pointer is locked.
       if (!isPointerCaptured()) return;
       // Prevent the page from scrolling while in pointer lock on some browsers.
       e.preventDefault();
+      if (e.ctrlKey) return; // a pinch
       const carrying = !!useLogStore.getState().carriedId;
-      const step = stepper.push(e.deltaY, e.deltaMode, performance.now(), carrying ? ROTATE_GAP_MS : STEP_GAP_MS);
+      const step = stepper.push(e, e.timeStamp, carrying);
       if (!step) return;
       // Carrying a log: the wheel turns it (upright / lying), not the hotbar.
       if (carrying) {

@@ -1,3 +1,5 @@
+import { isFree } from './going';
+import { lookUp } from './ways';
 import type { Group, GroupKind, PlayerInfo, WildlifeWorld } from './wildlifeSim';
 
 /**
@@ -54,11 +56,13 @@ const bankAt = (x: number, z: number, r: number, turn: number, world: WildlifeWo
   const rays = 16;
   for (let k = 0; k < rays; k++) {
     const a = turn + (k / rays) * Math.PI * 2, c = Math.cos(a), s = Math.sin(a);
-    if (world.waterAt(x + c * r, z + s * r) === null) continue;
+    const surface = world.waterAt(x + c * r, z + s * r);
+    if (surface === null) continue;
     // Not down a cliff: the last metres to the water must be a walk.
     const back = Math.max(0, r - 6);
-    if (world.groundAt(x + c * back, z + s * back) - world.groundAt(x + c * r, z + s * r) > 4) continue;
+    if (world.groundAt(x + c * back, z + s * back) - Math.max(surface, world.groundAt(x + c * r, z + s * r)) > 4) continue;
     const stop = Math.max(0, r - 3.5);
+    if (!isFree(world, x + c * stop, z + s * stop)) continue;
     return { x: x + c * stop, z: z + s * stop, water: { x: x + c * (r + 1.5), z: z + s * (r + 1.5) } };
   }
   return null;
@@ -73,6 +77,13 @@ export const seekWater = (needs: Needs, x: number, z: number, world: WildlifeWor
   if (!s || Math.hypot(s.x - x, s.z - z) > (s.bank ? 12 : 30)) s = needs.search = { x, z, turn: rand() * Math.PI * 2, r: 0, bank: null };
   if (s.bank || s.r >= NEEDS.waterReach) return;
   s.r += 4;
+  // A brook as near as this ring is as good as a river.
+  const brook = world.brook?.(s.x, s.z, s.r);
+  if (brook) {
+    const far = Math.hypot(s.x - brook.x, s.z - brook.z) || 1, stop = Math.min(3.5, far) / far;
+    s.bank = { x: brook.x + (s.x - brook.x) * stop, z: brook.z + (s.z - brook.z) * stop, water: { x: brook.x, z: brook.z } };
+    return;
+  }
   s.bank = bankAt(s.x, s.z, s.r, s.turn, world);
 };
 
@@ -82,9 +93,15 @@ export const wantsCover = (world: WildlifeWorld, kind?: GroupKind): boolean => {
   return !!c && (c.rain > NEEDS.rain || (c.daylight < NEEDS.dusk && kind !== 'wolf'));
 };
 
+/** A walk there on dry land, up and down no cliff. (What stands in the way is gone round.) */
 export const dryWay = (x: number, z: number, tx: number, tz: number, world: WildlifeWorld): boolean => {
   const d = Math.hypot(tx - x, tz - z);
-  for (let r = 3; r < d + 3; r += 3) { const k = Math.min(1, r / d); if (world.waterAt(x + (tx - x) * k, z + (tz - z) * k) !== null) return false; }
+  let h = world.groundAt(x, z);
+  for (let r = 2.5; r < d + 2.5; r += 2.5) {
+    const k = Math.min(1, r / d), px = x + (tx - x) * k, pz = z + (tz - z) * k, to = world.groundAt(px, pz);
+    if (world.waterAt(px, pz) !== null || Math.abs(to - h) > 2.9) return false;
+    h = to;
+  }
   return true;
 };
 
@@ -97,7 +114,7 @@ export const nextPlace = (kind: GroupKind, needs: Needs, x: number, z: number, b
   }
   if (wantsCover(world, kind)) {
     const tree = world.cover?.(x, z, NEEDS.coverReach);
-    if (tree && free(tree)) return { ...tree, aim: 'shelter' };
+    if (tree && free(tree) && isFree(world, tree.x, tree.z, 0.35)) return { ...tree, aim: 'shelter' };
   }
   // Healed land within reach: they make for it, a leg at a time, round water and people.
   const haven = world.haven?.(x, z, NEEDS.havenReach);
@@ -106,15 +123,15 @@ export const nextPlace = (kind: GroupKind, needs: Needs, x: number, z: number, b
     const dx = haven.x - x, dz = haven.z - z, d = Math.hypot(dx, dz), straight = Math.atan2(dz, dx);
     for (let i = 0; i < 6; i++) {
       const a = straight + (rand() - 0.5) * (0.4 + i * 0.4), r = Math.min(26 + rand() * 8, d - haven.reach * 0.5), p = { x: x + Math.cos(a) * r, z: z + Math.sin(a) * r };
-      if (free(p) && dryWay(x, z, p.x, p.z, world)) return { ...p, aim: 'haven' };
+      if (free(p) && isFree(world, p.x, p.z) && dryWay(x, z, p.x, p.z, world)) return { ...p, aim: 'haven' };
     }
   }
   // The best of a few places a short walk away: food there, and nobody near.
   let best: Place = { x, z, aim: 'eat' }, most = -1;
   for (let i = 0; i < 6; i++) {
     const a = rand() * Math.PI * 2, r = 10 + rand() * 18, p = { x: x + Math.cos(a) * r, z: z + Math.sin(a) * r };
-    if (world.waterAt(p.x, p.z) !== null) continue;
-    const good = world.habitat(kind, p.x, p.z) * (world.food?.(kind, p.x, p.z) ?? 1) * (free(p) ? 1 : 0.2) * (inside(p) ? 1 : 0.4) + rand() * 0.15;
+    if (!isFree(world, p.x, p.z)) continue;
+    const good = world.habitat(kind, p.x, p.z) * (dryWay(x, z, p.x, p.z, world) ? 1 : 0.1) * (world.food?.(kind, p.x, p.z) ?? 1) * (free(p) ? 1 : 0.2) * (inside(p) ? 1 : 0.4) + rand() * 0.15;
     if (good > most) { most = good; best = { ...p, aim: 'eat' }; }
   }
   return best;
@@ -125,6 +142,9 @@ const LISTENS: Partial<Record<GroupKind, true>> = { bird: true, deer: true, hare
 /** Busy with its prey, a hunter hears nothing else (and may be in mid-leap). */
 const HUNTING: Partial<Record<Group['state'], boolean>> = { stalk: true, hunt: true, pounce: true };
 
+/** Already minding somebody in its own way. */
+const SELF: Partial<Record<Group['state'], boolean>> = { press: true, stand: true, lookBack: true };
+
 /** One group's fright (`alarm`, set by the behaviour) makes the others near it look up, or fly. */
 export const spreadAlarm = (groups: Group[], rand: Rand): void => {
   for (const g of groups) {
@@ -134,9 +154,10 @@ export const spreadAlarm = (groups: Group[], rand: Rand): void => {
     for (const o of groups) {
       if (o === g || !LISTENS[o.kind]) continue;
       const [a] = o.members;
-      if (Math.hypot(a.x - from.x, a.z - from.z) > NEEDS.alarmReach) continue;
+      const d = Math.hypot(a.x - from.x, a.z - from.z);
+      if (d > NEEDS.alarmReach) continue;
       if (o.kind === 'bird') { if (o.state === 'ground') o.startled = true; }
-      else if (o.state !== 'flee' && o.state !== 'charge' && o.state !== 'alert' && !HUNTING[o.state]) { o.state = 'alert'; o.timer = 3 + rand() * 4; }
+      else if (o.state !== 'flee' && o.state !== 'charge' && o.state !== 'alert' && !HUNTING[o.state]) { if (!SELF[o.state]) lookUp(o, { x: from.x, y: from.y + 1, z: from.z }, 3 + rand() * 4, rand, d / 30); }
     }
   }
 };

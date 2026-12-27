@@ -1,5 +1,6 @@
 import * as THREE from 'three/webgpu';
 import * as TSL from 'three/tsl';
+import { crowds, SHADOW_LAYER } from '@core/render/crowd';
 import { AIR_GLSL, SUN_SHADOW_GLSL } from '@core/render/airAndSun';
 import { buildGlsl, createStage, type Nd } from './glsl';
 import { definesOf, stageOf, AIR } from './textMaterial';
@@ -106,6 +107,9 @@ export class SunShadowNode extends THREE.ShadowBaseNode {
     this.maps.forEach((node, i) => {
       const { shadow } = this.lights[i];
       if (!node.shadowMap || !shadow.needsUpdate) return;
+      shadow.updateMatrices(this.lights[i]);
+      crowds.gather(shadow.camera, true);
+      shadow.camera.layers.enable(SHADOW_LAYER);
       node.updateShadow(frame);
       shadow.needsUpdate = false;
     });

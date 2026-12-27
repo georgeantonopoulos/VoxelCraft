@@ -1,3 +1,5 @@
+import { GROUND_ATLAS_GLSL } from '@features/terrain/logic/groundAtlas';
+import { SNOW_ON_GLSL, WINTER_GLSL } from '@features/terrain/logic/winterMap';
 /**
  * How everything that is picked up, carried or built with looks: wood, stone,
  * flint and cord, on photo scans (their values come from scans.ts). One text
@@ -239,7 +241,10 @@ export const ROCK_SHADER = {
     uniform float uSeed;
     uniform bool uInstancing;
     uniform float uVary; // 1: every stone its own size, proportions and turn
-    varying float vFoot; // height over its own underside, in stones
+    varying vec2 vFoot; // height over its own underside, in stones; how deep in snow it lies
+    uniform float uEarthed;
+    ${WINTER_GLSL}
+    ${GROUND_ATLAS_GLSL}
     ${SURFACE_VARYINGS}
     ${LAY_GLSL}
     void main() {
@@ -258,7 +263,7 @@ export const ROCK_SHADER = {
         shape = mix(vec3(1.0), shape, uVary);
         vec3 pos = position * shape;
         vCut = normalize(normal / shape);
-        vFoot = pos.y;
+        vFoot = vec2(pos.y, 0.0);
         vec3 n = vCut;
         if (uInstancing) {
             vOwn = pos;
@@ -275,6 +280,12 @@ export const ROCK_SHADER = {
         csm_Normal = normalize(n);
         vAt = (placing() * vec4(pos, 1.0)).xyz;
         vFacing = facing(csm_Normal);
+        // Only what lies out in the open, not in a cave under the snow.
+        bool lies = uEarthed > 0.5;
+        #ifdef USE_INSTANCING
+          lies = true;
+        #endif
+        if (lies && vAt.y > groundTexel(ivec2(floor(vAt.xz))).x - 2.5) vFoot.y = winterAt(vAt.xz) * step(-900.0, groundTexel(ivec2(floor(vAt.xz))).x);
     }
   `,
   fragment: /* glsl */ `
@@ -282,7 +293,8 @@ export const ROCK_SHADER = {
     ${SCAN_UNIFORMS}
     uniform float uMoss;
     uniform float uEarthed;
-    varying float vFoot;
+    varying vec2 vFoot;
+    ${SNOW_ON_GLSL}
     void main() {
         vec3 geo = normalize(vFacing) * (gl_FrontFacing ? 1.0 : -1.0);
         vec3 w = pow(abs(normalize(vCut)) + 1e-4, vec3(6.0));
@@ -302,16 +314,36 @@ export const ROCK_SHADER = {
         col *= mix(0.8, 1.2, broad);
         float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));
 
-        // Moss on its back, thickest in the hollows; soil on its foot.
-        float moss = smoothstep(0.50, 0.80, smoothstep(0.1, 0.9, geo.y) * 0.55 + broad * 0.45 + (0.18 - lum) * 0.6 + (fine - 0.5) * 0.3) * uMoss;
-        col = mix(col, mix(vec3(0.026, 0.030, 0.010), vec3(0.078, 0.082, 0.026), fine), moss * 0.9);
-        float soil = uEarthed * (1.0 - smoothstep(-0.055, 0.035, vFoot + (fine - 0.5) * 0.04));
+        // Lichen: pale crusts with a torn edge, where no moss is.
+        float mid = texture(uNoiseTexture, vOwn * 2.3 + off.yzx).r;
+        float crust = smoothstep(0.56, 0.62, mid * 0.6 + broad * 0.4 + (fine - 0.5) * 0.35) * min(1.0, uMoss * 1.6);
+        col = mix(col, mix(vec3(0.15, 0.16, 0.14), vec3(0.27, 0.28, 0.25), fine), crust * 0.6);
+
+        // Moss in cushions on its back and in the hollows, with bare rock between; soil on its foot.
+        vec3 tuft = vOwn * 3.1 + off.zxy;
+        float cushion = texture(uNoiseTexture, tuft).r;
+        float patchy = texture(uNoiseTexture, vOwn * 0.55 + off.yxz).r;
+        float thick = smoothstep(-0.1, 0.9, geo.y) * 0.26 + patchy * 0.50 + broad * 0.22 + cushion * 0.30 + (0.18 - lum) * 0.35 + (fine - 0.5) * 0.26;
+        float moss = smoothstep(0.685, 0.745, thick) * uMoss;
+        float crown = smoothstep(0.70, 0.90, thick);
+        // Dark at the torn rim, fresh on the crowns, dry and yellow where it stands proudest.
+        vec3 green = mix(vec3(0.012, 0.015, 0.004), vec3(0.052, 0.062, 0.011), clamp(fine * 0.9 + crown * 0.45 - 0.2, 0.0, 1.0));
+        green = mix(green, vec3(0.092, 0.076, 0.018), smoothstep(0.55, 0.75, mid) * crown * 0.55);
+        col = mix(col, green, moss * 0.94);
+        // How the cushions rise and fall, read from above.
+        vec3 sprigs = vOwn * 9.0 + off;
+        vec2 swell = vec2(texture(uNoiseTexture, tuft + vec3(0.05, 0.0, 0.0)).r, texture(uNoiseTexture, tuft + vec3(0.0, 0.0, 0.05)).r) - cushion;
+        vec2 sprig = vec2(texture(uNoiseTexture, sprigs + vec3(0.06, 0.0, 0.0)).g, texture(uNoiseTexture, sprigs + vec3(0.0, 0.0, 0.06)).g) - fine;
+        lean = mix(lean, tilt(vOwn.xz, swell * -5.0 - sprig * 2.2), moss * smoothstep(0.1, 0.5, geo.y));
+        float soil = uEarthed * (1.0 - smoothstep(-0.055, 0.035, vFoot.x + (fine - 0.5) * 0.04));
         col = mix(col, vec3(0.060, 0.046, 0.032), soil * 0.75);
 
         col *= mix(1.0, 0.55, uRain * 0.8);
+        float snow = vFoot.y < 0.01 ? 0.0 : snowOn(vFoot.y, geo.y - 0.2, broad * 0.8 + fine * 0.4 - 0.1);
+        col = mix(col, SNOW_ON_THINGS, snow);
         csm_DiffuseColor = vec4(col, 1.0);
-        csm_Roughness = clamp(mix(mix(rough, 0.96, moss), 0.32, uRain * 0.65), 0.25, 1.0);
-        vec3 N = normalize(geo + lean * uRelief * (1.0 - moss * 0.6));
+        csm_Roughness = clamp(mix(mix(mix(rough, 0.96, moss), 0.32, uRain * 0.65), 0.85, snow), 0.25, 1.0);
+        vec3 N = normalize(geo + lean * uRelief * (1.0 - snow * 0.85));
         csm_FragNormal = normalize((viewMatrix * vec4(N, 0.0)).xyz);
     }
   `
@@ -325,6 +357,12 @@ export const ROCK_SHADER = {
 export const STANDING_STONE_SHADER = {
   vertex: /* glsl */ `
     varying float vUpIt; // metres over the grass at its foot
+    varying float vWinter; // how deep in snow it stands
+    ${WINTER_GLSL}
+    #ifdef SPLIT
+      attribute float aDeep; // 1: down in the split, where no daylight comes
+      varying vec2 vSplit;   // that, and 1 out in the open, 0 hanging from the roof of a cave
+    #endif
     ${SURFACE_VARYINGS}
     ${LAY_GLSL}
     void main() {
@@ -334,6 +372,11 @@ export const STANDING_STONE_SHADER = {
         vCut = normal;
         vAt = (placing() * vec4(position, 1.0)).xyz;
         vUpIt = vAt.y - mid.y;
+        #ifdef SPLIT
+          vSplit = vec2(aDeep, step(0.0, placing()[1].y));
+          vUpIt = max(vUpIt, 1.0 - vSplit.y);
+        #endif
+        vWinter = winterAt(mid.xz);
         vFacing = facing(normal);
         csm_Position = position;
         csm_Normal = normal;
@@ -344,9 +387,19 @@ export const STANDING_STONE_SHADER = {
     ${SCAN_UNIFORMS}
     uniform float uMoss;
     varying float vUpIt;
+    varying float vWinter;
+    ${SNOW_ON_GLSL}
+    #ifdef SPLIT
+      varying vec2 vSplit;
+    #endif
     float grain(vec3 p) { return texture(uNoiseTexture, p).r; }
     void main() {
         vec3 geo = normalize(vFacing);
+        float open = 1.0, deep = 0.0; // what grows needs the sky
+        #ifdef SPLIT
+          open = 0.6 * vSplit.y * (1.0 - smoothstep(0.15, 0.55, vSplit.x));
+          deep = vSplit.x;
+        #endif
         vec3 w = pow(abs(normalize(vCut)) + 1e-4, vec3(6.0));
         w /= w.x + w.y + w.z;
         vec3 off = vec3(fract(vSeed * 0.731), fract(vSeed * 0.317), fract(vSeed * 0.193));
@@ -383,13 +436,13 @@ export const STANDING_STONE_SHADER = {
         float high = smoothstep(0.1, 1.6, vUpIt), sunny = 0.5 + 0.5 * dot(geo, normalize(vec3(0.3, 0.35, 0.85)));
         float p1 = mix(mid, fine, 0.25 + 0.55 * crowd) + torn * 0.8 + (broad - 0.5) * 0.5 + high * 0.02 - cleft * 0.08;
         float pale = smoothstep(0.545, 0.60, p1), rim1 = pale * (1.0 - smoothstep(0.60, 0.68, p1));
-        col = mix(col, mix(vec3(0.17, 0.18, 0.165), vec3(0.30, 0.31, 0.28), grit) * (1.0 + rim1 * 0.35), pale * 0.72);
+        col = mix(col, mix(vec3(0.17, 0.18, 0.165), vec3(0.30, 0.31, 0.28), grit) * (1.0 + rim1 * 0.35), pale * 0.72 * open);
         float p2 = mix(grain(vOwn * 0.7 + off.zxy), grain(vOwn * 3.3 + off.zxy), 0.7 - 0.5 * crowd) + torn * 0.75 + (sunny - 0.5) * 0.10;
         float map = smoothstep(0.64, 0.70, p2), rim2 = map * (1.0 - smoothstep(0.70, 0.76, p2));
-        col = mix(col, mix(vec3(0.17, 0.165, 0.06), vec3(0.29, 0.275, 0.11), grit) * (1.0 + rim2 * 0.3), map * 0.7);
+        col = mix(col, mix(vec3(0.17, 0.165, 0.06), vec3(0.29, 0.275, 0.11), grit) * (1.0 + rim2 * 0.3), map * 0.7 * open);
         float p3 = mix(grain(vOwn * 1.3 + off.xzy), grain(vOwn * 6.1 + off.xzy), 0.35 + 0.4 * crowd) + torn * 0.7 + (high - 0.8) * 0.16 + (sunny - 0.6) * 0.16 + max(geo.y, 0.0) * 0.10;
         float gold = smoothstep(0.68, 0.75, p3);
-        col = mix(col, mix(vec3(0.19, 0.075, 0.012), vec3(0.37, 0.17, 0.03), grit), gold * 0.82);
+        col = mix(col, mix(vec3(0.19, 0.075, 0.012), vec3(0.37, 0.17, 0.03), grit), gold * 0.82 * open);
 
         // Moss in the shade low down, and on what faces the sky; earth thrown up on the foot.
         float moss = uMoss * smoothstep(0.50, 0.66, mid * 0.4 + fine * 0.2 + 0.42 * (1.0 - smoothstep(0.0, 0.75, vUpIt)) + 0.22 * (0.5 - sunny) + 0.10 * max(geo.y, 0.0));
@@ -397,11 +450,19 @@ export const STANDING_STONE_SHADER = {
         float soil = 1.0 - smoothstep(0.02, 0.16, vUpIt + (fine - 0.5) * 0.12);
         col = mix(col, vec3(0.055, 0.043, 0.029), soil * 0.8);
 
-        col *= mix(1.0, 0.55, uRain * 0.8);
+        col *= mix(1.0, 0.55, uRain * 0.8) * mix(1.0, 0.16, deep);
+        // Snow on its crown and ledges, driven into the lee of its beds by the wind, and heaped about its foot.
+        float snow = 0.0;
+        if (vWinter > 0.01 && open > 0.3) {
+          float driven = smoothstep(0.62, 0.80, dot(geo.xz, vec2(-0.924, -0.383)) * 0.34 + mid * 0.45 + cleft * 0.22 + (grit - 0.5) * 0.3) * 0.85;
+          float heaped = 1.0 - smoothstep(0.10, 0.34, vUpIt + (mid - 0.5) * 0.5 + (grit - 0.5) * 0.08);
+          snow = max(snowOn(vWinter, geo.y, mid * 0.8 + grit * 0.4 - 0.1), max(driven, heaped) * smoothstep(0.1, 0.6, vWinter));
+        }
+        col = mix(col, SNOW_ON_THINGS, snow);
         csm_DiffuseColor = vec4(col, 1.0);
-        csm_AO = clamp(cleft * 0.4 + soil * 0.35, 0.0, 1.0);
-        csm_Roughness = clamp(mix(mix(rough, 0.95, max(moss, pale)), 0.34, uRain * 0.6), 0.3, 1.0);
-        vec3 N = normalize(geo + lean * uRelief * (1.0 - moss * 0.6));
+        csm_AO = clamp(max(cleft * 0.4 + soil * 0.35, deep * 0.8) * (1.0 - snow), 0.0, 1.0);
+        csm_Roughness = clamp(mix(mix(mix(rough, 0.95, max(moss, pale)), 0.34, uRain * 0.6), 0.85, snow), 0.3, 1.0);
+        vec3 N = normalize(geo + lean * uRelief * (1.0 - moss * 0.6) * (1.0 - snow * 0.85));
         csm_FragNormal = normalize((viewMatrix * vec4(N, 0.0)).xyz);
     }
   `
@@ -606,6 +667,63 @@ export const FORAGE_SHADER = {
                 col = mix(col, col * (0.62 + 0.76 * play), 0.42);
                 col = mix(col, vec3(0.085, 0.080, 0.125), smoothstep(0.80, 0.97, t + (mid - 0.5) * 0.08) * 0.85);
                 rough = 0.24;
+            }
+        } else if (uKind > 4.5) {
+            float t = vPart.x;
+            if (uKind < 5.5 || uKind > 8.5) {
+                // A penny bun: y 0 the cap, 1 the sponge under it, 2 the foot. Over the fire all of it goes brown and dry.
+                float done = step(8.5, uKind);
+                vec3 cap = mix(vec3(0.175, 0.066, 0.022), vec3(0.330, 0.150, 0.055), smoothstep(0.35, 0.7, broad * 0.6 + mid * 0.4));
+                cap = mix(cap, vec3(0.46, 0.31, 0.17), smoothstep(0.86, 1.0, t) * 0.7);
+                vec3 foot = mix(vec3(0.52, 0.42, 0.29), vec3(0.68, 0.60, 0.46), mid);
+                float net = smoothstep(0.42, 0.6, grain(vec3(atan(vOwn.z, vOwn.x + 1e-5) * 0.9, vOwn.y * 14.0, 0.3)));
+                foot = mix(foot * 0.72, foot, net);
+                foot = mix(foot, vec3(0.09, 0.062, 0.04), smoothstep(0.80, 1.0, t + (mid - 0.5) * 0.3) * (1.0 - done));
+                vec3 sponge = vec3(0.56, 0.50, 0.29) * mix(0.75, 1.1, fine);
+                col = vPart.y < 0.5 ? cap : (vPart.y < 1.5 ? sponge : foot);
+                rough = vPart.y < 0.5 ? mix(0.34, 0.6, mid) : 0.8;
+                shut = vPart.y > 0.5 && vPart.y < 1.5 ? 0.35 : 0.0;
+                float burnt = smoothstep(0.50, 0.68, broad * 0.55 + mid * 0.45);
+                col = mix(col, mix(col * vec3(0.72, 0.50, 0.30), vec3(0.030, 0.018, 0.012), burnt * 0.85), done);
+                rough = mix(rough, 0.36, done * (1.0 - burnt));
+            } else if (uKind < 6.5) {
+                if (vPart.y > 0.5) {
+                    float rib = max(1.0 - smoothstep(0.0, 0.05, t), 0.6 * (1.0 - smoothstep(0.03, 0.09, abs(fract(vOwn.x * 62.0 - t * 1.1) - 0.5))));
+                    col = mix(mix(vec3(0.060, 0.115, 0.030), vec3(0.100, 0.165, 0.045), broad), vec3(0.20, 0.27, 0.10), rib * 0.6);
+                    rough = 0.55;
+                } else {
+                    // Nearly black, and red where the sun has not finished with it.
+                    col = mix(vec3(0.34, 0.020, 0.020), vec3(0.020, 0.010, 0.026), smoothstep(0.3, 0.95, t + (mid - 0.5) * 0.12));
+                    glow = vec3(0.020, 0.002, 0.008) * (1.0 - clamp(dot(geo, eye), 0.0, 1.0)) * smoothstep(-0.05, 0.3, uSunDir.y);
+                    rough = 0.17;
+                }
+            } else {
+                // A trout: x from the nose to the tail, its back dark, its belly pale, spots between.
+                float roast = step(7.5, uKind), up = vOwn.y / 0.034;
+                if (vPart.y > 1.5) { col = mix(vec3(0.005), vec3(0.75), roast); rough = mix(0.08, 0.6, roast); }
+                else {
+                    vec3 back = vec3(0.045, 0.050, 0.020), side = vec3(0.205, 0.170, 0.070), belly = vec3(0.52, 0.46, 0.32);
+                    col = mix(belly, side, smoothstep(-0.9, -0.4, up));
+                    col = mix(col, back, smoothstep(0.05, 0.75, up + (mid - 0.5) * 0.3));
+                    col = mix(col, vec3(0.42, 0.18, 0.13), 0.35 * (1.0 - smoothstep(0.05, 0.28, abs(up))) * smoothstep(0.15, 0.3, t));
+                    vec2 cell = vOwn.xy * 92.0, id = floor(cell);
+                    vec2 off2 = vec2(fract(sin(dot(id, vec2(12.9, 78.2))) * 437.5), fract(sin(dot(id, vec2(39.3, 11.1))) * 437.5));
+                    float spot = (1.0 - smoothstep(0.15, 0.23, length(fract(cell) - 0.24 - off2 * 0.52))) * step(0.35, off2.x) * smoothstep(-0.35, 0.0, up);
+                    col = mix(col, off2.y > 0.78 ? vec3(0.45, 0.05, 0.02) : vec3(0.018, 0.016, 0.012), spot);
+                    float gill = (1.0 - smoothstep(0.004, 0.012, abs(t - 0.185 - 0.03 * (1.0 - up * up)))) * step(abs(up), 0.95) * step(vPart.y, 0.5);
+                    col *= 1.0 - gill * 0.6;
+                    if (vPart.y > 0.5) { col = mix(back, side, 0.45) * mix(0.75, 1.15, fine); }
+                    rough = 0.24;
+                    // Off the fire: gold, blistered, black where the flame reached it.
+                    vec3 gold = mix(vec3(0.44, 0.215, 0.060), vec3(0.200, 0.080, 0.022), smoothstep(0.35, 0.65, mid * 0.6 + broad * 0.4));
+                    gold *= mix(1.0, 0.72, smoothstep(0.0, 0.8, up));
+                    float burnt = smoothstep(0.54, 0.70, broad * 0.5 + fine * 0.2 + mid * 0.3) + 0.8 * smoothstep(0.86, 0.98, t) + step(0.5, vPart.y) * 0.5;
+                    float cut = (1.0 - smoothstep(0.004, 0.010, abs(fract((vOwn.x + vOwn.y * 0.35) * 21.0) - 0.5) / 21.0)) * smoothstep(0.25, 0.32, t) * (1.0 - smoothstep(0.66, 0.72, t)) * step(vPart.y, 0.5);
+                    gold = mix(gold, vec3(0.62, 0.50, 0.33), cut * 0.8);
+                    col = mix(col, mix(gold, vec3(0.022, 0.014, 0.010), clamp(burnt, 0.0, 0.9) * (1.0 - cut)), roast);
+                    rough = mix(rough, 0.42, roast);
+                    lean = roast * (vec3(grain(vOwn * 60.0), grain(vOwn * 60.0 + 0.4), grain(vOwn * 60.0 + 0.8)) - 0.5) * 0.6;
+                }
             }
         } else {
             // Antler: x from the burr to a tip, y round it. Furrowed and brown below, rubbed pale at the points.

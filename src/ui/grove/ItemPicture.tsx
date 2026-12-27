@@ -25,10 +25,22 @@ import marker from '@assets/items/marker.webp';
 import chime from '@assets/items/chime.webp';
 import whistle from '@assets/items/whistle.webp';
 import lantern from '@assets/items/lantern.webp';
+import shovel from '@assets/items/shovel.webp';
+import ladder from '@assets/items/ladder.webp';
+import bag from '@assets/items/bag.webp';
+import glasslamp from '@assets/items/glasslamp.webp';
+import hanging from '@assets/items/hanging.webp';
+import antlers from '@assets/items/antlers.webp';
+import bell from '@assets/items/bell.webp';
 import resin from '@assets/items/resin.webp';
 import feather from '@assets/items/feather.webp';
 import shell from '@assets/items/shell.webp';
 import antler from '@assets/items/antler.webp';
+import mushroom from '@assets/items/mushroom.webp';
+import berries from '@assets/items/berries.webp';
+import skewer from '@assets/items/skewer.webp';
+import roast from '@assets/items/roast.webp';
+import rod from '@assets/items/rod.webp';
 import { isHook } from '@features/rope/rope';
 import type { ForageKind, MadeItem } from '@features/making/makings';
 
@@ -54,7 +66,7 @@ const pictureOf = (tool: CustomTool): string => {
 };
 
 /** What is made of finds, and the finds themselves (they show in the sketchbook, not in the hotbar). */
-export const MADE_PICTURES: Record<MadeItem | ForageKind, string> = { pitch, marker, chime, whistle, lantern, resin, feather, shell, antler };
+export const MADE_PICTURES: Record<MadeItem | ForageKind, string> = { pitch, marker, chime, whistle, lantern, shovel, ladder, bag, glasslamp, hanging, antlers, bell, berries, skewer, roast, rod, resin, feather, shell, antler, mushroom };
 
 const PLAIN: Partial<Record<string, string>> = {
   ...MADE_PICTURES,

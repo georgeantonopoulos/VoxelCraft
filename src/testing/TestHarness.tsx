@@ -1,11 +1,11 @@
-import { FORAGE_KINDS, MADE_ITEMS } from '@features/making/makings';
+import { MADE_ITEMS } from '@features/making/makings';
 import { gpuEngine } from '@core/gpu/gpu';
 import { useEffect } from 'react';
 import { useFrame, useThree, type RootState } from '@react-three/fiber';
 import * as THREE from 'three';
 import { ItemType, type CustomTool } from '@/types';
 import { useInventoryStore } from '@/state/InventoryStore';
-import { savedMaterials, useMaterialsStore } from '@/state/MaterialsStore';
+import { MATERIAL_IDS, savedMaterials, useMaterialsStore } from '@/state/MaterialsStore';
 import { useSettingsStore } from '@/state/SettingsStore';
 import { useHudPresence } from '@/state/HudPresenceStore';
 import { useLogStore } from '@/state/LogStore';
@@ -163,7 +163,9 @@ async function measureCost(frames = 40, tries?: CostTries): Promise<Record<strin
   out['without shadow casters'] = await run();
   casters.forEach((m) => { m.castShadow = true; });
   for (const [key, list] of groups) {
-    list.forEach((m) => { m.visible = false; });
+    // By their layers: crowds set `visible` themselves before every picture.
+    const masks = list.map((m) => m.layers.mask);
+    list.forEach((m) => m.layers.disableAll());
     const tris = list.reduce((sum, o) => {
       const m = o as THREE.InstancedMesh;
       const g = m.geometry as THREE.InstancedBufferGeometry;
@@ -171,7 +173,7 @@ async function measureCost(frames = 40, tries?: CostTries): Promise<Record<strin
       return sum + n * (m.isInstancedMesh ? m.count : g.isInstancedBufferGeometry ? Math.min(g.instanceCount, 1e6) : 1);
     }, 0);
     out[`without ${key} (${list.length} meshes, ${Math.round(tris / 1000)}k triangles in the scene)`] = await run();
-    list.forEach((m) => { m.visible = true; });
+    list.forEach((m, i) => { m.layers.mask = masks[i]; });
   }
   root.setDpr(0.5);
   await new Promise((r) => setTimeout(r, 300));
@@ -286,11 +288,8 @@ const giveOne = (token: string): boolean => {
     inv.addCustomTool({ id: `tool_test_${name}_${Date.now()}_${toolSerial++}`, baseType: ItemType.STICK, attachments: { ...TOOLS[name] } });
     return true;
   }
-  if (name === 'copper') { useMaterialsStore.getState().add('copper', n); return true; }
-  if (name === 'fibre') { useMaterialsStore.getState().add('fibre', n); return true; }
-  const find = FORAGE_KINDS.find((k) => k === name);
-  if (find) { useMaterialsStore.getState().add(find, n); return true; }
-  if (name === 'hinge' || name === 'hinges') { useMaterialsStore.getState().add('hinges', n); return true; }
+  const kept = MATERIAL_IDS.find((k) => k === name || k === `${name}s`);
+  if (kept) { useMaterialsStore.getState().add(kept, n); return true; }
   if (name === 'all') {
     ['pickaxe', 'axe', 'torch', 'stick', 'stone', 'shard', 'flora', 'saw', 'flintaxe', 'copper', 'hinge'].forEach(giveOne);
     return true;
@@ -355,7 +354,7 @@ export const TestHarness: React.FC<HarnessProps> = ({ test, spawn, gameStarted, 
           selected: inv.inventorySlots[inv.selectedSlotIndex] ?? null,
           tools: inv.customToolIds.length,
           materials: savedMaterials(m),
-          weather: { phase: w.phase, overcast: +w.overcast.toFixed(2), rain: +w.rain.toFixed(2), sheltered: w.sheltered },
+          weather: { phase: w.phase, overcast: +w.overcast.toFixed(2), rain: +w.rain.toFixed(2), snow: +w.snow.toFixed(2), sheltered: w.sheltered },
           logs: { loose: count('loose'), placed: count('placed'), carried: useLogStore.getState().carried.length },
           chunks: chunkDataManager.getStats(),
           frames: frameCount,

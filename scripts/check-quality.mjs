@@ -28,11 +28,17 @@ const start = async (name) => {
     await page.evaluate(() => document.querySelector('button.menu-begin').click());
   }
   await page.waitForSelector('button[data-ready]', { timeout: 200000 });
-  console.log(name, `${((Date.now() - t) / 1000).toFixed(1)} s`, JSON.stringify(await saved()), JSON.stringify(await page.evaluate(() => window.__qualityPicked ?? null)));
+  const now = await saved();
+  console.log(name, `${((Date.now() - t) / 1000).toFixed(1)} s`, JSON.stringify(now), JSON.stringify(await page.evaluate(() => window.__qualityPicked ?? null)));
+  return now;
 };
-await start('first start');
-await start('second start');
+const first = await start('first start'), second = await start('second start');
 await page.evaluate(() => { const k = 'voxel-settings-storage', s = JSON.parse(localStorage[k]); Object.assign(s.state, { qualityPreset: 'ultra', qualityBy: 'player' }); localStorage[k] = JSON.stringify(s); });
-await start('chosen by hand');
+const mine = await start('chosen by hand');
+if (first.by !== 'game') errors.push('nothing was chosen at the first start');
+if (slow && first.quality !== 'low') errors.push(`a slow computer got ${first.quality}`);
+if (second.quality !== first.quality || second.by !== 'game') errors.push('the second start chose again');
+if (mine.quality !== 'ultra' || mine.by !== 'player') errors.push('what the player chose was overruled');
 console.log('errors', errors.length, errors.slice(0, 3));
 await b.close();
+process.exit(errors.length ? 1 : 0);

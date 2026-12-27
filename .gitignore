@@ -32,3 +32,6 @@ output/
 .wrangler/
 
 __pycache__/
+
+# Cloudflare settings of the preview: kept with the local release branches (git show web-preview-N:wrangler.toml)
+wrangler.toml

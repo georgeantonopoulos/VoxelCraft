@@ -106,3 +106,47 @@ export function playHowl(v: AnimalVoice, h: Howl): void {
   breath.start(t, rand() * 0.2); breath.stop(t + h.seconds + 0.05);
   voice.onended = () => { from.disconnect(); ring.disconnect(); };
 }
+
+/** A short call near by: a deer's bark, a boar's huff, the thin note of a small bird that has seen you. */
+export interface Cry { what: 'bark' | 'huff' | 'seep'; x: number; y: number; z: number; /** The animal's own: 0..1, high or low. */ seed: number }
+
+/** Each as it is made: `tone` from one pitch to another (Hz) with its wave, `breath` through a band (Hz), how long (s) and how loud. */
+const CRIES = {
+  // Rough, from the chest, over before one knows where it came from; it rings in the wood.
+  bark: { wave: 'sawtooth', from: 500, to: 300, tone: 0.34, band: 780, breath: 0.6, q: 1.1, rough: 62, rise: 0.012, lasts: 0.21, loud: 0.2, near: 9, ring: 1.6 },
+  // Hardly a voice: air pushed hard through a wide snout.
+  huff: { wave: 'sawtooth', from: 105, to: 66, tone: 0.3, band: 430, breath: 1.5, q: 0.7, rough: 31, rise: 0.03, lasts: 0.36, loud: 0.1, near: 7, ring: 0.5 },
+  seep: { wave: 'sine', from: 7650, to: 7350, tone: 0.1, band: 7500, breath: 0, q: 6, rough: 0, rise: 0.05, lasts: 0.3, loud: 1.2, near: 8, ring: 0.6 },
+} as const;
+
+export function playCry(v: AnimalVoice, h: Cry): void {
+  const { ctx, rand } = v, c = CRIES[h.what], t = ctx.currentTime + 0.01, own = 0.9 + 0.2 * h.seed + (rand() - 0.5) * 0.04, end = t + c.lasts;
+  const env = ctx.createGain(), level = ctx.createGain(), from = ctx.createPanner(), ring = ctx.createGain();
+  env.gain.setValueAtTime(0.0001, t); env.gain.linearRampToValueAtTime(1, t + c.rise);
+  env.gain.setValueAtTime(1, t + c.lasts * 0.35); env.gain.exponentialRampToValueAtTime(0.001, end);
+  level.gain.value = c.loud;
+  from.panningModel = 'HRTF'; from.distanceModel = 'inverse'; from.refDistance = c.near; from.rolloffFactor = 1; from.maxDistance = 200;
+  from.positionX.value = h.x; from.positionY.value = h.y + (h.what === 'seep' ? 0.1 : 0.9); from.positionZ.value = h.z;
+  ring.gain.value = c.ring;
+  env.connect(level).connect(from).connect(v.out);
+  from.connect(ring).connect(v.reverb);
+  const voice = ctx.createOscillator(), tone = ctx.createGain();
+  voice.type = c.wave;
+  voice.frequency.setValueAtTime(c.from * own * 0.9, t); voice.frequency.linearRampToValueAtTime(c.from * own, t + c.rise * 1.5); voice.frequency.exponentialRampToValueAtTime(c.to * own, end);
+  tone.gain.value = c.tone;
+  if (h.what === 'seep') voice.connect(tone).connect(env);
+  else { const mouth = ctx.createBiquadFilter(); mouth.type = 'lowpass'; mouth.frequency.value = c.band * 2; mouth.Q.value = 0.8; voice.connect(mouth).connect(tone).connect(env); }
+  if (c.rough) { // a throat that rattles: the loudness shakes too fast to be heard as a beat
+    const shake = ctx.createOscillator(), by = ctx.createGain();
+    shake.type = 'triangle'; shake.frequency.value = c.rough * (0.9 + rand() * 0.2); by.gain.value = c.tone * 0.7;
+    shake.connect(by).connect(tone.gain); shake.start(t); shake.stop(end);
+  }
+  if (c.breath) {
+    const air = ctx.createBufferSource(), band = ctx.createBiquadFilter(), hush = ctx.createGain();
+    air.buffer = v.noise; air.loop = true; band.type = 'bandpass'; band.Q.value = c.q; hush.gain.value = c.breath;
+    band.frequency.setValueAtTime(c.band * 1.3 * own, t); band.frequency.exponentialRampToValueAtTime(c.band * 0.75 * own, end);
+    air.connect(band).connect(hush).connect(env); air.start(t, rand() * 0.2); air.stop(end);
+  }
+  voice.start(t); voice.stop(end + 0.02);
+  voice.onended = () => { from.disconnect(); ring.disconnect(); };
+}

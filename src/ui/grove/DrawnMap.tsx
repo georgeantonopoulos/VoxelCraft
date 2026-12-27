@@ -1,3 +1,5 @@
+import { brooks } from '@features/terrain/logic/brooks';
+import { leftIn } from '@/state/openMouths';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { WATER_LEVEL } from '@/constants';
 import { isPointerCaptured } from '@core/input/pointerCapture';
@@ -151,7 +153,7 @@ const Sheet: React.FC<{ seed: number; worldType: WorldType }> = ({ seed, worldTy
     // --- The land, drawn by a worker while the sheet is open ---
     const worker = new Worker(new URL('../../features/map/map.worker.ts', import.meta.url), { type: 'module' });
     const send = (m: MapMessage) => worker.postMessage(m);
-    send({ type: 'CONFIGURE', payload: { seed, worldType } });
+    send({ type: 'CONFIGURE', payload: { seed, worldType, found: [...brooks.found], shut: [...brooks.shut], runs: [...brooks.runs], left: seed === undefined ? [] : leftIn(worldType, seed) } });
     const asked = new Set<string>();
     let onItsWay = 0, came = 0;
     const ask = () => {

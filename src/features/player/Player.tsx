@@ -4,28 +4,35 @@ import { useCommandStore } from '@/state/CommandStore';
 import { useRef, useState, useEffect, useMemo } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import { RigidBody, CapsuleCollider, useRapier } from '@react-three/rapier';
-import { PLAYER_SPEED, PLAYER_RUN_SPEED, JUMP_FORCE } from '@/constants';
+import { ISO_LEVEL, PLAYER_SPEED, PLAYER_RUN_SPEED, JUMP_FORCE } from '@/constants';
+import { note } from '@core/log/gameLog';
 import { MaterialType } from '@/types';
 import { useLogStore, CARRY_CAPACITY } from '@/state/LogStore';
 import { gifted, useGroveStore } from '@state/GroveStore';
 import { strideMultiplier } from '@features/grove/questLine';
 import { makeMover } from './mover';
 import { climbOut } from './climbOut';
-import { Eye, Walker, type Mover } from './walker';
+import { Eye, Walker, type Mover, type Wish } from './walker';
 import { ropes } from '@features/rope/ropes';
+import { rafts } from '@features/raft/rafts';
+import { ladders } from '@features/rope/ladders';
 import { hand } from '@features/interaction/logic/pickup';
 import { amongLeaves, paceThroughLeaves } from '@features/flora/logic/foliage';
 import { underLoad } from '@features/interaction/logic/heldLoad';
+import { body as wellbeing } from '@features/body/body';
 import { onLeaves } from '@features/terrain/logic/fallenLeaves';
 import { onPebbles } from '@features/terrain/logic/beaches';
 import { terrainRuntime } from '@features/terrain/logic/TerrainRuntime';
 import { addWaterRipple } from '@core/graphics/waterRipples';
+import { brooks } from '@features/terrain/logic/brooks';
+import { groundAtlas } from '@features/terrain/logic/groundAtlas';
 import { emitImpact } from '@features/interaction/components/ImpactFX';
 import { usePlayerInput } from './usePlayerInput';
 import { useWorldStore } from '@/state/WorldStore';
 import { useEnvironmentStore } from '@/state/EnvironmentStore';
 import { LuminaExitFinder } from '@features/terrain/logic/LuminaExitFinder';
 import { frameProfiler } from '@core/utils/FrameProfiler';
+import { tracks } from '@features/terrain/logic/tracks';
 import { updatePlayerState, markStanding, notifyListeners } from '@core/player/PlayerState';
 
 const FLY_SPEED = 24; // Increased for faster testing
@@ -44,6 +51,12 @@ const withCover = <S,>(surface: S, x: number, feet: number, z: number): S | 'lea
   if (surface === 'grass' && onLeaves(x, feet, z)) return 'leaves';
   return surface === 'sand' && onPebbles(x, feet, z) ? 'stone' : surface;
 };
+/** Ankle deep in a brook (on the ground, not on a bridge over it). */
+const inBrook = (x: number, feet: number, z: number): boolean => {
+  if (brooks.at(x, z) < 0.53) return false;
+  const o = groundAtlas.at(x, z);
+  return o >= 0 && Math.abs(groundAtlas.data[o] - feet) < 0.5;
+};
 /** Surface family for footstep sounds (null = nothing solid underfoot). */
 const footstepSurface = (m: MaterialType | null): 'grass' | 'dirt' | 'sand' | 'stone' | 'snow' | null => {
   switch (m) {
@@ -57,9 +70,15 @@ const footstepSurface = (m: MaterialType | null): 'grass' | 'dirt' | 'sand' | 's
   }
 };
 
+/** The player's boots in snow and sand; `side` +1 the left, -1 the right. */
+const printBoot = (at: { x: number; z: number }, feet: number, look: THREE.Vector3, side: number, firm: number): void => {
+  tracks.press('boot', at.x + look.z * side * 0.13, feet, at.z - look.x * side * 0.13, look.x, look.z, firm);
+};
+
 const scratchVelocity = new THREE.Vector3();
 const scratchCameraPos = new THREE.Vector3();
 const scratchPushDir = new THREE.Vector3();
+const scratchAway = new THREE.Vector3();
 
 /** Camera wall probes only consider terrain (not items, flora, etc.). */
 const isTerrainCollider = (collider: { parent: () => { userData?: unknown } | null }): boolean =>
@@ -68,11 +87,15 @@ const isTerrainCollider = (collider: { parent: () => { userData?: unknown } | nu
 // Camera collision constants
 const EYE_HEIGHT = 0.75;
 const EYE_HEIGHT_CROUCHED = 0.25;
-const CAMERA_CLIP_MARGIN = 0.15; // Larger than the near plane's corner distance (~0.09 m at near 0.05) so walls never clip
+/** Nearer than this to anything solid the eye is eased away from it (m). */
+const CAMERA_CLIP_MARGIN = 0.17;
 
 // Crouch constants
-/** The eye is never nearer to rock (m): the corner of the near plane is 0.093 away. */
-const CAMERA_LEAST = 0.1;
+/** How far the corners of the picture's near edge are from the eye: with anything solid nearer than that, one sees through it. */
+const nearCorner = (camera: THREE.Camera): number => {
+  const { near, fov, aspect } = camera as THREE.PerspectiveCamera, up = Math.tan(THREE.MathUtils.degToRad(fov / 2));
+  return near * Math.sqrt(1 + up * up * (1 + aspect * aspect));
+};
 /** Under the lowest rock there is. */
 const BEDROCK_Y = -35.5;
 const CROUCH_SPEED_MULTIPLIER = 0.5;
@@ -85,19 +108,6 @@ const SPAWN_GROUND_SEARCH = 64;
 const BURIED_GRACE = 0.1;
 /** Downward reach of the unloaded-ground guard (deeper than any column: surface to bedrock). */
 const UNLOADED_GROUND_SEARCH = 256;
-const CAMERA_PUSH_DIRECTIONS = [
-  { x: 1, y: 0, z: 0 },   // Right
-  { x: -1, y: 0, z: 0 },  // Left
-  { x: 0, y: 0, z: 1 },   // Forward
-  { x: 0, y: 0, z: -1 },  // Back
-  { x: 0, y: 1, z: 0 },   // Up
-  { x: 0, y: -1, z: 0 },  // Down
-  // Diagonals for corners
-  { x: 0.707, y: 0, z: 0.707 },
-  { x: 0.707, y: 0, z: -0.707 },
-  { x: -0.707, y: 0, z: 0.707 },
-  { x: -0.707, y: 0, z: -0.707 },
-];
 export const Player = ({ position = [16, 32, 16], yaw = null }: { position?: [number, number, number]; yaw?: number | null }) => {
   const body = useRef<any>(null);
   const collider = useRef<any>(null);
@@ -112,6 +122,9 @@ export const Player = ({ position = [16, 32, 16], yaw = null }: { position?: [nu
   /** Only by command (/fly): see CommandStore. */
   const isFlying = useCommandStore((s) => s.flying);
   const isCrouching = useRef(false);
+  const aboardLast = useRef(false);
+  /** Height of the frame before, and how long the body has pressed up against something for want of air (s). */
+  const lastSwimY = useRef(0), pressedUp = useRef(0);
   const wasJumpPressed = useRef<boolean>(false);
   const walker = useMemo(() => new Walker(JUMP_FORCE), []);
   const eye = useMemo(() => new Eye(), []);
@@ -123,6 +136,29 @@ export const Player = ({ position = [16, 32, 16], yaw = null }: { position?: [nu
   // Swim strokes / treading sounds while floating or underwater.
   const swimSoundTimer = useRef(0);
   const wasAtSurface = useRef(false);
+  /** Seconds since the rope last took the weight. */
+  const sinceHung = useRef(9);
+  /** Seconds until it is told again that the eye is inside something. */
+  const toldInside = useRef(0);
+
+  /** How far the nearest solid thing that stands still is from a point (below 0: in it); `scratchAway` becomes the way off it. */
+  const nearest = useMemo(() => {
+    const ball = new rapier.Ball(CAMERA_CLIP_MARGIN), upright = { x: 0, y: 0, z: 0, w: 1 };
+    return (p: THREE.Vector3): number => {
+    const { EXCLUDE_SENSORS, EXCLUDE_DYNAMIC } = rapier.QueryFilterFlags, flags = EXCLUDE_SENSORS | EXCLUDE_DYNAMIC;
+    // Is there anything at all? Looking for the nearest point asks every triangle of a piece of land, and stops the physics dead where there is none.
+    if (!world.intersectionWithShape(p, upright, ball, flags, undefined, undefined, body.current ?? undefined)) return Infinity;
+    const hit = world.projectPoint(p, false, flags, undefined, undefined, body.current ?? undefined);
+    if (!hit) return Infinity;
+    scratchAway.set(p.x - hit.point.x, p.y - hit.point.y, p.z - hit.point.z);
+    const far = scratchAway.length();
+    if (far < 1e-5) { scratchAway.set(0, 0, 0); return far; }
+    // Land is a skin without an inside: which side one is on is for the ray from the body to say.
+    const inside = hit.isInside && !isTerrainCollider(hit.collider);
+    scratchAway.divideScalar(inside ? -far : far);
+    return inside ? -far : far;
+    };
+  }, [world, rapier]);
 
   const setPlayerParams = useWorldStore((state) => state.setPlayerParams);
 
@@ -186,6 +222,13 @@ export const Player = ({ position = [16, 32, 16], yaw = null }: { position?: [nu
         const ray = new rapier.Ray({ x: o[0], y: o[1], z: o[2] }, { x: d[0], y: d[1], z: d[2] });
         return world.castRay(ray, max, true, undefined, undefined, undefined, undefined, isTerrainCollider)?.timeOfImpact ?? null;
       },
+      /** How far the eye is from anything solid that stands still, and how far it has to be. */
+      eyeGap: () => ({ gap: nearest(camera.position), least: nearCorner(camera) }),
+      /** What solid thing a short ray meets (its kind), or null. */
+      near: (x: number, y: number, z: number, dx: number, dy: number, dz: number, far: number) => {
+        const hit = world.castRay(new rapier.Ray({ x, y, z }, { x: dx, y: dy, z: dz }), far, true, rapier.QueryFilterFlags.EXCLUDE_SENSORS, undefined, undefined, body.current ?? undefined);
+        return hit ? (hit.collider.parent()?.userData as { type?: string } | undefined)?.type ?? 'something' : null;
+      },
       /** What the crosshair rests on (the player's own body skipped): hit point, distance, owner userData. */
       aim: (max = 12) => {
         const o = camera.getWorldPosition(new THREE.Vector3());
@@ -199,7 +242,7 @@ export const Player = ({ position = [16, 32, 16], yaw = null }: { position?: [nu
     };
     (window as unknown as { __vcDebug?: typeof api }).__vcDebug = api;
     return () => { delete (window as unknown as { __vcDebug?: typeof api }).__vcDebug; };
-  }, [camera, world, rapier, walker]);
+  }, [camera, world, rapier, walker, nearest]);
 
   // The body is moved by us, not by forces: swept through the world each drawn
   // frame, sliding along what it meets, up small steps and down with the ground.
@@ -263,7 +306,8 @@ export const Player = ({ position = [16, 32, 16], yaw = null }: { position?: [nu
 
     // Never lost inside the ground: a long stall while a chunk swaps its collider, or
     // earth built onto the player, can leave the body in solid terrain.
-    if (spawnSettled && !isFlying && !isLuminaDashing) {
+    // Not aboard a raft: it puts the body where it goes, also under a rock that hangs low.
+    if (spawnSettled && !isFlying && !isLuminaDashing && !rafts.aboard) {
       const under = pos.y < BEDROCK_Y;
       if (!under && !terrainRuntime.isSolidAtWorld(pos.x, pos.y, pos.z)) {
         lastClear.current.copy(scratchPos);
@@ -393,11 +437,13 @@ export const Player = ({ position = [16, 32, 16], yaw = null }: { position?: [nu
     const strideMul = strideMultiplier(useGroveStore.getState().progression.essence);
     // Carrying slows the walk, more for a heavier load (a full load: 0.65).
     const logStore = useLogStore.getState();
-    const heft = logStore.carried.length && !isFlying ? Math.min(1, logStore.carryLoad() / CARRY_CAPACITY) * (gifted('strongBack') ? GIFT.strongBack : 1) : 0;
-    const carryMul = underLoad.pace(heft) * paceThroughLeaves(amongLeaves.thick);
+    const load = logStore.carried.length && !isFlying ? Math.min(1, logStore.carryLoad() / CARRY_CAPACITY) * (gifted('strongBack') ? GIFT.strongBack : 1) : 0;
+    // Cold, hunger and want of air weigh on the body as a load does (features/body).
+    const heft = isFlying ? 0 : wellbeing.burden(load);
+    const carryMul = wellbeing.pace(load) * paceThroughLeaves(amongLeaves.thick);
     // Swimming, not wading: the water carries the body (the same depth as the strokes below).
     const afloat = headInWater || (inWater && seaSurfaceY != null && seaSurfaceY - (pos.y - CAPSULE_HALF_HEIGHT_NORMAL - CAPSULE_RADIUS) > 1.15);
-    const swimMul = afloat && gifted('riverFriend') ? GIFT.swim : 1;
+    const swimMul = (afloat && gifted('riverFriend') ? GIFT.swim : 1) * wellbeing.stroke;
     const pace = shift && !isCrouching.current && move.z < 0 ? PLAYER_RUN_SPEED : PLAYER_SPEED;
     const baseSpeed = isFlying ? FLY_SPEED : (inWater ? SWIM_SPEED * swimMul : pace * crouchMul * strideMul * carryMul);
     const drag = (inWater && !isFlying) ? (1.0 - 0.35 * submersion) : 1.0;
@@ -412,10 +458,18 @@ export const Player = ({ position = [16, 32, 16], yaw = null }: { position?: [nu
       else if (shift) lift = -FLY_SPEED;
       else lift = 0;
     } else if (inWater) {
-      if (jump) {
+      // Under a roof there is no way up: then the player may look for one, downwards too.
+      const rising = (pos.y - lastSwimY.current) / Math.max(delta, 1e-3) > 0.3;
+      lastSwimY.current = pos.y;
+      pressedUp.current = wellbeing.spent && isFullyUnderwater && !rising ? pressedUp.current + delta : 0;
+      if (wellbeing.spent && isFullyUnderwater && !(shift && pressedUp.current > 0.7)) {
+        // Out of air: the body goes up, whatever one wants.
+        lift = SWIM_VERTICAL_SPEED * 0.85;
+      } else if (jump) {
         lift = SWIM_VERTICAL_SPEED * swimMul;
-      } else if (shift) {
-        lift = -SWIM_VERTICAL_SPEED * swimMul;
+      } else if (shift && (!wellbeing.spent || isFullyUnderwater)) {
+        // The less air is left, the harder it is to go further down.
+        lift = -SWIM_VERTICAL_SPEED * swimMul * (1 - 0.6 * wellbeing.breathless);
       } else {
         const surfaceY = terrainRuntime.getSeaSurfaceYAtWorld(pos.x, pos.z);
         if (surfaceY != null) {
@@ -442,28 +496,55 @@ export const Player = ({ position = [16, 32, 16], yaw = null }: { position?: [nu
       if (!below) lift = 0;
     }
 
+    const jumpNow = jump && !wasJumpPressed.current;
     wasJumpPressed.current = jump;
+    const feetBelow = () => (isCrouching.current ? CAPSULE_HALF_HEIGHT_CROUCHED : CAPSULE_HALF_HEIGHT_NORMAL) + CAPSULE_RADIUS;
 
     const fallSpeed = walker.velocity.y;
     // A stall (a tab left alone) is not walked through in one go.
     const dt = Math.min(delta, 0.1);
-    if (spawnSettled) {
-      const walk = { x: scratchMoveDir.x, z: scratchMoveDir.z, speed: baseSpeed * drag, jump: leap, lift, heft };
+    // As the body was the frame before: a click sets rafts.aboard between two frames.
+    const wasAboard = aboardLast.current;
+    const deck = spawnSettled ? rafts.ride(dt, scratchVelocity.copy(walker.at).setY(walker.at.y - feetBelow()), scratchMoveDir.x, scratchMoveDir.z, jumpNow || isFlying) : null;
+    if (wasAboard !== (deck !== null)) {
+      aboardLast.current = deck !== null;
+      // Taken along by the raft, the body must not push it.
+      collider.current.setSensor(deck !== null);
+      if (deck) ladders.climber.letGo();
+    }
+    if (deck) {
+      walker.place(deck.x, deck.y + feetBelow(), deck.z);
+      ropes.body.copy(walker.at);
+      body.current.setTranslation(walker.at, true);
+      // Continue goes on from here.
+      markStanding();
+    } else if (spawnSettled) {
+      const walk: Wish = { x: scratchMoveDir.x, z: scratchMoveDir.z, speed: baseSpeed * drag, jump: leap, lift, heft };
+      // Off the raft with a leap, the way one looks.
+      if (wasAboard && !isFlying) { walk.kick = { x: scratchForward.x * 3.6, y: 6.5, z: scratchForward.z * 3.6 }; walk.lift = undefined; }
       const { climber } = ropes;
+      if (climber.line || isFlying) ladders.climber.letGo();
       // A rope in the hands: it takes the weight wherever the ground does not.
       const wish = climber.line && ropes.around && !isFlying ? climber.wish(dt, walker.at, walker.grounded || inWater, {
         on: -move.z, side: move.x, leap, sideX: -scratchSide.x, sideZ: -scratchSide.z, aheadX: scratchForward.x, aheadZ: scratchForward.z,
-      }, walk, ropes.around) : walk;
+      }, walk, ropes.around) : isFlying ? walk : ladders.climber.wish(dt, walker.at, walker.velocity.y > 0.5, walker.grounded, inWater, leap, walk, ladders.near(walker.at));
+      // A moment longer than it hangs: on ledges it is on and off the rock in turns. Not for the walk after it: the view would trail behind.
+      sinceHung.current = climber.line && (climber.hanging || (wish as Wish).steep) || ladders.climber.on ? 0 : sinceHung.current + dt;
+      const climbing = 1 - THREE.MathUtils.smoothstep(sinceHung.current, 0.3, 1.1);
+      scratchVelocity.copy(walker.at);
       walker.step(dt, wish, mover.current);
+      // Hand over hand past bumps and ledges the body goes by fits and starts; the head rides it out.
+      if (climbing > 0) eye.follow(scratchVelocity.sub(walker.at).multiplyScalar(climbing));
       ropes.body.copy(walker.at);
       body.current.setTranslation(walker.at, true);
-      eye.shift(walker.stepped);
+      eye.shift(walker.stepped * (1 - climbing));
       if (walker.landed) eye.land(walker.landed, heft);
     }
     scratchVelocity.copy(walker.velocity);
     if (walker.landed > 4 && !inWater) {
       const under = footstepSurface(terrainRuntime.getMaterialAtWorld(pos.x, pos.y - 1.2, pos.z));
       if (under) window.dispatchEvent(new CustomEvent('vc-audio-footstep', { detail: { surface: withCover(under, pos.x, pos.y - (isCrouching.current ? CAPSULE_HALF_HEIGHT_CROUCHED : CAPSULE_HALF_HEIGHT_NORMAL) - CAPSULE_RADIUS, pos.z), loudness: Math.min(1, 0.5 + walker.landed * 0.05) } }));
+      for (const side of [1, -1]) printBoot(pos, pos.y - (isCrouching.current ? CAPSULE_HALF_HEIGHT_CROUCHED : CAPSULE_HALF_HEIGHT_NORMAL) - CAPSULE_RADIUS, scratchForward, side, 1);
     }
 
     // Footsteps: one per stride while walking on the ground or wading.
@@ -490,7 +571,9 @@ export const Player = ({ position = [16, 32, 16], yaw = null }: { position?: [nu
         if (inWater || walker.grounded) hand.footfall = Math.min(1, horizSpeed / PLAYER_SPEED);
         const halfHeight = isCrouching.current ? CAPSULE_HALF_HEIGHT_CROUCHED : CAPSULE_HALF_HEIGHT_NORMAL;
         const feetY = pos.y - halfHeight - CAPSULE_RADIUS;
-        const surface = inWater ? 'water' : walker.grounded
+        const ankleDeep = !inWater && walker.grounded && inBrook(pos.x, feetY, pos.z);
+        if (ankleDeep) addWaterRipple(pos.x, pos.z, 0.5);
+        const surface = inWater || ankleDeep ? 'water' : walker.grounded
           ? (footstepSurface(terrainRuntime.getMaterialAtWorld(pos.x, feetY - 0.35, pos.z))
             ?? footstepSurface(terrainRuntime.getMaterialAtWorld(pos.x, feetY - 1.0, pos.z)))
           : null;
@@ -498,15 +581,17 @@ export const Player = ({ position = [16, 32, 16], yaw = null }: { position?: [nu
           const loudness = Math.min(1, (isCrouching.current ? 0.35 : 0.75) * Math.min(1, horizSpeed / PLAYER_SPEED) * (0.6 + 0.4 * underLoad.tread(heft)));
           if (surface === 'water') {
             // Wading: a splash, bubbles and the drag of the leg, heavier the deeper it is.
-            window.dispatchEvent(new CustomEvent('vc-audio-water', { detail: { kind: 'wade', depth: THREE.MathUtils.clamp(waterAtFeet / 1.1, 0, 1), loudness: loudness * 1.2 } }));
+            window.dispatchEvent(new CustomEvent('vc-audio-water', { detail: { kind: 'wade', depth: ankleDeep ? 0 : THREE.MathUtils.clamp(waterAtFeet / 1.1, 0, 1), loudness: loudness * 1.2 } }));
           } else {
             window.dispatchEvent(new CustomEvent('vc-audio-footstep', { detail: { surface: withCover(surface, pos.x, feetY, pos.z), loudness } }));
+            printBoot(pos, feetY, scratchForward, Math.floor(strides.current) % 2 ? 1 : -1, isCrouching.current ? 0.7 : 0.85 + 0.15 * underLoad.tread(heft));
           }
         }
       }
     } else if (strides.current % 1 > 0) {
       // Stopping: the foot in the air comes down softly.
       strides.current = Math.min(Math.ceil(strides.current), strides.current + dt * 2.5);
+      if (strides.current % 1 === 0 && walker.grounded && !inWater) printBoot(pos, bodyFeetY, scratchForward, strides.current % 2 ? 1 : -1, 0.8);
     }
 
     // The body breaks the surface: rings spread from it, more often and
@@ -534,33 +619,21 @@ export const Player = ({ position = [16, 32, 16], yaw = null }: { position?: [nu
     scratchCameraPos.set(pos.x, pos.y + eyeHeight, pos.z);
     if (hand.stoop > 0) { eye.stoop(hand.stoop); hand.stoop = 0; }
     scratchCameraPos.add(eye.step(dt, horizSpeed, walker.grounded && !inWater && !isFlying, strides.current, scratchSide.x, scratchSide.z, heft));
+    if (wellbeing.shiver !== 0) scratchCameraPos.addScaledVector(scratchSide, wellbeing.shiver * 0.004).setY(scratchCameraPos.y + wellbeing.shiver * 0.003);
     scratchPushDir.set(0, 0, 0);
 
-    // Raycast in multiple directions from camera position to detect nearby terrain walls
-    // Push camera away from any walls that are too close
-    // Filter to only hit terrain colliders (not items, flora, etc.)
-    for (const dir of CAMERA_PUSH_DIRECTIONS) {
-      cameraRay.origin.x = scratchCameraPos.x;
-      cameraRay.origin.y = scratchCameraPos.y;
-      cameraRay.origin.z = scratchCameraPos.z;
-      cameraRay.dir = dir;
-      const hit = world.castRay(cameraRay, CAMERA_CLIP_MARGIN, true, undefined, undefined, undefined, undefined, isTerrainCollider);
-      if (hit && hit.timeOfImpact < CAMERA_CLIP_MARGIN) {
-        // Wall is too close - push camera away from it
-        const pushDistance = CAMERA_CLIP_MARGIN - hit.timeOfImpact;
-        scratchPushDir.x -= dir.x * pushDistance; scratchPushDir.y -= dir.y * pushDistance; scratchPushDir.z -= dir.z * pushDistance;
-      }
-    }
+    // Whatever stands still and is solid keeps the eye off: rock, trunks, boulders, roofs.
+    const least = Math.min(CAMERA_CLIP_MARGIN, nearCorner(camera) + 0.012);
+    const gap = nearest(scratchCameraPos);
+    if (gap < CAMERA_CLIP_MARGIN) scratchPushDir.copy(scratchAway).multiplyScalar(CAMERA_CLIP_MARGIN - gap);
     // Eased: a push that came and went with each bump shook the view.
     push.lerp(scratchPushDir, 1 - Math.exp(-dt / 0.05));
     scratchCameraPos.add(push);
-
-    // Eased or not, never nearer to rock than this: the picture's own edge would cut into it and show the caves behind.
-    for (let pass = 0; pass < 2; pass++) for (const dir of CAMERA_PUSH_DIRECTIONS) {
-      cameraRay.origin.x = scratchCameraPos.x; cameraRay.origin.y = scratchCameraPos.y; cameraRay.origin.z = scratchCameraPos.z;
-      cameraRay.dir = dir;
-      const hit = world.castRay(cameraRay, CAMERA_LEAST, true, undefined, undefined, undefined, undefined, isTerrainCollider);
-      if (hit) scratchCameraPos.addScaledVector(dir as THREE.Vector3, hit.timeOfImpact - CAMERA_LEAST);
+    // Eased or not, never nearer than this: the picture's own edge would cut into it and show what is behind.
+    for (let pass = 0; pass < 4; pass++) {
+      const near = nearest(scratchCameraPos);
+      if (near >= least) break;
+      scratchCameraPos.addScaledVector(scratchAway, least - near + 0.001);
     }
     // Nor through it: what lies between the body and the eye stops the eye.
     scratchPushDir.set(scratchCameraPos.x - pos.x, scratchCameraPos.y - pos.y, scratchCameraPos.z - pos.z);
@@ -569,11 +642,21 @@ export const Player = ({ position = [16, 32, 16], yaw = null }: { position?: [nu
       scratchPushDir.divideScalar(far);
       cameraRay.origin.x = pos.x; cameraRay.origin.y = pos.y; cameraRay.origin.z = pos.z;
       cameraRay.dir = scratchPushDir;
-      const hit = world.castRay(cameraRay, far + CAMERA_LEAST, true, undefined, undefined, undefined, undefined, isTerrainCollider);
-      if (hit) scratchCameraPos.copy(pos).addScaledVector(scratchPushDir, Math.max(0, hit.timeOfImpact - CAMERA_LEAST));
+      const hit = world.castRay(cameraRay, far + least, true, undefined, undefined, undefined, undefined, isTerrainCollider);
+      if (hit) scratchCameraPos.copy(pos).addScaledVector(scratchPushDir, Math.max(0, hit.timeOfImpact - least));
     }
 
     camera.position.copy(scratchCameraPos);
+    // For all that, inside something: whoever mends the game wants to know where.
+    toldInside.current -= delta; // asked four times a second
+    if (toldInside.current <= 0 && spawnSettled && !isFlying) {
+      toldInside.current = 0.25;
+      const near = nearest(scratchCameraPos), inRock = (ropes.around?.density(scratchCameraPos.x, scratchCameraPos.y, scratchCameraPos.z) ?? 0) > ISO_LEVEL;
+      if (near < nearCorner(camera) || inRock) {
+        toldInside.current = 20;
+        note('eye inside', { at: scratchCameraPos.toArray().map((v) => Math.round(v * 100) / 100), facing: Math.round(camera.rotation.y * 100) / 100, gap: Number.isFinite(near) ? Math.round(near * 1000) / 1000 : null, inRock, onRope: !!ropes.climber.line });
+      }
+    }
     frameProfiler.end('player');
   });
 

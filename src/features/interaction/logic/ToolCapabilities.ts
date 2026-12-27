@@ -2,11 +2,15 @@ import { ItemType, CustomTool } from '@/types';
 import { isEdge, SAW_EDGE_SLOTS } from '@features/crafting/CraftingData';
 import { isHook } from '@features/rope/rope';
 
+/** What a digging tool is for: a shovel for soft ground, a pick for rock (`terrain/logic/digging.ts` has the rules). */
+export type Digs = 'soft' | 'rock';
+
 export const getToolCapabilities = (item: ItemType | CustomTool | null | undefined) => {
     if (!item) {
         return {
             canDig: false,
             digPower: 0,
+            digs: 'rock' as Digs,
             canChop: false,
             canSmash: false,
             canSaw: false,
@@ -21,15 +25,16 @@ export const getToolCapabilities = (item: ItemType | CustomTool | null | undefin
         // Standard item capabilities
         const type = item as ItemType;
         return {
-            canDig: type === ItemType.PICKAXE,
-            digPower: type === ItemType.PICKAXE ? 1.0 : 0.0,
+            canDig: type === ItemType.PICKAXE || type === ItemType.SHOVEL,
+            digPower: type === ItemType.PICKAXE || type === ItemType.SHOVEL ? 1.0 : 0.0,
+            digs: (type === ItemType.SHOVEL ? 'soft' : 'rock') as Digs,
             canChop: type === ItemType.AXE,
             canSmash: type === ItemType.STONE,
             canSaw: false,
             isNormalDig: type === ItemType.PICKAXE,
 
             woodDamage: type === ItemType.AXE ? 5.0 : (isEdge(type) ? 1.0 : 0.2),
-            stoneDamage: type === ItemType.PICKAXE ? 3.0 : (isEdge(type) ? 0.5 : 2.5),
+            stoneDamage: type === ItemType.SHOVEL ? 0 : type === ItemType.PICKAXE ? 3.0 : (isEdge(type) ? 0.5 : 2.5),
             shatterForce: type === ItemType.STONE ? 1.5 : 0.3
         };
     }
@@ -51,6 +56,7 @@ export const getToolCapabilities = (item: ItemType | CustomTool | null | undefin
 
     return {
         canDig,
+        digs: 'rock' as Digs,
         digPower: canDig ? (shards * 0.5 + blades * 1.1 + stones * 0.4) : 0,
         canChop,
         canSmash: stones >= 1 && shards + blades === 0,          // Blunt only

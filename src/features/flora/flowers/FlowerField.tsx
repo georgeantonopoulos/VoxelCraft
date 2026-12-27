@@ -15,6 +15,8 @@ import { FLOWERS, FLOWER_IDS, type FlowerKind } from './flowerKinds';
 import { buildFlower, buildSpeck } from './flowerShapes';
 import { CELL, meadowFlowers } from './meadowFlowers';
 import { sownFlowers } from './sownFlowers';
+import { isPicked } from '@features/food/brambles';
+import { taken } from '@features/making/forage';
 
 /** How far each version of a plant is used (metres), and how many of one there is room for. */
 const DETAIL = [{ to: 6, room: 400 }, { to: 20, room: 1800 }, { to: 62, room: 9000 }];
@@ -31,7 +33,7 @@ const VERTEX = /* glsl */ `
   ${WEAR_GLSL}
   attribute vec3 aShut;
   attribute vec3 aTint;
-  attribute vec4 aPart;   // place up the stem, across, along, 0 green 1 petal 2 disc
+  attribute vec4 aPart;   // place up the stem, across, along, 0 green 1 petal 2 disc 3 fruit
   attribute vec4 aAt;     // foot of the plant, stem height
   attribute vec4 aLook;   // turn, its own number, growth, daylight
   uniform sampler2D uMeadowMap;
@@ -73,7 +75,7 @@ const VERTEX = /* glsl */ `
     #ifdef WET
       float whole = step(0.001, aAt.w); // no height: nothing stands here (see where instanceCount is set)
     #else
-      float whole = aLook.z;
+      float whole = abs(aLook.z); // below nothing: picked, its fruit is gone
     #endif
     float grow = whole * (1.0 - smoothstep(${(FAR - 12).toFixed(1)}, ${FAR.toFixed(1)}, dist + own * 6.0));
     grow *= 1.0 - burnAt(aAt.xyz, own - 0.5);
@@ -82,6 +84,7 @@ const VERTEX = /* glsl */ `
     // A bud first; it opens when the stem is nearly grown. Each keeps its own hours.
     float shut = clamp(uAsleep * 1.4 - own * 0.4, 0.0, 1.0);
     shut = max(shut, 1.0 - smoothstep(0.75, 1.0, whole));
+    shut = max(shut, step(aLook.z, -0.001));
     float tall = aAt.w * smoothstep(0.0, 0.85, grow);
     // From far off heads are drawn a little larger, or they vanish between pixels.
     float size = mix(0.8, 1.2, fract(own * 7.3)) * smoothstep(0.1, 0.9, grow) * (1.0 + 0.022 * max(dist - 8.0, 0.0));
@@ -129,7 +132,7 @@ const FRAGMENT = /* glsl */ `
     float deep = mix(0.3, 1.0, smoothstep(0.0, 0.8, vPart.x));
     csm_DiffuseColor = vec4(col * mix(deep, 1.0, 0.4), 1.0);
     csm_AO = 1.0 - deep * vGi;
-    csm_Roughness = mix(0.62, 0.5, petal);
+    csm_Roughness = mix(mix(0.62, 0.5, petal), 0.22, step(2.5, vPart.w));
     csm_Metalness = 0.0;
   }
 `;
@@ -151,7 +154,7 @@ function createBed(kind: FlowerKind, variant: number, detail: number, material: 
   mesh.userData.cost = 'flowers';
   mesh.renderOrder = DRAW_ORDER.grassNear;
   mesh.frustumCulled = false; mesh.receiveShadow = true;
-  mesh.castShadow = !!kind.bare && detail < 2; // on open sand a plant without a shadow floats
+  mesh.castShadow = (!!kind.bare || !!kind.fruit) && detail < 2; // on open sand a plant without a shadow floats
   return { geometry, mesh, at, look, room };
 }
 
@@ -177,13 +180,13 @@ export const FlowerField: React.FC<{ seed: number; worldType: string }> = ({ see
   const last = useRef({ x: 1e9, z: 1e9, seen: '', wait: 0, night: -1 });
   useFrame(({ camera }, delta) => {
     const l = last.current, { x, z } = camera.position;
-    // Dusk and rain shut them, over half a minute or so.
-    const want = Math.max(1 - THREE.MathUtils.smoothstep(sharedUniforms.uSunDir.value.y, -0.02, 0.16), sharedUniforms.uRain.value * 0.8);
+    // Dusk, rain and snow shut them, over half a minute or so.
+    const want = Math.max(1 - THREE.MathUtils.smoothstep(sharedUniforms.uSunDir.value.y, -0.02, 0.16), Math.max(sharedUniforms.uRain.value, sharedUniforms.uSnowfall.value) * 0.8);
     l.night = l.night < 0 ? want : l.night + THREE.MathUtils.clamp(want - l.night, -delta / 25, delta / 25);
     for (const b of beds) b.asleep.value = l.night * b.kind.sleeps;
 
     l.wait -= delta;
-    const seen = `${groundAtlas.version}|${woodShade.version}|${sownFlowers.version}|${share}`, moved = Math.hypot(x - l.x, z - l.z);
+    const seen = `${groundAtlas.version}|${woodShade.version}|${sownFlowers.version}|${taken.kept.version}|${share}`, moved = Math.hypot(x - l.x, z - l.z);
     // Young ones are looked at again now and then: they grow.
     if (moved < 1.5 && (seen === l.seen || l.wait > 0) && (l.wait > -6 || !sownFlowers.growing)) return;
     if (l.wait > 0 && moved < 3) return;
@@ -196,7 +199,7 @@ export const FlowerField: React.FC<{ seed: number; worldType: string }> = ({ see
     }
     if (fresh < 0) return;
     Object.assign(l, { x, z, seen, wait: 0.3 });
-    const counts = beds.map((b) => b.sets.map((s) => s.map(() => 0)));
+    const now = Date.now(), counts = beds.map((b) => b.sets.map((s) => s.map(() => 0)));
     for (let cz = d0; cz <= d1; cz++) for (let cx = c0; cx <= c1; cx++) {
       for (const f of meadowFlowers.cell(cx, cz)) {
         const d = Math.hypot(f.x - x, f.z - z);
@@ -204,11 +207,11 @@ export const FlowerField: React.FC<{ seed: number; worldType: string }> = ({ see
         const k = FLOWER_IDS.indexOf(f.kind), lod = d < DETAIL[0].to ? 0 : d < DETAIL[1].to ? 1 : 2, v = lod === 2 ? 0 : Math.floor(f.seed * 997) % VARIANTS;
         // They thin out with distance, more on lighter presets; what is left is drawn larger.
         if (lod && (f.seed * 61) % 1 > Math.max(0.35, Math.min(1, share)) * (1 - 0.55 * Math.max(0, d - 20) / (FAR - 20))) continue;
-        const bed = beds[k].sets[lod][v], n = counts[k][lod][v];
+        const b = beds[k], bed = b.sets[lod][v], n = counts[k][lod][v];
         if (n >= bed.room) continue;
         const at = bed.at.array as Float32Array, look = bed.look.array as Float32Array, o = n * 4;
         at[o] = f.x; at[o + 1] = f.y; at[o + 2] = f.z; at[o + 3] = f.tall;
-        look[o] = f.drawn ? f.drawn.way : (f.seed * 37) % 1 * 2.4 - 1.2; look[o + 1] = f.seed; look[o + 2] = f.drawn ? f.drawn.pull : f.age; look[o + 3] = f.light;
+        look[o] = f.drawn ? f.drawn.way : (f.seed * 37) % 1 * 2.4 - 1.2; look[o + 1] = f.seed; look[o + 2] = f.drawn ? f.drawn.pull : b.kind.fruit && isPicked(f, now) ? -f.age : f.age; look[o + 3] = f.light;
         counts[k][lod][v] = n + 1;
       }
     }

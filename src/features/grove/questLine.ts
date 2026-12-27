@@ -22,6 +22,8 @@ export interface GroveStats {
   nightsEndured: number;
   /** Times a rootling led the player to a Root Hollow. */
   creaturesGuided: number;
+  /** 1 once the Heart of this land is awake. */
+  heartWoken: number;
 }
 
 export type GroveStatKey = keyof GroveStats;
@@ -38,6 +40,7 @@ export const EMPTY_STATS: GroveStats = {
   biomesDiscovered: 0,
   nightsEndured: 0,
   creaturesGuided: 0,
+  heartWoken: 0,
 };
 
 export interface QuestDef {
@@ -91,8 +94,8 @@ export const QUEST_LINE: readonly QuestDef[] = [
     id: 'first-tool',
     title: 'First Tool',
     lore: 'Bind stone to wood. Shape the world with intention.',
-    hint: 'Select a stick and press C. Drag stones or shards onto its glowing points.',
-    touchHint: 'Select a stick and tap Craft. Tap a stone or shard, then a glowing point.',
+    hint: 'Strike one stone with another for a flint. Cut fibre from long grass with it. Then take a stick, press C and bind the flint on.',
+    touchHint: 'Strike one stone with another for a flint. Cut fibre from long grass with it. Then take a stick, tap Craft and bind the flint on.',
     stat: 'toolsCrafted',
     goal: 1,
     essence: 20,
@@ -197,6 +200,16 @@ export const QUEST_LINE: readonly QuestDef[] = [
     absolute: true,
     essence: 300,
   },
+  {
+    id: 'the-heart',
+    title: 'The Heart',
+    lore: 'It has been dead for an age. It is not dead.',
+    hint: 'The compass turns to the great bare tree. Lay a Lumina flora at the foot of each of its seven roots.',
+    stat: 'heartWoken',
+    goal: 1,
+    absolute: true,
+    essence: 500,
+  },
 ];
 
 /**
@@ -215,6 +228,12 @@ export const endlessQuest = (tier: number): QuestDef => ({
 
 export const questAt = (index: number): QuestDef =>
   index < QUEST_LINE.length ? QUEST_LINE[index] : endlessQuest(index - QUEST_LINE.length + 1);
+
+/** A save from before the Heart was in the chain may already be among the renewals: the Heart comes first. */
+export const withTheHeart = (state: ProgressionState): ProgressionState => {
+  const heart = QUEST_LINE.findIndex((q) => q.stat === 'heartWoken');
+  return state.questIndex > heart && state.stats.heartWoken < 1 ? { ...state, questIndex: heart } : state;
+};
 
 export interface Rank {
   title: string;
@@ -266,7 +285,7 @@ export const computeVitality = (stats: GroveStats): number => {
   const hollow = 1 - Math.pow(0.72, stats.hollowsRestored); // diminishing returns
   const explore = Math.min(1, stats.biomesDiscovered / 8) * 0.12;
   const endure = Math.min(1, stats.nightsEndured / 3) * 0.06;
-  const v = BASE_VITALITY + (1 - BASE_VITALITY) * hollow * 0.82 + explore + endure;
+  const v = BASE_VITALITY + (1 - BASE_VITALITY) * hollow * 0.82 + explore + endure + (stats.heartWoken ? 0.4 : 0);
   return Math.max(0, Math.min(1, v));
 };
 
@@ -276,6 +295,7 @@ export type GroveNotice =
   | { kind: 'rank-up'; title: string }
   | { kind: 'discovery'; title: string; detail: string }
   | { kind: 'offering'; left: number }
+  | { kind: 'voice'; lit: number }
   | { kind: 'gift'; title: string; does: string }
   | { kind: 'verse'; title: string };
 

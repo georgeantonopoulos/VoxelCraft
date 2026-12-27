@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   applyStat,
+  withTheHeart,
   computeVitality,
   initialProgression,
   questAt,
@@ -158,5 +159,15 @@ describe("Keeper's Stride", () => {
     const { strideMultiplier, STRIDE_PER_RANK } = await import('@features/grove/questLine');
     expect(strideMultiplier(0)).toBe(1);
     expect(strideMultiplier(RANKS[2].minEssence)).toBeCloseTo(1 + 2 * STRIDE_PER_RANK);
+  });
+});
+
+describe('a save from before the Heart', () => {
+  const heart = QUEST_LINE.findIndex((q) => q.id === 'the-heart');
+  const at = (questIndex: number, heartWoken = 0) => { const s = initialProgression(); return { ...s, questIndex, stats: { ...s.stats, hollowsRestored: 9, heartWoken } }; };
+  it('is sent to the Heart when it is already among the renewals', () => {
+    expect(withTheHeart(at(heart + 2)).questIndex).toBe(heart);
+    expect(withTheHeart(at(heart + 2, 1)).questIndex).toBe(heart + 2);
+    expect(withTheHeart(at(3)).questIndex).toBe(3);
   });
 });

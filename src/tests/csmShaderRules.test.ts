@@ -20,7 +20,7 @@ describe('CustomShaderMaterial shader rules', () => {
       const src = readFileSync(file, 'utf8');
       expect(/[mM]aterial\.on(Before|After)Render\s*=/.test(src), file).toBe(false);
       // Without the copy it takes, water neither mirrors the banks nor shows its bed.
-      const pools = src.match(/<WaterMaterial\b|= new THREE\.Mesh\(waterSquare/g)?.length ?? 0, hooks = src.match(/onBeforeRender ?= ?\{?beforeWater/g)?.length ?? 0;
+      const pools = src.match(/<WaterMaterial\b|= new THREE\.Mesh\((undefined|\w+), water\b|<Strip\b/g)?.length ?? 0, hooks = src.match(/onBeforeRender ?= ?\{?beforeWater/g)?.length ?? 0;
       expect(hooks, file).toBe(pools);
     }
   });

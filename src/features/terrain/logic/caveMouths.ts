@@ -155,8 +155,32 @@ const kept = new Map<string, CaveMouth | null>();
 const blocks = new Map<number, readonly CaveMouth[]>();
 let keptFor = '', shut: ReadonlySet<string> | 'all' = new Set(), seeks: CaveAt | null = null;
 
-/** Which mouths stay closed in the world that is entered next: their ids, or all of them. */
+/** Before an id: that mouth is open, but no rocks lie at it (`BARE + EVERY`: at none). */
+export const BARE = '~', EVERY = 'all';
+/** Which mouths stay closed in the world that is entered next: their ids, or all of them; and which are open but bare. */
 export const shutMouths = (ids: readonly string[] | 'all'): void => { shut = ids === 'all' ? 'all' : new Set(ids); blocks.clear(); };
+
+export interface FallenRock { x: number; z: number; r: number; /** 0..1, its own. */ seed: number }
+/** Half the way in that no rock ever stands in (m), and how far a rock reaches from its middle, in its radius. */
+export const WALK = 1.35, SPREAD = 1.2;
+/**
+ * Rocks that came down from the face and lie at its foot: great ones to both sides of the opening,
+ * lesser ones strewn before it, never in the way in. Where the ground is too steep for one it is left out.
+ */
+export const rocksAt = (m: CaveMouth): FallenRock[] => {
+  if (shut !== 'all' && (shut.has(BARE + m.id) || shut.has(BARE + EVERY))) return [];
+  const far = Math.hypot(m.end.x - m.x, m.end.z - m.z), ux = (m.end.x - m.x) / far, uz = (m.end.z - m.z) / far;
+  const lie: FallenRock[] = [];
+  for (let i = 0; i < 16; i++) {
+    const chance = (n: number) => hash01(m.x, i, m.z, 9100 + n), great = i < 7, side = i % 2 ? 1 : -1;
+    const r = great ? 1 + chance(1) * 0.7 : 0.4 + chance(1) * chance(1) * 0.6;
+    const on = great ? 0.9 - chance(2) * 3 : -1 - chance(2) * 6.5;
+    const off = side * (WALK + r * SPREAD + (great ? 0.15 + chance(3) * 1.1 : 0.2 + chance(3) * 3.4));
+    const rock = { x: m.x + ux * on - uz * off, z: m.z + uz * on + ux * off, r, seed: chance(4) };
+    if (lie.every((o) => Math.hypot(o.x - rock.x, o.z - rock.z) > (o.r + r) * 0.75)) lie.push(rock);
+  }
+  return lie;
+};
 /** In a worker: look for mouths wherever anybody asks (some 20 ms per square). The main thread only knows what it is told. */
 export const seekMouths = (caveAt: CaveAt): void => { seeks = caveAt; };
 
@@ -207,6 +231,17 @@ export const inTheWayOf = (m: CaveMouth, x: number, z: number, land: number): bo
   const [on, side, far] = along(m, x, z);
   if (on < -9 || on > far + 3 || Math.abs(side) > 6) return false;
   return on < 6 || land - (m.y + (m.end.y - 1.2 - m.y) * Math.min(on / far, 1) + 3.7) < 7;
+};
+
+/** How damp and shaded the ground beside an opening is, 0..1: where ferns take hold, on rock as well. Never in the way in. */
+export const dampAt = (x: number, z: number): number => {
+  let most = 0;
+  for (const m of mouthsAt(x, z)) {
+    const [on, side] = along(m, x, z);
+    if (on < -7 || on > 7 || Math.abs(side) < WALK) continue;
+    most = Math.max(most, Math.min(1, Math.max(0, (7 - Math.hypot(on, side)) / 3.5)));
+  }
+  return most;
 };
 
 /** Level distance from a point to the ground a mouth takes up, its doorstep included. */

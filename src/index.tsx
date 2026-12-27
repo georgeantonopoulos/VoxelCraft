@@ -1,6 +1,7 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import { loadGpuEngine } from '@core/gpu/gpu';
+import { startLog } from '@core/log/gameLog';
 import './index.css';
 import './ui/menus.css';
 
@@ -12,6 +13,8 @@ console.warn = (...args) => {
   }
   originalWarn(...args);
 };
+
+startLog();
 
 const rootElement = document.getElementById('root');
 if (!rootElement) {

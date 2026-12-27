@@ -3,7 +3,7 @@ import { ItemType, ActivePhysicsItem, CustomTool } from '@/types';
 
 interface PhysicsItemState {
   items: ActivePhysicsItem[];
-  spawnItem: (type: ItemType, pos: [number, number, number], velocity: [number, number, number], customToolData?: CustomTool, id?: string) => void;
+  spawnItem: (type: ItemType, pos: [number, number, number], velocity: [number, number, number], customToolData?: CustomTool, id?: string, rotation?: ActivePhysicsItem['rotation']) => void;
   removeItem: (id: string) => void;
   bulkRemoveItems: (ids: string[]) => void;
   updateItem: (id: string, updates: Partial<ActivePhysicsItem>) => void;
@@ -11,7 +11,7 @@ interface PhysicsItemState {
 
 export const usePhysicsItemStore = create<PhysicsItemState>((set) => ({
   items: [],
-  spawnItem: (type, pos, velocity, customToolData, id) => set((state) => ({
+  spawnItem: (type, pos, velocity, customToolData, id, rotation) => set((state) => ({
     items: [
       ...state.items,
       {
@@ -20,6 +20,7 @@ export const usePhysicsItemStore = create<PhysicsItemState>((set) => ({
         customToolData,
         position: pos,
         velocity: velocity,
+        rotation,
       }
     ]
   })),

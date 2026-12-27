@@ -5,7 +5,7 @@ import { useFrame, useThree } from '@react-three/fiber';
 import { useRapier } from '@react-three/rapier';
 import { DOUSING_RAIN, useWeatherStore } from '@/state/WeatherStore';
 import { usePhysicsItemStore } from '@/state/PhysicsItemStore';
-import { physicsItemBodies } from '@/state/physicsItemBodies';
+import { liesAt } from '@/state/physicsItemBodies';
 import { useWorldStore } from '@/state/WorldStore';
 import { useGroveStore } from '@/state/GroveStore';
 import { ItemType } from '@/types';
@@ -52,8 +52,7 @@ export const DousingDirector: React.FC = () => {
     for (const it of usePhysicsItemStore.getState().items) {
       if (it.type !== ItemType.FIRE) continue;
       // Where it sits now: it follows the ground it stands on, the record does not.
-      const body = physicsItemBodies.get(it.id)?.();
-      const at = body?.isValid() ? body.translation() : { x: it.position[0], y: it.position[1], z: it.position[2] };
+      const at = liesAt(it);
       const p = new THREE.Vector3(at.x, at.y, at.z);
       burning.push({ id: it.id, kind: 'fire', p, flame: new THREE.Vector3(0, 0.1, 0).add(p) });
     }
@@ -68,6 +67,8 @@ export const DousingDirector: React.FC = () => {
     for (const id of exposure.current.keys()) if (!alive.has(id)) exposure.current.delete(id);
 
     for (const b of burning) {
+      // Far off, where the land is not there, nobody can say what is over it: it burns on.
+      if (!terrainRuntime.knows(b.p.x, b.p.z)) continue;
       let c = cover.current.get(b.id);
       if (!c || now - c.at > RECHECK_COVER_S) {
         c = { sheltered: isSheltered(world, rapier, b.p.x, b.p.y + 0.4, b.p.z, 14), at: now };

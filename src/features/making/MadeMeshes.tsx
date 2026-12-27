@@ -3,12 +3,18 @@ import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { litMaterial } from '@core/render/materials';
-import { CORD_SHADER, STICK_SHADER } from '@core/graphics/GroundItemShaders';
-import { cordUniforms, woodUniforms } from '@core/graphics/scans';
-import { ITEM_COLORS, ITEM_DIMENSIONS, createStickGeometry } from '@core/items/ItemGeometry';
+import { STICK_SHADER } from '@core/graphics/GroundItemShaders';
+import { woodUniforms } from '@core/graphics/scans';
+import { ITEM_DIMENSIONS, createStickGeometry } from '@core/items/ItemGeometry';
 import { TorchModel } from '@features/interaction/components/TorchModel';
 import { ItemType } from '@/types';
-import { forageGeometry, forageMaterial, limb, whistleGeometry } from './forageShapes';
+import { forageGeometry, forageMaterial, whistleGeometry } from './forageShapes';
+import { BagMesh, GlassLampMesh, LAMP_FLAME } from '@features/kiln/glassware';
+import { TorchFlame } from '@features/interaction/components/TorchFlame';
+import { CLAPPER, HAND, bellGeometry, bellMaterial, clapperGeometry, sinceRung, swingAt } from './bell';
+import { BerriesMesh, RoastMesh, RodMesh, SkewerMesh } from '@features/food/foodMeshes';
+import { cordMaterial, cordOf, winding } from './cord';
+import { rolledShape } from '@features/rope/ladderShapes';
 import { HOOK, type ForageKind, type MadeItem } from './makings';
 import { WIND_WAY, stirAt } from './wind';
 
@@ -21,22 +27,12 @@ export const ForageMesh: React.FC<{ kind: ForageKind; scale?: number }> = ({ kin
 const once = <T,>(make: () => T): (() => T) => { let made: T | null = null; return () => (made ??= make()); };
 const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 
-/** Twists of a cord to the metre. */
-const TWISTS = 100;
-const cordOf = (points: THREE.Vector3[], r: number, round = 6): THREE.BufferGeometry => {
-  const curve = new THREE.CatmullRomCurve3(points), long = curve.getLength();
-  return limb(points, () => r, Math.max(3, Math.round(long * 150)), round, 0, long);
-};
-const cordMaterial = once(() => litMaterial({ baseMaterial: THREE.MeshStandardMaterial, vertexShader: CORD_SHADER.vertex, fragmentShader: CORD_SHADER.fragment, uniforms: cordUniforms(ITEM_COLORS.rope, TWISTS), metalness: 0 }));
-const barkMaterial = once(() => litMaterial({ baseMaterial: THREE.MeshStandardMaterial, vertexShader: STICK_SHADER.vertex, fragmentShader: STICK_SHADER.fragment, uniforms: woodUniforms({ skin: 'oak', color: '#8d7a62', seed: 7.3, spin: true, zoom: 0.32 }), metalness: 0 }));
+export const barkMaterial = once(() => litMaterial({ baseMaterial: THREE.MeshStandardMaterial, vertexShader: STICK_SHADER.vertex, fragmentShader: STICK_SHADER.fragment, uniforms: woodUniforms({ skin: 'oak', color: '#8d7a62', seed: 7.3, spin: true, zoom: 0.32 }), metalness: 0 }));
 const Cord: React.FC<{ geometry: THREE.BufferGeometry }> = ({ geometry }) => <mesh geometry={geometry} material={cordMaterial()} castShadow receiveShadow />;
 /** A stick with its bark on, along Y. */
 export const Bough: React.FC<{ length: number; thick?: number }> = ({ length, thick = 0.8 }) => (
   <mesh geometry={createStickGeometry(false)} material={barkMaterial()} scale={[thick, length / ITEM_DIMENSIONS.stick.height, thick]} castShadow receiveShadow />
 );
-const winding = (r: number, y: number, turns: number, thick: number): THREE.BufferGeometry =>
-  cordOf(Array.from({ length: turns * 12 + 1 }, (_, i) => { const a = (i / 12) * Math.PI * 2; return v(Math.cos(a) * r, y + (i / 12) * thick * 1.9, Math.sin(a) * r); }), thick);
-
 const at = new THREE.Vector3(), way = new THREE.Vector3(), turn = new THREE.Quaternion(), X = new THREE.Vector3(1, 0, 0);
 
 // --- The way marker ---------------------------------------------------------
@@ -121,6 +117,76 @@ export const ChimeMesh: React.FC = () => {
   );
 };
 
+// --- For the wall ------------------------------------------------------------
+
+/** Half as wide as the bough holds cords, how many hang there, and the height of one row of knots (m). */
+const NET = { half: 0.19, cords: 16, row: 0.036, rows: 9, top: 0.15 };
+/** How far down the net goes at a place across: a point in the middle. */
+const netEnd = (x: number): number => NET.top - NET.row * (2 + (NET.rows - 2) * (1 - Math.abs(x) / NET.half) ** 0.85);
+const hanging = once(() => {
+  const parts: THREE.BufferGeometry[] = [], step = (NET.half * 2) / (NET.cords - 1);
+  const x = (i: number) => -NET.half + i * step;
+  for (let i = 0; i < NET.cords; i++) {
+    parts.push(winding(0.0125, 0, 2, 0.0024).rotateZ(Math.PI / 2).translate(x(i), NET.top, 0));
+    // A cord goes from knot to knot, one place aside and back: with its neighbours it makes a net.
+    const way = [v(x(i), NET.top - 0.012, 0.006)];
+    let last = NET.top - 0.012;
+    for (let r = 1; r <= NET.rows; r++) {
+      const y = NET.top - r * NET.row, to = (i + r) % 2 ? 1 : -1, there = THREE.MathUtils.clamp(x(i) + to * step * 0.42, -NET.half, NET.half);
+      if (y < netEnd(x(i))) break;
+      way.push(v(there, y, 0.006 + (i % 2 ? 0.0018 : -0.0018)));
+      last = y;
+      if (to > 0 && i < NET.cords - 1) parts.push(new THREE.IcosahedronGeometry(0.0062, 1).scale(1, 1.25, 0.9).translate(x(i) + step / 2, y, 0.007));
+    }
+    // What is left of it hangs down, no two quite alike.
+    const own = Math.sin(i * 12.9) * 0.5 + 0.5, end = netEnd(x(i)) - 0.12 - own * 0.035, fromX = way[way.length - 1].x;
+    parts.push(cordOf(way, 0.0025, 5));
+    for (const s of [-1, 1]) parts.push(cordOf([v(fromX, last, 0.006), v(fromX + s * 0.004, (last + end) / 2, 0.008 + own * 0.004), v(fromX + s * (0.003 + own * 0.005), end + s * 0.007, 0.007)], 0.0019, 4));
+  }
+  parts.push(cordOf([v(-0.17, NET.top, 0), v(-0.07, NET.top + 0.034, 0), v(0, HOOK, 0), v(0.07, NET.top + 0.034, 0), v(0.17, NET.top, 0)], 0.003));
+  // The knots are balls without the numbers a cord has along it: bring all to the same kind.
+  return mergeGeometries(parts.map((g) => (g.index ? g.toNonIndexed() : g)))!;
+});
+export const HangingMesh: React.FC<{ scale?: number }> = ({ scale = 1 }) => {
+  const feathers = useRef<(THREE.Group | null)[]>([]);
+  useFrame(({ clock }) => {
+    const t = clock.elapsedTime, first = feathers.current[0];
+    if (!first?.parent) return;
+    first.parent.getWorldPosition(at);
+    const stir = stirAt(at.x, at.z);
+    feathers.current.forEach((f, i) => f?.rotation.set(0, 0, Math.sin(t * (1.9 + i * 0.4) + i * 2.1) * (0.03 + 0.2 * stir) + (i - 1) * 0.1));
+  });
+  return (
+    <group scale={scale} position={[0, HOOK * (1 - scale), 0]}>
+      <group position={[0, NET.top, 0]} rotation={[0, 0, Math.PI / 2]}><Bough length={0.5} thick={0.5} /></group>
+      <Cord geometry={hanging()} />
+      {[-0.076, 0, 0.076].map((px, i) => (
+        <group key={i} ref={(g) => { feathers.current[i] = g; }} position={[px, netEnd(px) - 0.015, 0.016]}>
+          <group position={[0, -0.13, 0]} rotation={[0, 0, -Math.PI / 2]}><group rotation={[Math.PI / 2, 0, 0]}><ForageMesh kind="feather" scale={i === 1 ? 1.1 : 0.92} /></group></group>
+        </group>
+      ))}
+      {[-0.127, 0.127].map((px, i) => (
+        <group key={i} position={[px, netEnd(px) - 0.045, 0.018]} rotation={[0, 0, -Math.PI / 2 + (i ? 0.12 : -0.1)]}><group rotation={[Math.PI / 2, 0, 0]}><ForageMesh kind="shell" scale={0.62} /></group></group>
+      ))}
+    </group>
+  );
+};
+
+/** Both sides of a crown, their feet bound to a piece of bough. */
+const antlerTies = once(() => mergeGeometries([-1, 1].map((s) => winding(0.027, -0.012, 5, 0.0036).rotateZ(Math.PI / 2).translate(s * 0.045 + 0.012, -0.13, 0.012)))!);
+export const AntlersMesh: React.FC<{ scale?: number }> = ({ scale = 1 }) => (
+  <group scale={scale}>
+    <group position={[0, -0.13, 0]} rotation={[0, 0, Math.PI / 2]}><Bough length={0.24} thick={0.95} /></group>
+    <Cord geometry={antlerTies()} />
+    {[1, -1].map((s) => (
+      <group key={s} scale={[s, 1, 1]} position={[s * 0.042, -0.15, 0.016]}>
+        {/* Up and outward along the wall, its points toward the room. */}
+        <group rotation={[0, 0, Math.PI / 2 - 0.62]}><group rotation={[Math.PI / 2 - 0.35, 0, 0]}><group position={[0.29, 0, 0]}><ForageMesh kind="antler" /></group></group></group>
+      </group>
+    ))}
+  </group>
+);
+
 // --- The firefly cage -------------------------------------------------------
 
 const cage = once(() => {
@@ -149,6 +215,86 @@ export const WhistleMesh: React.FC = () => (
   </group>
 );
 
+// --- The shovel -------------------------------------------------------------
+
+/** Carved from one split piece: square shoulders, an end worn round, hollowed a little, a rib where the shaft runs into it. Up is +Y. */
+const BLADE = { from: 0.13, long: 0.36, half: 0.088 };
+const bladeGeometry = once(() => {
+  const along = 26, across = 14, { smoothstep } = THREE.MathUtils;
+  const half = (t: number) => BLADE.half * (0.3 + 0.7 * smoothstep(t, 0, 0.16)) * (1 - 0.1 * t) * Math.sqrt(Math.max(0.12, 1 - smoothstep(t, 0.78, 1.04) ** 2));
+  const point = (t: number, u: number, face: number) => {
+    const rib = Math.max(0, 1 - (u / (0.36 - 0.2 * t)) ** 2) * (1 - smoothstep(t, 0.25, 0.85));
+    const thick = 0.0085 * (1 - 0.6 * t) * (1 - 0.35 * u * u), hollow = 0.017 * u * u + 0.02 * t * t;
+    return [u * half(t), BLADE.from + BLADE.long * (t - 0.03 * u * u * smoothstep(t, 0.7, 1)), hollow + (face > 0 ? thick + rib * 0.012 : -thick - rib * 0.017)];
+  };
+  const sheet = (rows: number, columns: number, at: (r: number, c: number) => number[], turned: boolean) => {
+    const place: number[] = [], index: number[] = [], w = columns + 1;
+    for (let r = 0; r <= rows; r++) for (let c = 0; c <= columns; c++) place.push(...at(r / rows, c / columns));
+    for (let r = 0; r < rows; r++) for (let c = 0; c < columns; c++) {
+      const a = r * w + c, b = a + 1, d = a + w, e = d + 1;
+      index.push(...(turned ? [a, d, b, b, d, e] : [a, b, d, b, e, d]));
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(place, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array((place.length / 3) * 2), 2));
+    g.setIndex(index);
+    g.computeVertexNormals();
+    return g;
+  };
+  return mergeGeometries([
+    sheet(along, across, (t, c) => point(t, c * 2 - 1, 1), false),
+    sheet(along, across, (t, c) => point(t, c * 2 - 1, -1), true),
+    // Its edges: both sides, the end, the shoulder.
+    sheet(along, 1, (t, f) => point(t, 1, f ? -1 : 1), false),
+    sheet(along, 1, (t, f) => point(t, -1, f ? -1 : 1), true),
+    sheet(across, 1, (c, f) => point(1, c * 2 - 1, f ? -1 : 1), true),
+    sheet(across, 1, (c, f) => point(0, c * 2 - 1, f ? -1 : 1), false),
+  ])!;
+});
+const bladeMaterial = once(() => litMaterial({ baseMaterial: THREE.MeshStandardMaterial, vertexShader: STICK_SHADER.vertex, fragmentShader: STICK_SHADER.fragment, uniforms: woodUniforms({ skin: 'timber', color: '#8d7252', seed: 5.6, zoom: 1.7 }), metalness: 0, side: THREE.DoubleSide }));
+const lashing = once(() => mergeGeometries([winding(0.031, 0.112, 5, 0.0042), winding(0.032, 0.165, 3, 0.0042)])!);
+export const ShovelMesh: React.FC = () => (
+  <group>
+    <group position={[0, -0.13, 0]}><Bough length={0.68} thick={0.8} /></group>
+    <mesh geometry={bladeGeometry()} material={bladeMaterial()} castShadow receiveShadow />
+    <Cord geometry={lashing()} />
+  </group>
+);
+
+// --- The rope ladder ---------------------------------------------------------
+
+const rolled = once(rolledShape);
+/** Not turned about its own length: all rungs are one piece to it. */
+export const rungMaterial = once(() => litMaterial({ baseMaterial: THREE.MeshStandardMaterial, vertexShader: STICK_SHADER.vertex, fragmentShader: STICK_SHADER.fragment, uniforms: woodUniforms({ skin: 'oak', color: '#8d7a62', seed: 3.1, zoom: 0.32 }), metalness: 0 }));
+export const LadderMesh: React.FC = () => (
+  <group rotation={[0, 0, Math.PI / 2]}>
+    <mesh geometry={rolled().wood} material={rungMaterial()} castShadow receiveShadow />
+    <Cord geometry={rolled().cord} />
+  </group>
+);
+
+/** Burning, but without the light it gives: that belongs to where it hangs, or to the hand. */
+export const LitLamp: React.FC = () => <GlassLampMesh><TorchFlame position={[0, LAMP_FLAME, 0]} width={0.11} height={0.17} phase={3.3} /></GlassLampMesh>;
+
+// --- The bell ----------------------------------------------------------------
+
+/** Hangs from its hook; a pull swings it, and its clapper comes after. */
+export const BellMesh: React.FC<{ id?: string }> = ({ id = HAND }) => {
+  const bell = useRef<THREE.Group>(null), clapper = useRef<THREE.Mesh>(null);
+  useFrame(() => {
+    if (!bell.current || !clapper.current) return;
+    const since = sinceRung(id), lean = swingAt(since);
+    bell.current.rotation.x = lean;
+    clapper.current.rotation.x = THREE.MathUtils.clamp((swingAt(since - 0.14) - lean) * 1.1, -0.2, 0.2);
+  });
+  return (
+    <group position={[0, HOOK, 0]}><group ref={bell}>
+      <mesh geometry={bellGeometry()} material={bellMaterial()} position={[0, -HOOK, 0]} castShadow receiveShadow />
+      <mesh ref={clapper} geometry={clapperGeometry()} material={bellMaterial()} position={[0, -CLAPPER, 0]} castShadow receiveShadow />
+    </group></group>
+  );
+};
+
 /** One mesh for every made thing: a new one will not compile without its entry here. */
 export const MADE_MESHES: Record<MadeItem, React.FC> = {
   [ItemType.PITCH]: () => <group position={[0, -0.35, 0]}><TorchModel length={0.6} pitch /></group>,
@@ -156,6 +302,18 @@ export const MADE_MESHES: Record<MadeItem, React.FC> = {
   [ItemType.CHIME]: ChimeMesh,
   [ItemType.WHISTLE]: WhistleMesh,
   [ItemType.LANTERN]: CageMesh,
+  [ItemType.SHOVEL]: ShovelMesh,
+  [ItemType.LADDER]: LadderMesh,
+  [ItemType.BAG]: BagMesh,
+  [ItemType.GLASSLAMP]: LitLamp,
+  // In the hand they would hide the way.
+  [ItemType.HANGING]: () => <HangingMesh scale={0.62} />,
+  [ItemType.ANTLERS]: () => <AntlersMesh scale={0.6} />,
+  [ItemType.BELL]: () => <BellMesh />,
+  [ItemType.BERRIES]: () => <BerriesMesh />,
+  [ItemType.SKEWER]: () => <SkewerMesh />,
+  [ItemType.ROAST]: () => <RoastMesh />,
+  [ItemType.ROD]: () => <RodMesh />,
 };
 
 export const MadeMesh: React.FC<{ item: MadeItem }> = ({ item }) => {

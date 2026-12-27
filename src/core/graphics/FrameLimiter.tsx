@@ -14,16 +14,18 @@ const MAX_FPS = 60;
 /** While paused (mouse free in mouse mode, or Settings open) the world only idles behind the veil. */
 const PAUSED_FPS = 20;
 
+/** Is the game holding its own pace down? Then its frame rate says nothing about the computer. */
+export const isIdling = (): boolean => {
+  const st = useSettingsStore.getState();
+  return st.isSettingsOpen || (st.inputMode === 'mouse' && !isPointerCaptured());
+};
+
 export const FrameLimiter: React.FC = () => {
   const advance = useThree((s) => s.advance);
   const clock = useThree((s) => s.clock);
   useEffect(() => {
     const minGap = 1000 / MAX_FPS - 1.5; // tolerance so a 60 Hz display never drops frames
     const pausedGap = 1000 / PAUSED_FPS - 1.5;
-    const paused = () => {
-      const st = useSettingsStore.getState();
-      return st.isSettingsOpen || (st.inputMode === 'mouse' && !isPointerCaptured());
-    };
     let last = -Infinity;
     let id = 0;
     // advance() takes SECONDS on the scene clock (frameloop "never": delta =
@@ -33,7 +35,7 @@ export const FrameLimiter: React.FC = () => {
     let startT = -1;
     const tick = (t: number) => {
       id = requestAnimationFrame(tick);
-      if (t - last < (paused() ? pausedGap : minGap)) return;
+      if (t - last < (isIdling() ? pausedGap : minGap)) return;
       last = t;
       if (startT < 0) startT = t;
       advance(startClock + (t - startT) / 1000);

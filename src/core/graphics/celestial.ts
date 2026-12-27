@@ -16,6 +16,9 @@ export type OrbitConfig = {
 
 /** Share of the full cycle with the sun above the horizon (rest is dusk-night-dawn). */
 export const DAY_FRACTION = 0.78;
+/** Seconds the sky has been let run ahead of the clock (a night slept through): time itself moves on, so days and nights keep their length. */
+export const skyClock = { ahead: 0 };
+
 /** Cycle phase at t = 0: a fraction of the way into the day, so worlds open in mid-morning. */
 export const START_PHASE = DAY_FRACTION * 0.17;
 /**

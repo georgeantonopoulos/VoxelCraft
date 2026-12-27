@@ -60,6 +60,7 @@ const VERTEX = /* glsl */ `
     vec2 wood = shadeAt(xz);
     float lies = litterOf(wood.x, tuftAt(xz), r.x) * step(0.5, g.w) * smoothstep(0.3, 0.6, g.y);
     lies *= leafFall(biome) * (1.0 - 0.6 * wood.y) * smoothstep(0.45, 0.68, up.y); // as steep as turf holds
+    lies *= 1.0 - smoothstep(0.42, 0.5, brookAt(xz)); // the water takes them
     float grow = step(r.y, lies) * step(aLeaf.z, uShare * mix(1.0, 0.45, smoothstep(6.0, ${FAR.toFixed(1)}, dist)));
     grow *= 1.0 - smoothstep(${(FAR - 5).toFixed(1)}, ${(FAR - 0.5).toFixed(1)}, dist + r.z * 2.0);
     grow *= 1.0 - burnAt(vec3(xz.x, g.x, xz.y), r.y - 0.5);

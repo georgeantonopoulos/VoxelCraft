@@ -32,6 +32,34 @@ export const netAttachmentDebit = (initial: Attachments, current: Attachments): 
   return out;
 };
 
+/** Whether what sits in this slot has a binding of its own: a rope ties itself, and the middle flake of a saw is held by its neighbours'. */
+export const isLashed = (slotId: string, item: ItemType): boolean => item !== ItemType.ROPE && slotId !== 'edge_2';
+
+/** Handfuls of fibre it takes to tie on what is new: one for every binding. What was bound before stays bound. */
+export const fibreToBind = (initial: Attachments, current: Attachments): number =>
+  Object.entries(current).filter(([slot, item]) => initial[slot] !== item && isLashed(slot, item)).length;
+
+/**
+ * The stump is left for something else to be made: `kept` stays on the tool, `loose` goes back into the pack.
+ * What was taken off stays off (put back on, the rope just untied for a ladder was missing again).
+ */
+export const setAside = (initial: Attachments, current: Attachments): { kept: Record<string, ItemType>; loose: ItemType[] } => {
+  const kept: Record<string, ItemType> = {}, loose: ItemType[] = [];
+  for (const [slot, item] of Object.entries(current)) if (initial[slot] === item) kept[slot] = item; else loose.push(item);
+  // A rope alone on a stick is good for nothing, and nobody can bind one like that: the tool comes apart.
+  if (Object.values(kept).every((item) => item === ItemType.ROPE)) return { kept: {}, loose: [...loose, ...Object.values(kept)] };
+  return { kept, loose };
+};
+
+/** A tool that went back into the pack changed, or came apart, while nothing has been made yet: leaving the stump undoes it. */
+export interface PutBack { id: string; base: ItemType; before: Attachments; after: Attachments }
+
+/** What the pack got out of that tool, and has to give up again when it is undone. */
+export const cameLoose = ({ base, before, after }: PutBack): ItemType[] => [
+  ...[...netAttachmentDebit(after, before)].flatMap(([item, n]) => Array<ItemType>(Math.max(0, n)).fill(item)),
+  ...(Object.keys(after).length ? [] : [base]),
+];
+
 export type FinishOutcome =
   | { kind: 'cancel' }                 // nothing to create: revert like a cancel
   | { kind: 'create'; consumeBase: ItemType }

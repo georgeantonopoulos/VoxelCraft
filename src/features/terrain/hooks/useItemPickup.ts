@@ -1,8 +1,10 @@
-import { FORAGE, MADE, isMade, isTorch, type ForageKind, type MadeItem } from '@features/making/makings';
+import { FORAGE, MADE, foundLine, isMade, isTorch, type ForageKind, type MadeItem } from '@features/making/makings';
+import { fruitAhead, pick } from '@features/food/brambles';
 import { forageAhead, forageLying } from '@features/making/ForageLying';
 import { gain, tellOnce } from '@features/making/atHand';
 import { setThingAhead } from '@features/making/setting';
-import { benchInSight } from '@features/building/logic/workbench';
+import { furnitureInSight } from '@features/building/logic/furniture';
+import { furnitureOf } from '@features/building/logic/pieces';
 import { findBenches } from '@features/building/logic/benches';
 import { useEffect } from 'react';
 import type { Dispatch, MutableRefObject, SetStateAction } from 'react';
@@ -38,6 +40,8 @@ import { isPointerCaptured } from '@core/input/pointerCapture';
 import { hand, lyingOnGround, weightOf, type Lying } from '@features/interaction/logic/pickup';
 import { emitImpact } from '@features/interaction/components/ImpactFX';
 import { ropes } from '@features/rope/ropes';
+import { rafts } from '@features/raft/rafts';
+import { ladders } from '@features/rope/ladders';
 import { findAhead, findsLying } from '@features/grove/FindsLying';
 import type { FindKind } from '@features/grove/finds';
 import { journal, PAGES } from '@features/grove/journal';
@@ -64,9 +68,42 @@ interface UseItemPickupArgs {
   setPickupEffects: Dispatch<SetStateAction<PickupEffect[]>>;
 }
 
+/** A look this near a loose thing still means it (m). */
+const NEAR_IT = 0.05;
 /** What a small old thing cannot be taken up through. */
 const BEFORE_IT = new Set(['terrain', 'standing_stone', 'log', 'flora_tree', 'fallen_tree']);
 const standing = (position: THREE.Vector3, quaternion = new THREE.Quaternion()): Lying => ({ position, quaternion, scale: new THREE.Vector3(1, 1, 1) });
+
+type Physics = ReturnType<typeof useRapier>;
+/** The loose thing looked at; a thin one need not be met by a hair. */
+const physicsItemAhead = (world: Physics['world'], rapier: Physics['rapier'], camera: THREE.Camera, origin: THREE.Vector3, dir: THREE.Vector3, reach: number) => {
+  const side = new THREE.Vector3(1, 0, 0).applyQuaternion(camera.quaternion), up = new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion);
+  for (const [x, y] of [[0, 0], [NEAR_IT, 0], [-NEAR_IT, 0], [0, NEAR_IT], [0, -NEAR_IT]]) {
+    const hit = world.castRay(new rapier.Ray(origin.clone().addScaledVector(side, x).addScaledVector(up, y), dir), reach, true, undefined, undefined, undefined, undefined,
+      // A fire is not taken up; a plant that was set down is an entity of the world (setAhead).
+      (c) => isPhysicsItemCollider(c) && ![ItemType.FIRE, ItemType.FLORA].includes((c.parent()?.userData as { type: ItemType }).type));
+    const body = hit?.collider.parent();
+    if (hit && body) return { t: hit.timeOfImpact, body };
+  }
+  return null;
+};
+/** The torch or plant looked straight at, and how far along the look it stands. */
+const setAhead = (origin: THREE.Vector3, dir: THREE.Vector3, reach: number): { t: number; off: number; id: string; type: ItemType; position: THREE.Vector3 } | null => {
+  let best: ReturnType<typeof setAhead> = null;
+  const to = new THREE.Vector3(), axis = new THREE.Vector3();
+  for (const e of useWorldStore.getState().entities.values()) {
+    if (e.type !== ItemType.TORCH && e.type !== ItemType.FLORA) continue;
+    const p = e.bodyRef?.current?.translation() ?? e.position;
+    axis.set(0, 1, 0);
+    if (e.rotation) axis.applyQuaternion(e.rotation);
+    for (const along of e.type === ItemType.TORCH ? [0.08, 0.28, 0.48] : [-0.15, 0, 0.15]) {
+      const t = to.set(p.x, p.y, p.z).addScaledVector(axis, along).sub(origin).dot(dir);
+      const off = to.addScaledVector(dir, -t).length();
+      if (t > 0 && t < Math.min(reach, best && best.id !== e.id ? best.t : Infinity) && off < Math.min(e.type === ItemType.TORCH ? 0.13 : 0.17, best?.id === e.id ? best.off : 1)) best = { t, off, id: e.id, type: e.type, position: new THREE.Vector3(p.x, p.y, p.z) };
+    }
+  }
+  return best;
+};
 
 /**
  * Owns the complete Q-pickup transaction: targeting, world mutation,
@@ -126,11 +163,18 @@ export function useItemPickup({
         window.dispatchEvent(new CustomEvent('vc-item-picked-up', { detail: { name, color, amount: 1 } }));
       };
 
+      // A raft comes apart; what lies on it is taken first.
+      const raft = useLogStore.getState().carried.length ? null : rafts.aimed(world, rapier, origin, dir);
+      if (raft && !((physicsItemAhead(world, rapier, camera, origin, dir, maxDist)?.t ?? Infinity) < raft.t + 0.05)) { rafts.undo(raft.raft); return; }
+
       // What is hung on a build is looked at before the build.
       const set = useLogStore.getState().carried.length ? null : setThingAhead(origin, dir, maxDist);
       const wall = set && world.castRay(new rapier.Ray(origin, dir), maxDist, true, undefined, undefined, undefined, undefined,
         (c) => BEFORE_IT.has((c.parent()?.userData as { type?: string } | undefined)?.type ?? ''));
-      if (set && isMade(set.thing.type) && !(wall && wall.timeOfImpact < set.t - 0.25)) {
+      const loose = physicsItemAhead(world, rapier, camera, origin, dir, maxDist), stood = setAhead(origin, dir, maxDist);
+      // Where things stand close together, the one nearest the middle of the view is meant; never one behind the wall.
+      const nearer = !!set && [loose && { t: loose.t, off: NEAR_IT }, stood].some((o) => !!o && o.off < set.off - 0.03 && Math.abs(o.t - set.t) < 0.5 && !(wall && wall.timeOfImpact < o.t - 0.05));
+      if (set && !nearer && isMade(set.thing.type) && !(wall && wall.timeOfImpact < set.t - 0.25)) {
         const { id, type, position, rotation } = set.thing as { id: string; type: MadeItem; position: THREE.Vector3; rotation?: THREE.Quaternion };
         useWorldStore.getState().removeEntity(id);
         packed.addItem(type, 1);
@@ -149,9 +193,14 @@ export function useItemPickup({
         (c: { parent: () => { userData?: unknown } | null }) => (c.parent()?.userData as { type?: string } | undefined)?.type === 'log');
       const hitId = (logHit?.collider.parent()?.userData as { id?: string } | undefined)?.id;
       // Between the legs of a bench is still the bench, unless a piece lies there.
-      const sight = benchInSight(Object.values(logs.logs), origin, dir, maxDist);
-      const hitLog = sight && !(logHit && logHit.timeOfImpact <= sight.leave) ? sight.bench : hitId ? logs.logs[hitId] : undefined;
-      if (hitLog && (hitLog.state === 'loose' || (!carrying && hitLog.state === 'placed'))) {
+      const sight = furnitureInSight(Object.values(logs.logs), origin, dir, maxDist);
+      const hitLog = sight && !(logHit && logHit.timeOfImpact <= sight.leave) ? sight.piece : hitId ? logs.logs[hitId] : undefined;
+      // A small thing lying on a table or before a wall is meant, not the wood behind it.
+      const wood = Math.min(logHit?.timeOfImpact ?? Infinity, sight?.leave ?? Infinity);
+      const small = !carrying && !!hitLog && Math.min(loose?.t ?? Infinity, stood?.t ?? Infinity) < wood + 0.05;
+      /** On a table things stand close together: there only the one looked straight at is taken. */
+      const only = !small ? null : (loose?.t ?? Infinity) <= (stood?.t ?? Infinity) ? 'loose' : 'stood';
+      if (hitLog && !small && (hitLog.state === 'loose' || (!carrying && hitLog.state === 'placed'))) {
         const wasPlaced = hitLog.state === 'placed';
         if (logs.pickUp(hitLog.id)) {
           window.dispatchEvent(new CustomEvent('vc-audio-play', { detail: { soundId: 'wood_hit', options: { pitch: 0.75, volume: 0.45 } } }));
@@ -175,9 +224,9 @@ export function useItemPickup({
         }
         return;
       }
-      // A bench alone in the arms is stood on its feet, ready for work, where
+      // Furniture alone in the arms is stood on its feet, ready for use, where
       // there is room for it; anywhere else it is let go of like any load.
-      if (logs.carried.length === 1 && logs.logs[logs.carried[0]]?.kind === 'bench') {
+      if (logs.carried.length === 1 && furnitureOf(logs.logs[logs.carried[0]]?.kind)) {
         if (window.dispatchEvent(new Event('vc-log-place-request', { cancelable: true }))) return;
       }
       if (carrying) {
@@ -214,18 +263,18 @@ export function useItemPickup({
       // 2) placed torches (WorldStore)
       // 3) generated lumina flora (chunk floraPositions)
       // 4) generated ground pickups (sticks + stones)
-      const placedId = rayHitsFlora(origin, dir, maxDist, 0.55);
-      const torchHit = rayHitsTorch(origin, dir, maxDist, 0.55);
-      const luminaHit = rayHitsGeneratedLuminaFlora(chunkDataRef.current, origin, dir, maxDist, 0.55);
-      const groundHit = rayHitsGeneratedGroundPickup(chunkDataRef.current, origin, dir, maxDist, 0.55);
+      const placedId = only ? (only === 'stood' && stood?.type === ItemType.FLORA ? stood.id : null) : rayHitsFlora(origin, dir, maxDist, 0.55);
+      const torchHit = only ? (only === 'stood' && stood?.type === ItemType.TORCH ? stood : null) : rayHitsTorch(origin, dir, maxDist, 0.55);
+      const luminaHit = only ? null : rayHitsGeneratedLuminaFlora(chunkDataRef.current, origin, dir, maxDist, 0.55);
+      const groundHit = only ? null : rayHitsGeneratedGroundPickup(chunkDataRef.current, origin, dir, maxDist, 0.55);
 
       // Physics Item Hit (Pickaxe, Shard, Stick, Stone)
-      const physicsHit = world.castRay(new rapier.Ray(origin, dir), maxDist, true, undefined, undefined, undefined, undefined, isPhysicsItemCollider);
       let physicsItemHit: { id: string; type: ItemType; from: Lying; t: number } | null = null;
 
-      if (physicsHit && physicsHit.collider) {
-        const parent = physicsHit.collider.parent();
-        const userData = parent?.userData as { type?: ItemType; id?: string };
+      const physicsHit = only === 'stood' ? null : loose;
+      if (physicsHit) {
+        const parent = physicsHit.body;
+        const userData = parent.userData as { type?: ItemType; id?: string };
         // Only real thrown/dropped physics items qualify. Placed flora and campfires also
         // carry an item userData type, but they live in WorldStore and have their own
         // pickup branches; treating them as physics items duplicated flora and
@@ -233,8 +282,8 @@ export function useItemPickup({
         const isPhysicsStoreItem = !!userData?.id &&
           usePhysicsItemStore.getState().items.some(i => i.id === userData.id);
         if (userData && userData.id && userData.type && isPhysicsStoreItem) {
-          const t = physicsHit.timeOfImpact;
-          const p = parent!.translation(), r = parent!.rotation();
+          const t = physicsHit.t;
+          const p = parent.translation(), r = parent.rotation();
           physicsItemHit = { id: userData.id, type: userData.type, from: standing(new THREE.Vector3(p.x, p.y, p.z), new THREE.Quaternion(r.x, r.y, r.z, r.w)), t };
         }
       }
@@ -352,6 +401,9 @@ export function useItemPickup({
         return !world.castRay(new rapier.Ray(origin, way.normalize()), Math.max(0, far - 0.12), true, undefined, undefined, undefined, undefined,
           (c) => BEFORE_IT.has((c.parent()?.userData as { type?: string } | undefined)?.type ?? ''));
       };
+      // A ladder is long and lies behind much that is looked at: only where nothing else is meant.
+      const ladder = ladders.aimed(origin, dir), rest = Math.min(others, ahead?.t ?? Infinity, forage?.t ?? Infinity);
+      if (ladder && ladder.t <= rest && (ladder.off < 0.12 || rest === Infinity) && open(ladder.at)) { ladders.takeUp(ladder.ladder); return; }
       // Looked straight at, it goes before a stick that only lies nearer.
       if (ahead && (ahead.off < 0.1 || ahead.t <= Math.min(tPhysics, tTorch, tPlaced, tLumina, tGround)) && open(ahead.find.at.position)) {
         const { spot, kind, at } = ahead.find;
@@ -372,6 +424,18 @@ export function useItemPickup({
         window.dispatchEvent(new CustomEvent('vc-audio-gather', { detail: { what: kind, fromGround: true } }));
         window.dispatchEvent(new CustomEvent('vc-item-picked-up', { detail: { name: FORAGE[kind].name, color: FORAGE[kind].color, amount: 1 } }));
         gain(kind);
+        return;
+      }
+
+      const fruit = fruitAhead(origin, dir, maxDist);
+      const nearest = Math.min(tPhysics, tTorch, tPlaced, tLumina, tGround);
+      // What lies at the foot of the bush is meant when it is looked at, not the bush.
+      if (fruit && (nearest === Infinity || (fruit.off < 0.25 && fruit.t <= nearest)) && open(fruit.at)) {
+        pick(fruit.bush);
+        packed.addItem(ItemType.BERRIES, 1);
+        take(standing(fruit.at), ItemType.BERRIES, MADE[ItemType.BERRIES].name, MADE[ItemType.BERRIES].color);
+        window.dispatchEvent(new CustomEvent('vc-audio-woodwork', { detail: { kind: 'leaves', loudness: 0.5 } }));
+        tellOnce('berries', foundLine(ItemType.BERRIES)!);
         return;
       }
 

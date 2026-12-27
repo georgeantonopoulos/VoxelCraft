@@ -5,7 +5,7 @@
  * verify exactly what ships.
  */
 import { TerrainService } from '@features/terrain/logic/terrainService';
-import { generateMesh, generateWaterSurfaceMesh } from '@features/terrain/logic/mesher';
+import { generateMesh, generateWaterSurfaceMesh, waterBedHeights } from '@features/terrain/logic/mesher';
 import { MeshData } from '@/types';
 import type { ChunkModification } from '@/state/WorldDB';
 import { buildTreeBatches } from '@features/flora/logic/treeInstance';
@@ -426,7 +426,7 @@ export function buildGeneratedChunk(
 
     // Generate procedural grass textures (GPU-friendly replacement for vegetationData)
     const pad = 2, sizeX = TOTAL_SIZE_XZ, sizeY = TOTAL_SIZE_Y;
-    const grassHeightTex = generateSurfaceHeightTexture(density, sizeX, sizeY, pad);
+    const grassHeightTex = generateSurfaceHeightTexture(density, sizeX, sizeY, pad), waterBedTex = waterBedHeights(density, material);
     const grassMaterialTex = generateMaterialMaskTexture(material, density, sizeX, sizeY, pad, cx, cz);
     const grassNormalTex = generateNormalTexture(density, sizeX, sizeY, pad);
     const grassBiomeTex = generateBiomeTexture(cx, cz);
@@ -441,12 +441,12 @@ export function buildGeneratedChunk(
         colliderPositions: mesh.colliderPositions, colliderIndices: mesh.colliderIndices, colliderHeightfield: mesh.colliderHeightfield, isHeightfield: mesh.isHeightfield,
         lightGrid,
         // Procedural grass textures
-        grassHeightTex, grassMaterialTex, grassNormalTex, grassBiomeTex, grassCaveTex
+        grassHeightTex, grassMaterialTex, grassNormalTex, grassBiomeTex, grassCaveTex, waterBedTex
     };
     const transfers: Transferable[] = [
         ...vegetationBuffers, ...rockData.rockBuffers, ...treeInstanceData.treeMatrixBuffers, response.floraHotspots.buffer, stickData.stickHotspots.buffer, stickData.drySticks.buffer, stickData.jungleSticks.buffer, rockData.rockHotspots.buffer, density.buffer, material.buffer, metadata.wetness.buffer, metadata.mossiness.buffer, floraPositions.buffer, treePositions.buffer, largeRockPositions.buffer, rootHollowPositions.buffer, fireflyPositions.buffer, mesh.positions.buffer, mesh.indices.buffer, mesh.matWeightsA.buffer, mesh.matWeightsB.buffer, mesh.matWeightsC.buffer, mesh.matWeightsD.buffer, mesh.normals.buffer, mesh.wetness.buffer, mesh.mossiness.buffer, mesh.cavity.buffer, mesh.lightColors.buffer, mesh.baseHumidity?.buffer, mesh.waterPositions.buffer, mesh.waterIndices.buffer, mesh.waterNormals.buffer, mesh.waterShoreMask.buffer, lightGrid.buffer,
         // Transfer grass textures
-        grassHeightTex.buffer, grassMaterialTex.buffer, grassNormalTex.buffer, grassBiomeTex.buffer, grassCaveTex.buffer
+        grassHeightTex.buffer, grassMaterialTex.buffer, grassNormalTex.buffer, grassBiomeTex.buffer, grassCaveTex.buffer, waterBedTex.buffer
     ];
     if (mesh.colliderPositions) transfers.push(mesh.colliderPositions.buffer); if (mesh.colliderIndices) transfers.push(mesh.colliderIndices.buffer); if (mesh.colliderHeightfield) transfers.push(mesh.colliderHeightfield.buffer);
     return { payload: response, transfers };
@@ -493,11 +493,11 @@ export function buildRemeshedChunk(request: RemeshRequest): PipelineResult {
     if (mesh.colliderPositions) transfers.push(mesh.colliderPositions.buffer); if (mesh.colliderIndices) transfers.push(mesh.colliderIndices.buffer); if (mesh.colliderHeightfield) transfers.push(mesh.colliderHeightfield.buffer);
     // Grass placement textures follow the edited voxels (blades used to float
     // over dug holes). The biome texture only depends on position: keep it.
-    const grassHeightTex = generateSurfaceHeightTexture(density, sizeX, sizeY, pad);
+    const grassHeightTex = generateSurfaceHeightTexture(density, sizeX, sizeY, pad), waterBedTex = waterBedHeights(density, material);
     const grassNormalTex = generateNormalTexture(density, sizeX, sizeY, pad);
     const grassCaveTex = generateCaveMaskTexture(density, sizeX, sizeY, pad);
-    Object.assign(response, { grassHeightTex, grassNormalTex, grassCaveTex });
-    transfers.push(grassHeightTex.buffer, grassNormalTex.buffer, grassCaveTex.buffer);
+    Object.assign(response, { grassHeightTex, grassNormalTex, grassCaveTex, waterBedTex });
+    transfers.push(grassHeightTex.buffer, grassNormalTex.buffer, grassCaveTex.buffer, waterBedTex.buffer);
 
     return { payload: response, transfers };
 }

@@ -2,9 +2,10 @@
 // two to a stick on the stump, fells the same tree with flint and with copper,
 // digs the same ground with both, cuts grass with the bare blade, throws it and
 // takes it up again.
-// (Making the blade in the fire: check-hinges.mjs.)
+// (Making the blade: check-hinges.mjs.)
 //   node scripts/check-blade.mjs [out dir] [url]
 import { chromium } from 'playwright-core';
+import { takeTool } from './stump.mjs';
 import { mkdirSync } from 'node:fs';
 
 const out = process.argv[2] ?? 'output/blade', url = (process.argv[3] ?? 'http://localhost:3000').replace(/\/$/, '');
@@ -30,6 +31,7 @@ const hold = (what) => run(`const s = __inventoryStore.getState(); s.setSelected
 // Bound to a stick.
 await go('give=blade:2,stick:1');
 await run(`const s = __inventoryStore.getState(); for (const id of Object.keys(s.customTools)) s.removeCustomTool(id);`);
+await run(`__materials.getState().add('fibre', 2);`); // one to bind each blade
 await hold('stick');
 await key('KeyC', 1500);
 const put = async (what, dx, dy) => {
@@ -46,9 +48,10 @@ await put('blade', 0.12, 0.35);
 await put(null, -0.12, 0.35); // still in hand
 await page.waitForTimeout(400);
 await shot('1-stump');
-await page.getByText('Bind the tool').click();
+await takeTool(page);
 await page.waitForTimeout(1200);
 const made = await run(`const s = __inventoryStore.getState(); return { tools: Object.values(s.customTools).map((c) => c.attachments), left: s.getItemCount('blade') };`);
+check('binding them took both handfuls of fibre', (await run('return __materials.getState().fibre;')) === 0, '');
 check('two blades bound to a stick', made.tools.length === 1 && made.tools[0].side_left === 'blade' && made.tools[0].side_right === 'blade' && made.left === 0, JSON.stringify(made));
 await shot('2-in-hand');
 

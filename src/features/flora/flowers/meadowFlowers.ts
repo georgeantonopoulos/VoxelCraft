@@ -2,6 +2,8 @@ import { hash01 } from '@core/math/noise';
 import { burntAt } from '@core/graphics/burns';
 import { swardWear } from '@features/terrain/logic/swardWear';
 import { SHADED_HEIGHT, woodShade } from '@features/terrain/logic/woodShade';
+import { dampAt as dampAtMouth } from '@features/terrain/logic/caveMouths';
+import { brooks } from '@features/terrain/logic/brooks';
 import { BIOME_IDS } from '@features/terrain/logic/biomeIds';
 import { groundAtlas, type GroundAtlas } from '@features/terrain/logic/groundAtlas';
 import { gustAt, swardHeight } from '@features/terrain/logic/meadowMap';
@@ -30,6 +32,9 @@ export interface Flower {
   /** Of what grows under water: which way the current lays it (radians about up, from +x), and how hard (0..1). */
   drawn?: { way: number; pull: number };
 }
+
+/** Damp ground beside a cave's mouth or a brook: ferns take hold there. */
+const dampAt = (x: number, z: number): number => Math.max(dampAtMouth(x, z), 0.55 * brooks.damp(x, z));
 
 /** Where the middle of a grown flower's head is now, in the wind (the same bend as the shader in FlowerField). */
 export function headOf(f: Flower, time: number, rain: number): { x: number; y: number; z: number } {
@@ -81,7 +86,7 @@ function abundance(biome: number): number[] {
 }
 
 /** What the shade of trees leaves of a kind: meadow flowers want the open, woodland ones the wood. */
-export const inShade = (kind: FlowerKind, shade: number): number => (kind.wet ? 1 - 0.5 * shade : kind.woodland ? ease(0.3, 0.75, shade) : 1 - 0.97 * ease(0.25, 0.65, shade));
+export const inShade = (kind: FlowerKind, shade: number): number => (kind.wet ? 1 - 0.5 * shade : kind.edge ? 0.35 + ease(0.08, 0.3, shade) * (1 - 0.8 * ease(0.6, 0.85, shade)) : kind.woodland ? ease(0.3, 0.75, shade) : 1 - 0.97 * ease(0.25, 0.65, shade));
 
 /** Ground under a place: height between the texels, how much grows, biome, light; null where nothing stands. */
 export function groundUnder(atlas: GroundAtlas, x: number, z: number) {
@@ -97,6 +102,8 @@ export function groundUnder(atlas: GroundAtlas, x: number, z: number) {
 type AsMade = (x: number, z: number) => number;
 /** What grows on bare ground is gone where that was dug away or buried by more than this (m): no turf tells of it there. */
 const DISTURBED = 0.6;
+/** How many of the chances at a cave mouth become ferns; and how far the ground there bends from what a column tells (m). */
+const AT_MOUTHS = 0.4, BENDS = 1.5;
 
 /** Dry ground that nobody touched, sand or rock: where desert plants stand. */
 const untouched = (atlas: GroundAtlas, g: { y: number; slope: number }, x: number, z: number, asMade?: AsMade): boolean =>
@@ -109,7 +116,7 @@ const current = new RiverCurrent(), pulled = { vx: 0, vz: 0 };
 function plant(atlas: GroundAtlas, asMade: AsMade | undefined, kind: FlowerId, x: number, z: number, seed: number, age: number): Flower | null {
   const g = groundUnder(atlas, x, z);
   if (!g || g.slope > 0.9) return null;
-  const { above, tall, bare, wet }: FlowerKind = FLOWERS[kind];
+  const { above, tall, bare, wet, mouths }: FlowerKind = FLOWERS[kind];
   if (wet && tall) {
     const depth = WATER_LEVEL - g.y;
     if (depth < DEPTH.least || depth > DEPTH.most || g.slope > 0.7) return null;
@@ -117,7 +124,8 @@ function plant(atlas: GroundAtlas, asMade: AsMade | undefined, kind: FlowerId, x
     current.at(x, z, pulled);
     return { x, y: g.y, z, kind, seed, light: g.light, age, tall: Math.min(tall[0] + (tall[1] - tall[0]) * seed, depth - 0.12), drawn: { way: Math.atan2(-pulled.vz, pulled.vx), pull: Math.min(1, Math.hypot(pulled.vx, pulled.vz) / RIVER_SPEED) } };
   }
-  if (bare ? !untouched(atlas, g, x, z, asMade) : g.cover < 0.4) return null;
+  const rooted = g.cover >= 0.4 || !!mouths && dampAt(x, z) > 0 && (!asMade || Math.abs(asMade(x, z) - g.y) < BENDS);
+  if (bare ? !untouched(atlas, g, x, z, asMade) : !rooted) return null;
   const grass = swardHeight(x, z, g.biome) * (1 - (1 - SHADED_HEIGHT) * woodShade.at(x, z));
   return { x, y: g.y, z, kind, seed, light: g.light, age, tall: tall ? tall[0] + (tall[1] - tall[0]) * seed : grass * 1.12 + above[0] + (above[1] - above[0]) * seed };
 }
@@ -159,11 +167,11 @@ export class MeadowFlowers {
       const a = h(0) * Math.PI * 2, r = SCATTER * Math.sqrt(h(1));
       const x = (cx + t(0)) * CELL + Math.cos(a) * r, z = (cz + t(1)) * CELL + Math.sin(a) * r;
       const o = this.atlas.at(x, z);
-      if (o < 0) continue;
-      const here = abundance(this.atlas.biome(o)), shade = woodShade.at(x, z), sunk = this.atlas.data[o] < WATER_LEVEL - DEPTH.least, bloom = 1 + HEALED_BLOOM * this.atlas.life(o);
+      if (o < 0 || (this.atlas.data[o] > WATER_LEVEL && brooks.at(x, z) > 0.45)) continue; // none in a brook
+      const here = abundance(this.atlas.biome(o)), shade = woodShade.at(x, z), sunk = this.atlas.data[o] < WATER_LEVEL - DEPTH.least, bloom = 1 + HEALED_BLOOM * this.atlas.life(o), damp = dampAt(x, z);
       // Each kind has its share of the chance; where drifts meet, they mingle.
       let roll = h(2), kind = -1;
-      for (let k = 0; k < here.length && kind < 0; k++) if (here[k] > 0 && !!(FLOWERS[FLOWER_IDS[k]] as FlowerKind).wet === sunk) { const p = here[k] * bloom * inShade(FLOWERS[FLOWER_IDS[k]], shade) * drift(k, x, z); if (roll < p) kind = k; else roll -= p; }
+      for (let k = 0; k < here.length && kind < 0; k++) if (here[k] > 0 && !!(FLOWERS[FLOWER_IDS[k]] as FlowerKind).wet === sunk) { const p = Math.max((FLOWERS[FLOWER_IDS[k]] as FlowerKind).mouths ? damp * AT_MOUTHS : 0, here[k] * bloom * inShade(FLOWERS[FLOWER_IDS[k]], shade) * drift(k, x, z)); if (roll < p) kind = k; else roll -= p; }
       if (kind < 0) continue;
       const f = plant(this.atlas, this.asMade, FLOWER_IDS[kind], x, z, h(3), 1);
       if (f) list.push(f);

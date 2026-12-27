@@ -9,13 +9,15 @@ import { useGroveStore } from '@state/GroveStore';
 import { useSettingsStore } from '@state/SettingsStore';
 import { isSketchbookOpen } from '@state/SketchbookStore';
 import { noteSeconds } from '@/ui/hudNote';
-import { inView, journal, newsOf, PAGES, type Sight } from './journal';
+import { tracks } from '@features/terrain/logic/tracks';
+import { inView, journal, newsOf, PAGES, readPrint, type Sight } from './journal';
 
 /** Animals in the world now, each with the page it belongs to (set by WildlifeManager). */
 export interface Seen extends Sight { page: string }
 export const wildlifeInSight: { all: () => Seen[] } = { all: () => [] };
-/** The same for old things in the land (set by StoneRings); a place one stands in is seen whichever way one looks. */
-export const placesInSight: { all: (eye: THREE.Vector3, dir: THREE.Vector3) => Seen[] } = { all: () => [] };
+/** The same for old things in the land, asked of each kind of place by itself (stone rings, the Heart); a place one stands in is seen whichever way one looks. */
+type Look = (eye: THREE.Vector3, dir: THREE.Vector3) => Seen[];
+export const placesInSight = { from: new Map<string, Look>(), all: (eye: THREE.Vector3, dir: THREE.Vector3): Seen[] => [...placesInSight.from.values()].flatMap((look) => look(eye, dir)) };
 
 /** The same for what lives in the dark (set by CaveLife). */
 export const cavesInSight: { all: (eye: THREE.Vector3, dir: THREE.Vector3) => Seen[] } = { all: () => [] };
@@ -39,13 +41,18 @@ export const FieldNotes: React.FC<{ seed: number; worldType: string }> = ({ seed
   /** Seconds until the line on screen has been read. */
   const reading = useRef(0);
   useEffect(() => { lines.length = 0; return journal.kept.bind(seed, worldType); }, [seed, worldType]);
+  // What answers the player's own hand is said at once, from anywhere, and is read to its end as well: a page once wiped it off after 0.3 s.
+  useEffect(() => {
+    const said = (e: Event) => { reading.current = noteSeconds((e as CustomEvent<{ text: string }>).detail.text); };
+    window.addEventListener('vc-hud-note', said);
+    return () => window.removeEventListener('vc-hud-note', said);
+  }, []);
 
   useFrame((_, delta) => {
     reading.current -= delta;
     if (reading.current <= 0 && lines.length > 0 && !isSketchbookOpen()) {
       const text = lines.shift() ?? '';
       window.dispatchEvent(new CustomEvent('vc-hud-note', { detail: { text } }));
-      reading.current = noteSeconds(text);
     }
     wait.current -= delta;
     if (wait.current > 0) return;
@@ -87,8 +94,21 @@ export const FieldNotes: React.FC<{ seed: number; worldType: string }> = ({ seed
       } else if (steady(s.page)) meet(s.page, page.name);
       return;
     }
-    // Flowers: bent down to, one line at a time.
+    // Flowers and tracks: bent down to, one line at a time.
     if (reading.current > 0 || lines.length > 0) return;
+    const down = 1.6 / Math.max(0.01, -dir.y); // metres to the ground, about
+    if (down < 3.6) {
+      const x = eye.x + dir.x * down, z = eye.z + dir.z * down;
+      for (const p of [[0, 0], [0.3, 0], [-0.3, 0], [0, 0.3], [0, -0.3]].flatMap(([dx, dz]) => tracks.at(x + dx, z + dz))) {
+        const news = p.depth > 0.25 && Math.hypot(p.x - x, p.z - z) < 0.45 ? readPrint(p.kind) : null;
+        if (!news) continue;
+        if (steady(`tracks of ${news.page}`)) {
+          journal.write({ page: news.page, deed: news.deed.id, at: Date.now() });
+          note(`${journal.met(news.page) ? `${PAGES[news.page].name} tracks` : 'Tracks'}: ${news.deed.seen}`);
+        }
+        return;
+      }
+    }
     const reach = PAGES.daisy.near;
     for (const f of meadowFlowers.near(eye.x + dir.x * 1.2, eye.z + dir.z * 1.2, 1.6)) {
       if (f.age < 0.9 || journal.met(f.kind)) continue;

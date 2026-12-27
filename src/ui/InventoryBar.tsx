@@ -1,3 +1,4 @@
+import { ruleOf } from '@features/building/logic/pieces';
 import React, { useEffect, useState } from 'react';
 
 /** Name of the selected item, shown above the hotbar for a moment after switching. */
@@ -50,6 +51,7 @@ import { ItemType } from '@/types';
 import { useHudPresence } from '@/state/HudPresenceStore';
 import { ItemPicture } from '@/ui/grove/ItemPicture';
 import { Pouch } from '@/ui/grove/Pouch';
+import { fits, type Laid } from '@features/making/stump';
 import { noteSeconds } from '@/ui/hudNote';
 
 export const InventoryBar: React.FC = React.memo(() => {
@@ -79,6 +81,7 @@ export const InventoryBar: React.FC = React.memo(() => {
         }
     };
 
+    const laid = useCraftingStore(state => state.laid), attached = useCraftingStore(state => state.attachedItems);
     const handleDragEnd = () => {
         setDraggedItem(null);
     };
@@ -89,7 +92,7 @@ export const InventoryBar: React.FC = React.memo(() => {
     const modes = useBuildModeStore();
     const placeMode = useLogStore(state => (state.carriedId ? placeModeOf(state, modes) : null));
     const loadCount = useLogStore(state => state.carried.length);
-    const inHand = carried ? `${pieceName(carried.kind, carried.notches)}${carried.kind === 'door' || carried.kind === 'bench' ? '' : ` (${placeMode}, R turns)`}` : '';
+    const inHand = carried ? `${pieceName(carried.kind, carried.notches)}${ruleOf(carried.kind).modes.length < 2 ? '' : ` (${placeMode}, R turns)`}` : '';
     const makesBench = placeMode === 'bench' && carried?.kind === 'plank';
     const selectedName = makesBench
         ? 'Boards enough for a workbench. Right click builds it, R keeps them boards'
@@ -103,10 +106,10 @@ export const InventoryBar: React.FC = React.memo(() => {
             : (getItemMetadata(selectedItem)?.name ?? '');
 
     return (
-        <div className={`absolute bottom-5 left-1/2 flex -translate-x-1/2 flex-col items-center pointer-events-auto transition-all duration-300 ${isCraftingOpen ? 'z-[60] -translate-y-3 scale-110' : 'z-50'}`}>
+        <div className={`absolute bottom-5 left-1/2 flex -translate-x-1/2 flex-col items-center transition-all duration-300 ${isCraftingOpen ? 'z-[60] -translate-y-3 scale-110' : 'z-50'}`}>
             <HudNote />
             <SelectedName name={selectedName} slot={selectedSlotIndex} />
-            <div className="grove-rack-row">
+            <div className="grove-rack-row pointer-events-auto">
             {!paused && <Pouch awake={hudAwake || isCraftingOpen} />}
             {/* A rack of lashed branches; at rest only what lies in it shows, faintly. */}
             <div className="grove-rack" data-awake={hudAwake || isCraftingOpen} style={{ visibility: paused ? 'hidden' : undefined }}>
@@ -135,6 +138,8 @@ export const InventoryBar: React.FC = React.memo(() => {
                         }}
                         data-selected={isCraftingOpen ? heldForCrafting === item && !!item : isSelected}
                         data-empty={!item}
+                        data-item={item ?? undefined}
+                        data-fits={isCraftingOpen && item ? fits(item as Laid, laid, attached) : undefined}
                         title={metadata?.name}
                         className={`grove-slot
               ${isCraftingOpen && !!item && (count > 0 || isCustom) ? 'cursor-grab active:cursor-grabbing' : ''}

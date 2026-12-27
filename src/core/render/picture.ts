@@ -1,3 +1,4 @@
+import { crowds } from './crowd';
 import * as THREE from 'three';
 import { FULLSCREEN_VERTEX, shaderMaterial, type UniformMap, type UniformMaterial } from './materials';
 import { AO_FRAGMENT, BUILD_FRAGMENT, FAR_FRAGMENT, finishFragment, GROW_FRAGMENT, LIGHT_FRAGMENT, SHRINK_FRAGMENT } from './pictureShaders';
@@ -164,6 +165,7 @@ export class Picture {
     this.back.copy(view).invert().premultiply(this.lastView);
     // Depth maps hold 0..1; the WebGL 2 fallback's view space runs -1..1.
     if (camera.coordinateSystem === THREE.WebGLCoordinateSystem) this.back.multiply(DEPTH_TO_VIEW);
+    crowds.gather(camera, false);
     gpuEngine().beginMotion(this.lastView);
     this.lastView.copy(view);
     const step = (this.frame.value % JITTER_STEPS) + 1;

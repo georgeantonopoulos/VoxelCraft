@@ -1,7 +1,9 @@
 import * as THREE from 'three';
-import { pieceHalfDepth, type LogData } from '@/state/LogStore';
+import type { LogData } from '@/state/LogStore';
+import { furnitureOf, isBoard, isFitted, pieceHalfDepth, ruleOf } from './pieces';
 import { frameOf, isUpright, type PieceFrame } from './pieceFrame';
-import { feetOf } from './workbench';
+import { feetOf } from './furniture';
+import { hangsOn } from './shelf';
 
 /**
  * What holds a build up (pure). A placed piece is supported when the ground
@@ -10,8 +12,8 @@ import { feetOf } from './workbench';
  * - a lying piece (log, beam, floor board) needs support under its middle,
  *   or on both sides of it; held at one end only it tips and falls;
  * - a roof board hangs from its eave, a door from its jamb: any support will do;
- * - a door carries nothing;
- * - a workbench needs three of its four feet, and holds only the piece set on it to be shaped.
+ * - a door, a window or a shelf carries nothing; a shelf needs wood behind it;
+ * - furniture needs three of its four feet, and holds nothing (a workbench only the piece set on it to be shaped).
  * Support flows up from the ground: the supported set is grown to a fixed
  * point. Pieces waiting on a workbench are held by the bench.
  */
@@ -37,7 +39,7 @@ const shapeOf = (l: LogData): Shape => {
 
 /** How far below its axis a lying piece's underside reaches. */
 const underside = (l: LogData, s: Shape): number => {
-  if (l.kind === 'plank' || l.kind === 'roof' || l.kind === 'door') {
+  if (isBoard(l.kind)) {
     return Math.abs(s.f.normal.y) * s.half + Math.abs(s.f.width.y) * l.radius + 0.001;
   }
   return l.radius;
@@ -51,7 +53,7 @@ const distToAxis = (p: THREE.Vector3, s: Shape): number => {
 };
 
 /** Thickness of a piece across its axis, toward a point (round/square: radius; boards: roughly half their width). */
-const reach = (l: LogData, s: Shape): number => (l.kind === 'plank' || l.kind === 'roof' || l.kind === 'door' ? Math.max(s.half, l.radius) : l.radius);
+const reach = (l: LogData, s: Shape): number => (isBoard(l.kind) ? Math.max(s.half, l.radius) : l.radius);
 
 /**
  * Is `piece` held up by the ground or by pieces in `supporters`?
@@ -61,9 +63,10 @@ export function isHeld(piece: LogData, supporters: LogData[], groundAt: GroundAt
   if (piece.onBench) return true;
   const s = shapeOf(piece);
   // A door hangs on its hinges: it carries nothing (wall logs beside a doorway
-  // are held by the wall, not by the door leaning against them). A bench is
-  // furniture: a wall beside it must not lean on it.
-  const others = supporters.filter((o) => o.id !== piece.id && o.kind !== 'door' && o.kind !== 'bench').map((o) => ({ o, s: shapeOf(o) }));
+  // are held by the wall, not by the door leaning against them). A wall beside
+  // furniture must not lean on it.
+  const others = supporters.filter((o) => o.id !== piece.id && !isFitted(o.kind) && !furnitureOf(o.kind)).map((o) => ({ o, s: shapeOf(o) }));
+  if (piece.kind === 'shelf') return hangsOn(piece, others.map(({ o }) => o));
   const restsOnPiece = (p: THREE.Vector3, gap: number): boolean => others.some(({ o, s: os }) =>
     os.f.center.y < s.f.center.y + 0.05 && distToAxis(p, os) <= gap + reach(o, os) + CONTACT_TOLERANCE);
   const onGround = (p: THREE.Vector3): boolean => {
@@ -71,7 +74,7 @@ export function isHeld(piece: LogData, supporters: LogData[], groundAt: GroundAt
     return g !== null && p.y - g <= GROUND_TOLERANCE;
   };
 
-  if (piece.kind === 'bench') return feetOf(piece).filter((foot) => onGround(foot) || restsOnPiece(foot, 0.02)).length >= 3;
+  if (furnitureOf(piece.kind)) return feetOf(piece).filter((foot) => onGround(foot) || restsOnPiece(foot, 0.02)).length >= 3;
 
   if (s.upright) {
     // Its foot: the lower end.
@@ -97,7 +100,7 @@ export function isHeld(piece: LogData, supporters: LogData[], groundAt: GroundAt
     if (distToAxis(at, os) <= under + reach(o, os) + CONTACT_TOLERANCE) held.push(t);
   }
   if (!held.length) return false;
-  if (piece.kind === 'roof' || piece.kind === 'door') return true;
+  if (ruleOf(piece.kind).clings) return true;
   const middle = MIDDLE * s.len;
   if (held.some((t) => Math.abs(t) <= middle)) return true;
   return Math.min(...held) < 0 && Math.max(...held) > 0;

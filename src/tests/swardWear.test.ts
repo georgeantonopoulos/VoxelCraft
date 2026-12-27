@@ -91,7 +91,7 @@ describe('wear of the sward', () => {
     const rand = mulberry32(9);
     let bites = 0;
     const world: WildlifeWorld = { groundAt: () => 10, waterAt: () => null, habitat: () => 1, graze: () => { bites++; } };
-    const g: Group = { kind: 'hare', state: 'graze', timer: 0, tx: 0, ty: 0, tz: 0, members: [makeAgent(0, 10, 0, 0, rand)] };
+    const g: Group = { kind: 'hare', state: 'graze', fed: 0, timer: 0, tx: 0, ty: 0, tz: 0, members: [makeAgent(0, 10, 0, 0, rand)] };
     for (let i = 0; i < 30 * 40; i++) updateHares(g, 1 / 30, { x: 500, y: 10, z: 500 }, world, rand);
     expect(bites).toBeGreaterThan(200);
   });

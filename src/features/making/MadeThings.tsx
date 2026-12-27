@@ -1,3 +1,5 @@
+import { BiomeManager } from '@features/terrain/logic/BiomeManager';
+import { snowShare } from '@features/environment/logic/snowfall';
 import React, { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
@@ -15,8 +17,9 @@ import { standsSolid } from '@core/physics/staticBodies';
 import { PlacedTorch } from '@features/interaction/components/PlacedTorch';
 import { playerState } from '@core/player/PlayerState';
 import { tellOnce } from './atHand';
-import { Bough, CageMesh, ChimeMesh, MarkerMesh } from './MadeMeshes';
-import { HOOK, WALL_ROOM, isSet, type SetItem } from './makings';
+import { AntlersMesh, BellMesh, Bough, CageMesh, ChimeMesh, HangingMesh, LitLamp, MarkerMesh } from './MadeMeshes';
+import { flickerAt } from '@features/interaction/components/Campfire';
+import { HOOK, LAMP_LIGHT, WALL_ROOM, isSet, type SetItem, MADE } from './makings';
 import { noFireflies, stillHeld } from './setting';
 import { stirAt } from './wind';
 
@@ -47,7 +50,7 @@ const Chime: React.FC<{ thing: EntityData }> = ({ thing }) => {
     }
     const gathering = useWeatherStore.getState().phase === 'gathering';
     if (!gathering) foretold = false;
-    else if (!foretold && away < 20) { foretold = true; tellOnce('chime-rain', 'The chime rings harder. Rain is on its way'); }
+    else if (!foretold && away < 20) { foretold = true; tellOnce('chime-rain', `The chime rings harder. ${snowShare(BiomeManager.getGround(p.x, p.z).climate.temp) > 0.5 ? 'Snow' : 'Rain'} is on its way`); }
   });
   return <group position={thing.position} quaternion={thing.rotation}>{thing.held === 'side' && <Peg />}<ChimeMesh /></group>;
 };
@@ -141,21 +144,39 @@ const Fireflies: React.FC<{ id: string; at: THREE.Vector3; /** Already dark when
 
 /** Seconds after the world is entered in which what is there was there before. */
 const SETTLED = 6;
-const Cage: React.FC<{ thing: EntityData; full: boolean }> = ({ thing, full }) => {
+/** Hangs by its hook and swings with the wind, or stands. */
+const Slung: React.FC<{ thing: EntityData; children: React.ReactNode }> = ({ thing, children }) => {
   const swing = useRef<THREE.Group>(null);
   useFrame(({ clock }) => {
     if (!swing.current || thing.held === 'ground') return;
     const stir = stirAt(thing.position.x, thing.position.z), t = clock.elapsedTime + thing.position.x;
-    swing.current.rotation.set(Math.sin(t * 2.3) * 0.02 + Math.sin(t * 3.4) * 0.1 * stir, 0, Math.cos(t * 2.1) * 0.02 + Math.cos(t * 3.1) * 0.12 * stir);
+    // What lies against a wall only sways along it.
+    const flat = thing.held === 'side' && 'flat' in MADE[thing.type as SetItem];
+    swing.current.rotation.set(flat ? 0 : Math.sin(t * 2.3) * 0.02 + Math.sin(t * 3.4) * 0.1 * stir, 0, Math.cos(t * 2.1) * 0.02 + Math.cos(t * 3.1) * 0.12 * stir);
   });
   return (
     <group position={thing.position} quaternion={thing.rotation}>
-      {thing.held === 'side' && <Peg />}
-      <group position={[0, HOOK, 0]}><group ref={swing}><group position={[0, -HOOK, 0]}><CageMesh /></group></group></group>
-      <Fireflies id={thing.id} at={thing.position} full={full} />
+      {thing.held === 'side' && !('flat' in MADE[thing.type as SetItem]) && <Peg />}
+      <group position={[0, HOOK, 0]}><group ref={swing}><group position={[0, -HOOK, 0]}>{children}</group></group></group>
     </group>
   );
 };
+const Cage: React.FC<{ thing: EntityData; full: boolean }> = ({ thing, full }) => (
+  <>
+    <Slung thing={thing}><CageMesh /></Slung>
+    <group position={thing.position} quaternion={thing.rotation}><Fireflies id={thing.id} at={thing.position} full={full} /></group>
+  </>
+);
+
+/** Glass keeps the wind off: its light hardly stirs. */
+const Lamp: React.FC<{ thing: EntityData }> = ({ thing }) => {
+  const light = useRef<VirtualPointLight>(null);
+  useFrame(({ clock }) => { if (light.current) light.current.intensity = LAMP_LIGHT.intensity * (0.9 + 0.1 * flickerAt(clock.elapsedTime * 0.6 + thing.position.x)); });
+  return <Slung thing={thing}><LitLamp /><PooledPointLight ref={light} position={[0, 0, 0]} {...LAMP_LIGHT} castShadow={false} /></Slung>;
+};
+
+/** Their bough lies on the wood that was aimed at (m above where things hang by a cord). */
+const ANTLERS_UP = 0.33;
 
 /** One picture for every thing that is set: a new one will not compile without its entry here. */
 const SET: Record<SetItem, React.FC<{ thing: EntityData; full: boolean }>> = {
@@ -163,6 +184,10 @@ const SET: Record<SetItem, React.FC<{ thing: EntityData; full: boolean }>> = {
   [ItemType.MARKER]: Marker,
   [ItemType.CHIME]: Chime,
   [ItemType.LANTERN]: Cage,
+  [ItemType.GLASSLAMP]: Lamp,
+  [ItemType.HANGING]: ({ thing }) => <Slung thing={thing}><HangingMesh /></Slung>,
+  [ItemType.ANTLERS]: ({ thing }) => <group position={thing.position} quaternion={thing.rotation}><group position={[0, ANTLERS_UP, 0]}><AntlersMesh /></group></group>,
+  [ItemType.BELL]: ({ thing }) => <Slung thing={thing}><BellMesh id={thing.id} /></Slung>,
 };
 
 /** Seconds between looks at what holds them, and how far off that can be told (m). */
@@ -173,6 +198,8 @@ export const MadeThings: React.FC = () => {
   const { world, rapier } = useRapier();
   const began = useRef(performance.now()), wait = useRef(0), misses = useRef(new Map<string, number>());
   const things = useMemo(() => [...entities.values()].filter((e) => isSet(e.type) && e.rotation), [entities]);
+  /** Torches on a wall or a table fall with it, too. (FloraPlacer draws them.) */
+  const torches = useMemo(() => [...entities.values()].filter((e) => e.type === ItemType.TORCH && e.held), [entities]);
   const early = performance.now() - began.current < SETTLED * 1000;
   // Whether a cage was here before is settled when it is first drawn.
   const before = useRef(new Map<string, boolean>());
@@ -182,7 +209,7 @@ export const MadeThings: React.FC = () => {
     wait.current -= delta;
     if (wait.current > 0) return;
     wait.current = LOOK;
-    for (const e of things) {
+    for (const e of [...things, ...torches]) {
       if (near(e.position) > FELT || !standsSolid(`${Math.floor(e.position.x / CHUNK_SIZE_XZ)},${Math.floor(e.position.z / CHUNK_SIZE_XZ)}`)) continue;
       if (stillHeld(e, world, rapier)) { misses.current.set(e.id, 0); continue; }
       // Once held, it falls soon; one that was never seen held may still wait for its wall to be there.
@@ -191,7 +218,7 @@ export const MadeThings: React.FC = () => {
       if (n < 3) continue;
       misses.current.delete(e.id);
       useWorldStore.getState().removeEntity(e.id);
-      usePhysicsItemStore.getState().spawnItem(e.type as SetItem, [e.position.x, e.position.y + 0.1, e.position.z], [0, 0, 0]);
+      usePhysicsItemStore.getState().spawnItem(e.type === ItemType.TORCH ? ItemType.STICK : e.type as SetItem, [e.position.x, e.position.y + 0.1, e.position.z], [0, 0, 0]);
     }
   });
 

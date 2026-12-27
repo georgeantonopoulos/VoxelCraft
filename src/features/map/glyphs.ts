@@ -154,6 +154,18 @@ export const hollow = (r: Luck, awake: boolean): Picture => {
   for (let i = 0; i < 7; i++) { const a = Math.PI * (1.06 + (i / 6) * 0.88), c = Math.cos(a), s = Math.sin(a); pulls.push(bowed(c * 12.6, -h - 6 + s * 9.8, c * (15 + r()), -h - 6 + s * (12.2 + r()), 0.1, 0.7)); }
   return { cover: line, pulls, dabs: [{ tone: 'glow', x: 0, z: -h - 5, r: 15, much: 1 }] };
 };
+/** The great tree at the end of the way: bare, or in leaf. */
+export const heart = (r: Luck, awake: boolean): Picture => {
+  const h = 9, pulls: Pull[] = [bowed(-5.4, 0.4, -2.4, -h, 1.5, 1.4), bowed(5.4, 0.4, 2.4, -h, -1.5, 1.4), bowed(-0.8, -0.4, -0.5, -h + 2, 0.4, 0.7), bowed(1.4, 0, 1, -h + 1.4, -0.4, 0.7)];
+  const line = crown(r, 0, -h - 6.5, 15, 9, 13);
+  if (awake) return { cover: line, pulls: [...pulls, pull(line, 1.3), pull(crown(r, -5, -h - 7, 5, 3.4, 5), 0.6), pull(crown(r, 5.5, -h - 6, 4.6, 3, 5), 0.6), pull(crown(r, 0.6, -h - 11, 4.4, 2.6, 5), 0.6)], dabs: [{ tone: 'glow', x: 0, z: -h - 6, r: 20, much: 1 }] };
+  // Seven limbs, each with an elbow and a few bare twigs.
+  for (let i = 0; i < 7; i++) {
+    const a = Math.PI * (1.03 + (i / 6) * 0.94), long = 10.5 + r() * 3.5, x0 = Math.cos(a) * 2.2, x = x0 + Math.cos(a) * long * 0.55, z = -h + Math.sin(a) * long * 0.4 - r() * 1.4, x1 = Math.cos(a) * (long + 2.5), z1 = -h - 1 + Math.sin(a) * long;
+    pulls.push(pull([x0, -h + 0.6, x, z, x1, z1], 1.15), bowed(x, z, x + Math.cos(a + 0.7) * 4.4, z + Math.sin(a + 0.7) * 4.4, 0.4, 0.7), bowed((x + x1) / 2, (z + z1) / 2, (x + x1) / 2 + Math.cos(a - 0.6) * 3.6, (z + z1) / 2 + Math.sin(a - 0.6) * 3.6, -0.3, 0.6));
+  }
+  return { cover: [-5, 0, -2.4, -h, 2.4, -h, 5, 0], pulls };
+};
 /** Something the player built. */
 export const roof = (r: Luck): Picture => {
   const t = r() * 0.6;

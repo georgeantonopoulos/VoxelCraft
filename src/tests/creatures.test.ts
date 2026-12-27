@@ -88,7 +88,7 @@ describe('hares', () => {
   it('left alone they nibble and hop, and stay together', () => {
     const g = group(3), from = g.members.map((a) => a.x);
     run(g, 90, { x: 200, y: 10, z: 200 });
-    expect(g.state).toBe('graze');
+    expect(['graze', 'lie']).toContain(g.state); // full, they lie down
     expect(g.members.some((a, i) => Math.abs(a.x - from[i]) + Math.abs(a.z) > 0.5)).toBe(true);
     for (const a of g.members) expect(Math.hypot(a.x - g.members[0].x, a.z - g.members[0].z)).toBeLessThan(20);
   });

@@ -1,7 +1,8 @@
-import React, { useLayoutEffect, useMemo, useRef } from 'react';
+import { crowds, troop } from '@core/render/crowd';
+import { ballOf, reachOf } from '@core/render/troops';
+import React, { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
-import { CHUNK_SIZE_XZ } from '@/constants';
 import { frameProfiler } from '@core/utils/FrameProfiler';
 import { PooledPointLight, type VirtualPointLight } from '@core/graphics/PointLightPool';
 import { createLuminaPlantGeometry } from '@core/items/ItemGeometry';
@@ -9,8 +10,6 @@ import { createLuminaPlantGeometry } from '@core/items/ItemGeometry';
 interface LuminaLayerProps {
   data: Float32Array; // stride 4: x, y, z, type (type unused for now)
   lightPositions?: Float32Array; // stride 3: x, y, z
-  cx: number;
-  cz: number;
   collidersEnabled: boolean;
   simplified?: boolean;
 }
@@ -38,12 +37,10 @@ const getLuminaMaterials = () => {
 
 /**
  * Lightweight instanced renderer for cavern lumina flora.
- * - Disables frustum culling to fix visibility issues when chunk origin is off-screen.
+ * - All chunks' plants are drawn as one crowd, only those in sight.
  * - Adds clustered point lights that only activate when player is near.
  */
-export const LuminaLayer: React.FC<LuminaLayerProps> = React.memo(({ data, lightPositions, cx, cz, collidersEnabled, simplified }) => {
-  const meshRef = useRef<THREE.InstancedMesh>(null);
-  const stemRef = useRef<THREE.InstancedMesh>(null);
+export const LuminaLayer: React.FC<LuminaLayerProps> = React.memo(({ data, lightPositions, collidersEnabled, simplified }) => {
   const dummy = useMemo(() => new THREE.Object3D(), []);
 
   const count = data.length / 4;
@@ -92,11 +89,8 @@ export const LuminaLayer: React.FC<LuminaLayerProps> = React.memo(({ data, light
     frameProfiler.end('lumina-layer');
   });
 
-  useLayoutEffect(() => {
-    if (!meshRef.current) return;
-    const originX = cx * CHUNK_SIZE_XZ;
-    const originZ = cz * CHUNK_SIZE_XZ;
-
+  useEffect(() => {
+    const rows = new Float32Array(count * 16);
     const hash01 = (x: number, y: number, z: number, salt: number) => {
       const s = Math.sin(x * 12.9898 + y * 78.233 + z * 37.719 + salt * 19.19) * 43758.5453;
       return s - Math.floor(s);
@@ -107,38 +101,21 @@ export const LuminaLayer: React.FC<LuminaLayerProps> = React.memo(({ data, light
       const wy = data[i * 4 + 1];
       const wz = data[i * 4 + 2];
       // Plant base slightly below the placement point (it grows from the soil).
-      dummy.position.set(wx - originX, wy - 0.04, wz - originZ);
+      dummy.position.set(wx, wy - 0.04, wz);
       const scale = 0.85 + hash01(wx, wy, wz, 0) * 0.5;
       dummy.scale.setScalar(scale);
       dummy.rotation.set((hash01(wx, wy, wz, 2) - 0.5) * 0.25, hash01(wx, wy, wz, 1) * Math.PI * 2, 0);
       dummy.updateMatrix();
-      meshRef.current.setMatrixAt(i, dummy.matrix);
-      stemRef.current?.setMatrixAt(i, dummy.matrix);
+      dummy.matrix.toArray(rows, i * 16);
     }
-    meshRef.current.instanceMatrix.needsUpdate = true;
-    if (stemRef.current) stemRef.current.instanceMatrix.needsUpdate = true;
-  }, [data, count, dummy, cx, cz]);
-
-  const mats = useMemo(() => getLuminaMaterials(), []);
-  const plant = useMemo(() => createLuminaPlantGeometry(), []);
+    if (!count) return;
+    const { pods, stems } = createLuminaPlantGeometry(), { pod, stem } = getLuminaMaterials(), reach = reachOf(pods, stems);
+    return crowds.join('lumina', () => ({ layout: 'matrix', cost: 'lumina', glows: true, parts: [{ geometry: pods, material: pod }, { geometry: stems, material: stem }] }),
+      troop(rows, 16, (i, out, o) => ballOf(rows, i * 16, reach, out, o)));
+  }, [data, count, dummy]);
 
   return (
     <group>
-      <instancedMesh
-        ref={meshRef}
-        args={[plant.pods, mats.pod, count]}
-        castShadow={false}
-        receiveShadow={false}
-        frustumCulled={false}
-      />
-      <instancedMesh
-        ref={stemRef}
-        args={[plant.stems, mats.stem, count]}
-        castShadow={false}
-        receiveShadow={false}
-        frustumCulled={false}
-      />
-
       {lights.map((pos, i) => (
         <PooledPointLight
           key={i}

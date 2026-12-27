@@ -39,6 +39,10 @@ for (let k = 0; k < 13; k++) {
 await page.waitForTimeout(2500);
 await page.screenshot({ path: `${out}/4-fire.png` });
 const lit = await run(`let n = 0; for (let p = -60; p <= -20 && !n; p += 2) for (let y = -14; y <= 14 && !n; y += 2) { t.look(__yaw + y, p); await t.frames(2); if (t.aim()?.owner?.type === 'fire') n = 1; } return n;`);
+// Q at a fire leaves it burning.
+await page.keyboard.press('q'); await page.waitForTimeout(900);
+const stays = !lit || await run(`return t.aim()?.owner?.type === 'fire';`);
+if (!stays) { errors++; console.log('Q TOOK THE FIRE AWAY'); }
 console.log(lit ? 'a fire burns' : 'NO FIRE', '| page errors:', errors);
 await browser.close();
 process.exit(lit && !errors ? 0 : 1);

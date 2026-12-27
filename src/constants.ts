@@ -9,6 +9,7 @@ export const TOTAL_SIZE_XZ = CHUNK_SIZE_XZ + PAD * 2;
 export const TOTAL_SIZE_Y = CHUNK_SIZE_Y + PAD * 2;
 
 export const MESH_Y_OFFSET = -35; // Vertical offset to align with Bedrock
+export const BED_TOP = MESH_Y_OFFSET + 4; // Up to here the world stands on bedrock, which cannot be dug
 
 export const ISO_LEVEL = 0.5;
 export let SNAP_EPSILON = 0.1; // Mutable for Leva tuning

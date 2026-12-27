@@ -91,7 +91,10 @@ export const FieldJournal: React.FC = () => {
             </div>
           </>
         ) : (
-          <p className="mx-auto max-w-[340px] text-center font-display text-[20px] italic leading-relaxed opacity-65">{p.hint}</p>
+          <div className="mx-auto max-w-[340px] text-center font-display text-[20px] italic leading-relaxed">
+            <p className="opacity-65">{p.hint}</p>
+            {p.deeds.filter((d) => d.prints && journal.saw(page, d.id)).map((d) => <p key={d.id} className="mt-4">Its tracks: {d.seen}</p>)}
+          </div>
         )}
       </div>
       <div className="flex flex-wrap items-center justify-between gap-3 font-display text-[15px] italic">

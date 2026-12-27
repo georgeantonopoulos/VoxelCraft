@@ -5,6 +5,7 @@
  *
  *   npm run scene -- <scenario> [options] [steps...]
  *   npm run scene -- all        every scenario + a contact sheet (the smoke check)
+ *   npm run scene -- all --share 1/3   a third of them (another run takes the next third)
  *   npm run scene -- --list
  *
  * World options (passed to ?test=...): --world W  --seed N  --at x,z  --yaw deg
@@ -36,7 +37,7 @@ const PORT = 3100;
 // ---- arguments ----
 const argv = process.argv.slice(2);
 const opts = { scenario: 'meadow', query: {}, steps: [], size: [1280, 720], headed: false, url: null, out: null, timeout: 150, keepOpen: false, list: false };
-const QUERY_KEYS = ['world', 'seed', 'at', 'yaw', 'pitch', 'time', 'weather', 'hud', 'give'];
+const QUERY_KEYS = ['which', 'world', 'seed', 'at', 'yaw', 'pitch', 'time', 'weather', 'hud', 'give'];
 for (let i = 0; i < argv.length; i++) {
   const a = argv[i];
   const next = () => {
@@ -63,6 +64,7 @@ for (let i = 0; i < argv.length; i++) {
   else if (k === 'url') opts.url = next();
   else if (k === 'out') opts.out = next();
   else if (k === 'timeout') opts.timeout = Number(next());
+  else if (k === 'share') opts.share = next(); // with `all`: 1/3 is every third scene, from the first
   else if (k === 'list') opts.list = true;
   else throw new Error(`unknown option ${a}`);
 }
@@ -254,7 +256,8 @@ if (opts.list) {
   const page = await browser.newPage();
   await page.goto(`${base}/?test`, { waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => !!window.__vcTest, null, { timeout: 30000 });
-  const names = (await page.evaluate(() => window.__vcTest.scenarios())).map((s) => s.name);
+  const [part, parts] = (opts.share ?? '1/1').split('/').map(Number);
+  const names = (await page.evaluate(() => window.__vcTest.scenarios())).map((s) => s.name).filter((_, i) => i % parts === part - 1);
   await page.close();
   const root = path.resolve(ROOT, opts.out ?? `output/scenes/all-${stamp}`);
   const results = [];

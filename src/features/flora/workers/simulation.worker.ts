@@ -261,7 +261,14 @@ self.onmessage = (e: MessageEvent) => {
             const waterUpdates = simulateWater();
             const mossUpdates = growMoss();
 
-            const allUpdates = new Set([...waterUpdates, ...mossUpdates]);
+            for (const key of mossUpdates) if (!mossy.has(key)) mossy.set(key, 0);
+            const grown: string[] = [];
+            for (const [key, age] of mossy) {
+                if (!chunks.has(key)) mossy.delete(key);
+                else if (age >= MOSS_SHOWS_AFTER && !grown.length) { grown.push(key); mossy.delete(key); } // one a second at most
+                else mossy.set(key, age + 1);
+            }
+            const allUpdates = new Set([...waterUpdates, ...grown]);
 
             if (allUpdates.size > 0) {
                 const updates = Array.from(allUpdates).map(key => {
@@ -278,6 +285,11 @@ self.onmessage = (e: MessageEvent) => {
         }, 1000);
     }
 };
+
+/** Chunks where moss has grown that has not been shown yet, and for how many seconds. */
+const mossy = new Map<string, number>();
+/** Showing it makes the whole chunk anew, its water too: that is worth it once in a while, not every second. */
+const MOSS_SHOWS_AFTER = 90;
 
 function growMoss() {
     const changedChunks = new Set<string>();

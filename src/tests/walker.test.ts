@@ -1,3 +1,4 @@
+import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { Eye, Walker, type Mover, type Wish } from '@features/player/walker';
 
@@ -92,6 +93,21 @@ describe('the eye', () => {
     expect(heights[0]).toBeLessThan(-0.25);
     for (let i = 1; i < heights.length; i++) expect(heights[i] - heights[i - 1]).toBeLessThan(0.1);
     expect(Math.abs(heights[59])).toBeLessThan(0.005);
+  });
+
+  it('climbing, goes at an even pace however uneven the frames and the body are', () => {
+    const eye = new Eye(), back = new THREE.Vector3(), frames = [1 / 60, 1 / 20, 1 / 60, 1 / 12, 1 / 30];
+    let body = 0, last = 0, slowest = 9, fastest = 0;
+    for (let i = 0; i < 120; i++) {
+      const dt = frames[i % 5], up = 1.7 * dt;
+      body += up;
+      eye.follow(back.set(0, -up, 0));
+      const now = body + eye.step(dt, 0, false, 0, 1, 0).y, speed = (now - last) / dt;
+      last = now;
+      if (i > 40) { slowest = Math.min(slowest, speed); fastest = Math.max(fastest, speed); }
+    }
+    expect(slowest).toBeGreaterThan(1.6);
+    expect(fastest).toBeLessThan(1.8);
   });
 
   it('dips on landing and comes back', () => {

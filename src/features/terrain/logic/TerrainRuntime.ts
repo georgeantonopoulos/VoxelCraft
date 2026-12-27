@@ -119,6 +119,19 @@ export class TerrainRuntime {
     return density;
   }
 
+  /** Height of the topmost ground at a corner of the grid (whole metres), digs and all; NaN where there is none, null where no land is loaded. */
+  topAt(wx: number, wz: number): number | null {
+    const chunk = this.getChunkAtWorld(wx, wz), first = chunk && this.getIndexInChunk(chunk, wx, MESH_Y_OFFSET - PAD, wz);
+    if (!chunk || first === null) return null;
+    let above = 0;
+    for (let y = TOTAL_SIZE_Y - 1; y >= 0; y--) {
+      const d = chunk.density[first + y * TOTAL_SIZE_XZ];
+      if (d > ISO_LEVEL && above <= ISO_LEVEL && y < TOTAL_SIZE_Y - 1) return y - PAD + MESH_Y_OFFSET + (d - ISO_LEVEL) / (d - above);
+      above = d;
+    }
+    return NaN;
+  }
+
   /**
    * Returns true if a world position is inside a liquid voxel.
    *
