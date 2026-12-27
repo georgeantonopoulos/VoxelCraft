@@ -139,5 +139,23 @@ export class AirBox {
     this.picture.visible = this.sparks.visible = share > 0.002;
   }
 
+  /** For checks: how high it burns (m), how much smoke and steam there is and at what height it hangs, and which way it leans. */
+  async stats(renderer: { readRenderTargetPixelsAsync: (t: THREE.WebGLRenderTarget, x: number, y: number, w: number, h: number) => Promise<unknown> }): Promise<{ flame: number; smoke: number; steam: number; smokeAt: number; leans: [number, number] }> {
+    const g = this.grid, w = g.nx * g.across, h = g.ny * Math.ceil(g.nz / g.across), px = (await renderer.readRenderTargetPixelsAsync(this.gas[0], 0, 0, w, h)) as Uint16Array;
+    // Rows may be padded.
+    const row = px.length / h, f = THREE.DataUtils.fromHalfFloat, out = { flame: 0, smoke: 0, steam: 0, smokeAt: 0, leans: [0, 0] as [number, number] };
+    let hot = 0;
+    for (let z = 0; z < g.nz; z++) for (let y = 0; y < g.ny; y++) for (let x = 0; x < g.nx; x++) {
+      const i = (Math.floor(z / g.across) * g.ny + y) * row + ((z % g.across) * g.nx + x) * 4;
+      const heat = f(px[i]), gas = f(px[i + 1]), smoke = f(px[i + 2]);
+      if (gas > 0.15 && heat > 0.15) out.flame = Math.max(out.flame, (y + 0.5) * g.cell);
+      out.smoke += smoke; out.steam += f(px[i + 3]); out.smokeAt += smoke * (y + 0.5) * g.cell;
+      hot += heat; out.leans[0] += heat * ((x + 0.5) / g.nx - 0.5) * this.size.x; out.leans[1] += heat * ((z + 0.5) / g.nz - 0.5) * this.size.z;
+    }
+    out.smokeAt /= Math.max(out.smoke, 1e-6);
+    for (const k of [0, 1] as const) out.leans[k] /= Math.max(hot, 1e-6);
+    return out;
+  }
+
   off(): void { this.picture.visible = this.sparks.visible = false; }
 }
