@@ -62,6 +62,7 @@ const CHECKS = [
   script('ladder-9', 45, 'check-ladder', ['OUT', H, 'climb', '9'], { weight: 2 }),
   script('raft', 60, 'check-raft', ['OUT', H], { weight: 2 }),
   script('brook', 60, 'check-brook', ['OUT', H], { weight: 2 }),
+  ...['walk', 'left'].map((part) => script(`falls-${part}`, 60, 'check-falls', ['OUT', H, '1337', part], { weight: 2 })),
   // Every animal in every frame: few frames, and a real fault hides between two of them.
   ...['wood', 'hill', 'river', 'yard', 'hunt'].map((p) => script(`animals-${p}`, 60, 'check-animals', ['OUT', H, p], { weight: 2 })),
   script('climb-view', 45, 'check-climb-view', ['OUT', H, '42'], { weight: 2 }),

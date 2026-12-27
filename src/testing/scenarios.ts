@@ -1,3 +1,4 @@
+import { bedOfBrook } from '@features/terrain/logic/brookBed';
 import { findBrooks, STRIDE } from '@features/terrain/logic/brooks';
 import { mouthsNear } from '@features/terrain/logic/caveMouths';
 import { tunnelAt } from '@features/terrain/logic/terrainService';
@@ -379,6 +380,17 @@ export const SCENARIOS: Record<string, Scenario> = {
       const from = Math.floor(n * 0.66);
       for (let i = from; i > n * 0.3 && i > 9; i--) { const s = stand(i); if (!treesNear(s.x, s.z, 3.5).length) return s; }
       return stand(from);
+    },
+  },
+  falls: {
+    description: 'Below the highest fall of a brook near by, looking up at it. `__falls()` lists them all.',
+    spawn: () => {
+      const all = [[0, 0], [-1, 0], [0, -1], [-1, -1]].flatMap(([x, z]) => findBrooks(x, z)).flatMap((b) => bedOfBrook(b).ledges).sort((a, b) => b.drop * b.half - a.drop * a.half);
+      for (const l of all) for (const s of [1, -1]) {
+        const x = l.x + l.dx * 3.4 - l.dz * 1.3 * s, z = l.z + l.dz * 3.4 + l.dx * 1.3 * s;
+        if (!treesNear(x, z, 2.5).length) return { x, z, yaw: Math.atan2(-(l.x - x), -(l.z - z)), pitch: -0.3 };
+      }
+      return null;
     },
   },
   afloat: {

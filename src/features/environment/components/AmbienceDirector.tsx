@@ -1,4 +1,6 @@
 import { brooks, STRIDE } from '@features/terrain/logic/brooks';
+import { bedOfBrook } from '@features/terrain/logic/brookBed';
+import type { Ledge } from '@features/terrain/logic/ledges';
 import React, { useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
@@ -154,7 +156,10 @@ export const AmbienceDirector: React.FC = () => {
       const q = run.brook.points, end = q.length / STRIDE - 1, a = Math.max(0, run.i - 3) * STRIDE, b = Math.min(end, run.i + 3) * STRIDE;
       const y = TerrainService.getHeightAt(run.x, run.z), fall = (TerrainService.getHeightAt(q[a], q[a + 1]) - TerrainService.getHeightAt(q[b], q[b + 1])) / Math.max(1, (b - a) / STRIDE);
       audioManager.ambience.setBrook({ x: run.x, y, z: run.z, lively: THREE.MathUtils.clamp(fall / 0.4, 0, 1) });
-    } else audioManager.ambience.setBrook(null);
+      let least = 30, pours: Ledge | null = null;
+      for (const l of bedOfBrook(run.brook).ledges) { const far = Math.hypot(l.x - p.x, l.z - p.z); if (far < least) { least = far; pours = l; } }
+      audioManager.ambience.setFall(pours && { x: pours.x + pours.dx * 0.3, y: pours.foot + 0.2, z: pours.z + pours.dz * 0.3, might: THREE.MathUtils.clamp((pours.drop * pours.half) / 0.7, 0, 1) });
+    } else { audioManager.ambience.setBrook(null); audioManager.ambience.setFall(null); }
     sm.foliage += (trees.density - sm.foliage) * 0.3;
     sm.birds += (life.birds * (1 - 0.9 * weather.snow) - sm.birds) * 0.2;
 

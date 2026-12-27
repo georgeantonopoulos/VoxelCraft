@@ -29,9 +29,11 @@ export const WATER_VERTEX = /* glsl */ `
     ${GROUND_ATLAS_GLSL}
     attribute vec4 aBrook;  // across (-1..1), metres along, half its width, how steeply it falls
     attribute vec3 aFlow;   // the way it runs; how still it stands
+    attribute vec3 aFall;   // on a shelf of rock the height of the water there (else -999); metres since the last fall, and how far it fell
     varying vec4 vBrook;    // metres across, along, depth, steepness
     varying vec4 vRun;      // the way it runs, the ground's slope
     varying float vCalm;
+    varying vec2 vFall;
   #endif
   void main() {
     vLocal = position.xz;
@@ -50,6 +52,12 @@ export const WATER_VERTEX = /* glsl */ `
       vBrook = vec4(aBrook.x * (aBrook.z + 0.12), aBrook.y, max(deep, 0.0), aBrook.w);
       vRun = vec4(aFlow.xy, mix(up2.xz / max(up2.y, 0.2), up.xz / max(up.y, 0.2), side));
       vCalm = aFlow.z;
+      vFall = aFall.yz;
+      if (aFall.x > -900.0 && mid.w > 0.5) {
+        // Over the rock it lies level, whatever the ground does beneath (ledges.ts).
+        world.y = aFall.x - 0.012 * side;
+        vBrook.z = full; vRun.zw = vec2(0.0);
+      }
     #endif
     vWorldPos = world.xyz;
     gl_Position = projectionMatrix * viewMatrix * world;
@@ -98,6 +106,7 @@ export const WATER_FRAGMENT = /* glsl */ `
     varying vec4 vBrook;
     varying vec4 vRun;
     varying float vCalm;
+    varying vec2 vFall;
     uniform sampler2D uStones; // a row for each metre: along in it, across, half length, how much it reaches the surface
     // The stones of its bed (brookBed.ts). x: how far aside the water goes round them, yz: slope of what it heaps up
     // before them and trails behind, w: broken water.
@@ -370,6 +379,19 @@ export const WATER_FRAGMENT = /* glsl */ `
       #ifdef BROOK
         vec3 bs = brookSlope(uTime, dist);
         slope = bs.xy; flecks = bs.z * (1.0 - smoothstep(30.0, 90.0, dist)); silt = 0.35; rough += mix(0.0009, 0.0003, vCalm);
+        // Where a fall comes down it boils white, and the froth drifts off and thins out.
+        if (vFall.x < 4.0) {
+          float lands = 0.43 * sqrt(max(vFall.y, 0.01)), past = vFall.x - lands, aside = vBrook.x * 1.1;
+          float boil = exp(-past * past * 9.0) * (1.0 - smoothstep(0.55, 1.1, abs(aside)));
+          float trail = smoothstep(-0.1, 0.25, past) * exp(-max(past, 0.0) * 1.25);
+          vec2 q = vec2(vBrook.y - uTime * 0.55, vBrook.x);
+          float rags = textureLod(uNoiseTexture, vec3(q.x * 0.85, 0.61, q.y * 1.3), 0.0).b, seethe = textureLod(uNoiseTexture, vec3(vBrook.y * 1.6, uTime * 0.9, vBrook.x * 1.6), 0.0).r - 0.5;
+          float might = smoothstep(0.15, 0.7, vFall.y);
+          flecks = max(flecks, clamp(boil * (1.15 + seethe) * mix(0.7, 1.15, might), 0.0, 1.0));
+          flecks = max(flecks, trail * smoothstep(0.42, 0.68, rags + 0.22 * trail) * mix(0.6, 1.0, might));
+          slope += normalize(vRun.xy) * seethe * (boil + 0.4 * trail) * 1.6;
+          rough += 0.004 * boil;
+        }
       #endif
       vec2 touched = touchSlope(xz, uTime);
       slope += touched;

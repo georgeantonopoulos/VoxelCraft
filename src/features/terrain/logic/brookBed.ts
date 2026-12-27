@@ -1,6 +1,7 @@
 import { hash01 } from '@core/math/noise';
-import { STRIDE, type Brook } from './brooks';
-import { columnInfo } from './terrainShape';
+import { brooks, STRIDE, trunksNear, type Brook } from './brooks';
+import { findLedges, type Ledge, type LedgeLand } from './ledges';
+import { TerrainService } from './terrainService';
 
 /**
  * How a brook runs over its bed: still pools between quick, stony stretches, and
@@ -28,6 +29,8 @@ export interface BrookBed {
   /** Per point: how steeply it falls, and how still it stands (0 quick .. 1 a pool). */
   steep: Float32Array; calm: Float32Array;
   stones: Cobble[];
+  /** Where it falls from a shelf of rock (`ledges.ts`), from its spring down. */
+  ledges: Ledge[];
 }
 
 const ease = (a: number, b: number, v: number): number => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
@@ -37,11 +40,11 @@ export const depthAt = (half: number, calm: number): number => (0.07 + 0.05 * ha
 /** Speed of the water (m/s); again in brookSlope. */
 export const speedAt = (steep: number, calm: number): number => (0.55 + 0.95 * ease(0.1, 0.55, steep)) * (1 - 0.72 * calm);
 
-/** `heightAt`: the land as it was made. */
-export function bedOf({ points }: Brook, heightAt: (x: number, z: number) => number): BrookBed {
+/** `land`: as it was made. */
+export function bedOf({ points, flat, gone }: Brook, land: LedgeLand): BrookBed {
   const n = points.length / STRIDE, sx = Math.round(points[0]), sz = Math.round(points[1]);
   const at = (i: number) => { const k = Math.min(n - 1, Math.max(0, i)) * STRIDE; return { x: points[k], z: points[k + 1], half: points[k + 2] }; };
-  const high = Array.from({ length: n }, (_, i) => heightAt(at(i).x, at(i).z));
+  const high = Array.from({ length: n }, (_, i) => land.height(at(i).x, at(i).z));
   const steep = new Float32Array(n), calm = new Float32Array(n), stones: Cobble[] = [];
   for (let i = 0; i < n; i++) {
     const a = Math.max(0, i - 2), b = Math.min(n - 1, i + 2);
@@ -50,7 +53,11 @@ export function bedOf({ points }: Brook, heightAt: (x: number, z: number) => num
     const w = i / 7, c = Math.floor(w), t = ease(0, 1, w - c);
     calm[i] = ease(0.45, 0.75, hash01(sx + c, 5, sz, 821) * (1 - t) + hash01(sx + c + 1, 5, sz, 821) * t) * (1 - ease(0.10, 0.28, steep[i])) * ease(3, 12, i);
   }
+  const ledges = flat ? [] : findLedges(n, at, high, (i) => depthAt(at(i).half, calm[i]), land).filter((l) => !gone?.includes(l.lip));
+  for (const l of ledges) for (let i = l.from; i <= l.lip; i++) { steep[i] = i === l.lip ? 0.2 : 0.06; calm[i] = Math.min(calm[i], 0.3); }
   for (let i = 2; i < n - 2; i++) {
+    // Swept clean: the shelf, and where the water comes down.
+    if (ledges.some((l) => i >= l.from - 1 && i <= l.lip)) continue;
     const p = at(i), q = at(i + 1), long = Math.hypot(q.x - p.x, q.z - p.z) || 1, dx = (q.x - p.x) / long, dz = (q.z - p.z) / long;
     for (let k = 0; k < PER_METRE; k++) {
       const h = (salt: number) => hash01(sx + i, k * 8 + salt, sz, 822);
@@ -62,13 +69,22 @@ export function bedOf({ points }: Brook, heightAt: (x: number, z: number) => num
       stones.push({ along, across, r, proud: ease(-0.03, 0.02, r * SQUAT * (1 + SITS) - deep), x: p.x + dx * (along - i) - dz * across, z: p.z + dz * (along - i) + dx * across, own: h(4) });
     }
   }
-  return { steep, calm, stones };
+  return { steep, calm, stones, ledges };
 }
 
+const LAND: LedgeLand = {
+  // The ground as it is, not the formula it begins from: that lies up to 0.7 m over it, and a shelf stood in the air.
+  height: (x, z) => TerrainService.getHeightAt(x, z),
+  taken: (x, z, r) => trunksNear(x, z, r + 2).some((t) => Math.hypot(t.x - x, t.z - z) < t.r * 0.6 + r),
+};
 const beds = new WeakMap<Brook, BrookBed>();
+/** A bed worked out elsewhere (`brooks.worker.ts`): it takes tens of ms, too long for the page. */
+export const knowBed = (brook: Brook, bed: BrookBed): void => { beds.set(brook, bed); };
 /** The bed of a brook on its own land, worked out once. */
 export const bedOfBrook = (brook: Brook): BrookBed => {
   let bed = beds.get(brook);
-  if (!bed) beds.set(brook, bed = bedOf(brook, (x, z) => columnInfo(x, z).height));
+  if (!bed) beds.set(brook, bed = bedOf(brook, LAND));
   return bed;
 };
+
+if (typeof window !== 'undefined') (window as unknown as { __falls?: () => Ledge[] }).__falls = () => brooks.all.flatMap((b) => bedOfBrook(b).ledges);

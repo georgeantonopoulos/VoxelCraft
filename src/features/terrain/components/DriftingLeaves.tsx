@@ -8,6 +8,7 @@ import { groundUnder } from '@features/flora/flowers/meadowFlowers';
 import { bedOfBrook, depthAt, speedAt } from '../logic/brookBed';
 import { brooks, STRIDE, type Brook } from '../logic/brooks';
 import { groundAtlas } from '../logic/groundAtlas';
+import { levelOn } from '../logic/ledges';
 import { RiverCurrent } from '../logic/waterFlow';
 import { woodShade } from '../logic/woodShade';
 
@@ -93,7 +94,8 @@ export const DriftingLeaves: React.FC = () => {
       const mx = p[o] + dx * t, mz = p[o + 1] + dz * t, g = groundUnder(groundAtlas, mx, mz);
       if (!g) return false;
       l.x = mx - (dz / long) * l.across; l.z = mz + (dx / long) * l.across;
-      l.y = g.y + depthAt(p[o + 2], bedOfBrook(l.brook).calm[i]);
+      const bed = bedOfBrook(l.brook);
+      l.y = levelOn(bed.ledges, l.along) ?? g.y + depthAt(p[o + 2], bed.calm[i]);
       return true;
     };
     const fall = (): Leaf | null => {
