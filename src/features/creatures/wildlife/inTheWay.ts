@@ -238,8 +238,9 @@ function* others(px: number, pz: number): Generator<Solid> {
     let by = false;
     for (let i = 0; i < b.points.length && !by; i += STRIDE * 8) by = near(b.points[i], b.points[i + 1]);
     if (by) for (const l of bedOfBrook(b).ledges) {
-      const back = 0.3, wide = l.half + 0.1;
-      yield { ax: l.x - l.dx * back - l.dz * wide, az: l.z - l.dz * back + l.dx * wide, bx: l.x - l.dx * back + l.dz * wide, bz: l.z - l.dz * back - l.dx * wide, r: 0.3, low: l.foot - 1, top: l.level };
+      // Along the middle of the shelf, as wide as it is.
+      const r = l.half + 0.15, long = l.lip - l.from + 0.3, near = Math.min(r, long / 2), far = long - near;
+      yield { ax: l.x - l.dx * near, az: l.z - l.dz * near, bx: l.x - l.dx * far, bz: l.z - l.dz * far, r, low: l.foot - 1, top: l.level };
       for (const s of l.boulders) if (s.r > 0.22) yield post(s.x, s.z, s.r * 0.85, s.y - 1, s.y + s.r * 0.7);
     }
   }

@@ -13,7 +13,7 @@ import { groundUnder } from '@features/flora/flowers/meadowFlowers';
 import { bedOfBrook, PER_METRE, type BrookBed } from '../logic/brookBed';
 import { BrookStones } from './BrookStones';
 import { BrookFalls } from './BrookFalls';
-import { lipAt, widthOn, type Ledge } from '../logic/ledges';
+import { lipAt, stands, widthOn, type Ledge } from '../logic/ledges';
 import { beforeWater, createBrookMaterial } from '../materials/WaterMaterial';
 import type { BrooksMessage, BrooksReply } from '../workers/brooks.worker';
 
@@ -21,12 +21,10 @@ import type { BrooksMessage, BrooksReply } from '../workers/brooks.worker';
 const SEEN = 130, SOUGHT = 330;
 /** Frames the world gets to bring back what was built before a brook is laid by it. */
 const SETTLE = 30;
-/** How far the ground may have been dug or heaped up before a shelf of rock no longer stands on it (m). */
-const UNDERMINED = 0.45;
 
 /** Those of a world that stay away, because somebody lived there before they were first found. For one version of the land. */
-interface Met { id: string; gen: number; dry: boolean; /** Found before brooks were made wider, with somebody living by it: it stays slim. Missing: not yet asked. */ slim?: boolean; /** Lived by before brooks had falls: it has none. Missing: not yet asked. */ flat?: boolean }
-const met = new SavedList<Met>(brooksKey, (s) => (typeof s.id === 'string' && s.gen === GEN_VERSION ? { id: s.id, gen: s.gen, dry: !!s.dry, ...(typeof s.slim === 'boolean' && { slim: s.slim }), ...(typeof s.flat === 'boolean' && { flat: s.flat }) } : null), 4000);
+interface Met { id: string; gen: number; dry: boolean; /** Found before brooks were made wider, with somebody living by it: it stays slim. Missing: not yet asked. */ slim?: boolean; /** Lived by before brooks had falls: it has none. Missing: not yet asked. */ flat?: boolean; /** Lips of its falls that have lost their ground. */ gone?: number[] }
+const met = new SavedList<Met>(brooksKey, (s) => (typeof s.id === 'string' && s.gen === GEN_VERSION ? { id: s.id, gen: s.gen, dry: !!s.dry, ...(typeof s.slim === 'boolean' && { slim: s.slim }), ...(typeof s.flat === 'boolean' && { flat: s.flat }), ...(Array.isArray(s.gone) && { gone: s.gone.filter((n) => Number.isInteger(n)) }) } : null), 4000);
 
 const known = (): void => {
   brooks.shut = new Set(met.all.filter((m) => m.dry).map((m) => m.id));
@@ -123,7 +121,7 @@ export const Brooks: React.FC<{ seed: number | undefined; worldType: string }> =
       }
       known();
       const slim = new Set(met.all.filter((m) => m.slim).map((m) => m.id)), flat = new Set(met.all.filter((m) => m.flat).map((m) => m.id));
-      const run = data.brooks.filter((b) => !brooks.shut.has(b.id)).map((b) => (slim.has(b.id) ? slimmed(b) : b)).map((b) => (flat.has(b.id) ? { ...b, flat: true } : b));
+      const run = data.brooks.filter((b) => !brooks.shut.has(b.id)).map((b) => (slim.has(b.id) ? slimmed(b) : b)).map((b) => { const gone = met.all.find((m) => m.id === b.id)?.gone; return flat.has(b.id) || gone ? { ...b, flat: flat.has(b.id), gone } : b; });
       brooks.found.set(`${data.x},${data.z}`, run);
       w.looking = false; w.wait = 0;
       if (run.length) brooks.set([...brooks.all, ...run]);
@@ -150,13 +148,14 @@ export const Brooks: React.FC<{ seed: number | undefined; worldType: string }> =
     for (const b of near) {
       const lost = bedOfBrook(b).ledges.filter((l) => {
         if (Math.hypot(l.x - x, l.z - z) > 40) return false;
-        return l.stood.some((p) => { const g = groundUnder(groundAtlas, p.x, p.z); return g !== null && Math.abs(g.y - p.y) > UNDERMINED; });
+        return !stands(l, (px, pz) => (groundAtlas.owns(px, pz) ? groundUnder(groundAtlas, px, pz)?.y ?? null : null));
       });
       if (!lost.length) continue;
       const next = { ...b, gone: [...(b.gone ?? []), ...lost.map((l) => l.lip)] };
       for (const [key, all] of brooks.found) if (all.includes(b)) brooks.found.set(key, all.map((o) => (o === b ? next : o)));
       brooks.set(brooks.all.map((o) => (o === b ? next : o)));
       near[near.indexOf(b)] = next;
+      met.set(met.all.map((m) => (m.id === b.id ? { ...m, gone: next.gone } : m)));
     }
     const ids = near.map((b) => `${b.id}/${b.gone?.join() ?? ''}`).join(' ');
     if (ids !== w.ids) { w.ids = ids; setClose(near); }

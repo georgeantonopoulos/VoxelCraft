@@ -26,7 +26,7 @@ import { terrainRuntime } from '@features/terrain/logic/TerrainRuntime';
 import { addWaterRipple } from '@core/graphics/waterRipples';
 import { brooks } from '@features/terrain/logic/brooks';
 import { bedOfBrook } from '@features/terrain/logic/brookBed';
-import { levelOn } from '@features/terrain/logic/ledges';
+import { laid, levelOn, topOver } from '@features/terrain/logic/ledges';
 import { groundAtlas } from '@features/terrain/logic/groundAtlas';
 import { emitImpact } from '@features/interaction/components/ImpactFX';
 import { usePlayerInput } from './usePlayerInput';
@@ -311,6 +311,12 @@ export const Player = ({ position = [16, 32, 16], yaw = null }: { position?: [nu
     // earth built onto the player, can leave the body in solid terrain.
     // Not aboard a raft: it puts the body where it goes, also under a rock that hangs low.
     if (spawnSettled && !isFlying && !isLuminaDashing && !rafts.aboard) {
+      // Continued on the rock of a fall, before that was there: up onto it.
+      const foot = (isCrouching.current ? CAPSULE_HALF_HEIGHT_CROUCHED : CAPSULE_HALF_HEIGHT_NORMAL) + CAPSULE_RADIUS;
+      for (const l of laid) {
+        const top = topOver(l, pos.x, pos.y - foot, pos.z);
+        if (top !== null) { walker.place(pos.x, top + foot + 0.05, pos.z); scratchPos.copy(walker.at); break; }
+      }
       const under = pos.y < BEDROCK_Y;
       if (!under && !terrainRuntime.isSolidAtWorld(pos.x, pos.y, pos.z)) {
         lastClear.current.copy(scratchPos);

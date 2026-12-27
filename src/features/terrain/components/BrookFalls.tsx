@@ -1,6 +1,7 @@
-import React, { useEffect, useMemo } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
-import { ConvexHullCollider, RigidBody } from '@react-three/rapier';
+import { useFrame } from '@react-three/fiber';
+import { ConvexHullCollider, RigidBody, useRapier } from '@react-three/rapier';
 import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { STANDING_STONE_SHADER } from '@core/graphics/GroundItemShaders';
 import { stoneUniforms } from '@core/graphics/scans';
@@ -11,7 +12,7 @@ import { getNoiseTexture } from '@core/memory/sharedResources';
 import { DRAW_ORDER } from '@core/render/drawOrder';
 import { litMaterial } from '@core/render/materials';
 import type { Brook } from '../logic/brooks';
-import { airTime, LEDGE, lipAt, widthOn, type Ledge } from '../logic/ledges';
+import { airTime, laid, LEDGE, lipAt, topOver, widthOn, type Ledge } from '../logic/ledges';
 
 /**
  * The falls of a brook (`ledges.ts` says where): the shelf and the boulders that
@@ -84,15 +85,15 @@ const placed = (l: Ledge, middle: THREE.Vector3): THREE.Matrix4 =>
 const lies = (b: Ledge['boulders'][number], middle: THREE.Vector3): THREE.Matrix4 =>
   new THREE.Matrix4().compose(new THREE.Vector3(b.x, b.y, b.z).sub(middle), new THREE.Quaternion().setFromEuler(new THREE.Euler((b.own - 0.5) * 0.4, b.own * 40, ((b.own * 7) % 1 - 0.5) * 0.4)), new THREE.Vector3(b.r, b.r, b.r));
 
-const rockOf = (ledges: readonly Ledge[], middle: THREE.Vector3): THREE.BufferGeometry => {
-  const parts = ledges.flatMap((l) => [
+const partsOf = (l: Ledge, middle: THREE.Vector3): THREE.BufferGeometry[] => [
     shelf(l).applyMatrix4(placed(l, middle)),
     ...l.boulders.map((b) => washed(rock(Math.floor(b.own * 997) % ROCKS).clone().applyMatrix4(lies(b, middle)), (x, y, z) => {
       // Wet up to a little over the water, and where the spray reaches.
       const px = x + middle.x - l.x, pz = z + middle.z - l.z, before = px * l.dx + pz * l.dz, water = before > 0 ? l.foot : l.level, h = y + middle.y - water;
       return [Math.max(0, y + middle.y - (b.y - b.r * 0.3)), Math.max(1 - THREE.MathUtils.smoothstep(h, 0.03, 0.12), before > 0 ? 0.55 * (1 - THREE.MathUtils.smoothstep(h, 0.1, 0.5)) : 0)];
     })),
-  ]);
+];
+const joined = (parts: THREE.BufferGeometry[]): THREE.BufferGeometry => {
   const g = mergeGeometries(parts);
   parts.forEach((p) => p.dispose());
   g.computeBoundingSphere();
@@ -237,6 +238,7 @@ const hullOf = (g: THREE.BufferGeometry, m: THREE.Matrix4, step: number): Float3
   for (let i = 0; i < p.count; i += step) out.push(...v.fromBufferAttribute(p, i).applyMatrix4(m).toArray());
   return new Float32Array(out);
 };
+const sameLedge = (a: { ledge: Ledge }, b: { ledge: Ledge }): boolean => a.ledge.own === b.ledge.own && a.ledge.lip === b.ledge.lip && a.ledge.x === b.ledge.x;
 const Solid: React.FC<{ ledge: Ledge }> = React.memo(({ ledge: l }) => {
   const hulls = useMemo(() => {
     const middle = new THREE.Vector3(l.x, l.level, l.z), wide = l.half + 0.3, long = l.lip - l.from + 0.4, block = new THREE.BoxGeometry(wide * 2, l.drop + 0.35, long).translate(0, -(l.drop + 0.35) / 2 - 0.05, -long / 2 - 0.03);
@@ -245,25 +247,48 @@ const Solid: React.FC<{ ledge: Ledge }> = React.memo(({ ledge: l }) => {
     for (let i = 0; i < at.count; i++) if (at.getZ(i) < -long / 2) at.setX(i, Math.sign(at.getX(i)) * (l.back + 0.15));
     return [hullOf(block, placed(l, middle), 1), ...l.boulders.filter((b) => b.r > 0.22).map((b) => hullOf(rock(Math.floor(b.own * 997) % ROCKS), lies(b, middle), 23))];
   }, [l]);
+  const { world } = useRapier();
+  useEffect(() => {
+    // What lay here while the rock was not yet there comes up onto it (the player: Player.tsx).
+    world.forEachRigidBody((b) => {
+      if (!b.isDynamic()) return;
+      const t = b.translation(), top = topOver(l, t.x, t.y, t.z);
+      if (top !== null) { b.setTranslation({ x: t.x, y: top + 0.15, z: t.z }, true); b.setLinvel({ x: 0, y: 0, z: 0 }, true); }
+    });
+    laid.add(l);
+    return () => { laid.delete(l); };
+  }, [l, world]);
   return (
     <RigidBody type="fixed" colliders={false} position={[l.x, l.level, l.z]} userData={{ type: 'standing_stone' }}>
       {hulls.map((h, i) => <ConvexHullCollider key={i} args={[h]} />)}
     </RigidBody>
   );
-});
+}, sameLedge);
 
-export const BrookFalls: React.FC<{ brook: Brook; ledges: readonly Ledge[] }> = React.memo(({ brook, ledges }) => {
-  const made = useMemo(() => {
-    const middle = new THREE.Vector3(ledges[0].x, ledges[0].level, ledges[0].z);
-    return { middle, rock: rockOf(ledges, middle), sheet: sheetOf(ledges, middle), drops: dropsOf(ledges) };
+interface Made { middle: THREE.Vector3; rock: THREE.BufferGeometry; sheet: THREE.BufferGeometry; drops: THREE.BufferGeometry; ledges: readonly Ledge[] }
+export const BrookFalls: React.FC<{ brook: Brook; ledges: readonly Ledge[] }> = ({ brook, ledges }) => {
+  const [made, setMade] = useState<Made | null>(null);
+  // One fall a frame: all those of a brook at once held the picture up. Until they are done the old ones stay.
+  const work = useRef<{ ledges: readonly Ledge[]; parts: THREE.BufferGeometry[]; middle: THREE.Vector3; next: number } | null>(null);
+  useEffect(() => {
+    work.current = { ledges, parts: [], middle: new THREE.Vector3(ledges[0].x, ledges[0].level, ledges[0].z), next: 0 };
+    return () => { work.current?.parts.forEach((g) => g.dispose()); work.current = null; };
   }, [ledges]);
-  useEffect(() => () => { made.rock.dispose(); made.sheet.dispose(); made.drops.dispose(); }, [made]);
+  useFrame(() => {
+    const w = work.current;
+    if (!w) return;
+    if (w.next < w.ledges.length) { w.parts.push(...partsOf(w.ledges[w.next++], w.middle)); return; }
+    work.current = null;
+    setMade({ middle: w.middle, ledges: w.ledges, rock: joined(w.parts), sheet: sheetOf(w.ledges, w.middle), drops: dropsOf(w.ledges) });
+  });
+  useEffect(() => () => { made?.rock.dispose(); made?.sheet.dispose(); made?.drops.dispose(); }, [made]);
+  if (!made) return null;
   return (
     <>
       <mesh position={made.middle} geometry={made.rock} material={rockMaterial()} castShadow receiveShadow userData={{ cost: 'brooks' }} />
       <mesh position={made.middle} geometry={made.sheet} material={sheetMaterial()} receiveShadow renderOrder={DRAW_ORDER.water + 0.5} userData={{ cost: 'brooks' }} />
       <mesh geometry={made.drops} material={dropMaterial()} userData={{ cost: 'brooks' }} />
-      {ledges.map((l) => <Solid key={`${brook.id} ${l.lip}`} ledge={l} />)}
+      {made.ledges.map((l) => <Solid key={`${brook.id} ${l.lip}`} ledge={l} />)}
     </>
   );
-});
+};

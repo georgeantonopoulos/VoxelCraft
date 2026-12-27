@@ -113,6 +113,22 @@ export function findLedges(n: number, at: (i: number) => { x: number; z: number;
   return out.sort((a, b) => a.lip - b.lip);
 }
 
+/** Whether it still has its ground: not dug away or heaped up where the shelf stands, and no rock of it left in the air. `ground`: as it is now, null where that is not known. */
+export const stands = (l: Ledge, ground: (x: number, z: number) => number | null, most = 0.45): boolean =>
+  l.stood.every((p) => { const g = ground(p.x, p.z); return g === null || Math.abs(g - p.y) <= most; })
+  && l.boulders.every((b) => { const g = ground(b.x, b.z); return g === null || g > b.y - b.r * 0.86 - 0.2; });
+
+/** The falls whose rock is solid by now. */
+export const laid = new Set<Ledge>();
+/** How high something has to be lifted that is found inside the rock of a fall (it lay on it, or stood there, before the rock was); null where there is none. */
+export const topOver = (l: Ledge, x: number, y: number, z: number): number | null => {
+  const px = x - l.x, pz = z - l.z, along = px * l.dx + pz * l.dz, across = Math.abs(px * l.dz - pz * l.dx), long = l.lip - l.from;
+  let top: number | null = null;
+  if (along < 0.02 && along > -long - 0.35 && across < widthOn(l, 1 + along / long) + 0.1 && y < l.level - 0.12 && y > l.foot - 0.8) top = l.level;
+  for (const b of l.boulders) if (b.r > 0.22 && Math.hypot(x - b.x, z - b.z) < b.r * 0.75 && Math.abs(y - b.y) < b.r * 0.6) top = Math.max(top ?? -Infinity, b.y + b.r * 0.86);
+  return top;
+};
+
 /** Height of the water of a fall for something that rides on it, `along` metres down the brook; null away from every fall. */
 export const levelOn = (ledges: readonly Ledge[], along: number): number | null => {
   for (const l of ledges) {

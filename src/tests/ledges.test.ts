@@ -3,7 +3,7 @@ import { initializeNoise } from '@core/math/noise';
 import { BiomeManager } from '@features/terrain/logic/BiomeManager';
 import { bedOfBrook } from '@features/terrain/logic/brookBed';
 import { findBrooks, STRIDE, type Brook } from '@features/terrain/logic/brooks';
-import { findLedges, LEDGE, levelOn, thrown, type LedgeLand } from '@features/terrain/logic/ledges';
+import { findLedges, LEDGE, levelOn, stands, thrown, topOver, type LedgeLand } from '@features/terrain/logic/ledges';
 import { TerrainService } from '@features/terrain/logic/terrainService';
 
 describe('small falls in the brooks', () => {
@@ -50,5 +50,24 @@ describe('small falls in the brooks', () => {
     expect(levelOn([l], l.lip + thrown(l.drop) - 1e-6)).toBeCloseTo(l.foot, 2);
     expect(levelOn([l], l.lip + 3)).toBeNull();
     expect(levelOn([l], l.from - 1)).toBeNull();
+  });
+
+  it('what is found inside the rock is lifted onto it, what stands on it, before it or beside it is not', () => {
+    const l = found.flatMap((b) => bedOfBrook(b).ledges)[0], at = (along: number, y: number) => topOver({ ...l, boulders: [] }, l.x + l.dx * along, y, l.z + l.dz * along);
+    expect(at(-0.4, l.level - 0.3)).toBe(l.level);
+    expect(at(-0.4, l.level - 0.05)).toBeNull();
+    expect(at(0.3, l.foot)).toBeNull();
+    const s = l.boulders[0];
+    expect(topOver(l, s.x, s.y, s.z)).toBeGreaterThan(s.y);
+    expect(topOver(l, s.x, s.y + s.r, s.z)).toBeNull();
+  });
+
+  it('one stands on the land as it is made, and no more once a rock of it hangs in the air or its foot is dug out', () => {
+    const land = (x: number, z: number) => TerrainService.getHeightAt(x, z), all = found.flatMap((b) => bedOfBrook(b).ledges);
+    for (const l of all) expect(stands(l, land)).toBe(true);
+    const l = all[0], hole = (px: number, pz: number) => (x: number, z: number) => land(x, z) - (Math.hypot(x - px, z - pz) < 0.3 ? 1 : 0);
+    expect(stands(l, hole(l.boulders[0].x, l.boulders[0].z))).toBe(false);
+    expect(stands(l, hole(l.stood[2].x, l.stood[2].z))).toBe(false);
+    expect(stands(l, () => null)).toBe(true);
   });
 });

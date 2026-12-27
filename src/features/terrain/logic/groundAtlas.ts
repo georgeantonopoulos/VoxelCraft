@@ -80,6 +80,12 @@ export class GroundAtlas {
     return this.data[o] !== NO_GROUND && Math.floor(this.data[o + 2] / IDS) === repeatOf(x, z) ? o : -1;
   }
 
+  /** Whether what is written here is surely this place's own: just after a jump, ground 512 m away can still pass for it (`at`). */
+  owns(x: number, z: number): boolean {
+    const cx = Math.floor(x / CHUNK), cz = Math.floor(z / CHUNK);
+    return this.owners.get(GroundAtlas.slot(cx, cz)) === `${cx},${cz}`;
+  }
+
   /** Whether the ground here is earth or turf, the drained kind round a hollow too, and not sand or rock. */
   earth(x: number, z: number): boolean {
     const cx = Math.floor(x / CHUNK), cz = Math.floor(z / CHUNK), src = this.standing.get(`${cx},${cz}`)?.src;
