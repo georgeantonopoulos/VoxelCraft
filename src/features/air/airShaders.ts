@@ -72,7 +72,7 @@ export const windPass = (g: AirGrid) => /* glsl */ `
     w = mix(w, breeze, clamp(max(off.x, off.z) * 2.0, 0.0, 1.0));
 
     vec4 gas = airAt(uGas, p);
-    w.y += dt * (uStep.w * gas.x + 4.5 * gas.w - 0.25 * gas.z);
+    w.y += dt * (uStep.w * gas.x + 7.0 * gas.w - 0.25 * gas.z);
 
     // Cells blur the small eddies away: give them back what they lost (vorticity confinement).
     ivec3 q = ivec3(floor(p));
@@ -318,7 +318,7 @@ export const lookFrag = (g: AirGrid, steps: number) => /* glsl */ `
             clear *= 1.0 - hides;
           }
         }
-        float thick = s.z * 1.45 + s.w * 3.6;
+        float thick = s.z * 1.45 + s.w * 1.7;
         if (thick > 0.004) {
           vec3 k = p * 1.7 - vec3(0.0, uTime * 0.35, 0.0);
           float wisp = textureLod(uNoiseTexture, k, 0.0).g * 0.65 + textureLod(uNoiseTexture, k.yzx * 2.9, 0.0).r * 0.35;
@@ -328,7 +328,7 @@ export const lookFrag = (g: AirGrid, steps: number) => /* glsl */ `
           float hides = 1.0 - exp(-thick * go);
           vec3 off = p - uGlow.xyz;
           // Lit by the sky, by the sun through it, and from below by the fire.
-          vec3 lit = mix(vec3(0.50, 0.50, 0.49), vec3(0.92), clamp(s.w * 3.0, 0.0, 1.0)) * (uSkyLight + uKeyLight * phase * 0.30) + vec3(1.0, 0.36, 0.07) * uGlow.w * 0.20 / (0.25 + dot(off, off));
+          vec3 lit = mix(vec3(0.50, 0.50, 0.49), vec3(0.74), clamp(s.w * 3.0, 0.0, 1.0)) * (uSkyLight + uKeyLight * phase * 0.30) + vec3(1.0, 0.36, 0.07) * uGlow.w * 0.20 / (0.25 + dot(off, off));
           light += clear * hides * lit;
           clear *= 1.0 - hides;
         }

@@ -97,7 +97,7 @@ export const DousingDirector: React.FC = () => {
         useWorldStore.getState().removeEntity(b.id);
         physics.spawnItem(ItemType.STICK, [b.p.x, b.p.y + 0.3, b.p.z], [0, 0, 0]);
       }
-      if (b.kind === 'fire') { burners.puff(b.p.x, b.p.y + 0.02, b.p.z, 1.6, 0.5, 5, 0.42); burners.puff(b.p.x, b.p.y - 0.05, b.p.z, 0.12, 0.3, 14, 0.2); }
+      if (b.kind === 'fire') { burners.puff(b.p.x, b.p.y + 0.06, b.p.z, 1.2, 0.5, 5, 0.4); burners.puff(b.p.x, b.p.y - 0.05, b.p.z, 0.12, 0.3, 14, 0.2); }
       else burners.puff(b.flame.x, b.flame.y, b.flame.z, 0.7, 0.35, 2.5, 0.12);
       emitImpact({ position: b.p.clone().add(new THREE.Vector3(0, 0.3, 0)), direction: new THREE.Vector3(0, 1, 0), kind: 'sand', color: '#9a9690', strength: 2.2, floorY: b.p.y });
       const dist = camera.position.distanceTo(b.p);
