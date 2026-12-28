@@ -408,7 +408,7 @@ export const InteractionHandler: React.FC<InteractionHandlerProps> = () => {
 
         if (isEdge(selectedItem)) { cutFibre(); return; }
         if (selectedItem === ItemType.WHISTLE) { blowWhistle(); return; }
-        if (selectedItem === ItemType.CONCH) { blowConch(look); return; }
+        if (selectedItem === ItemType.CONCH) { blowConch(camera.position, look); return; }
         if (selectedItem === ItemType.BELL) { ringBell(HAND, camera.position.clone().addScaledVector(look, 0.6)); return; }
 
         // 2. Tool Interaction (Standard or Custom Tool)
@@ -490,7 +490,7 @@ export const InteractionHandler: React.FC<InteractionHandlerProps> = () => {
         if (selectedItem === ItemType.TORCH || selectedItem === ItemType.FLORA) { window.dispatchEvent(new CustomEvent('vc-set-light')); return; }
         if (isSet(selectedItem)) { setInPlace(selectedItem, world, rapier, camera.position.clone(), look); return; }
         if (selectedItem === ItemType.WHISTLE) { blowWhistle(); return; }
-        if (selectedItem === ItemType.CONCH) { blowConch(look); return; }
+        if (selectedItem === ItemType.CONCH) { blowConch(camera.position, look); return; }
         if (foodOf(selectedItem)) { eatInHand(selectedItem as ItemType); return; }
         if (selectedItem === ItemType.ROD) { fishing.use(); return; }
         if (selectedItem === ItemType.LADDER) { ladders.letDown(look); return; }

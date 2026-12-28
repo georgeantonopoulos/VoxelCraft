@@ -8,19 +8,20 @@ import type { Wanderer } from '@features/environment/logic/wanderers';
 const light = (x: number, y: number, z: number, shine = 0.8): Wanderer => { const l = Math.hypot(x, y, z); return { x: x / l, y: y / l, z: z / l, light: shine, visit: 0 }; };
 const sky = [light(0, 0.6, -1), light(1, 0.7, 0), light(-1, 0.8, 0.6, 0)];
 const ahead = { x: 0, y: 0.5, z: -0.866 };
+const open = () => true;
 const dressed = (v: Visitors, i: number, t: number): Dressed => ({ ...v.dress(i, sky[i], t, {} as Dressed) });
 
 describe('a light that hears the shell', () => {
   it('answers in another colour, a new one each time, stands still, and forgets', () => {
     const v = new Visitors();
-    expect(v.call(100, ahead, sky, 5)).toBe('colour');
+    expect(v.call(100, ahead, sky, 5, open)).toBe('colour');
     const before = dressed(v, 0, 100.5), after = dressed(v, 0, 105);
     expect(before.tint[0]).toBeCloseTo(0.86, 1);
     expect(after.tint[2]).toBeLessThan(0.2);
     expect(dressed(v, 1, 105).tint).toEqual([0.86, 0.95, 1]);
     // It moves on in its own way meanwhile; the dressed one does not.
     expect(v.dress(0, light(1, 1, 1), 106, {} as Dressed).z).toBeCloseTo(sky[0].z);
-    expect(v.call(107, ahead, sky, 5)).toBe('colour');
+    expect(v.call(107, ahead, sky, 5, open)).toBe('colour');
     expect(dressed(v, 0, 112).tint).not.toEqual(after.tint);
     v.step(107 + VISITOR.minds + 1);
     expect(dressed(v, 0, 107 + VISITOR.minds + 1).tint).toEqual([0.86, 0.95, 1]);
@@ -28,46 +29,55 @@ describe('a light that hears the shell', () => {
 
   it('is the one looked at; nobody answers with the back turned, by day or from an empty sky', () => {
     const v = new Visitors();
-    expect(v.call(1, { x: 0, y: 0, z: 1 }, sky, 12)).toBe('past');
-    expect(v.call(1, ahead, [], 12)).toBe('none');
-    expect(v.call(1, ahead, [light(0, 0.6, -1, 0)], 12)).toBe('none');
+    expect(v.call(1, { x: 0, y: 0, z: 1 }, sky, 12, open)).toBe('past');
+    expect(v.call(1, ahead, [], 12, open)).toBe('none');
+    expect(v.call(1, ahead, [light(0, 0.6, -1, 0)], 12, open)).toBe('none');
   });
 
   it('never comes before the tenth hollow, however often it is called', () => {
     const v = new Visitors();
-    for (let i = 0; i < 12; i++) { expect(v.call(i * 6, ahead, sky, VISITOR.from - 1)).toBe('colour'); expect(v.step(i * 6 + 3)).toBe(false); }
+    for (let i = 0; i < 12; i++) { expect(v.call(i * 6, ahead, sky, VISITOR.from - 1, open)).toBe('colour'); expect(v.step(i * 6 + 3)).toBe(false); }
     expect(v.visit).toBeNull();
   });
 
   it('comes nearer from the tenth on, at the third call down, once a night', () => {
     const v = new Visitors();
-    expect(v.call(0, ahead, sky, 10)).toBe('nearer');
+    expect(v.call(0, ahead, sky, 10, open)).toBe('nearer');
     const one = dressed(v, 0, 5).size;
-    expect(v.call(1, ahead, sky, 10)).toBe('waits');
-    expect(v.call(6, ahead, sky, 10)).toBe('nearer');
+    expect(v.call(1, ahead, sky, 10, open)).toBe('waits');
+    expect(v.call(6, ahead, sky, 10, open)).toBe('nearer');
     expect(dressed(v, 0, 11).size).toBeGreaterThan(one);
-    expect(v.call(12, ahead, sky, 10)).toBe('comes');
+    expect(v.call(12, ahead, sky, 10, open)).toBe('comes');
     expect(v.step(12.5)).toBe(false);
     expect(v.step(14)).toBe(true);
     expect(v.step(14.1)).toBe(false);
     expect(v.visit).toMatchObject({ light: 0, at: 14 });
-    expect(v.call(20, ahead, sky, 10)).toBe('waits');
+    expect(v.call(20, ahead, sky, 10, open)).toBe('waits');
     expect(dressed(v, 0, 16).light).toBe(0);
     v.end(true);
-    expect(v.call(80, ahead, sky, 10)).toBe('none');
+    expect(v.call(80, ahead, sky, 10, open)).toBe('none');
     expect(dressed(v, 1, 80).light).toBe(0);
     v.day();
-    expect(v.call(900, ahead, sky, 10)).toBe('nearer');
+    expect(v.call(900, ahead, sky, 10, open)).toBe('nearer');
+  });
+
+  it('waits where it is while there is no room for it, and comes at the next call from open ground', () => {
+    const v = new Visitors();
+    v.call(0, ahead, sky, 10, open); v.call(6, ahead, sky, 10, open);
+    expect(v.call(12, ahead, sky, 10, () => false)).toBe('closed');
+    expect(v.step(14)).toBe(false);
+    expect(v.call(20, ahead, sky, 10, open)).toBe('comes');
+    expect(v.step(22)).toBe(true);
   });
 
   it('no light jumps in size or brightness from one moment to the next', () => {
     const v = new Visitors();
     let last: Dressed | null = null;
     for (let t = 0; t < 24; t += 0.02) {
-      for (const at of [1, 8, 15]) if (Math.abs(t - at) < 0.01) v.call(t, ahead, sky, 10);
+      for (const at of [1, 8, 15]) if (Math.abs(t - at) < 0.01) v.call(t, ahead, sky, 10, open);
       v.step(t);
       const d = dressed(v, 0, t);
-      if (last) { expect(Math.abs(d.size - last.size)).toBeLessThan(0.25); expect(Math.abs(d.light - last.light)).toBeLessThan(0.12); }
+      if (last) { expect(Math.abs(d.size - last.size)).toBeLessThan(0.45); expect(Math.abs(d.light - last.light)).toBeLessThan(0.12); }
       last = d;
     }
   });

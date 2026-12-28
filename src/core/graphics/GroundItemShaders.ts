@@ -699,9 +699,9 @@ export const FORAGE_SHADER = {
             float turn = vPart.x, round = vPart.y, lip = smoothstep(6.05, 6.2, turn);
             if (round < 1.5) {
                 // Rows of chestnut crescents on cream, every third row pale; each row half a step on.
-                float row = round * 24.0, id = floor(row), across = (fract(row) - 0.5) * 2.0;
-                float step1 = turn * 27.0 + 0.5 * mod(id, 2.0) + (mid - 0.5) * 0.7 + 0.32 * across * across;
-                float u = fract(step1), soft = clamp(fwidth(turn * 27.0) * 1.5, 0.06, 0.5);
+                float row = round * 17.0, id = floor(row), across = (fract(row) - 0.5) * 2.0;
+                float step1 = turn * 19.0 + 0.5 * mod(id, 2.0) + (mid - 0.5) * 0.7 + 0.32 * across * across;
+                float u = fract(step1), soft = clamp(fwidth(turn * 19.0) * 1.5, 0.06, 0.5);
                 float mark = smoothstep(0.30 - soft, 0.30 + soft, u) * (1.0 - smoothstep(0.74 - soft, 0.74 + soft, u));
                 float pale = step(mod(id, 3.0), 0.5);
                 float hold = 1.0 - smoothstep(0.5, 1.6, fwidth(row));

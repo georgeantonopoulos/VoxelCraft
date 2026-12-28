@@ -68,7 +68,7 @@ export function playVisitor(v: AnimalVoice, h: VisitorHeard): void {
     }
     till(t + lasts + 2.5);
   } else {
-    level.gain.value = 0.3;
+    level.gain.value = 0.15;
     // The land lets go of it: a crack, then a deep blow that rolls away.
     const air = (kind: BiquadFilterType, f0: number, f1: number, much: number, at: number, down: number): void => {
       const s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();

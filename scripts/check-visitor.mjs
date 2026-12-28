@@ -1,0 +1,97 @@
+// The great shell, played with real keys and clicks: taken up on a beach and blown by day (`shell`),
+// blown three times at a wandering light on a clear night, until what comes down has gone again (`visit`),
+// and under a closed wood, where nothing comes down (`wood`). Keeps the sounds as .wav.
+//   node scripts/check-visitor.mjs [out dir] [url] [shell|visit|wood ...]
+import { chromium } from 'playwright-core';
+import { mkdirSync, writeFileSync } from 'node:fs';
+
+const [out = 'output/visitor', at = 'http://localhost:3000', ...only] = process.argv.slice(2), url = at.replace(/\/$/, '');
+mkdirSync(out, { recursive: true });
+const browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--enable-gpu', '--ignore-gpu-blocklist', '--use-angle=metal', '--enable-unsafe-webgpu', '--autoplay-policy=no-user-gesture-required'] });
+let failed = 0;
+const ok = (good, what) => { if (!good) failed++; console.log(`${good ? 'ok  ' : 'FAIL'} ${what}`); };
+const open = async (query) => {
+  const page = await (await browser.newContext({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1.5 })).newPage();
+  page.on('pageerror', (e) => ok(false, `page error: ${e.message}`));
+  page.on('console', (m) => { if (m.type() === 'error') ok(false, `console: ${m.text().slice(0, 200)}`); });
+  await page.goto(`${url}/?${query}`);
+  await page.waitForFunction('!!window.__vcTest');
+  const run = (body) => page.evaluate(`(async () => { const t = window.__vcTest; ${body} })()`);
+  await run(`window.__said = []; addEventListener('vc-hud-note', (e) => __said.push(e.detail.text)); await t.ready();`);
+  return {
+    page, run, wait: (ms) => page.waitForTimeout(ms), shot: (n) => page.screenshot({ path: `${out}/${n}.png` }),
+    blow: async () => { await page.mouse.move(640, 360); await page.mouse.click(640, 360, { button: 'right', delay: 60 }); },
+    hold: () => run(`const s = __inventoryStore.getState(); s.setSelectedSlotIndex(s.inventorySlots.indexOf('conch')); await t.frames(12);`),
+    said: () => run('return __said'),
+    /** Starts to listen; the second call brings what was heard. */
+    listen: (seconds) => run(`window.__heard = __audioManager.ambience.debugCapture(${seconds}); return 0`),
+    keep: async (name) => {
+      const { rate, data, peak } = await run(`const h = await __heard, n = h.left.length, b = new Int16Array(n * 2); let peak = 0;
+        for (let i = 0; i < n; i++) { const l = h.left[i], r = h.right[i]; peak = Math.max(peak, Math.abs(l), Math.abs(r)); b[i * 2] = Math.max(-1, Math.min(1, l)) * 32767; b[i * 2 + 1] = Math.max(-1, Math.min(1, r)) * 32767; }
+        const u = new Uint8Array(b.buffer); let s = ''; for (let i = 0; i < u.length; i += 32768) s += String.fromCharCode(...u.subarray(i, i + 32768));
+        return { rate: h.sampleRate, data: btoa(s), peak };`);
+      const pcm = Buffer.from(data, 'base64'), head = Buffer.alloc(44);
+      head.write('RIFF', 0); head.writeUInt32LE(36 + pcm.length, 4); head.write('WAVEfmt ', 8); head.writeUInt32LE(16, 16); head.writeUInt16LE(1, 20); head.writeUInt16LE(2, 22);
+      head.writeUInt32LE(rate, 24); head.writeUInt32LE(rate * 4, 28); head.writeUInt16LE(4, 32); head.writeUInt16LE(16, 34); head.write('data', 36); head.writeUInt32LE(pcm.length, 40);
+      writeFileSync(`${out}/${name}.wav`, Buffer.concat([head, pcm]));
+      return peak;
+    },
+  };
+};
+
+const parts = {
+  shell: async () => {
+    const g = await open('test=conch&time=11');
+    await g.shot('shell-lying');
+    await g.page.keyboard.press('q');
+    await g.wait(1500);
+    ok(await g.run(`const s = __inventoryStore.getState(); return s.getItemCount('conch') === 1 && s.inventorySlots[s.selectedSlotIndex] === 'conch'`), 'shell: Q takes it up, and it is in the hand');
+    ok(!(await g.run('return __forage.lying().some((l) => l.kind === "conch")')), 'shell: it lies there no more');
+    ok((await g.said()).some((s) => /blows it/.test(s)), 'shell: says what it is for');
+    await g.run('t.look(0, 4)');
+    await g.listen(8);
+    await g.blow();
+    await g.wait(2200);
+    await g.shot('shell-blown');
+    const peak = await g.keep('shell');
+    ok(peak > 0.12 && peak < 0.9, `shell: heard, peak ${peak.toFixed(2)}`);
+    ok((await g.run('return __visitor.now().calls')) === 0, 'shell: by day nobody answers');
+  },
+  visit: async () => {
+    const g = await open('test=visitor&weather=clear');
+    await g.hold();
+    await g.blow(); await g.wait(4600); await g.shot('visit-1');
+    ok((await g.run('return __visitor.now().calls')) === 1, 'visit: the light has heard the first call');
+    ok((await g.said()).some((s) => /Call it again/.test(s)), 'visit: says to call again');
+    await g.wait(1400); await g.blow(); await g.wait(4600); await g.shot('visit-2');
+    await g.wait(1400);
+    await g.listen(47);
+    await g.blow(); await g.wait(2600);
+    const now = await g.run('return __visitor.now()');
+    ok(now.visiting, 'visit: at the third call it sets out');
+    await g.run(`const p = __visitor.now().place; t.lookAt(p.x, p.y - 2, p.z); window.__slow = []; let last = performance.now(); const tick = (n) => { __slow.push(n - last); last = n; if (__slow.length < 6000) requestAnimationFrame(tick); }; requestAnimationFrame(tick);`);
+    for (const s of [6, 11, 17, 23, 30, 34.2]) {
+      const since = await g.run('return __visitor.now().since');
+      await g.wait(Math.max(0, (s - since) * 1000)); await g.shot(`visit-at-${s}`);
+    }
+    await g.page.waitForFunction('!__visitor.now().visiting', null, { timeout: 30000 });
+    ok(true, 'visit: it has gone');
+    const slow = await g.run('return __slow.slice(5).sort((a, b) => a - b)');
+    console.log(`     frames: middle ${slow[slow.length >> 1].toFixed(1)} ms, 99 of 100 under ${slow[Math.floor(slow.length * 0.99)].toFixed(1)} ms, worst ${slow.at(-1).toFixed(0)} ms (pictures taken meanwhile)`);
+    const peak = await g.keep('visit');
+    ok(peak > 0.12 && peak < 0.95, `visit: heard, peak ${peak.toFixed(2)}`);
+    await g.blow(); await g.wait(3000);
+    ok(!(await g.run('return __visitor.now().visiting')) && (await g.run('return __visitor.now().calls')) === 0, 'visit: nobody answers again that night');
+  },
+  wood: async () => {
+    const g = await open('test=forest&time=1&weather=clear&give=conch:1');
+    await g.run('__wanderers.set(3); __visitor.awake(10); await t.wait(6000); const l = __wanderers.get()[0], p = t.player(); t.lookAt(p.x + l.x * 100, p.y + l.y * 100, p.z + l.z * 100);');
+    await g.hold();
+    for (let i = 0; i < 3; i++) { await g.blow(); await g.wait(6000); }
+    ok(!(await g.run('return __visitor.now().visiting')), 'wood: under a closed roof of leaves it does not come');
+    ok((await g.said()).some((s) => /open ground/.test(s)), 'wood: and it says why');
+  },
+};
+await Promise.all((only.length ? only : Object.keys(parts)).map((p) => parts[p]().catch((e) => ok(false, `${p}: ${e.message}`))));
+await browser.close();
+process.exit(failed ? 1 : 0);

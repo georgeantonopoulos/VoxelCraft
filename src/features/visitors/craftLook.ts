@@ -20,7 +20,7 @@ const GLOW = /* glsl */ `
   vec4 glow(vec3 c) { return vec4(c, min(0.9, max(c.r, max(c.g, c.b)) * 5.0)); }
 `;
 const HUE = /* glsl */ `
-  vec3 hue(float h) { vec3 c = 0.5 + 0.5 * cos(6.2832 * (h + vec3(0.0, 0.33, 0.67))); return c * c * (1.4 - 0.4 * c); }
+  vec3 hue(float h) { vec3 c = 0.5 + 0.5 * cos(6.2832 * (h + vec3(0.0, 0.33, 0.67))); return c * c * c; }
 `;
 
 const STONE_VERT = /* glsl */ `
@@ -99,9 +99,9 @@ const STONE_FRAG = /* glsl */ `
       vec3 off = c - d * clamp(dot(c, d), 0.0, way);
       float r2 = dot(off, off);
       float heart = 0.35 * uShape + 0.65 * uPlay * (0.7 + 0.3 * exp(-fract(uBeat) * 3.0)) + uGather * 6.0;
-      inside += left * (uTint * exp(-r2 * 40.0) * 0.055 + vec3(1.0) * exp(-r2 * 420.0) * 0.4) * heart;
+      inside += left * (uTint * exp(-r2 * 60.0) * 0.045 + vec3(1.0) * exp(-r2 * 700.0) * 0.3) * heart;
       p += d * way;
-      inside += left * lamp(m) * 0.2;
+      inside += left * lamp(m) * 0.13;
       float c1 = clamp(dot(d, m), 0.0, 1.0), s2 = (1.0 - c1 * c1);
       // Each colour leaves at its own angle: the fire of the stone.
       vec3 bend = vec3(2.36, 2.42, 2.50);
@@ -119,7 +119,7 @@ const STONE_FRAG = /* glsl */ `
       d = d - 2.0 * c1 * m;
     }
     col += inside;
-    col += lamp(n) * (0.035 + 0.12 * pow(1.0 - facing, 2.0));
+    col += lamp(n) * (0.02 + 0.08 * pow(1.0 - facing, 2.0));
 
     // It is drawn first, from its point upward, and filled after.
     float height = (vAt.y + 0.75) / 1.05;
@@ -173,7 +173,7 @@ const RAY_VERT = /* glsl */ `
   varying vec4 vRay;
   void main() {
     vRay = aRay;
-    float turn = aRay.x * 2.39996 + uTime * (mod(aRay.x, 2.0) < 0.5 ? 0.42 : -0.33), swing = sin(uBeat * 0.7854 + aRay.x * 1.7);
+    float turn = aRay.x * 2.39996 + uTime * (mod(aRay.x, 2.0) < 0.5 ? 0.24 : -0.19), swing = sin(uBeat * 0.7854 + aRay.x * 1.7);
     float lift = mix(-1.05, 0.75, 0.5 + 0.5 * swing);
     vec3 way = vec3(cos(turn) * cos(lift), sin(lift), sin(turn) * cos(lift));
     vec3 from = vec3(way.x, 0.0, way.z) * uWide * 0.8;
@@ -252,7 +252,7 @@ const SPARK_FRAG = /* glsl */ `
   ${HUE}
   ${GLOW}
   void main() {
-    float r2 = dot(vQ, vQ), tw = 0.45 + 0.55 * sin(uTime * (3.0 + vOwn.y * 7.0) + vOwn.x * 50.0);
+    float r2 = dot(vQ, vQ), tw = 0.52 + 0.48 * sin(uTime * (3.0 + vOwn.y * 7.0) + vOwn.x * 50.0);
     vec3 c = mix(uTint, hue(vOwn.x + uBeat * 0.0625), 0.6) * exp(-r2 * 6.0) + vec3(1.0) * exp(-r2 * 30.0) * 0.8;
     gl_FragColor = glow(c * tw * uPlay * (1.0 - smoothstep(0.4, 1.0, sqrt(r2))) * 0.35);
   }
@@ -261,7 +261,7 @@ const SPARK_FRAG = /* glsl */ `
 /** Colour is added as it is, and covers by the alpha: the picture that is built up over time reads there how little to keep (`motion.ts`). */
 const OVER_IT = { blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor } as const;
 const lights = (vertexShader: string, fragmentShader: string): UniformMaterial => shaderMaterial({
-  vertexShader, fragmentShader, uniforms: look, transparent: true, depthWrite: false, ...OVER_IT, side: THREE.DoubleSide, toneMapped: false, fog: false, fleeting: true,
+  vertexShader, fragmentShader, uniforms: look, transparent: true, depthWrite: false, ...OVER_IT, side: THREE.DoubleSide, toneMapped: false, fog: false, fleeting: 6,
 });
 export interface CraftParts { stone: UniformMaterial; orb: UniformMaterial; rays: UniformMaterial; rings: UniformMaterial; sparks: UniformMaterial }
 let made: CraftParts | null = null;

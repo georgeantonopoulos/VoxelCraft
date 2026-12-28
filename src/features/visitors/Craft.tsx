@@ -1,17 +1,13 @@
 import React, { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
-import { CHUNK_SIZE_XZ } from '@/constants';
 import { PooledPointLight, type VirtualPointLight } from '@core/graphics/PointLightPool';
-import { chunkDataManager } from '@core/terrain/ChunkDataManager';
-import { TerrainService } from '@features/terrain/logic/terrainService';
-import { TreeGeometryFactory } from '@features/flora/logic/TreeGeometryFactory';
-import { treeVariant } from '@features/flora/logic/treeInstance';
 import { swardWear } from '@features/terrain/logic/swardWear';
 import { useEnvironmentStore } from '@state/EnvironmentStore';
 import { stoneShape } from './cutStone';
 import { craftParts, look, raysShape, sparksShape } from './craftLook';
-import { placeFor, type Place, type Tree } from './place';
+import { landingFor } from './landing';
+import type { Place } from './place';
 import { craftAt, END, hueAt, OVER, PLAYS, VISITOR } from './visitor';
 import { visits } from './visits';
 
@@ -19,18 +15,6 @@ import { visits } from './visits';
 const BEAT = 0.75;
 /** How far off it is when it leaves the sky, and how far one may go from it before it is lost (m). */
 const FAR = 900, LOST = 260;
-const treesRound = (x: number, z: number): Tree[] => {
-  const out: Tree[] = [], cx = Math.floor(x / CHUNK_SIZE_XZ), cz = Math.floor(z / CHUNK_SIZE_XZ);
-  for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) {
-    const t = chunkDataManager.getChunk(`${cx + i},${cz + j}`)?.treePositions;
-    if (t) for (let o = 0; o + 4 < t.length; o += 5) {
-      const crown = TreeGeometryFactory.crown(t[o + 3], treeVariant(t[o + 3], t[o], t[o + 2]));
-      out.push({ x: (cx + i) * CHUNK_SIZE_XZ + t[o], z: (cz + j) * CHUNK_SIZE_XZ + t[o + 2], top: t[o + 1] + (crown?.high ?? 6) * t[o + 4], reach: (crown?.reach ?? 1) * t[o + 4] });
-    }
-  }
-  return out;
-};
-
 const shapes = () => ({ stone: stoneShape(), quad: new THREE.PlaneGeometry(2, 2), rays: raysShape(), rings: new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2), sparks: sparksShape() });
 let shared: ReturnType<typeof shapes> | null = null;
 
@@ -62,7 +46,7 @@ export const Visitor: React.FC = () => {
         /** So many hollows awake, as far as the lights know; null: as many as there are. */
         awake: (n: number | null) => { visits.held = n; },
         /** As if the shell had been blown so often at the light looked at. */
-        call: (times = 1) => { const l = visits.lights.filter((o) => o.light > 0.12)[0]; for (let i = 0; i < times && l; i++) visits.guests.call(visits.now - (times - 1 - i) * 5, l, visits.lights, visits.held ?? 10); return !!l; },
+        call: (times = 1) => { const l = visits.lights.filter((o) => o.light > 0.12)[0]; for (let i = 0; i < times && l; i++) visits.guests.call(visits.now - (times - 1 - i) * 5, l, visits.lights, visits.held ?? 10, () => true); return !!l; },
         /** Stops a visit at so many seconds; null lets it go on. */
         hold: (since: number | null) => { own.held = since; },
         now: () => { const v = visits.guests.visit; return { calls: visits.guests.calls, visiting: !!v, since: v ? own.held ?? visits.now - v.at : null, place: own.place, at: group.current?.position.toArray() }; },
@@ -76,7 +60,7 @@ export const Visitor: React.FC = () => {
     if (!g) return;
     if (guests.step(t)) {
       const v = guests.visit!, e = camera.position;
-      own.place = placeFor(e, v.way[0], v.way[2], TerrainService.getHeightAt, treesRound(e.x, e.z));
+      own.place = landingFor(e, { x: v.way[0], z: v.way[2] });
       own.from.set(...v.way).multiplyScalar(FAR).add(e);
       own.to.set(own.place.x, own.place.y, own.place.z);
       own.said = -1; own.held = null;

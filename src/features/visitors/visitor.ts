@@ -41,8 +41,8 @@ const clamp01 = (x: number): number => Math.min(1, Math.max(0, x));
 export const ramp = (lo: number, hi: number, x: number): number => { const k = clamp01((x - lo) / (hi - lo)); return k * k * (3 - 2 * k); };
 const mix = (a: Tint, b: Tint, k: number): Tint => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
 
-/** What becomes of a call. `none`: no light in the sky to hear it; `past`: there are some, but none was looked at; `waits`: it is not done answering. */
-export type Heard = 'none' | 'past' | 'waits' | 'colour' | 'nearer' | 'comes';
+/** What becomes of a call. `none`: no light in the sky to hear it; `past`: there are some, but none was looked at; `waits`: it is not done answering; `closed`: it would come down, but not here. */
+export type Heard = 'none' | 'past' | 'waits' | 'colour' | 'nearer' | 'comes' | 'closed';
 
 interface Answering { light: number; calls: number; /** When the last call was blown. */ at: number; x: number; y: number; z: number; shine: number; coming: boolean }
 /** How a light is to be drawn now. */
@@ -55,8 +55,8 @@ export class Visitors {
   /** They have been here tonight. */
   private been = false;
 
-  /** The shell is blown at `t`. `look`: a unit vector; `lights`: as they stand now, dark ones too. */
-  call(t: number, look: { x: number; y: number; z: number }, lights: readonly Wanderer[], hollowsAwake: number): Heard {
+  /** The shell is blown at `t`. `look`: a unit vector; `lights`: as they stand now, dark ones too; `room`: could it be seen coming down here? */
+  call(t: number, look: { x: number; y: number; z: number }, lights: readonly Wanderer[], hollowsAwake: number, room: () => boolean): Heard {
     if (this.visit) return 'waits';
     if (this.been) return 'none';
     let best = -1, near = Math.cos(VISITOR.meant), any = false;
@@ -78,8 +78,11 @@ export class Visitors {
     const h = this.heard!;
     this.near = hollowsAwake >= VISITOR.from;
     if (hollowsAwake < VISITOR.from) return 'colour';
-    h.coming = h.calls >= VISITOR.calls;
-    return h.coming ? 'comes' : 'nearer';
+    if (h.calls < VISITOR.calls) return 'nearer';
+    // It answers, and waits where it is for a better place.
+    if (!room()) { h.calls = VISITOR.calls - 1; return 'closed'; }
+    h.coming = true;
+    return 'comes';
   }
 
   /** How often the one that listens has been called. */
@@ -122,14 +125,14 @@ export class Visitors {
     out.tint = mix(before, hueAt(h.calls - 1), k);
     // It swells with the answer, twice, like a breath.
     const breath = Math.exp(-(((since - VISITOR.answers - 0.6) / 0.35) ** 2)) + 0.6 * Math.exp(-(((since - VISITOR.answers - 1.7) / 0.45) ** 2));
-    const was = this.near ? this.sizeOf(h.calls - 1) : h.calls > 1 ? 1.5 : 1, is = this.near ? this.sizeOf(h.calls) : 1.5;
+    const was = this.near ? this.sizeOf(h.calls - 1) : h.calls > 1 ? 2.4 : 1, is = this.near ? this.sizeOf(h.calls) : 2.4;
     out.size = (was + (is - was) * ramp(VISITOR.answers, VISITOR.answers + 2.5, since)) * (1 + 0.6 * breath);
     out.light = (h.shine + (1 - h.shine) * Math.max(k, h.calls > 1 ? 1 : 0)) * tires;
     return out;
   }
   /** Enough hollows are awake for a called light to come nearer. */
   private near = false;
-  private sizeOf(calls: number): number { return [1, 1.9, 3.1, 4.6][Math.min(3, Math.max(0, calls))]; }
+  private sizeOf(calls: number): number { return [1, 3, 4.6, 6.5][Math.min(3, Math.max(0, calls))]; }
 }
 
 /** Colours run on from one to the next. */

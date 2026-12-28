@@ -135,8 +135,9 @@ const SKY_FRAGMENT = /* glsl */ `
     for (int i = 0; i < ${WANDERERS.most}; i++) {
       vec3 way = uWander[i].xyz - uWandered[i], q = d - uWandered[i];
       vec3 off = q - way * clamp(dot(q, way) / max(dot(way, way), 1e-10), 0.0, 1.0);
+      float called = clamp((uWanderTint[i].w - 1.0) * 0.7, 0.0, 1.0); // one that heard the shell shows its colour
       float r2 = dot(off, off) / (uWanderTint[i].w * uWanderTint[i].w);
-      c.rgb += uWanderTint[i].rgb * uWander[i].w * (1.6 * exp(-r2 * 330000.0) + 0.03 * exp(-r2 * 25000.0));
+      c.rgb += uWanderTint[i].rgb * uWander[i].w * (mix(1.6, 0.8, called) * exp(-r2 * 330000.0) + mix(0.03, 0.2, called) * exp(-r2 * mix(25000.0, 40000.0, called)));
       c.a = max(c.a, min(1.0, uWander[i].w * 20.0) * smoothstep(0.0003, 0.002, length(way)) * min(1.0, 4.0 * exp(-r2 * 25000.0)));
     }
     return c;

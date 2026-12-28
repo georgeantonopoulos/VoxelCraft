@@ -2,6 +2,7 @@ import type { AnimalVoice } from './AnimalVoices';
 
 /** Seconds from the hand going up to the first breath, and until the shell is silent. */
 export const BREATH = 0.45, CONCH_SECONDS = 5.2;
+const LOUD = 0.048;
 
 /**
  * A great shell, blown: lips buzz against the worn tip and the winding tube
@@ -12,7 +13,7 @@ export const BREATH = 0.45, CONCH_SECONDS = 5.2;
 export function playConch(v: AnimalVoice): void {
   const { ctx, rand } = v, t = ctx.currentTime + BREATH, lasts = CONCH_SECONDS - BREATH - 0.15, n = 160, note = 174 * (0.985 + rand() * 0.03);
   const level = ctx.createGain(), send = ctx.createGain();
-  level.gain.value = 0.2; send.gain.value = 2.6;
+  level.gain.value = LOUD; send.gain.value = 2.6;
   level.connect(v.out); level.connect(send).connect(v.reverb);
 
   const over = (f: (u: number, s: number) => number) => Float32Array.from({ length: n }, (_, i) => f(i / (n - 1), (i / (n - 1)) * lasts));
@@ -57,8 +58,8 @@ export function playConch(v: AnimalVoice): void {
   air.connect(airy).connect(hush).connect(env); voices.push(air);
   // The tearing must not open what the envelope has shut.
   const gate = level.gain;
-  gate.setValueAtTime(0, ctx.currentTime); gate.setValueAtTime(0, t); gate.linearRampToValueAtTime(0.2, t + 0.06);
-  gate.setValueAtTime(0.2, t + lasts - 0.3); gate.linearRampToValueAtTime(0, t + lasts);
+  gate.setValueAtTime(0, ctx.currentTime); gate.setValueAtTime(0, t); gate.linearRampToValueAtTime(LOUD, t + 0.06);
+  gate.setValueAtTime(LOUD, t + lasts - 0.3); gate.linearRampToValueAtTime(0, t + lasts);
   for (const s of voices) { s.start(t); s.stop(t + lasts + 0.02); }
   voices[0].onended = () => { level.disconnect(); send.disconnect(); };
 }

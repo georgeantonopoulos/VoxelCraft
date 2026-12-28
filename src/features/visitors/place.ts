@@ -2,8 +2,10 @@ import { VISITOR } from './visitor';
 
 /** `reach`: how far its crown goes to each side (m). */
 export interface Tree { x: number; z: number; top: number; reach: number }
-export interface Place { x: number; y: number; z: number; /** The land under it. */ ground: number }
+export interface Place { x: number; y: number; z: number; /** The land under it. */ ground: number; /** How many trees and hills stand before it. */ hidden: number }
 
+/** With more than this before it nobody would see it come. */
+export const HIDDEN = 2;
 /** From its middle down to its point (m), and a little air. */
 const POINT = VISITOR.size * 0.73 + 1.5;
 
@@ -34,7 +36,7 @@ export const placeFor = (eye: { x: number; y: number; z: number }, dx: number, d
       for (let s = 3; s < far - size; s += 2) if (ground(eye.x + cx * s, eye.z + cz * s) > line(s) - 0.5) hidden += 1;
       for (const t of between) if (t.top > line(Math.max(1, t.s - t.half * 0.5))) hidden++;
       const cost = hidden * 5 + Math.abs(aside) * 9 + Math.max(0, y - eye.y - above) * 0.45 + Math.abs(far - ahead) * 0.1;
-      if (cost < least) { least = cost; best = { x, y, z, ground: under }; }
+      if (cost < least) { least = cost; best = { x, y, z, ground: under, hidden }; }
     }
   }
   return best!;
