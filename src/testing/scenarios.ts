@@ -657,6 +657,20 @@ export const SCENARIOS: Record<string, Scenario> = {
     time: 23,
     give: ['torch:3'],
   },
+  lights: {
+    description: 'A clear night after the fifth hollow, looking up at one of the wandering lights (__wanderers.get()).',
+    time: 1,
+    setup: async (t) => {
+      const lights = (window as unknown as { __wanderers: { set: (n: number) => void; get: () => { x: number; y: number; z: number; light: number }[] } }).__wanderers;
+      lights.set(3);
+      const p = t.player();
+      for (let i = 0; i < 60; i++) {
+        const l = lights.get().find((o) => o.light > 0.4);
+        if (l) { t.lookAt(p.x + l.x * 100, p.y + l.y * 100, p.z + l.z * 100); return; }
+        await new Promise((r) => { setTimeout(r, 250); });
+      }
+    },
+  },
   making: {
     description: 'What is made of finds: a chime and a firefly cage under a beam, a way marker, a torch coated with resin; finds before them (more with __forage.lay)',
     time: 16,
