@@ -1,7 +1,7 @@
 // The great shell, played with real keys and clicks: taken up on a beach and blown by day (`shell`),
 // blown three times at a wandering light on a clear night, until what comes down has gone again (`visit`),
 // and under a closed wood, where nothing comes down (`wood`); one walks off in the middle of it (`cut`). Keeps the sounds as .wav.
-//   node scripts/check-visitor.mjs [out dir] [url] [shell|visit|cut|wood ...]
+//   node scripts/check-visitor.mjs [out dir] [url] [shell|touch|visit|cut|wood ...]
 import { chromium } from 'playwright-core';
 import { mkdirSync, writeFileSync } from 'node:fs';
 
@@ -56,6 +56,18 @@ const parts = {
     const peak = await g.keep('shell');
     ok(peak > 0.12 && peak < 0.9, `shell: heard, peak ${peak.toFixed(2)}`);
     ok((await g.run('return __visitor.now().calls')) === 0, 'shell: by day nobody answers');
+  },
+  /** The same find by touch: buttons only. */
+  touch: async () => {
+    const g = await open('test=conch&time=11');
+    const tap = async (label, wait) => { const b = g.page.getByRole('button', { name: label, exact: true }); await b.dispatchEvent('pointerdown'); await g.wait(80); await b.dispatchEvent('pointerup').catch(() => {}); await g.wait(wait); };
+    await g.run(`__settings.getState().setInputMode('touch'); window.__blown = 0; addEventListener('vc-audio-conch', () => __blown++); await t.wait(600);`);
+    await tap('Gather', 1500);
+    ok(await g.run(`const s = __inventoryStore.getState(); return s.getItemCount('conch') === 1 && s.inventorySlots[s.selectedSlotIndex] === 'conch'`), 'touch: Gather takes it up');
+    await g.shot('touch-held');
+    await tap('Blow', 900);
+    ok(await g.run('return __blown') === 1, 'touch: Blow blows it once');
+    console.log((await g.said()).map((s) => `       ${s}`).join('\n'));
   },
   visit: async () => {
     const g = await open('test=visitor&weather=clear');
