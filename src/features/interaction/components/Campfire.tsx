@@ -10,7 +10,10 @@ import { stoneUniforms, woodUniforms } from '@core/graphics/scans';
 import { getNoiseTexture } from '@core/memory/sharedResources';
 import { PooledPointLight, type VirtualPointLight } from '@core/graphics/PointLightPool';
 import { TorchFlame } from './TorchFlame';
+import { burners } from '@features/air/burners';
 import { sharedUniforms } from '@core/graphics/SharedUniforms';
+import { ItemType } from '@/types';
+import { useInventoryStore } from '@/state/InventoryStore';
 import { useMaterialsStore } from '@/state/MaterialsStore';
 import { COPPER_WORDS, tellOnce } from '@features/making/atHand';
 
@@ -274,12 +277,24 @@ export const Campfire: React.FC<{ id?: string; intensity?: number; color?: strin
     return { q, base, len: 0.52 + hash(i + 22) * 0.12, thick: 0.026 + hash(i + 23) * 0.012, material: looks().branches[i % 2] };
   }), []);
 
-  const looked = useRef(0), here = useRef<THREE.Group>(null);
+  const looked = useRef(0), here = useRef<THREE.Group>(null), plain = useRef<THREE.Group>(null);
+  useEffect(() => () => { if (id) burners.out(id); }, [id]);
   useFrame((state, delta) => {
     // Near a fire with copper in the pouch: once, what to do with it.
     if (id && (looked.current += delta) > 0.5) {
       looked.current = 0;
       if (useMaterialsStore.getState().copper > 1 && here.current && here.current.getWorldPosition(scratch).distanceTo(state.camera.position) < 3.4) tellOnce('copper-by-fire', COPPER_WORDS());
+      // And with a stick in the hand: that it burns.
+      const { inventorySlots, selectedSlotIndex } = useInventoryStore.getState();
+      if (inventorySlots[selectedSlotIndex] === ItemType.STICK && here.current && here.current.getWorldPosition(scratch).distanceTo(state.camera.position) < 3) tellOnce('feed-fire', '{use} lays the stick on the fire');
+    }
+    // Near by, the air round it is worked out and shows flames, smoke and sparks (`features/air`): these make way.
+    if (id && here.current && plain.current) {
+      here.current.getWorldPosition(scratch);
+      burners.light(id, scratch.x, scratch.y + 0.1, scratch.z);
+      const own = 1 - burners.share(id);
+      plain.current.visible = own > 0.01;
+      plain.current.scale.setScalar(Math.max(own, 0.01));
     }
     // The light and the coals breathe with the flames.
     const flicker = flickerAt(state.clock.elapsedTime);
@@ -298,8 +313,10 @@ export const Campfire: React.FC<{ id?: string; intensity?: number; color?: strin
           <mesh geometry={branch} material={b.material} position={[0, b.len * 0.5, 0]} scale={[b.thick, b.len, b.thick]} castShadow receiveShadow />
         </group>
       ))}
-      {FLAMES.map((f, i) => <TorchFlame key={`f${i}`} position={f.at} width={f.width} height={f.height} phase={i * 7.31 + 1.7} />)}
-      <FireAir />
+      <group ref={plain}>
+        {FLAMES.map((f, i) => <TorchFlame key={`f${i}`} position={f.at} width={f.width} height={f.height} phase={i * 7.31 + 1.7} />)}
+        <FireAir />
+      </group>
       <PooledPointLight ref={lightRef} position={[0, 0.62, 0]} intensity={intensity} distance={10} color={color} decay={2} />
     </group>
   );

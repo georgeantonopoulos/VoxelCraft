@@ -15,6 +15,8 @@ import { youngTrees } from '@features/flora/trees/youngTrees';
 import { TreeGeometryFactory } from '@features/flora/logic/TreeGeometryFactory';
 import { treeRotationY, treeVariant } from '@features/flora/logic/treeInstance';
 import { playerState } from '@core/player/PlayerState';
+import { stirs } from '@features/water/stirs';
+import { emitImpact } from '@features/interaction/components/ImpactFX';
 import { sharedUniforms } from '@core/graphics/SharedUniforms';
 import { gifted, useGroveStore } from '@state/GroveStore';
 import { PooledPointLight, VirtualPointLight } from '@core/graphics/PointLightPool';
@@ -53,6 +55,23 @@ import { healedLand } from '@features/terrain/logic/healedLand';
 
 const scratchFacing = new THREE.Vector3();
 const SPAWN_MIN = 35, SPAWN_MAX = 80, DESPAWN = 130;
+
+/** Heights of swimmers a frame ago: who comes through the surface makes rings. */
+const wasAt = new WeakMap<Agent, number>();
+/** The water feels animals as it does the player, near enough to be seen (`features/water`). */
+const partWater = (id: string, a: Agent, swims: boolean, player: { x: number; z: number }): void => {
+  if (a.y > WATER_LEVEL + 1 || Math.hypot(a.x - player.x, a.z - player.z) > 12) return;
+  if (swims) {
+    const last = wasAt.get(a) ?? a.y, under = WATER_LEVEL - a.y;
+    wasAt.set(a, a.y);
+    if ((last < WATER_LEVEL) !== (a.y < WATER_LEVEL)) { stirs.drop(a.x, a.z, 0.13, 0.05); emitImpact({ position: new THREE.Vector3(a.x, WATER_LEVEL, a.z), direction: new THREE.Vector3(a.vx, 0, a.vz), kind: 'water', color: '#d6e4e2', strength: last > a.y ? 0.35 : 0.2 }); }
+    // Just below the surface its back shows as a bulge that runs along.
+    if (under > 0 && under < 0.6) stirs.body(id, a.x, a.z, 0.10 * Math.exp(-under / 0.2), 0.12);
+    return;
+  }
+  const deep = WATER_LEVEL - a.y;
+  if (deep > 0.03 && !a.air && waterOver(a.x, a.z) !== null) stirs.body(id, a.x, a.z, Math.min(deep, 0.8), 0.17);
+};
 
 interface Kind {
   /** Most animals of this kind at once, and how many keep together. */
@@ -475,6 +494,7 @@ export const WildlifeManager: React.FC<{ enabled: boolean }> = ({ enabled }) => 
         f.walk(tracks, a.x, a.y, a.z, Math.hypot(a.vx, a.vz));
       }
     }
+    for (const g of groups.current) for (let i = 0; i < g.members.length; i++) partWater(`${g.kind}${groups.current.indexOf(g)}.${i}`, g.members[i], g.kind === 'fish' || g.kind === 'pike', player);
     spreadAlarm(groups.current, rand);
     if (!held.current && updateRootling(rootling.current, dt, player, world)) {
       const grove = useGroveStore.getState();

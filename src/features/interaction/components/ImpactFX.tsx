@@ -55,14 +55,13 @@ interface KindProfile {
   gravity: number;
 }
 
-const PROFILES: Record<ImpactKind, KindProfile> = {
+/** Water has a spray of its own (`features/water/Spray.tsx`), which hears the same event. */
+const PROFILES: Record<Exclude<ImpactKind, 'water'>, KindProfile> = {
   stone: { chips: 7, size: [0.018, 0.04], shape: [1.0, 0.35, 0.8], speed: [2.2, 4.2], life: [1.6, 2.4], dust: 0.35, dustTint: 0.35, gravity: GRAVITY },
   earth: { chips: 8, size: [0.03, 0.06], shape: [1.0, 0.8, 0.9], speed: [1.6, 3.2], life: [1.2, 1.8], dust: 1, dustTint: 0.25, gravity: GRAVITY },
   sand: { chips: 5, size: [0.015, 0.03], shape: [1.0, 0.9, 1.0], speed: [1.4, 2.6], life: [0.8, 1.2], dust: 1.4, dustTint: 0.2, gravity: GRAVITY },
   wood: { chips: 7, size: [0.03, 0.06], shape: [0.35, 0.18, 1.6], speed: [2.4, 4.4], life: [1.8, 2.6], dust: 0, dustTint: 0, gravity: GRAVITY },
   leaf: { chips: 8, size: [0.035, 0.055], shape: [1.0, 0.06, 0.7], speed: [0.4, 1.2], life: [3.2, 4.4], dust: 0, dustTint: 0, gravity: 1.6 },
-  // Droplets: short hops that vanish as they fall back (floorY = the surface).
-  water: { chips: 9, size: [0.018, 0.034], shape: [1.0, 1.0, 1.0], speed: [1.4, 3.0], life: [0.35, 0.6], dust: 0.5, dustTint: 0.6, gravity: GRAVITY },
   snow: { chips: 6, size: [0.025, 0.05], shape: [1.0, 0.9, 1.0], speed: [1.2, 2.4], life: [0.8, 1.2], dust: 1, dustTint: 0.1, gravity: GRAVITY },
   // Lumps that slide off a bough, and the powder that hangs in the air behind them.
   shed: { chips: 24, size: [0.003, 0.012], shape: [1.0, 0.8, 1.0], speed: [0.1, 0.5], life: [1.6, 2.4], dust: 3, dustTint: 0, gravity: 7 },
@@ -232,7 +231,7 @@ export const ImpactFX: React.FC = () => {
 
     const onImpact = (e: Event) => {
       const o = (e as CustomEvent<ImpactOptions>).detail;
-      if (!o?.position) return;
+      if (!o?.position || o.kind === 'water') return;
       const prof = PROFILES[o.kind] ?? PROFILES.stone;
       const strength = o.strength ?? 1;
       const now = clock.current;

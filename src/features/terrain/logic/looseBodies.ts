@@ -19,6 +19,8 @@ export interface Surroundings {
   near: (x: number, z: number) => boolean;
   splash?: (at: { x: number; y: number; z: number }, fall: number, reach: number) => void;
   ripple?: (x: number, z: number) => void;
+  /** Each step while it is in the water: how much of it (0..1), and half its size along its own sides. */
+  stir?: (body: RigidBody, under: number, size: readonly [number, number, number]) => void;
   /** It fell out of the world. */
   lost?: (body: RigidBody) => void;
 }
@@ -55,6 +57,8 @@ type Hold = 'waits' | 'rests' | 'far';
 interface Loose {
   body: RigidBody;
   pieces: Piece[]; touches: Touch[]; reach: number;
+  /** Half its size along its own three sides. */
+  size: [number, number, number];
   under: number; stir: number;
   /** How long it has hardly moved (s). */
   still: number;
@@ -82,12 +86,16 @@ const nearestOpen = (t: Place, density: Density): Place | null => {
 
 const lay = (body: RigidBody) => { body.setLinvel(ZERO, false); body.setAngvel(ZERO, false); body.sleep(); };
 
+/** The box round all its pieces, half of it. */
+const extent = (pieces: readonly Piece[]): [number, number, number] =>
+  (['x', 'y', 'z'] as const).map((side, i) => Math.max(...pieces.map((p) => Math.abs(p[side]) + p.half.reduce((n, h) => n + Math.abs(h[i]), 0)))) as [number, number, number];
+
 const measure = (body: RigidBody): Loose | null => {
   const pieces = cutUp(body);
   if (!pieces.length) return null;
   const length = (h: number[]) => Math.hypot(...h);
   return {
-    body, pieces, under: 0, stir: 0, still: 0, rested: false, hold: null, buried: 0, pose: null,
+    body, pieces, size: extent(pieces), under: 0, stir: 0, still: 0, rested: false, hold: null, buried: 0, pose: null,
     touches: pieces.map((p) => ({ x: p.x, y: p.y, z: p.z, share: p.share, size: Math.min(...p.half.map(length)) })),
     reach: Math.max(...pieces.map((p) => Math.hypot(p.x, p.y, p.z) + length(p.half[0]) + length(p.half[1]) + length(p.half[2]))),
   };
@@ -161,6 +169,7 @@ export class LooseBodies {
     const under = floatStep(body, a.pieces, against, gravity, dt, around.water);
     if (a.under === 0 && under > 0 && v.y < -1) around.splash?.(t, -v.y, a.reach);
     a.under = under;
+    if (under > 0) around.stir?.(body, under, a.size);
     // Moving through: a ring now and then.
     a.stir -= dt * Math.hypot(v.x, v.y * 2, v.z);
     if (under > 0 && under < 0.98 && a.stir < 0) { a.stir = 0.9; around.ripple?.(t.x, t.z); }

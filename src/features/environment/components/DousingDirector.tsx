@@ -12,6 +12,7 @@ import { ItemType } from '@/types';
 import { isSheltered } from '@features/environment/logic/shelter';
 import { emitImpact } from '@features/interaction/components/ImpactFX';
 import { terrainRuntime } from '@features/terrain/logic/TerrainRuntime';
+import { burners } from '@features/air/burners';
 import { audioManager } from '@core/audio/AudioManager';
 
 /**
@@ -78,6 +79,8 @@ export const DousingDirector: React.FC = () => {
       const wet = terrainRuntime.depthOfEye(b.flame.x, b.flame.y, b.flame.z) > 0;
       const next = wet ? EXPOSURE_TO_DOUSE : raining && !c.sheltered && !b.pitch ? prev + dt : Math.max(0, prev - dt * 0.5);
       exposure.current.set(b.id, next);
+      // It smokes and steams more, and burns lower, the nearer it is to going out.
+      if (b.kind === 'fire') burners.rainOn(b.id, next / EXPOSURE_TO_DOUSE);
       if (next < EXPOSURE_TO_DOUSE) continue;
 
       // Doused.
@@ -94,6 +97,8 @@ export const DousingDirector: React.FC = () => {
         useWorldStore.getState().removeEntity(b.id);
         physics.spawnItem(ItemType.STICK, [b.p.x, b.p.y + 0.3, b.p.z], [0, 0, 0]);
       }
+      if (b.kind === 'fire') { burners.puff(b.p.x, b.p.y + 0.06, b.p.z, 1.2, 0.5, 5, 0.4); burners.puff(b.p.x, b.p.y - 0.05, b.p.z, 0.12, 0.3, 14, 0.2); }
+      else burners.puff(b.flame.x, b.flame.y, b.flame.z, 0.7, 0.35, 2.5, 0.12);
       emitImpact({ position: b.p.clone().add(new THREE.Vector3(0, 0.3, 0)), direction: new THREE.Vector3(0, 1, 0), kind: 'sand', color: '#9a9690', strength: 2.2, floorY: b.p.y });
       const dist = camera.position.distanceTo(b.p);
       if (dist < TELL_RADIUS) {

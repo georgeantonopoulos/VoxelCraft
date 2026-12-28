@@ -27,6 +27,9 @@ import { WeatherDirector } from '@features/environment/components/WeatherDirecto
 import { RainFX } from '@features/environment/components/RainFX';
 import { SnowFX } from '@features/environment/components/SnowFX';
 import { DousingDirector } from '@features/environment/components/DousingDirector';
+import { Spray } from '@features/water/Spray';
+import { FireFeeding } from '@features/air/FireFeeding';
+import { LiveFire } from '@features/air/LiveFire';
 import { BubbleSystem } from '@features/environment/BubbleSystem';
 import { CraftingInterface } from '@features/crafting/components/CraftingInterface';
 import { CarpentryInterface } from '@features/building/components/CarpentryInterface';
@@ -769,6 +772,8 @@ const App: React.FC = () => {
               <FloraPlacer />
               {bedrockPlaneEnabled && <BedrockPlane />}
               <PhysicsItemRenderer />
+              <LiveFire />
+              <FireFeeding />
               {gameStarted && <RainFX />}
               {gameStarted && <SnowFX />}
               {gameStarted && <DousingDirector />}
@@ -802,6 +807,7 @@ const App: React.FC = () => {
           <SparkSystem />
           <ImpactFX />
           <BubbleSystem />
+          <Spray />
         </Canvas>
 
         {gameStarted && (

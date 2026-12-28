@@ -34,6 +34,8 @@ const CHECKS = [
   script('menus', 70, 'check-menus', ['OUT', '1440x900'], { env: { URL: U } }),
   script('old', 60, 'check-old-save', ['OUT'], { env: { URL: U } }),
   script('campfire', 50, 'check-campfire', ['OUT', H]),
+  script('fluids', 110, 'check-fluids', ['OUT', H], { weight: 2 }),
+  script('fluids-webgl', 110, 'check-fluids', ['OUT', H, 'webgl'], { weight: 2 }),
   script('hinges', 60, 'check-hinges', ['OUT', H]),
   script('food', 90, 'check-food', ['OUT', H]),
   script('body', 110, 'check-body', ['OUT', H]),
