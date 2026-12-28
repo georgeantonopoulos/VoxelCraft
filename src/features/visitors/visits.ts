@@ -20,9 +20,11 @@ export const visits = {
   /** Where the one that was called is to stand, as found when the shell was blown. */
   place: null as Place | null,
   seen: 0,
+  /** There was a gap: what was heard went on without anybody. The craft puts it right. */
+  missed: false,
   /** The time of this frame. After a gap (a hidden tab) a visit goes on where it was. */
   tick(t: number): void {
-    if (t - this.seen > 1) this.guests.skip(t - this.seen);
+    if (t - this.seen > 1) { this.guests.skip(t - this.seen); this.missed = true; }
     this.seen = t;
   },
   sky(t: number, lights: readonly Wanderer[], day: boolean): void {
@@ -39,7 +41,14 @@ const WORDS: Partial<Record<Heard, [id: string, text: string]>> = {
   nearer: ['conch-nearer', 'It has heard you, and it stands nearer. Call it again'],
 };
 
-let blown = -1e9;
+let blown = -1e9, answer = 0, words = 0;
+/** The world is left, or a visit is cut short: nothing of it is heard any more. */
+export const hush = (): void => {
+  window.clearTimeout(answer);
+  window.dispatchEvent(new CustomEvent('vc-audio-visitor', { detail: { x: 0, y: 0, z: 0, part: 'hush' } }));
+};
+/** Another world: nobody there has heard anything. */
+export const forget = (): void => { hush(); window.clearTimeout(words); visits.guests.end(false); visits.place = null; };
 /** The player blows the great shell, looking along `look`. */
 export const blowConch = (eye: Vector3, look: Vector3): void => {
   const at = performance.now();
@@ -53,9 +62,9 @@ export const blowConch = (eye: Vector3, look: Vector3): void => {
   const heard = open ? visits.guests.call(visits.now, look, visits.lights, awake, () => (visits.place = landingFor(eye, look)).hidden <= HIDDEN) : 'none';
   if (heard === 'colour' || heard === 'nearer' || heard === 'closed') {
     const step = visits.guests.calls - 1;
-    window.setTimeout(() => window.dispatchEvent(new CustomEvent('vc-audio-visitor', { detail: { x: 0, y: 0, z: 0, part: 'answer', step } })), VISITOR.answers * 1000);
+    answer = window.setTimeout(() => window.dispatchEvent(new CustomEvent('vc-audio-visitor', { detail: { x: 0, y: 0, z: 0, part: 'answer', step } })), VISITOR.answers * 1000);
   }
   const say = WORDS[heard];
   // Why it does not come is worth saying each time.
-  if (say) window.setTimeout(() => (heard === 'closed' ? tellInTurn(say[1]) : tellOnce(...say)), (VISITOR.answers + 2.5) * 1000);
+  if (say) words = window.setTimeout(() => (heard === 'closed' ? tellInTurn(say[1]) : tellOnce(...say)), (VISITOR.answers + 2.5) * 1000);
 };

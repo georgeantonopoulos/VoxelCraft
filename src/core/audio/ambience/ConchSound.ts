@@ -8,9 +8,9 @@ const LOUD = 0.048;
  * A great shell, blown: lips buzz against the worn tip and the winding tube
  * answers. It starts as a growl below its own note, breaks up into it, swells,
  * and sinks away. Two voices a hair apart beat against each other, and one an
- * octave down growls under them.
+ * octave down growls under them. Gives back how to silence it.
  */
-export function playConch(v: AnimalVoice): void {
+export function playConch(v: AnimalVoice): () => void {
   const { ctx, rand } = v, t = ctx.currentTime + BREATH, lasts = CONCH_SECONDS - BREATH - 0.15, n = 160, note = 174 * (0.985 + rand() * 0.03);
   const level = ctx.createGain(), send = ctx.createGain();
   level.gain.value = LOUD; send.gain.value = 2.6;
@@ -62,4 +62,5 @@ export function playConch(v: AnimalVoice): void {
   gate.setValueAtTime(LOUD, t + lasts - 0.3); gate.linearRampToValueAtTime(0, t + lasts);
   for (const s of voices) { s.start(t); s.stop(t + lasts + 0.02); }
   voices[0].onended = () => { level.disconnect(); send.disconnect(); };
+  return () => { gate.cancelScheduledValues(ctx.currentTime); gate.setTargetAtTime(0, ctx.currentTime, 0.15); };
 }

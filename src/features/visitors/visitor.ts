@@ -102,6 +102,12 @@ export class Visitors {
   /** Time went on while nobody could look: nothing happened in it. */
   skip(seconds: number): void { for (const o of [this.visit, this.heard, this.loose]) if (o) o.at += seconds; }
 
+  /** Nobody saw or heard the middle of a visit: it does the part it was in once more, so that light and sound go together. */
+  anew(t: number): void {
+    const v = this.visit, since = v ? t - v.at : 0;
+    if (v && since < SILENT) v.at = t - (since < PLAYS ? 0 : PLAYS);
+  }
+
   /** Time passes. Says when one sets out for the ground. */
   step(t: number): boolean {
     const h = this.heard;
@@ -121,7 +127,8 @@ export class Visitors {
       // The one that comes leaves the sky; the others look on, in its colour, and go out with it.
       out.light *= v.light === i ? 1 - ramp(0, 0.5, since) : 1 - ramp(OVER - 0.1, OVER, since);
       if (v.light === i) { out.x = v.way[0]; out.y = v.way[1]; out.z = v.way[2]; out.size = v.size; out.stays = true; out.light = 1 - ramp(0, 0.5, since); }
-      out.tint = mix(PLAIN, hueAt(v.hue + since * 0.25), ramp(1, 4, since));
+      // It sets out before its answer shows: from the colour it had into the new one.
+      out.tint = v.light === i ? mix(hueAt(v.hue - 1), hueAt(v.hue), ramp(0, 0.5, since)) : mix(PLAIN, hueAt(v.hue + since * 0.25), ramp(1, 4, since));
       return out;
     }
     if (this.been) { out.light = 0; return out; }

@@ -9,7 +9,7 @@ import { craftParts, look, raysShape, sparksShape } from './craftLook';
 import { landingFor } from './landing';
 import type { Place } from './place';
 import { craftAt, END, hueAt, OVER, PLAYS, VISITOR } from './visitor';
-import { visits } from './visits';
+import { forget, hush, visits } from './visits';
 
 /** Seconds from one note, and one figure of its lights, to the next. */
 const BEAT = 0.75;
@@ -34,9 +34,6 @@ const heard = (at: THREE.Vector3, part: 'comes' | 'plays' | 'goes', lasts = 0): 
   window.dispatchEvent(new CustomEvent('vc-audio-visitor', { detail: { x: at.x, y: at.y, z: at.z, part, lasts, beat: BEAT } }));
 };
 
-/** The visit is cut short. */
-const hush = (): void => { window.dispatchEvent(new CustomEvent('vc-audio-visitor', { detail: { x: 0, y: 0, z: 0, part: 'hush' } })); };
-
 /** The light that was called down: an orb, then a cut stone the size of a house, then nothing. */
 export const Visitor: React.FC = () => {
   const group = useRef<THREE.Group>(null), stone = useRef<THREE.Mesh>(null), under = useRef<VirtualPointLight>(null), beside = useRef<VirtualPointLight>(null);
@@ -55,13 +52,14 @@ export const Visitor: React.FC = () => {
         now: () => { const v = visits.guests.visit; return { calls: visits.guests.calls, visiting: !!v, since: v ? own.held ?? visits.now - v.at : null, place: own.place, at: group.current?.position.toArray() }; },
       };
     }
-    return () => { if (visits.guests.visit) hush(); visits.guests.end(false); visits.place = null; };
+    return forget;
   }, [own]);
 
   useFrame(({ camera, clock }, delta) => {
     const t = clock.elapsedTime, g = group.current, { guests } = visits;
     if (!g) return;
     visits.tick(t);
+    if (visits.missed) { visits.missed = false; if (guests.visit && own.held === null) { hush(); guests.anew(t); own.said = -1; } }
     if (guests.step(t)) {
       const v = guests.visit!, e = camera.position;
       own.place = visits.place ?? landingFor(e, { x: v.way[0], z: v.way[2] });

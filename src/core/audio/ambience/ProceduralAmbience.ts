@@ -417,7 +417,7 @@ export class ProceduralAmbience {
   /** The player blows the antler whistle. */
   whistle(): void { const v = this.voice(); if (v) playWhistle(v); }
   /** The player blows the great shell. */
-  conch(): void { const v = this.voice(); if (v) playConch(v); }
+  conch(): void { const v = this.voice(); if (v) this.visiting = [...this.visiting.slice(-2), playConch(v)]; }
   /** What comes down when the shell calls. */
   visitor(h: VisitorHeard): void {
     if (h.part === 'hush') { this.visiting.forEach((stop) => stop()); this.visiting = []; return; }

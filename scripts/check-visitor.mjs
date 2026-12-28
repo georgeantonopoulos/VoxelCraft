@@ -1,7 +1,7 @@
 // The great shell, played with real keys and clicks: taken up on a beach and blown by day (`shell`),
 // blown three times at a wandering light on a clear night, until what comes down has gone again (`visit`),
-// and under a closed wood, where nothing comes down (`wood`); one walks off in the middle of it (`cut`). Keeps the sounds as .wav.
-//   node scripts/check-visitor.mjs [out dir] [url] [shell|touch|visit|cut|wood ...]
+// and under a closed wood, where nothing comes down (`wood`); one walks off in the middle of it (`cut`), or looks away from the page for a while (`gap`). Keeps the sounds as .wav.
+//   node scripts/check-visitor.mjs [out dir] [url] [shell|touch|visit|cut|gap|wood ...]
 import { chromium } from 'playwright-core';
 import { mkdirSync, writeFileSync } from 'node:fs';
 
@@ -114,6 +114,22 @@ const parts = {
     ok(!(await g.run('return __visitor.now().visiting')), 'cut: far away it is over');
     const after = await loud();
     ok(after < before * 0.6, `cut: and silent (peak ${before.toFixed(2)}, then ${after.toFixed(2)})`);
+  },
+  /** Nobody looks for a while (a hidden tab draws nothing, but its sound runs on): the part is shown again, and heard. */
+  gap: async () => {
+    const g = await open('test=visitor&weather=clear');
+    await g.page.keyboard.press('z'); await g.page.keyboard.press('z');
+    await g.run(`const real = window.requestAnimationFrame.bind(window); window.__away = false; const kept = [];
+      window.requestAnimationFrame = (f) => real((n) => { if (__away) kept.push(f); else f(n); }); window.__back = () => { __away = false; for (const f of kept.splice(0)) requestAnimationFrame(f); };
+      __visitor.awake(10); __visitor.call(3); await t.wait(2200);`);
+    await g.wait(17000);
+    const before = await g.run('return __visitor.now()');
+    await g.run('window.__away = true; return 0'); await g.wait(24000); await g.run('__back(); return 0'); await g.wait(1500);
+    const after = await g.run('return __visitor.now()');
+    ok(before.visiting && after.visiting && after.since < before.since, `gap: it plays again from its beginning (${before.since?.toFixed(1)} s, then ${after.since?.toFixed(1)} s)`);
+    await g.listen(3); await g.wait(3300);
+    const peak = await g.keep('gap');
+    ok(peak > 0.1 && peak < 0.9, `gap: and is heard, peak ${peak.toFixed(2)}`);
   },
   wood: async () => {
     const g = await open('test=forest&time=1&weather=clear&give=conch:1');

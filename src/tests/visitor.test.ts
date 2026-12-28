@@ -72,7 +72,7 @@ describe('a light that hears the shell', () => {
     expect(v.step(22)).toBe(true);
   });
 
-  it('no light jumps in size or brightness from one moment to the next', () => {
+  it('no light jumps in size, brightness or colour from one moment to the next', () => {
     const v = new Visitors();
     let last: Dressed | null = null;
     for (let t = 0; t < 32; t += 0.02) {
@@ -80,7 +80,7 @@ describe('a light that hears the shell', () => {
       for (const at of [1, 8, 15, 22]) if (Math.abs(t - at) < 0.01) v.call(t, ahead, sky, 10, () => at !== 15);
       v.step(t);
       const d = dressed(v, 0, t);
-      if (last) { expect(Math.abs(d.size - last.size)).toBeLessThan(0.45); expect(Math.abs(d.light - last.light)).toBeLessThan(0.12); }
+      if (last) { expect(Math.abs(d.size - last.size)).toBeLessThan(0.45); expect(Math.abs(d.light - last.light)).toBeLessThan(0.12); if (Math.max(d.light, last.light) > 0.05) d.tint.forEach((c, k) => expect(Math.abs(c - last!.tint[k])).toBeLessThan(0.12)); }
       last = d;
     }
   });
@@ -108,6 +108,18 @@ describe('a light that hears the shell', () => {
     for (const t of [0, 6, 12]) v.call(t, ahead, sky, 10, open);
     v.step(14); v.skip(600);
     expect(v.visit!.at).toBe(614);
+  });
+
+  it('shows the part nobody saw once more, from its beginning', () => {
+    const at = (since: number): number => {
+      const v = new Visitors();
+      for (const t of [0, 6, 12]) v.call(t, ahead, sky, 10, open);
+      v.step(14); v.anew(14 + since);
+      return 14 + since - v.visit!.at;
+    };
+    expect(at(5)).toBe(0);
+    expect(at(PLAYS + 9)).toBeCloseTo(PLAYS);
+    expect(at(SILENT + 1)).toBeCloseTo(SILENT + 1);
   });
 });
 
