@@ -21,7 +21,7 @@
 import { playBats, playCry, type Cry, playHowl, type AnimalVoice, type BatsHeard, type Howl } from './AnimalVoices';
 import { playBell, playChime, playWhistle, type BellStroke, type ChimeStroke } from './MadeSounds';
 import { playConch } from './ConchSound';
-import { playVisitor, type VisitorHeard } from './VisitorSounds';
+import { playVisitor, VISITOR_LASTS, type VisitorHeard } from './VisitorSounds';
 import { GroveMusic, type MusicCue } from './GroveMusic';
 import { playWaterSound, type WaterSoundKind } from './WaterSounds';
 
@@ -417,14 +417,16 @@ export class ProceduralAmbience {
   /** The player blows the antler whistle. */
   whistle(): void { const v = this.voice(); if (v) playWhistle(v); }
   /** The player blows the great shell. */
-  conch(): void { const v = this.voice(); if (v) this.visiting = [...this.visiting.slice(-2), playConch(v)]; }
+  conch(): void { const v = this.voice(); if (v) this.keep(v.ctx.currentTime, playConch(v)); }
   /** What comes down when the shell calls. */
   visitor(h: VisitorHeard): void {
-    if (h.part === 'hush') { this.visiting.forEach((stop) => stop()); this.visiting = []; return; }
+    if (h.part === 'hush') { this.visiting.forEach((o) => o.stop()); this.visiting = []; return; }
     const v = this.voice();
-    if (v) this.visiting = [...this.visiting.slice(-2), playVisitor(v, h)];
+    if (v) this.keep(v.ctx.currentTime, playVisitor(v, h));
   }
-  private visiting: (() => void)[] = [];
+  /** What can still be heard of shell and visit, and how to silence it. By time, never by number: the shell may be blown often while one long part plays. */
+  private visiting: { at: number; stop: () => void }[] = [];
+  private keep(now: number, stop: () => void): void { this.visiting = [...this.visiting.filter((o) => now - o.at < VISITOR_LASTS), { at: now, stop }]; }
   /** A bird (at night an owl) sings back after so many seconds, from the left (-1) or right (1). */
   birdAnswers(pan: number, night: boolean, after: number, loudness: number): void {
     const v = this.voice();

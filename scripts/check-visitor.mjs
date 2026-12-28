@@ -107,13 +107,18 @@ const parts = {
     const gaps = await g.run('return __gaps.slice(2).sort((a, b) => a - b)');
     console.log(`     frames while it comes and plays: middle ${gaps[gaps.length >> 1].toFixed(1)} ms, 99 of 100 under ${gaps[Math.floor(gaps.length * 0.99)].toFixed(1)} ms, worst ${gaps.at(-1).toFixed(0)} ms`);
     ok(await g.run('return __visitor.now().visiting'), 'cut: it plays');
+    // Blown again and again meanwhile: its own sound must still be the one that is silenced.
+    await g.run(`for (let i = 0; i < 4; i++) window.dispatchEvent(new CustomEvent('vc-audio-visitor', { detail: { x: 0, y: 0, z: 0, part: 'answer', step: i } })); return 0`);
     const loud = async () => { await g.listen(2); await g.wait(2300); return g.keep('cut'); };
     const before = await loud();
-    await g.run('const p = t.player(); t.teleport(p.x + 400, p.y + 60, p.z);');
+    await g.run('const p = window.__stood = t.player(); t.teleport(p.x + 400, p.y + 60, p.z);');
     await g.wait(1200);
     ok(!(await g.run('return __visitor.now().visiting')), 'cut: far away it is over');
+    // Far off, anything is faint: back where it stood, what still plays would be loud.
+    await g.run('t.teleport(__stood.x, __stood.y + 1, __stood.z);'); await g.wait(600);
     const after = await loud();
-    ok(after < before * 0.6, `cut: and silent (peak ${before.toFixed(2)}, then ${after.toFixed(2)})`);
+    ok(after < 0.2, // the land by itself is 0.14
+       `cut: and silent (peak ${before.toFixed(2)}, then ${after.toFixed(2)})`);
   },
   /** Nobody looks for a while (a hidden tab draws nothing, but its sound runs on): the part is shown again, and heard. */
   gap: async () => {

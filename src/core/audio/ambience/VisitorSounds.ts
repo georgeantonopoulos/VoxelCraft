@@ -3,6 +3,9 @@ import type { AnimalVoice } from './AnimalVoices';
 /** `answer`: a light changes colour; `comes`, `plays`, `goes`: the three parts of a visit; `hush`: it is cut short. `lasts` and `beat` in seconds. */
 export interface VisitorHeard { x: number; y: number; z: number; part: 'answer' | 'comes' | 'plays' | 'goes' | 'hush'; lasts?: number; beat?: number; step?: number }
 
+/** No part, its echo included, is heard longer than this (s). */
+export const VISITOR_LASTS = 40;
+
 /** Over the shell's own low note: no tune of anyone's, a slow climb that never quite closes. */
 const LOW = 87, STEPS = [4, 6, 4.5, 8, 6, 9, 5.333, 12, 9, 8, 13.5, 6, 12, 10.667] as const;
 
