@@ -48,14 +48,14 @@ if (typeof window !== 'undefined') {
   };
 }
 /** For looking at the wandering lights at any time: `__wanderers.set(3)`, `set(null)` gives them back to the hollows awake. */
-const wanderDebug = { held: null as number | null, now: [] as Wanderer[] };
+const wanderDebug = { held: null as number | null, on: false, now: [] as Wanderer[] };
 if (typeof window !== 'undefined') {
   (window as unknown as { __wanderers: unknown }).__wanderers = {
     set: (count: number | null) => { wanderDebug.held = count; },
-    get: () => wanderDebug.now.filter((l) => l.light > 0).map((l) => ({ ...l })),
+    get: () => (wanderDebug.on ? wanderDebug.now : []).filter((l) => l.light > 0).map((l) => ({ ...l })),
   };
 }
-/** Another dance on every visit to a world. */
+/** Another dance each time the game is loaded. */
 const DANCE = Math.floor(Math.random() * 1e9);
 /** Image based light left when the camera is deep underground. */
 const SKY_LIGHT_CAVE = 0.03;
@@ -134,7 +134,7 @@ const SKY_FRAGMENT = /* glsl */ `
       vec3 off = q - way * clamp(dot(q, way) / max(dot(way, way), 1e-10), 0.0, 1.0);
       float r2 = dot(off, off);
       c.rgb += vec3(0.86, 0.95, 1.0) * uWander[i].w * (1.6 * exp(-r2 * 330000.0) + 0.03 * exp(-r2 * 25000.0));
-      c.a = max(c.a, smoothstep(0.0003, 0.002, length(way)) * min(1.0, 4.0 * exp(-r2 * 25000.0)));
+      c.a = max(c.a, min(1.0, uWander[i].w * 20.0) * smoothstep(0.0003, 0.002, length(way)) * min(1.0, 4.0 * exp(-r2 * 25000.0)));
     }
     return c;
   }
@@ -218,7 +218,7 @@ export const AtmosphereManager: React.FC<AtmosphereProps> = ({ sunDirection, sun
     right: new THREE.Vector3(), up: new THREE.Vector3(), a: new THREE.Color(), b: new THREE.Color(),
     sunColor: new THREE.Color(), moonColor: new THREE.Color(), lastSun: new THREE.Vector3(0, -2, 0),
     lastSky: -Infinity, lastEnv: -Infinity, lastCanopy: -Infinity, canopy: 0, lastCover: -1, frame: 0, started: false,
-    wanderers: Array.from({ length: WANDERERS.most }, (): Wanderer => ({ x: 0, y: 1, z: 0, light: 0 })), shown: 0, lastWander: 0,
+    wanderers: Array.from({ length: WANDERERS.most }, (): Wanderer => ({ x: 0, y: 1, z: 0, light: 0, visit: NaN })), shown: 0, lastWander: 0,
     cold: -1, lastCold: -Infinity, coldNow: 0,
     land: [0, 0, 0], landNow: [0, 0, 0], landAt: [NaN, NaN], landAsked: 0,
     keyDir: new THREE.Vector3(0, 1, 0), snapped: new THREE.Vector3(0, -2, 0),
@@ -362,16 +362,17 @@ export const AtmosphereManager: React.FC<AtmosphereProps> = ({ sunDirection, sun
     const many = wanderDebug.held ?? wanderersFor(useGroveStore.getState().progression.stats.hollowsRestored);
     const step = t - w.lastWander;
     w.lastWander = t;
-    w.shown = many < w.shown ? many : Math.min(many, w.shown + Math.min(Math.max(step, 0), 0.1) / 4);
+    w.shown = domeUniforms.uStars.value === 0 ? 0 : many < w.shown ? many : Math.min(many, w.shown + Math.min(Math.max(step, 0), 0.1) / 4);
     domeUniforms.uWanderers.value = w.shown > 0 ? domeUniforms.uStars.value : 0;
     if (domeUniforms.uWanderers.value > 0) w.wanderers.forEach((l, i) => {
-      const was = l.light;
+      const { visit } = l;
       wandererAt(BiomeManager.getSeed() ^ DANCE, i, t, l).light *= THREE.MathUtils.clamp(w.shown - i, 0, 1);
       const now = domeUniforms.uWander.value[i], before = domeUniforms.uWandered.value[i];
-      if (was > 0 && l.light > 0 && step > 0 && step < 0.25) before.set(now.x, now.y, now.z); else before.set(l.x, l.y, l.z);
+      if (l.visit === visit && step > 0 && step < 0.25) before.set(now.x, now.y, now.z); else before.set(l.x, l.y, l.z);
       now.set(l.x, l.y, l.z, l.light);
     });
-    wanderDebug.now = domeUniforms.uWanderers.value > 0 ? w.wanderers : [];
+    wanderDebug.on = domeUniforms.uWanderers.value > 0;
+    wanderDebug.now = w.wanderers;
     domeUniforms.uOpen.value = 1 - THREE.MathUtils.smoothstep(undergroundBlend, 0.7, 1) * 0.6;
 
     const veil = 1 - (1 - sharedUniforms.uRain.value * 0.75) * (1 - Math.min(1, sharedUniforms.uSnowfall.value * 1.3) * 0.97);

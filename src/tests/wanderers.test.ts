@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { WANDERERS, wandererAt, wanderersFor, type Wanderer } from '@features/environment/logic/wanderers';
 
-const at = (seed: number, light: number, t: number): Wanderer => wandererAt(seed, light, t, { x: 0, y: 0, z: 0, light: 0 });
+const at = (seed: number, light: number, t: number): Wanderer => wandererAt(seed, light, t, { x: 0, y: 0, z: 0, light: 0, visit: 0 });
 const apart = (a: Wanderer, b: Wanderer): number => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
 
 describe('wandering lights', () => {
@@ -24,12 +24,14 @@ describe('wandering lights', () => {
   });
 
   it('never jump while they shine: they go out first', () => {
-    let furthest = 0;
+    let furthest = 0, brightest = 0, moves = 0;
     for (let i = 0; i < WANDERERS.most; i++) for (let t = 0; t < 1500; t += 1 / 60) {
       const a = at(9, i, t), b = at(9, i, t + 1 / 60);
-      if (Math.min(a.light, b.light) > 0.01) furthest = Math.max(furthest, apart(a, b));
+      if (a.visit !== b.visit) { brightest = Math.max(brightest, a.light, b.light); moves++; } else furthest = Math.max(furthest, apart(a, b));
     }
     expect(furthest).toBeLessThan(0.05);
+    expect(moves).toBeGreaterThan(10);
+    expect(brightest).toBeLessThan(0.001);
   });
 
   it('hang still most of the time, and move for real in between', () => {

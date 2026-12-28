@@ -27,8 +27,10 @@ export const WANDERERS = {
 export interface Wanderer {
   /** Where in the sky: a unit vector. */
   x: number; y: number; z: number;
-  /** 0 out .. 1 as bright as the brightest star. */
+  /** 0 out .. 1 at its brightest, a good deal brighter than any star. */
   light: number;
+  /** Which visit this is: when it changes, the light is in another part of the sky, and did not travel there. */
+  visit: number;
 }
 
 type Spot = [across: number, up: number];
@@ -82,6 +84,7 @@ export const wandererAt = (seed: number, light: number, t: number, out: Wanderer
   const rise = height + up, turn = round + across / Math.cos(height), flat = Math.cos(rise);
   const into = now - stay * visit * leg, left = visit * leg - into;
   out.x = Math.sin(turn) * flat; out.y = Math.sin(rise); out.z = Math.cos(turn) * flat;
+  out.visit = stay;
   out.light = ramp(0, 3, into) * ramp(0, 1.5, left) * (0.65 + 0.35 * roll(seed, light, stay, 14));
   return out;
 };
