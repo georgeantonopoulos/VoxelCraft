@@ -1,3 +1,4 @@
+import { BREATH, CONCH_SECONDS } from '@core/audio/ambience/ConchSound';
 import { body } from '@features/body/body';
 import { rafts } from '@features/raft/rafts';
 import { isAsleep } from '@features/rest/sleep';
@@ -16,6 +17,8 @@ import { RIGHT_HAND_HELD_ITEM_POSES, PICKAXE_POSE, TORCH_POSE } from '@features/
 /** What hangs (chime, cage) hangs straight down in the view too: its turn undoes the pickaxe's, which every pose is added to. */
 /** A handful on its leaf, tilted to the eye. */
 const HANDFUL_POSE = { xOffset: -0.27, y: -0.25, z: -0.62, scale: 1.05, rot: { x: 0.62 - PICKAXE_POSE.rot.x, y: 0.5 - PICKAXE_POSE.rot.y, z: -PICKAXE_POSE.rot.z } };
+/** The great shell: its worn tip toward the mouth, its own mouth away. */
+const CONCH_POSE = { xOffset: -0.25, y: -0.25, z: -0.78, scale: 1.05, rot: { x: -0.2 - PICKAXE_POSE.rot.x, y: 0.9 - PICKAXE_POSE.rot.y, z: 0.75 - PICKAXE_POSE.rot.z } };
 const HANGING_POSE = { xOffset: -0.27, y: -0.235, z: -0.72, scale: 0.66, rot: { x: 0.12 - PICKAXE_POSE.rot.x, y: 0.5 - PICKAXE_POSE.rot.y, z: -0.03 - PICKAXE_POSE.rot.z } };
 import { ItemType } from '@/types';
 import { UniversalTool } from './UniversalTool';
@@ -257,7 +260,7 @@ export const FirstPersonTools: React.FC = () => {
     // (when useTerrainInteraction applies the hit), then a slower recover.
     const isDigging = useRef(false);
     const digProgress = useRef(0); // seconds into the swing
-    const swingStyle = useRef<'CHOP' | 'DIG' | 'SHOVEL' | 'SMASH' | 'THROW' | 'SAW' | 'EAT' | 'PULL'>('DIG');
+    const swingStyle = useRef<'CHOP' | 'DIG' | 'SHOVEL' | 'SMASH' | 'THROW' | 'SAW' | 'EAT' | 'PULL' | 'BLOW'>('DIG');
     const swingOff = useMemo(() => new THREE.Vector3(), []);
     const swingScratch = useMemo(() => ({
         ePose: new THREE.Euler(), eSwing: new THREE.Euler(),
@@ -292,7 +295,7 @@ export const FirstPersonTools: React.FC = () => {
             digProgress.current = 0;
         };
         const onThrow = () => start('THROW');
-        const onSwing = (e: Event) => start((e as CustomEvent<{ style: 'CHOP' | 'DIG' | 'SMASH' | 'EAT' | 'PULL' }>).detail.style);
+        const onSwing = (e: Event) => start((e as CustomEvent<{ style: 'CHOP' | 'DIG' | 'SMASH' | 'EAT' | 'PULL' | 'BLOW' }>).detail.style);
         window.addEventListener('vc-throw', onThrow);
         window.addEventListener('vc-swing', onSwing);
         return () => { window.removeEventListener('vc-throw', onThrow); window.removeEventListener('vc-swing', onSwing); };
@@ -428,7 +431,7 @@ export const FirstPersonTools: React.FC = () => {
         let swingRoll = 0;
         swingOff.set(0, 0, 0);
         // Debug: window.__vcSwingHold = { t, style } freezes the swing at t seconds.
-        const hold = (window as unknown as { __vcSwingHold?: { t: number; style?: 'CHOP' | 'DIG' | 'SHOVEL' | 'SMASH' | 'THROW' | 'SAW' | 'EAT' } }).__vcSwingHold;
+        const hold = (window as unknown as { __vcSwingHold?: { t: number; style?: 'CHOP' | 'DIG' | 'SHOVEL' | 'SMASH' | 'THROW' | 'SAW' | 'EAT' | 'BLOW' } }).__vcSwingHold;
         if (hold) {
             isDigging.current = true;
             digProgress.current = hold.t;
@@ -444,6 +447,13 @@ export const FirstPersonTools: React.FC = () => {
                 swingPitch = 0.45 * up;
                 swingRoll = 0.3 * up;
                 if (u >= 1) { isDigging.current = false; digProgress.current = 0; }
+            } else if (swingStyle.current === 'BLOW') {
+                // Up to the lips, held there while it sounds, shaking a little with the breath.
+                const up = THREE.MathUtils.smoothstep(t, 0, BREATH) * (1 - THREE.MathUtils.smoothstep(t, CONCH_SECONDS - 0.5, CONCH_SECONDS + 0.3)), shake = up * Math.sin(t * 41) * 0.0014;
+                swingOff.set(-0.19 * up + shake, 0.055 * up + shake, 0.13 * up);
+                swingPitch = 1.5 * up + shake * 3;
+                swingRoll = -0.35 * up;
+                if (t >= CONCH_SECONDS + 0.3) { isDigging.current = false; digProgress.current = 0; }
             } else if (t < SWING_DURATION) {
                 // -1 = fully raised, +1 = at contact.
                 let k: number;
@@ -583,7 +593,7 @@ export const FirstPersonTools: React.FC = () => {
                     : (shownTool
                         ? (RIGHT_HAND_HELD_ITEM_POSES[shownTool.baseType] ?? RIGHT_HAND_HELD_ITEM_POSES.stick)
                         // A rope in its coil is held like a stone, a blade like a flint.
-                        : isMade(shownRight) && MADE[shownRight].use === 'hang' ? HANGING_POSE : shownRight === ItemType.BERRIES ? HANDFUL_POSE : RIGHT_HAND_HELD_ITEM_POSES[isMade(shownRight) ? MADE[shownRight].heldLike : shownRight === ItemType.ROPE ? ItemType.STONE : shownRight === ItemType.BLADE ? ItemType.SHARD : shownRight as ItemType]))
+                        : isMade(shownRight) && MADE[shownRight].use === 'hang' ? HANGING_POSE : shownRight === ItemType.CONCH ? CONCH_POSE : shownRight === ItemType.BERRIES ? HANDFUL_POSE : RIGHT_HAND_HELD_ITEM_POSES[isMade(shownRight) ? MADE[shownRight].heldLike : shownRight === ItemType.ROPE ? ItemType.STONE : shownRight === ItemType.BLADE ? ItemType.SHARD : shownRight as ItemType]))
                 : null;
             if (pose) {
                 const animOffsetY = positionY - (debugPos.current.y + swayY);

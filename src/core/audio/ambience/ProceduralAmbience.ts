@@ -20,6 +20,8 @@
 
 import { playBats, playCry, type Cry, playHowl, type AnimalVoice, type BatsHeard, type Howl } from './AnimalVoices';
 import { playBell, playChime, playWhistle, type BellStroke, type ChimeStroke } from './MadeSounds';
+import { playConch } from './ConchSound';
+import { playVisitor, type VisitorHeard } from './VisitorSounds';
 import { GroveMusic, type MusicCue } from './GroveMusic';
 import { playWaterSound, type WaterSoundKind } from './WaterSounds';
 
@@ -414,6 +416,10 @@ export class ProceduralAmbience {
   bell(s: BellStroke): void { const v = this.voice(); if (v) playBell(v, s); }
   /** The player blows the antler whistle. */
   whistle(): void { const v = this.voice(); if (v) playWhistle(v); }
+  /** The player blows the great shell. */
+  conch(): void { const v = this.voice(); if (v) playConch(v); }
+  /** What comes down when the shell calls. */
+  visitor(h: VisitorHeard): void { const v = this.voice(); if (v) playVisitor(v, h); }
   /** A bird (at night an owl) sings back after so many seconds, from the left (-1) or right (1). */
   birdAnswers(pan: number, night: boolean, after: number, loudness: number): void {
     const v = this.voice();
@@ -810,7 +816,7 @@ export class ProceduralAmbience {
       touch(t + 0.035, 0.05, 'bandpass', 3480, 46, 0.34);
     } else if (what === 'feather') {
       touch(t + 0.05, 0.2, 'highpass', 3200, 0.5, 0.012);
-    } else if (what === 'shell') {
+    } else if (what === 'shell' || what === 'conch') {
       touch(t + 0.03, 0.09, 'bandpass', 2100, 30, 0.34);
       touch(t + 0.05, 0.06, 'bandpass', 3620, 34, 0.2);
     } else if (what !== 'flora') {

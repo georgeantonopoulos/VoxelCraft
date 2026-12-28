@@ -420,6 +420,13 @@ export function useItemPickup({
         const { place: { key, kind }, at } = forage.lies;
         forageLying.take(key);
         hand.stoop = THREE.MathUtils.clamp((origin.y - at.position.y - 0.4) / 1.4, 0, 1) * 0.6;
+        // Too great for the pouch: it goes into the pack, and into the hand.
+        if (kind === ItemType.CONCH) {
+          packed.addItem(kind, 1);
+          take(at, kind, MADE[kind].name, MADE[kind].color, true);
+          tellOnce('conch', foundLine(kind)!);
+          return;
+        }
         setPickupEffects((prev) => [...prev, { id: `${key}-${Date.now()}`, from: at, forage: kind }]);
         window.dispatchEvent(new CustomEvent('vc-audio-gather', { detail: { what: kind, fromGround: true } }));
         window.dispatchEvent(new CustomEvent('vc-item-picked-up', { detail: { name: FORAGE[kind].name, color: FORAGE[kind].color, amount: 1 } }));

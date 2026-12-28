@@ -129,9 +129,9 @@ export const whistleGeometry = (() => {
 
 const SHAPES: Record<ForageKind, () => THREE.BufferGeometry> = { resin, feather, shell, antler, mushroom: mushroomShape };
 /** What wears this skin without being a find: carved antler, and what is eaten (features/food). */
-export type Skin = ForageKind | 'carved' | 'berries' | 'fish' | 'roast' | 'cooked';
+export type Skin = ForageKind | 'carved' | 'berries' | 'fish' | 'roast' | 'cooked' | 'conch';
 /** The numbers of FORAGE_SHADER. */
-const KIND_NUMBER: Record<Skin, number> = { resin: 0, feather: 1, shell: 2, antler: 3, carved: 4, mushroom: 5, berries: 6, fish: 7, roast: 8, cooked: 9 };
+const KIND_NUMBER: Record<Skin, number> = { resin: 0, feather: 1, shell: 2, antler: 3, carved: 4, mushroom: 5, berries: 6, fish: 7, roast: 8, cooked: 9, conch: 10 };
 const THIN: readonly Skin[] = ['feather', 'berries', 'fish', 'roast'];
 
 const shapes = new Map<ForageKind, THREE.BufferGeometry>(), materials = new Map<string, UniformMaterial>();

@@ -1,5 +1,5 @@
 import { flameInHand, flames } from '@features/making/fires';
-import { answerCall, hearBell } from './called';
+import { answerCall, hearBell, hearConch } from './called';
 import { GIFT } from '@features/grove/gifts';
 import { FLOWERS } from '@features/flora/flowers/flowerKinds';
 import { headOf, meadowFlowers } from '@features/flora/flowers/meadowFlowers';
@@ -346,7 +346,9 @@ export const WildlifeManager: React.FC<{ enabled: boolean }> = ({ enabled }) => 
     const rung = (e: Event) => { hearBell(groups.current, (e as CustomEvent<{ x: number; y: number; z: number }>).detail, rand, world); rootlingCooldown.current = Math.min(rootlingCooldown.current, 3); };
     window.addEventListener('vc-audio-whistle', blown);
     window.addEventListener('vc-audio-bell', rung);
-    return () => { window.removeEventListener('vc-audio-whistle', blown); window.removeEventListener('vc-audio-bell', rung); };
+    const conch = () => hearConch(groups.current, playerState, world.conditions?.daylight ?? 1, rand);
+    window.addEventListener('vc-audio-conch', conch);
+    return () => { window.removeEventListener('vc-audio-whistle', blown); window.removeEventListener('vc-audio-bell', rung); window.removeEventListener('vc-audio-conch', conch); };
   }, [world, rand]);
 
   useEffect(() => () => {

@@ -15,14 +15,19 @@ import { TerrainService } from '@features/terrain/logic/terrainService';
 import { useSettingsStore } from '@state/SettingsStore';
 import { tellOnce } from './atHand';
 import { wounds } from './resin';
-import { placesIn, taken, type ForagePlace } from './forage';
-import { FORAGE, type ForageKind } from './makings';
-import { ForageMesh } from './MadeMeshes';
+import { ItemType } from '@/types';
+import { beachAt } from '@features/terrain/logic/beaches';
+import { placesIn, taken, type ForagePlace, type LyingKind } from './forage';
+import { FORAGE, MADE } from './makings';
+import { ConchMesh, ForageMesh } from './MadeMeshes';
 
 /** Drawn a little larger than life, or nobody would ever see them. */
-const SIZE: Record<ForageKind, number> = { resin: 1, feather: 1.45, shell: 1.5, antler: 1.2, mushroom: 1.3 };
+const SIZE: Record<LyingKind, number> = { resin: 1, feather: 1.45, shell: 1.5, antler: 1.2, mushroom: 1.3, [ItemType.CONCH]: 1.4 };
 /** Lifted off the ground: on its back a shell rocks on its curve. */
-const LIFT: Record<ForageKind, number> = { resin: 0.01, feather: 0.012, shell: 0.0, antler: 0.0, mushroom: 0.0 };
+const LIFT: Record<LyingKind, number> = { resin: 0.01, feather: 0.012, shell: 0.0, antler: 0.0, mushroom: 0.0, [ItemType.CONCH]: 0.09 };
+/** On its side, the mouth half in the sand. */
+const ON_ITS_SIDE = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0, 1.42)).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), 0.5));
+const nameOf = (k: LyingKind): string => (k === ItemType.CONCH ? MADE[k] : FORAGE[k]).name.toLowerCase();
 
 interface Lies { place: ForagePlace; at: Lying }
 /** What lies near the player now; asked by the hand that takes it up. */
@@ -52,6 +57,7 @@ const seat = (p: ForagePlace, groundAt: GroundAt): Lying | null => {
     at.quaternion.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI));
     at.position.y += p.kind === 'shell' ? 0.026 * SIZE.shell : 0.03;
   }
+  if (p.kind === ItemType.CONCH) at.quaternion.multiply(ON_ITS_SIDE);
   at.scale.setScalar(SIZE[p.kind]);
   return at;
 };
@@ -76,7 +82,7 @@ export const ForageLying: React.FC<{ seed: number; worldType: string }> = ({ see
     };
     (window as unknown as { __forage?: unknown }).__forage = { lying: () => forageLying.all.map((l) => ({ kind: l.place.kind, key: l.place.key, x: l.at.position.x, y: l.at.position.y, z: l.at.position.z })), places: () => [...w.chunks.values()].flatMap((c) => c.places),
       /** Lay one down to look at or take up. */
-      lay: (kind: ForageKind, x: number, z: number, turn = 0.6, over = false) => { const key = `laid:${kind}:${w.laid.length}`; w.laid.push({ key, kind, x, z, turn, over }); w.out.add(key); } };
+      lay: (kind: LyingKind, x: number, z: number, turn = 0.6, over = false) => { const key = `laid:${kind}:${w.laid.length}`; w.laid.push({ key, kind, x, z, turn, over }); w.out.add(key); } };
     return () => { forageLying.all = []; forageLying.take = () => {}; w.chunks.clear(); w.seats.clear(); w.out.clear(); };
   }, [seed, worldType]);
 
@@ -98,7 +104,7 @@ export const ForageLying: React.FC<{ seed: number; worldType: string }> = ({ see
       looked = true;
       const places = placesIn(cx, cz, {
         trees: chunk.treePositions, height: TerrainService.getHeightAt,
-        birds: (x, z) => suitsAnimal('bird', x, z), deer: (x, z) => suitsAnimal('deer', x, z),
+        birds: (x, z) => suitsAnimal('bird', x, z), deer: (x, z) => suitsAnimal('deer', x, z), sea: (x, z) => beachAt(x, z).sea,
       }, (k) => taken.times(k)).filter((p) => !taken.bare(p.key, now));
       for (const p of places) if (!had || w.out.has(p.key) || Math.hypot(p.x - px, p.z - pz) > UNSEEN) w.out.add(p.key);
       w.chunks.set(key, { trees: chunk.treePositions, version: taken.kept.version, at: now, places });
@@ -122,7 +128,7 @@ export const ForageLying: React.FC<{ seed: number; worldType: string }> = ({ see
       if (!at) continue;
       lying.push({ place, at });
       // The grass lies flat under it.
-      if (place.kind !== 'shell' && swardWear.at(place.x, place.z).eaten < 0.6) swardWear.graze(place.x, place.z, place.kind === 'antler' ? 0.6 : 0.35, 1);
+      if (place.kind !== 'shell' && place.kind !== ItemType.CONCH && swardWear.at(place.x, place.z).eaten < 0.6) swardWear.graze(place.x, place.z, place.kind === 'antler' ? 0.6 : 0.35, 1);
     }
     forageLying.all = lying;
     const drawn = lying.map((l) => `${l.place.key}${l.at.position.y.toFixed(2)}`).join();
@@ -130,8 +136,8 @@ export const ForageLying: React.FC<{ seed: number; worldType: string }> = ({ see
     if (taken.kept.all.some((k) => !k.key.startsWith('berries:'))) return;
     camera.getWorldDirection(dir);
     const seen = lying.find((l) => inView(camera.position, dir, l.at.position, 4, 0.93));
-    if (seen) tellOnce('lies', `${seen.place.kind === 'antler' ? 'An' : 'A'} ${FORAGE[seen.place.kind].name.toLowerCase()} ${seen.place.kind === 'mushroom' ? 'grows' : 'lies'} here. ${useSettingsStore.getState().inputMode === 'touch' ? 'Gather' : 'Q'} takes it up`);
+    if (seen) tellOnce('lies', `${seen.place.kind === 'antler' ? 'An' : 'A'} ${nameOf(seen.place.kind)} ${seen.place.kind === 'mushroom' ? 'grows' : 'lies'} here. ${useSettingsStore.getState().inputMode === 'touch' ? 'Gather' : 'Q'} takes it up`);
   });
 
-  return <>{shown.map((l) => <group key={l.place.key} position={l.at.position} quaternion={l.at.quaternion}><ForageMesh kind={l.place.kind} scale={SIZE[l.place.kind]} /></group>)}</>;
+  return <>{shown.map((l) => <group key={l.place.key} position={l.at.position} quaternion={l.at.quaternion}>{l.place.kind === ItemType.CONCH ? <group scale={SIZE[ItemType.CONCH]}><ConchMesh /></group> : <ForageMesh kind={l.place.kind} scale={SIZE[l.place.kind]} />}</group>)}</>;
 };

@@ -694,6 +694,39 @@ export const FORAGE_SHADER = {
                 col = mix(col, vec3(0.085, 0.080, 0.125), smoothstep(0.80, 0.97, t + (mid - 0.5) * 0.08) * 0.85);
                 rough = 0.24;
             }
+        } else if (uKind > 9.5) {
+            // A triton's shell: x turns from the tip, y round the tube (0.5 outermost), from 2 inside its mouth, 4 the worn hole.
+            float turn = vPart.x, round = vPart.y, lip = smoothstep(6.05, 6.2, turn);
+            if (round < 1.5) {
+                // Rows of chestnut crescents on cream, every third row pale; each row half a step on.
+                float row = round * 24.0, id = floor(row), across = (fract(row) - 0.5) * 2.0;
+                float step1 = turn * 27.0 + 0.5 * mod(id, 2.0) + (mid - 0.5) * 0.7 + 0.32 * across * across;
+                float u = fract(step1), soft = clamp(fwidth(turn * 27.0) * 1.5, 0.06, 0.5);
+                float mark = smoothstep(0.30 - soft, 0.30 + soft, u) * (1.0 - smoothstep(0.74 - soft, 0.74 + soft, u));
+                float pale = step(mod(id, 3.0), 0.5);
+                float hold = 1.0 - smoothstep(0.5, 1.6, fwidth(row));
+                mark = mix(0.42, mark * (1.0 - 0.75 * pale) * smoothstep(1.0, 0.72, abs(across)), hold);
+                col = mix(vec3(0.700, 0.500, 0.300), vec3(0.790, 0.700, 0.560), smoothstep(0.35, 0.65, broad));
+                col = mix(col, vec3(0.560, 0.235, 0.070), smoothstep(0.05, 0.45, mark) * 0.75);
+                col = mix(col, vec3(0.105, 0.036, 0.020), smoothstep(0.45, 0.85, mark));
+                // Older turns have lain in the sun: rose and chalk.
+                float old = 1.0 - smoothstep(1.2, 4.2, turn + (mid - 0.5));
+                col = mix(col, mix(vec3(0.430, 0.255, 0.220), vec3(0.640, 0.540, 0.470), mid), old * 0.72);
+                // Grime where one turn lies on the next.
+                float seam = 1.0 - smoothstep(0.10, 0.24, min(round - 0.12, 0.90 - round));
+                col *= 1.0 - 0.45 * seam;
+                shut = seam * 0.5;
+                col = mix(col, vec3(0.80, 0.56, 0.31), lip * 0.6);
+                rough = mix(0.26, 0.46, fine) + old * 0.2;
+            } else if (round < 3.5) {
+                // The mouth: smooth as a cup, orange, paler at the lip, where dark teeth stand in pairs.
+                float deep = 1.0 - smoothstep(5.62, 6.12, turn), a = (round - 2.0) * 26.0;
+                col = mix(vec3(0.800, 0.410, 0.150), vec3(0.520, 0.170, 0.045), deep);
+                float tooth = smoothstep(0.30, 0.36, abs(fract(a) - 0.5)) * smoothstep(6.10, 6.15, turn) * step(2.28, round) * step(round, 2.80);
+                col = mix(col, vec3(0.085, 0.030, 0.018), tooth * 0.9);
+                shut = deep * 0.8;
+                rough = 0.17;
+            } else { col = vec3(0.02, 0.012, 0.01); shut = 0.9; }
         } else if (uKind > 4.5) {
             float t = vPart.x;
             if (uKind < 5.5 || uKind > 8.5) {

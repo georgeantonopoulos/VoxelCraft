@@ -1,6 +1,7 @@
 import { crowds } from '@core/render/crowd';
 import { WindowMesh } from '@features/building/components/WindowMesh';
 import { FishMesh } from '@features/food/foodMeshes';
+import { CraftBody } from '@features/visitors/Craft';
 import { FORAGE_KINDS, MADE_ITEMS } from '@features/making/makings';
 import { ForageMesh } from '@features/making/MadeMeshes';
 import React, { Suspense, useEffect, useRef } from 'react';
@@ -100,6 +101,7 @@ const Prototypes: React.FC = React.memo(() => (
     <Suspense fallback={null}><LumaSwarm dissipating={false} /></Suspense>
     <LuminaTree seed={1} grown />
     <LuminaPlant />
+    <CraftBody />
     <mesh geometry={ONE_POOL} onBeforeRender={beforeWater}><WaterMaterial seabedHeights={SEABED} cx={0} cz={0} /></mesh>
   </>
 ));

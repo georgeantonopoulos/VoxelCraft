@@ -89,7 +89,7 @@ describe('where finds lie', () => {
   const trees = Float32Array.from([
     8, 12, 8, TreeType.OAK, 1, 20, 12, 9, TreeType.PINE, 1.1, 15, 12, 25, TreeType.OAK, 0.9, 27, 12, 27, TreeType.CACTUS, 1,
   ]);
-  const wood: ForageLand = { trees, height: () => 12, birds: () => 1, deer: () => 1 };
+  const wood: ForageLand = { trees, height: () => 12, birds: () => 1, deer: () => 1, sea: () => 0 };
   const all = (land: ForageLand, times: (k: string) => number = () => 0) => {
     const out = [];
     for (let cx = -6; cx < 6; cx++) for (let cz = -6; cz < 6; cz++) out.push(...placesIn(cx, cz, land, times));
@@ -117,10 +117,19 @@ describe('where finds lie', () => {
     expect(left.every((p) => p.kind === 'mushroom')).toBe(true);
   });
   it('shells lie by the water, together', () => {
-    const shore: ForageLand = { trees: undefined, height: (x) => WATER_LEVEL + (x - 5) * 0.12, birds: () => 1, deer: () => 1 };
+    const shore: ForageLand = { trees: undefined, height: (x) => WATER_LEVEL + (x - 5) * 0.12, birds: () => 1, deer: () => 1, sea: () => 0 };
     const found = all(shore);
     expect(found.length).toBeGreaterThan(8);
     for (const p of found) { const h = shore.height(p.x, 0) - WATER_LEVEL; expect(h).toBeGreaterThan(-0.01); expect(h).toBeLessThan(0.76); }
+  });
+  it('a great shell is not common, not hard to find, and only the sea gives it', () => {
+    const shore: ForageLand = { trees: undefined, height: (x) => WATER_LEVEL + (((x % 32) + 32) % 32 - 5) * 0.12, birds: () => 0, deer: () => 0, sea: () => 1 };
+    const great = all(shore).filter((p) => p.kind === ItemType.CONCH);
+    // Of 144 pieces of shore.
+    expect(great.length).toBeGreaterThan(12);
+    expect(great.length).toBeLessThan(36);
+    for (const p of great) { const h = shore.height(p.x, 0) - WATER_LEVEL; expect(h).toBeGreaterThan(0.19); expect(h).toBeLessThan(1.31); }
+    expect(all({ ...shore, sea: () => 0 }).some((p) => p.kind === ItemType.CONCH)).toBe(false);
   });
   it('an emptied place gets something new, elsewhere; the others stay', () => {
     const before = all(wood), one = before.find((p) => p.kind === 'feather')!;

@@ -11,6 +11,8 @@ import { frameProfiler } from '@core/utils/FrameProfiler';
 import { sharedUniforms } from '@core/graphics/SharedUniforms';
 import { landColour } from '@features/environment/logic/landColour';
 import { auroraAt, coldness, nightOf } from '@features/environment/logic/aurora';
+import { visits } from '@features/visitors/visits';
+import type { Dressed } from '@features/visitors/visitor';
 import { WANDERERS, wandererAt, wanderersFor, type Wanderer } from '@features/environment/logic/wanderers';
 import { BiomeManager } from '@features/terrain/logic/BiomeManager';
 import { canopyAt } from '@features/environment/logic/canopy';
@@ -90,6 +92,7 @@ const SKY_FRAGMENT = /* glsl */ `
   uniform float uOpen;
   uniform vec4 uWander[${WANDERERS.most}]; // the wandering lights: where, and how bright
   uniform vec3 uWandered[${WANDERERS.most}]; // where they were a frame ago
+  uniform vec4 uWanderTint[${WANDERERS.most}]; // its colour, and how large it stands there
   uniform float uWanderers;
   uniform vec4 uVeil; // colour of the air, and how much of what falls hangs between here and the sky
   varying vec3 vDir;
@@ -132,8 +135,8 @@ const SKY_FRAGMENT = /* glsl */ `
     for (int i = 0; i < ${WANDERERS.most}; i++) {
       vec3 way = uWander[i].xyz - uWandered[i], q = d - uWandered[i];
       vec3 off = q - way * clamp(dot(q, way) / max(dot(way, way), 1e-10), 0.0, 1.0);
-      float r2 = dot(off, off);
-      c.rgb += vec3(0.86, 0.95, 1.0) * uWander[i].w * (1.6 * exp(-r2 * 330000.0) + 0.03 * exp(-r2 * 25000.0));
+      float r2 = dot(off, off) / (uWanderTint[i].w * uWanderTint[i].w);
+      c.rgb += uWanderTint[i].rgb * uWander[i].w * (1.6 * exp(-r2 * 330000.0) + 0.03 * exp(-r2 * 25000.0));
       c.a = max(c.a, min(1.0, uWander[i].w * 20.0) * smoothstep(0.0003, 0.002, length(way)) * min(1.0, 4.0 * exp(-r2 * 25000.0)));
     }
     return c;
@@ -205,7 +208,7 @@ export const AtmosphereManager: React.FC<AtmosphereProps> = ({ sunDirection, sun
     uSun: { value: state.sun }, uSunColor: { value: new THREE.Color() },
     uMoon: { value: state.moon }, uMoonColor: { value: new THREE.Color() },
     uStars: { value: 0 }, uTime: { value: 0 }, uOpen: { value: 1 },
-    uWander: { value: Array.from({ length: WANDERERS.most }, () => new THREE.Vector4(0, 1, 0, 0)) }, uWandered: { value: Array.from({ length: WANDERERS.most }, () => new THREE.Vector3(0, 1, 0)) }, uWanderers: { value: 0 },
+    uWander: { value: Array.from({ length: WANDERERS.most }, () => new THREE.Vector4(0, 1, 0, 0)) }, uWandered: { value: Array.from({ length: WANDERERS.most }, () => new THREE.Vector3(0, 1, 0)) }, uWanderTint: { value: Array.from({ length: WANDERERS.most }, () => new THREE.Vector4(0.86, 0.95, 1, 1)) }, uWanderers: { value: 0 },
     uVeil: { value: new THREE.Vector4() },
   }), [sky, state]);
 
@@ -219,6 +222,8 @@ export const AtmosphereManager: React.FC<AtmosphereProps> = ({ sunDirection, sun
     sunColor: new THREE.Color(), moonColor: new THREE.Color(), lastSun: new THREE.Vector3(0, -2, 0),
     lastSky: -Infinity, lastEnv: -Infinity, lastCanopy: -Infinity, canopy: 0, lastCover: -1, frame: 0, started: false,
     wanderers: Array.from({ length: WANDERERS.most }, (): Wanderer => ({ x: 0, y: 1, z: 0, light: 0, visit: NaN })), shown: 0, lastWander: 0,
+    /** As they would wander had nobody called. */
+    wild: Array.from({ length: WANDERERS.most }, (): Wanderer => ({ x: 0, y: 1, z: 0, light: 0, visit: NaN })), dressed: { x: 0, y: 1, z: 0, light: 0, tint: [1, 1, 1], size: 1 } as Dressed,
     cold: -1, lastCold: -Infinity, coldNow: 0,
     land: [0, 0, 0], landNow: [0, 0, 0], landAt: [NaN, NaN], landAsked: 0,
     keyDir: new THREE.Vector3(0, 1, 0), snapped: new THREE.Vector3(0, -2, 0),
@@ -367,12 +372,18 @@ export const AtmosphereManager: React.FC<AtmosphereProps> = ({ sunDirection, sun
     if (domeUniforms.uWanderers.value > 0) w.wanderers.forEach((l, i) => {
       const { visit } = l;
       wandererAt(BiomeManager.getSeed() ^ DANCE, i, t, l).light *= THREE.MathUtils.clamp(w.shown - i, 0, 1);
+      Object.assign(w.wild[i], l);
+      // One that hears the shell stands still in another colour.
+      const d = visits.guests.dress(i, l, t, w.dressed);
+      l.x = d.x; l.y = d.y; l.z = d.z; l.light = d.light;
+      domeUniforms.uWanderTint.value[i].set(d.tint[0], d.tint[1], d.tint[2], d.size);
       const now = domeUniforms.uWander.value[i], before = domeUniforms.uWandered.value[i];
       if (l.visit === visit && step > 0 && step < 0.25) before.set(now.x, now.y, now.z); else before.set(l.x, l.y, l.z);
       now.set(l.x, l.y, l.z, l.light);
     });
     wanderDebug.on = domeUniforms.uWanderers.value > 0;
     wanderDebug.now = w.wanderers;
+    visits.sky(t, wanderDebug.on ? w.wild : [], domeUniforms.uStars.value === 0);
     domeUniforms.uOpen.value = 1 - THREE.MathUtils.smoothstep(undergroundBlend, 0.7, 1) * 0.6;
 
     const veil = 1 - (1 - sharedUniforms.uRain.value * 0.75) * (1 - Math.min(1, sharedUniforms.uSnowfall.value * 1.3) * 0.97);

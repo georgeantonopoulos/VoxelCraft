@@ -60,6 +60,7 @@ const PICTURES: Record<string, { item?: ItemType | CustomTool; find?: ForageKind
   berries: { item: ItemType.BERRIES, roll: 0, yaw: 0.5, pitch: 0.85 },
   skewer: { item: ItemType.SKEWER, roll: -0.7, yaw: 0.4 },
   roast: { item: ItemType.ROAST, roll: -0.75, yaw: 0.35 },
+  conch: { item: ItemType.CONCH, roll: -0.95, yaw: 1.2, pitch: 0.2 },
   rod: { item: ItemType.ROD, roll: -0.7, yaw: 0.4 },
   mushroom: { find: 'mushroom', roll: 0.12, yaw: 0.4, pitch: 0.25 },
   fish: { pouch: 'fish', roll: 0.35, yaw: 0.25, pitch: 0.1 },

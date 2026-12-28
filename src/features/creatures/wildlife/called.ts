@@ -76,6 +76,15 @@ export const hearBell = (groups: readonly Group[], from: { x: number; y: number;
   }
 };
 
+/** The great shell: whatever grazes lifts its head and stands; in the dark a pack sings back. Nobody comes, nobody runs. */
+export const hearConch = (groups: readonly Group[], from: { x: number; z: number }, daylight: number, rand: () => number): void => {
+  for (const g of groups) {
+    const m = middle(g), d = Math.hypot(m.x - from.x, m.z - from.z);
+    if (g.kind === 'wolf') { if (g.pack && daylight <= 0.25 && d < CALLED.wolves) g.pack.song = 0; }
+    else if ((g.kind === 'deer' || g.kind === 'boar' || g.kind === 'hare') && d < 90 && (g.state === 'graze' || g.state === 'walk' || g.state === 'lie' || g.state === 'rest')) lookUp(g, from, 4 + rand() * 2, rand);
+  }
+};
+
 /** Time passes for a called group; it has come, or given up. */
 export const hearing = (g: Group, dt: number): void => {
   if (g.tired !== undefined && g.tired > 0) g.tired -= dt;

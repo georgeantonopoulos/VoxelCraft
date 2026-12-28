@@ -71,6 +71,7 @@ export const MADE = {
   [ItemType.SKEWER]: { name: 'Mushroom skewer', color: '#b9803f', use: 'eat', heldLike: ItemType.STICK, weight: 0.25, water: 0.7, body: [0.05, 0.28, 0.05], feeds: 0.45, hot: true },
   [ItemType.ROAST]: { name: 'Roast fish', color: '#c08a4a', use: 'eat', heldLike: ItemType.STICK, weight: 0.35, water: 0.9, body: [0.05, 0.3, 0.05], feeds: 0.7, hot: true },
   [ItemType.ROD]: { name: 'Fishing rod', color: '#b59a6c', use: 'fish', heldLike: ItemType.STICK, weight: 0.4, water: 0.6, body: [0.04, 0.6, 0.04] },
+  [ItemType.CONCH]: { name: 'Great shell', color: '#d9a877', use: 'blow', heldLike: ItemType.STONE, weight: 0.4, water: 0.97, body: [0.08, 0.16, 0.08], found: 'A great sea shell, worn open at the tip. {use} blows it. It carries far, on a clear night' },
 } as const satisfies Partial<Record<ItemType, Made>>;
 export type MadeItem = keyof typeof MADE;
 export const MADE_ITEMS = Object.keys(MADE) as MadeItem[];

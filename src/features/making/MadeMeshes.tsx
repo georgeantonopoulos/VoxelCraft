@@ -5,7 +5,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { litMaterial } from '@core/render/materials';
 import { STICK_SHADER } from '@core/graphics/GroundItemShaders';
 import { woodUniforms } from '@core/graphics/scans';
-import { ITEM_DIMENSIONS, createStickGeometry } from '@core/items/ItemGeometry';
+import { ITEM_DIMENSIONS, conchShape, createStickGeometry } from '@core/items/ItemGeometry';
 import { TorchModel } from '@features/interaction/components/TorchModel';
 import { ItemType } from '@/types';
 import { forageGeometry, forageMaterial, whistleGeometry } from './forageShapes';
@@ -215,6 +215,12 @@ export const WhistleMesh: React.FC = () => (
   </group>
 );
 
+// --- The great shell --------------------------------------------------------
+
+const conch = once(conchShape);
+/** Its tip is up; see `conchShape`. */
+export const ConchMesh: React.FC = () => <mesh geometry={conch()} material={forageMaterial('conch')} castShadow receiveShadow />;
+
 // --- The shovel -------------------------------------------------------------
 
 /** Carved from one split piece: square shoulders, an end worn round, hollowed a little, a rib where the shaft runs into it. Up is +Y. */
@@ -314,6 +320,7 @@ export const MADE_MESHES: Record<MadeItem, React.FC> = {
   [ItemType.SKEWER]: () => <SkewerMesh />,
   [ItemType.ROAST]: () => <RoastMesh />,
   [ItemType.ROD]: () => <RodMesh />,
+  [ItemType.CONCH]: ConchMesh,
 };
 
 export const MadeMesh: React.FC<{ item: MadeItem }> = ({ item }) => {

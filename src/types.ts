@@ -212,7 +212,9 @@ export enum ItemType {
   SKEWER = 'skewer',
   ROAST = 'roast',
   /** Stick, line and feather. */
-  ROD = 'rod'
+  ROD = 'rod',
+  /** A great sea shell, worn open at its tip: blown, it is heard a long way up (features/visitors). */
+  CONCH = 'conch'
 }
 
 export interface ActivePhysicsItem {

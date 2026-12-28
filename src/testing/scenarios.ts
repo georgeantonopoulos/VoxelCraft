@@ -671,6 +671,27 @@ export const SCENARIOS: Record<string, Scenario> = {
       }
     },
   },
+  visitor: {
+    description: 'Open ground on a clear night after the tenth hollow, the great shell in hand, looking at a wandering light. __visitor.hold(seconds) stops a visit, .now() says how far it is.',
+    time: 1,
+    spawn: () => searchOut(600, 8, (x, z) => TerrainService.getHeightAt(x, z) > WATER_LEVEL + 2 && !treesNear(x, z, 34).length ? { x, z, yaw: 0, pitch: 0.4 } : null),
+    give: ['conch:1'],
+    setup: async (t) => {
+      (window as unknown as { __visitor: { awake: (n: number) => void } }).__visitor.awake(10);
+      await SCENARIOS.lights.setup?.(t);
+    },
+  },
+  conch: {
+    description: 'A sea beach with a great shell lying before the feet.',
+    spawn: () => shoreSpot(false, (x, z) => beachAt(x, z).sea > 0.9),
+    setup: async (t) => {
+      const p = t.player(), lay = (window as unknown as { __forage: { lay: (kind: string, x: number, z: number, turn: number) => void } }).__forage.lay;
+      const [x, z] = [0, 1, 2, 3, 4, 5, 6, 7].map((k) => [p.x + Math.cos(k * 0.785) * 1.7, p.z + Math.sin(k * 0.785) * 1.7]).sort((a, b) => TerrainService.getHeightAt(b[0], b[1]) - TerrainService.getHeightAt(a[0], a[1]))[0];
+      lay('conch', x, z, 0.6);
+      t.lookAt(x, t.groundAt(x, z), z);
+      await t.wait(900);
+    },
+  },
   making: {
     description: 'What is made of finds: a chime and a firefly cage under a beam, a way marker, a torch coated with resin; finds before them (more with __forage.lay)',
     time: 16,

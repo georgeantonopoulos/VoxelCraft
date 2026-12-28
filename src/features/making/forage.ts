@@ -2,6 +2,7 @@ import { WATER_LEVEL } from '@/constants';
 import { SavedList } from '@/state/savedList';
 import { hash01 } from '@core/math/noise';
 import { TreeType } from '@features/terrain/logic/VegetationConfig';
+import { ItemType } from '@/types';
 import type { ForageKind } from './makings';
 
 /**
@@ -13,7 +14,9 @@ import type { ForageKind } from './makings';
  * places. A place that was emptied gets something new after a while, somewhere
  * else nearby.
  */
-export interface ForagePlace { key: string; kind: ForageKind; x: number; z: number; turn: number; /** Fell on its back. */ over: boolean }
+/** What lies about: finds for the pouch, and the great shell, which goes into the pack. */
+export type LyingKind = ForageKind | ItemType.CONCH;
+export interface ForagePlace { key: string; kind: LyingKind; x: number; z: number; turn: number; /** Fell on its back. */ over: boolean }
 
 export interface ForageLand {
   /** x, y, z, kind, size of every tree of the chunk, x and z from its corner. */
@@ -22,6 +25,8 @@ export interface ForageLand {
   /** 0..1: how well birds and deer like it there. */
   birds: (x: number, z: number) => number;
   deer: (x: number, z: number) => number;
+  /** 0..1: how much of the open sea reaches this shore. */
+  sea: (x: number, z: number) => number;
 }
 
 const CHUNK = 32;
@@ -32,6 +37,8 @@ export const FORAGE_TUNING = {
   shells: 3, shellChance: 0.85,
   /** Metres above the water where it leaves shells, and how near the water has to be. */
   shore: [0.05, 0.75] as [number, number], reach: 4,
+  /** A great shell on so many of the pieces of sea shore a chunk holds; above the water it lies a little higher than the small ones. */
+  conchChance: 0.16, conchShore: [0.2, 1.3] as [number, number],
   /** Mushrooms stand two or three together by the foot of a tree. */
   mushroomChance: 0.34, mushrooms: 3,
   /** One antler in a block of this many chunks a side. */
@@ -52,8 +59,8 @@ const pickTree = (trees: Float32Array, cx: number, cz: number, salt: number, fit
 /** What lies in this chunk; `times`: how often a place has been emptied. */
 export const placesIn = (cx: number, cz: number, land: ForageLand, times: (key: string) => number): ForagePlace[] => {
   const T = FORAGE_TUNING, out: ForagePlace[] = [];
-  const lay = (kind: ForageKind, key: string, x: number, z: number, n: number): void => {
-    out.push({ key, kind, x, z, turn: hash01(x, n, z, 9310) * Math.PI * 2, over: kind !== 'mushroom' && hash01(x, n, z, 9311) < 0.45 });
+  const lay = (kind: LyingKind, key: string, x: number, z: number, n: number): void => {
+    out.push({ key, kind, x, z, turn: hash01(x, n, z, 9310) * Math.PI * 2, over: kind !== 'mushroom' && kind !== ItemType.CONCH && hash01(x, n, z, 9311) < 0.45 });
   };
 
   if (land.trees) {
@@ -85,14 +92,14 @@ export const placesIn = (cx: number, cz: number, land: ForageLand, times: (key: 
 
   // The water leaves its shells together.
   const group = `shell:${cx},${cz}`, n = 0;
+  const wet = (x: number, z: number): boolean => {
+    for (let k = 0; k < 8; k++) { const a = (k / 8) * Math.PI * 2; if (land.height(x + Math.cos(a) * T.reach, z + Math.sin(a) * T.reach) < WATER_LEVEL - 0.15) return true; }
+    return false;
+  };
   if (hash01(cx, n, cz, 9307) < T.shellChance) {
     const onShore = (x: number, z: number): boolean => {
       const h = land.height(x, z) - WATER_LEVEL;
       return h >= T.shore[0] && h <= T.shore[1];
-    };
-    const wet = (x: number, z: number): boolean => {
-      for (let k = 0; k < 8; k++) { const a = (k / 8) * Math.PI * 2; if (land.height(x + Math.cos(a) * T.reach, z + Math.sin(a) * T.reach) < WATER_LEVEL - 0.15) return true; }
-      return false;
     };
     for (let k = 0; k < 28; k++) {
       const x = (cx + hash01(cx * 31 + k, n, cz, 9308)) * CHUNK, z = (cz + hash01(cx, n, cz * 31 + k, 9309)) * CHUNK;
@@ -104,6 +111,15 @@ export const placesIn = (cx: number, cz: number, land: ForageLand, times: (key: 
       }
       break;
     }
+  }
+
+  // Now and then the sea gives up a great one.
+  const great = `conch:${cx},${cz}`, m = times(great);
+  if (hash01(cx, 0, cz, 9317) < T.conchChance) for (let k = 0; k < 28; k++) {
+    const x = (cx + hash01(cx * 31 + k, m, cz, 9318)) * CHUNK, z = (cz + hash01(cx, m, cz * 31 + k, 9319)) * CHUNK, h = land.height(x, z) - WATER_LEVEL;
+    if (h < T.conchShore[0] || h > T.conchShore[1] || !wet(x, z) || land.sea(x, z) < 0.5) continue;
+    lay(ItemType.CONCH, great, x, z, m);
+    break;
   }
   return out;
 };
