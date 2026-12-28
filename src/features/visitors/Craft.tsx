@@ -34,6 +34,9 @@ const heard = (at: THREE.Vector3, part: 'comes' | 'plays' | 'goes', lasts = 0): 
   window.dispatchEvent(new CustomEvent('vc-audio-visitor', { detail: { x: at.x, y: at.y, z: at.z, part, lasts, beat: BEAT } }));
 };
 
+/** The visit is cut short. */
+const hush = (): void => { window.dispatchEvent(new CustomEvent('vc-audio-visitor', { detail: { x: 0, y: 0, z: 0, part: 'hush' } })); };
+
 /** The light that was called down: an orb, then a cut stone the size of a house, then nothing. */
 export const Visitor: React.FC = () => {
   const group = useRef<THREE.Group>(null), stone = useRef<THREE.Mesh>(null), under = useRef<VirtualPointLight>(null), beside = useRef<VirtualPointLight>(null);
@@ -52,15 +55,17 @@ export const Visitor: React.FC = () => {
         now: () => { const v = visits.guests.visit; return { calls: visits.guests.calls, visiting: !!v, since: v ? own.held ?? visits.now - v.at : null, place: own.place, at: group.current?.position.toArray() }; },
       };
     }
-    return () => { visits.guests.end(false); };
+    return () => { if (visits.guests.visit) hush(); visits.guests.end(false); visits.place = null; };
   }, [own]);
 
   useFrame(({ camera, clock }, delta) => {
     const t = clock.elapsedTime, g = group.current, { guests } = visits;
     if (!g) return;
+    visits.tick(t);
     if (guests.step(t)) {
       const v = guests.visit!, e = camera.position;
-      own.place = landingFor(e, { x: v.way[0], z: v.way[2] });
+      own.place = visits.place ?? landingFor(e, { x: v.way[0], z: v.way[2] });
+      visits.place = null;
       own.from.set(...v.way).multiplyScalar(FAR).add(e);
       own.to.set(own.place.x, own.place.y, own.place.z);
       own.said = -1; own.held = null;
@@ -71,7 +76,7 @@ export const Visitor: React.FC = () => {
     // Held still for a picture, its time stands.
     if (own.held !== null) v.at = t - own.held;
     const since = t - v.at;
-    if (since > END || camera.position.distanceTo(own.to) > LOST || useEnvironmentStore.getState().undergroundBlend > 0.8) { guests.end(true); off(); return; }
+    if (since > END || camera.position.distanceTo(own.to) > LOST || useEnvironmentStore.getState().undergroundBlend > 0.8) { if (since <= END) hush(); guests.end(true); off(); return; }
 
     const c = craftAt(since), beat = c.beat / BEAT;
     const part = since >= OVER ? 2 : since >= PLAYS ? 1 : 0;

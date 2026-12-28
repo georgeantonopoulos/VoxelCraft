@@ -24,7 +24,7 @@ describe('a light that hears the shell', () => {
     expect(v.call(107, ahead, sky, 5, open)).toBe('colour');
     expect(dressed(v, 0, 112).tint).not.toEqual(after.tint);
     v.step(107 + VISITOR.minds + 1);
-    expect(dressed(v, 0, 107 + VISITOR.minds + 1).tint).toEqual([0.86, 0.95, 1]);
+    expect(dressed(v, 0, 107 + VISITOR.minds + 6).tint).toEqual([0.86, 0.95, 1]);
   });
 
   it('is the one looked at; nobody answers with the back turned, by day or from an empty sky', () => {
@@ -66,6 +66,8 @@ describe('a light that hears the shell', () => {
     v.call(0, ahead, sky, 10, open); v.call(6, ahead, sky, 10, open);
     expect(v.call(12, ahead, sky, 10, () => false)).toBe('closed');
     expect(v.step(14)).toBe(false);
+    // It answers in a new colour all the same.
+    expect(dressed(v, 0, 18).tint).not.toEqual(dressed(v, 0, 12.1).tint);
     expect(v.call(20, ahead, sky, 10, open)).toBe('comes');
     expect(v.step(22)).toBe(true);
   });
@@ -73,13 +75,39 @@ describe('a light that hears the shell', () => {
   it('no light jumps in size or brightness from one moment to the next', () => {
     const v = new Visitors();
     let last: Dressed | null = null;
-    for (let t = 0; t < 24; t += 0.02) {
-      for (const at of [1, 8, 15]) if (Math.abs(t - at) < 0.01) v.call(t, ahead, sky, 10, open);
+    for (let t = 0; t < 32; t += 0.02) {
+      // The third finds no place.
+      for (const at of [1, 8, 15, 22]) if (Math.abs(t - at) < 0.01) v.call(t, ahead, sky, 10, () => at !== 15);
       v.step(t);
       const d = dressed(v, 0, t);
       if (last) { expect(Math.abs(d.size - last.size)).toBeLessThan(0.45); expect(Math.abs(d.light - last.light)).toBeLessThan(0.12); }
       last = d;
     }
+  });
+
+  it('goes out where it stood when it stops listening, and comes out again on its own way', () => {
+    const v = new Visitors(), wild = light(1, 1, 1), seen = (t: number): Dressed => ({ ...v.dress(0, wild, t, {} as Dressed) });
+    v.call(1, ahead, sky, 10, open);
+    let last: Dressed | null = null, moved = 0;
+    for (let t = 1; t < 62; t += 0.02) {
+      v.step(t);
+      const d = seen(t);
+      if (last && Math.hypot(d.x - last.x, d.y - last.y, d.z - last.z) > 0.01) { moved++; expect(Math.max(d.light, last.light)).toBeLessThan(0.05); }
+      last = d;
+    }
+    expect(moved).toBe(1);
+    expect(last!.light).toBeCloseTo(0.8);
+    // Another is called meanwhile: the first goes out, it does not leap.
+    v.call(70, ahead, sky, 10, open); v.call(80, sky[1], sky, 10, open);
+    expect(seen(80.05)).toMatchObject({ x: sky[0].x, stays: true });
+    expect(seen(81.5).light).toBeLessThan(0.3);
+  });
+
+  it('goes on where it was after a time nobody could look', () => {
+    const v = new Visitors();
+    for (const t of [0, 6, 12]) v.call(t, ahead, sky, 10, open);
+    v.step(14); v.skip(600);
+    expect(v.visit!.at).toBe(614);
   });
 });
 

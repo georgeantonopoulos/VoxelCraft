@@ -35,6 +35,8 @@ export const VISITOR = {
 export type Tint = readonly [number, number, number];
 /** One after the other, call by call: fire, rose, violet, sea, sky. */
 export const HUES: readonly Tint[] = [[1, 0.42, 0.07], [1, 0.13, 0.36], [0.46, 0.18, 1], [0.08, 1, 0.55], [0.12, 0.45, 1]];
+/** Seconds in which one that stops listening goes out, and until it is out again on its own way. */
+const DIMS = 0.8, WAKES = 4;
 const PLAIN: Tint = [0.86, 0.95, 1];
 
 const clamp01 = (x: number): number => Math.min(1, Math.max(0, x));
@@ -44,14 +46,16 @@ const mix = (a: Tint, b: Tint, k: number): Tint => [a[0] + (b[0] - a[0]) * k, a[
 /** What becomes of a call. `none`: no light in the sky to hear it; `past`: there are some, but none was looked at; `waits`: it is not done answering; `closed`: it would come down, but not here. */
 export type Heard = 'none' | 'past' | 'waits' | 'colour' | 'nearer' | 'comes' | 'closed';
 
-interface Answering { light: number; calls: number; /** When the last call was blown. */ at: number; x: number; y: number; z: number; shine: number; coming: boolean }
+interface Answering { light: number; calls: number; /** When the last call was blown. */ at: number; x: number; y: number; z: number; shine: number; coming: boolean; /** Its size before this call and after it. */ was: number; is: number }
 /** How a light is to be drawn now. */
-export interface Dressed { x: number; y: number; z: number; light: number; tint: Tint; /** Against a wandering one. */ size: number }
+export interface Dressed { x: number; y: number; z: number; light: number; tint: Tint; /** Against a wandering one. */ size: number; /** It stands where it was called, not where it would wander. */ stays: boolean }
 
 export class Visitors {
   private heard: Answering | null = null;
+  /** One that has stopped listening: it goes out where it stood, and comes out again on its own way. */
+  private loose: { h: Answering; at: number } | null = null;
   /** The one that is down here, and since when. */
-  visit: { light: number; at: number; way: [number, number, number]; hue: number } | null = null;
+  visit: { light: number; at: number; way: [number, number, number]; size: number; hue: number } | null = null;
   /** They have been here tonight. */
   private been = false;
 
@@ -62,7 +66,7 @@ export class Visitors {
     let best = -1, near = Math.cos(VISITOR.meant), any = false;
     lights.forEach((l, i) => {
       const mine = this.heard?.light === i && this.mindful(t), from = mine ? this.heard! : l;
-      if (!mine && l.light < 0.12) return;
+      if (!mine && (l.light < 0.12 || (this.loose?.h.light === i && t - this.loose.at < WAKES))) return;
       any = true;
       // The one that is listening already is meant before any other.
       const c = from.x * look.x + from.y * look.y + from.z * look.z + (mine ? 0.06 : 0);
@@ -73,15 +77,17 @@ export class Visitors {
     if (again && t - again.at < VISITOR.answers + 1) return 'waits';
     if (again) { again.calls++; again.at = t; } else {
       const l = lights[best];
-      this.heard = { light: best, calls: 1, at: t, x: l.x, y: l.y, z: l.z, shine: l.light, coming: false };
+      if (this.heard) this.loose = { h: this.heard, at: t };
+      this.heard = { light: best, calls: 1, at: t, x: l.x, y: l.y, z: l.z, shine: l.light, coming: false, was: 1, is: 1 };
     }
     const h = this.heard!;
-    this.near = hollowsAwake >= VISITOR.from;
-    if (hollowsAwake < VISITOR.from) return 'colour';
+    h.was = h.is;
+    if (hollowsAwake < VISITOR.from) { h.is = Math.max(h.is, 2.4); return 'colour'; }
+    h.is = Math.max(h.is, h.calls === 1 ? 3 : 4.6);
     if (h.calls < VISITOR.calls) return 'nearer';
     // It answers, and waits where it is for a better place.
-    if (!room()) { h.calls = VISITOR.calls - 1; return 'closed'; }
-    h.coming = true;
+    if (!room()) return 'closed';
+    h.coming = true; h.is = 6.5;
     return 'comes';
   }
 
@@ -90,49 +96,53 @@ export class Visitors {
   private mindful(t: number): boolean { return !!this.heard && t >= this.heard.at && t - this.heard.at < VISITOR.minds; }
 
   /** Day: whoever was here may come again the next night. */
-  day(): void { if (!this.visit) { this.been = false; this.heard = null; } }
+  day(): void { if (!this.visit) { this.been = false; this.heard = this.loose = null; } }
   /** Another world, or it is over. */
-  end(been: boolean): void { this.visit = null; this.heard = null; this.been = been; }
+  end(been: boolean): void { this.visit = null; this.heard = this.loose = null; this.been = been; }
+  /** Time went on while nobody could look: nothing happened in it. */
+  skip(seconds: number): void { for (const o of [this.visit, this.heard, this.loose]) if (o) o.at += seconds; }
 
   /** Time passes. Says when one sets out for the ground. */
   step(t: number): boolean {
     const h = this.heard;
     if (!h) return false;
-    if (t < h.at - 1 || (t - h.at > VISITOR.minds && !h.coming)) { this.heard = null; return false; }
+    if (t < h.at - 1 || (t - h.at > VISITOR.minds && !h.coming)) { this.loose = t < h.at - 1 ? null : { h, at: t }; this.heard = null; return false; }
     if (!h.coming || this.visit || t - h.at < VISITOR.answers) return false;
-    this.visit = { light: h.light, at: t, way: [h.x, h.y, h.z], hue: h.calls - 1 };
+    this.visit = { light: h.light, at: t, way: [h.x, h.y, h.z], size: h.was, hue: h.calls - 1 };
     return true;
   }
 
   /** The `i`-th light, dressed for the sky. */
   dress(i: number, l: Wanderer, t: number, out: Dressed): Dressed {
-    out.x = l.x; out.y = l.y; out.z = l.z; out.light = l.light; out.tint = PLAIN; out.size = 1;
+    out.x = l.x; out.y = l.y; out.z = l.z; out.light = l.light; out.tint = PLAIN; out.size = 1; out.stays = false;
     const v = this.visit;
     if (v) {
       const since = t - v.at;
       // The one that comes leaves the sky; the others look on, in its colour, and go out with it.
       out.light *= v.light === i ? 1 - ramp(0, 0.5, since) : 1 - ramp(OVER - 0.1, OVER, since);
-      if (v.light === i) { out.x = v.way[0]; out.y = v.way[1]; out.z = v.way[2]; out.size = this.sizeOf(VISITOR.calls - 1); out.light = 1 - ramp(0, 0.5, since); }
+      if (v.light === i) { out.x = v.way[0]; out.y = v.way[1]; out.z = v.way[2]; out.size = v.size; out.stays = true; out.light = 1 - ramp(0, 0.5, since); }
       out.tint = mix(PLAIN, hueAt(v.hue + since * 0.25), ramp(1, 4, since));
       return out;
     }
     if (this.been) { out.light = 0; return out; }
     const h = this.heard;
-    if (h?.light !== i) return out;
+    if (h?.light === i) return this.listens(h, t, out);
+    const gone = this.loose?.h.light === i ? t - this.loose.at : -1;
+    if (gone >= 0 && gone < DIMS) { this.listens(this.loose!.h, this.loose!.at, out).light *= 1 - ramp(0, DIMS, gone); return out; }
+    if (gone >= 0) out.light *= ramp(DIMS, WAKES, gone);
+    return out;
+  }
+  private listens(h: Answering, t: number, out: Dressed): Dressed {
     const since = t - h.at, k = ramp(VISITOR.answers, VISITOR.answers + 0.7, since), tires = 1 - ramp(VISITOR.minds - 3, VISITOR.minds, since);
     const before = h.calls > 1 ? hueAt(h.calls - 2) : PLAIN;
-    out.x = h.x; out.y = h.y; out.z = h.z;
+    out.x = h.x; out.y = h.y; out.z = h.z; out.stays = true;
     out.tint = mix(before, hueAt(h.calls - 1), k);
     // It swells with the answer, twice, like a breath.
     const breath = Math.exp(-(((since - VISITOR.answers - 0.6) / 0.35) ** 2)) + 0.6 * Math.exp(-(((since - VISITOR.answers - 1.7) / 0.45) ** 2));
-    const was = this.near ? this.sizeOf(h.calls - 1) : h.calls > 1 ? 2.4 : 1, is = this.near ? this.sizeOf(h.calls) : 2.4;
-    out.size = (was + (is - was) * ramp(VISITOR.answers, VISITOR.answers + 2.5, since)) * (1 + 0.6 * breath);
+    out.size = (h.was + (h.is - h.was) * ramp(VISITOR.answers, VISITOR.answers + 2.5, since)) * (1 + 0.6 * breath);
     out.light = (h.shine + (1 - h.shine) * Math.max(k, h.calls > 1 ? 1 : 0)) * tires;
     return out;
   }
-  /** Enough hollows are awake for a called light to come nearer. */
-  private near = false;
-  private sizeOf(calls: number): number { return [1, 3, 4.6, 6.5][Math.min(3, Math.max(0, calls))]; }
 }
 
 /** Colours run on from one to the next. */

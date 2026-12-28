@@ -42,7 +42,7 @@ const CHECKS = [
   script('blade', 110, 'check-blade', ['OUT', H]),
   ...[['shovel', 'finds'], ['resin', 'torch', 'marker', 'bell'], ['chime', 'cage', 'whistle'], ['save', 'back'], ['touch', 'pages']]
     .map((parts) => script(`making-${parts[0]}`, 110, 'check-making', ['OUT', H, ...parts])),
-  ...['shell', 'visit', 'wood'].map((part) => script(`visitor-${part}`, 100, 'check-visitor', ['OUT', H, part])),
+  ...['shell', 'visit', 'cut', 'wood'].map((part) => script(`visitor-${part}`, 100, 'check-visitor', ['OUT', H, part])),
   script('map', 150, 'check-map', ['OUT', H]),
   ...['1337:DEFAULT', '4242:DEFAULT', '77:DEFAULT', '1337:FROZEN', '9:LUSH'].map((w) => script(`green-${w.replace(':', '-')}`, 70, 'check-green', [U, 'OUT', w])),
   script('window', 60, 'check-window', ['OUT', H]),

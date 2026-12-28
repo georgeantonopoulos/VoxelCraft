@@ -1,7 +1,7 @@
 // The great shell, played with real keys and clicks: taken up on a beach and blown by day (`shell`),
 // blown three times at a wandering light on a clear night, until what comes down has gone again (`visit`),
-// and under a closed wood, where nothing comes down (`wood`). Keeps the sounds as .wav.
-//   node scripts/check-visitor.mjs [out dir] [url] [shell|visit|wood ...]
+// and under a closed wood, where nothing comes down (`wood`); one walks off in the middle of it (`cut`). Keeps the sounds as .wav.
+//   node scripts/check-visitor.mjs [out dir] [url] [shell|visit|cut|wood ...]
 import { chromium } from 'playwright-core';
 import { mkdirSync, writeFileSync } from 'node:fs';
 
@@ -66,7 +66,9 @@ const parts = {
     await g.wait(1400); await g.blow(); await g.wait(4600); await g.shot('visit-2');
     await g.wait(1400);
     await g.listen(47);
+    await g.run(`window.__long = []; new PerformanceObserver((l) => l.getEntries().forEach((e) => __long.push(Math.round(e.duration)))).observe({ entryTypes: ['longtask'] }); return 0`);
     await g.blow(); await g.wait(2600);
+    console.log(`     blocked while it is called down: ${(await g.run('return __long')).join(', ') || 'nothing over 50'} ms`);
     const now = await g.run('return __visitor.now()');
     ok(now.visiting, 'visit: at the third call it sets out');
     await g.run(`const p = __visitor.now().place; t.lookAt(p.x, p.y - 2, p.z); window.__slow = []; let last = performance.now(); const tick = (n) => { __slow.push(n - last); last = n; if (__slow.length < 6000) requestAnimationFrame(tick); }; requestAnimationFrame(tick);`);
@@ -82,6 +84,24 @@ const parts = {
     ok(peak > 0.12 && peak < 0.95, `visit: heard, peak ${peak.toFixed(2)}`);
     await g.blow(); await g.wait(3000);
     ok(!(await g.run('return __visitor.now().visiting')) && (await g.run('return __visitor.now().calls')) === 0, 'visit: nobody answers again that night');
+  },
+  cut: async () => {
+    const g = await open('test=visitor&weather=clear');
+    await g.page.keyboard.press('z'); await g.page.keyboard.press('z'); // sound waits for a key
+    await g.run(`window.__gaps = []; let last = performance.now(); const tick = (n) => { __gaps.push(n - last); last = n; requestAnimationFrame(tick); }; requestAnimationFrame(tick);
+      __visitor.awake(10); __visitor.call(3); await t.wait(2200); const p = __visitor.now().place; t.lookAt(p.x, p.y - 2, p.z);`);
+    await g.wait(16000);
+    // No pictures are taken here, so these are the game's own.
+    const gaps = await g.run('return __gaps.slice(2).sort((a, b) => a - b)');
+    console.log(`     frames while it comes and plays: middle ${gaps[gaps.length >> 1].toFixed(1)} ms, 99 of 100 under ${gaps[Math.floor(gaps.length * 0.99)].toFixed(1)} ms, worst ${gaps.at(-1).toFixed(0)} ms`);
+    ok(await g.run('return __visitor.now().visiting'), 'cut: it plays');
+    const loud = async () => { await g.listen(2); await g.wait(2300); return g.keep('cut'); };
+    const before = await loud();
+    await g.run('const p = t.player(); t.teleport(p.x + 400, p.y + 60, p.z);');
+    await g.wait(1200);
+    ok(!(await g.run('return __visitor.now().visiting')), 'cut: far away it is over');
+    const after = await loud();
+    ok(after < before * 0.6, `cut: and silent (peak ${before.toFixed(2)}, then ${after.toFixed(2)})`);
   },
   wood: async () => {
     const g = await open('test=forest&time=1&weather=clear&give=conch:1');

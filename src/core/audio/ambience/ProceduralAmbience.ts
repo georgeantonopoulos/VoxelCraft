@@ -419,7 +419,12 @@ export class ProceduralAmbience {
   /** The player blows the great shell. */
   conch(): void { const v = this.voice(); if (v) playConch(v); }
   /** What comes down when the shell calls. */
-  visitor(h: VisitorHeard): void { const v = this.voice(); if (v) playVisitor(v, h); }
+  visitor(h: VisitorHeard): void {
+    if (h.part === 'hush') { this.visiting.forEach((stop) => stop()); this.visiting = []; return; }
+    const v = this.voice();
+    if (v) this.visiting = [...this.visiting.slice(-2), playVisitor(v, h)];
+  }
+  private visiting: (() => void)[] = [];
   /** A bird (at night an owl) sings back after so many seconds, from the left (-1) or right (1). */
   birdAnswers(pan: number, night: boolean, after: number, loudness: number): void {
     const v = this.voice();

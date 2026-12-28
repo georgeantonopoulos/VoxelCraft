@@ -439,6 +439,8 @@ export const FirstPersonTools: React.FC = () => {
         }
         if (isDigging.current) {
             if (!hold) digProgress.current += delta;
+            // Another thing in the hand: the shell has left the lips.
+            if (!hold && swingStyle.current === 'BLOW' && selectedItem !== ItemType.CONCH) digProgress.current = CONCH_SECONDS + 0.3;
             const t = digProgress.current;
             if (swingStyle.current === 'EAT') {
                 // Up to the mouth, just under the view, and down again.

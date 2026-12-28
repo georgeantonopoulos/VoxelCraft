@@ -224,7 +224,7 @@ export const AtmosphereManager: React.FC<AtmosphereProps> = ({ sunDirection, sun
     lastSky: -Infinity, lastEnv: -Infinity, lastCanopy: -Infinity, canopy: 0, lastCover: -1, frame: 0, started: false,
     wanderers: Array.from({ length: WANDERERS.most }, (): Wanderer => ({ x: 0, y: 1, z: 0, light: 0, visit: NaN })), shown: 0, lastWander: 0,
     /** As they would wander had nobody called. */
-    wild: Array.from({ length: WANDERERS.most }, (): Wanderer => ({ x: 0, y: 1, z: 0, light: 0, visit: NaN })), dressed: { x: 0, y: 1, z: 0, light: 0, tint: [1, 1, 1], size: 1 } as Dressed,
+    wild: Array.from({ length: WANDERERS.most }, (): Wanderer => ({ x: 0, y: 1, z: 0, light: 0, visit: NaN })), dressed: { x: 0, y: 1, z: 0, light: 0, tint: [1, 1, 1], size: 1, stays: false } as Dressed, stayed: [] as boolean[],
     cold: -1, lastCold: -Infinity, coldNow: 0,
     land: [0, 0, 0], landNow: [0, 0, 0], landAt: [NaN, NaN], landAsked: 0,
     keyDir: new THREE.Vector3(0, 1, 0), snapped: new THREE.Vector3(0, -2, 0),
@@ -370,6 +370,7 @@ export const AtmosphereManager: React.FC<AtmosphereProps> = ({ sunDirection, sun
     w.lastWander = t;
     w.shown = domeUniforms.uStars.value === 0 ? 0 : many < w.shown ? many : Math.min(many, w.shown + Math.min(Math.max(step, 0), 0.1) / 4);
     domeUniforms.uWanderers.value = w.shown > 0 ? domeUniforms.uStars.value : 0;
+    visits.tick(t);
     if (domeUniforms.uWanderers.value > 0) w.wanderers.forEach((l, i) => {
       const { visit } = l;
       wandererAt(BiomeManager.getSeed() ^ DANCE, i, t, l).light *= THREE.MathUtils.clamp(w.shown - i, 0, 1);
@@ -379,7 +380,8 @@ export const AtmosphereManager: React.FC<AtmosphereProps> = ({ sunDirection, sun
       l.x = d.x; l.y = d.y; l.z = d.z; l.light = d.light;
       domeUniforms.uWanderTint.value[i].set(d.tint[0], d.tint[1], d.tint[2], d.size);
       const now = domeUniforms.uWander.value[i], before = domeUniforms.uWandered.value[i];
-      if (l.visit === visit && step > 0 && step < 0.25) before.set(now.x, now.y, now.z); else before.set(l.x, l.y, l.z);
+      if (l.visit === visit && w.stayed[i] === d.stays && step > 0 && step < 0.25) before.set(now.x, now.y, now.z); else before.set(l.x, l.y, l.z);
+      w.stayed[i] = d.stays;
       now.set(l.x, l.y, l.z, l.light);
     });
     wanderDebug.on = domeUniforms.uWanderers.value > 0;

@@ -1,12 +1,13 @@
 import type { AnimalVoice } from './AnimalVoices';
 
-/** `answer`: a light changes colour; `comes`, `plays`, `goes`: the three parts of a visit. `lasts` and `beat` in seconds. */
-export interface VisitorHeard { x: number; y: number; z: number; part: 'answer' | 'comes' | 'plays' | 'goes'; lasts?: number; beat?: number; step?: number }
+/** `answer`: a light changes colour; `comes`, `plays`, `goes`: the three parts of a visit; `hush`: it is cut short. `lasts` and `beat` in seconds. */
+export interface VisitorHeard { x: number; y: number; z: number; part: 'answer' | 'comes' | 'plays' | 'goes' | 'hush'; lasts?: number; beat?: number; step?: number }
 
 /** Over the shell's own low note: no tune of anyone's, a slow climb that never quite closes. */
 const LOW = 87, STEPS = [4, 6, 4.5, 8, 6, 9, 5.333, 12, 9, 8, 13.5, 6, 12, 10.667] as const;
 
-export function playVisitor(v: AnimalVoice, h: VisitorHeard): void {
+/** Gives back how to silence it: a part is long, and the world may be left in the middle of it. */
+export function playVisitor(v: AnimalVoice, h: VisitorHeard): () => void {
   const { ctx } = v, t = ctx.currentTime + 0.02, level = ctx.createGain(), send = ctx.createGain();
   let into: AudioNode = level, from: PannerNode | null = null;
   if (h.part === 'plays' || h.part === 'comes') {
@@ -82,4 +83,5 @@ export function playVisitor(v: AnimalVoice, h: VisitorHeard): void {
     air('lowpass', 900, 60, 0.9, t + 0.13, 2.8);
     till(t + 5);
   }
+  return () => { level.gain.cancelScheduledValues(ctx.currentTime); level.gain.setTargetAtTime(0, ctx.currentTime, 0.15); };
 }
