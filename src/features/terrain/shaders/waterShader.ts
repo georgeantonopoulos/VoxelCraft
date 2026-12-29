@@ -426,8 +426,10 @@ export const WATER_FRAGMENT = /* glsl */ `
       rough += dot(touched, touched) * mix(0.07, 0.002, alive); // stirred water is finely broken up as well
       #ifdef BROOK
         slope = slope * 0.8 - vRun.zw; // the whole of it leans down the hill
+        heaved *= 0.8; fine *= 0.8;
       #else
-      slope *= smoothstep(0.0, 0.5, water) * 0.75 + 0.25;
+      float calmed = smoothstep(0.0, 0.5, water) * 0.75 + 0.25;
+      slope *= calmed; heaved *= calmed; fine *= calmed; // all alike: they are taken out of the slope again below
       #endif
       // The wave coming in to the beach (what runs up the sand is drawn by the ground: beachGround).
       vec3 breaker = vec3(0.0);

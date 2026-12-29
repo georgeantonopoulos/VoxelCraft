@@ -4,7 +4,7 @@ import { useFrame } from '@react-three/fiber';
 import { sharedUniforms } from '@core/graphics/SharedUniforms';
 import { shaderMaterial } from '@core/render/materials';
 import type { ImpactOptions } from '@features/interaction/components/ImpactFX';
-import { FALL, landings, MOST_SPRAY, splashOf, type SprayDrop } from './splash';
+import { FALL, Flying, landings, MOST_SPRAY, splashOf, type SprayDrop } from './splash';
 
 /**
  * Water in the air: drops, and the threads that hang between the drops of one jet until they are drawn too thin and
@@ -34,7 +34,7 @@ const VERTEX = /* glsl */ `
         float far = length(along) + 0.0001, thick = aLink.w * min(sqrt(0.03 / far), 2.0);
         // Water holds together until the thread is some ten times as long as thick.
         if (aLink.w > 0.0 && other.y > aFrom.y - 0.02 && thick > 0.0007 && far < thick * 26.0) {
-          vec3 way = along / far, u = normalize(cross(way, vec3(0.31, 0.2, 0.93))), v = cross(way, u);
+          vec3 way = along / far, u = normalize(cross(way, vec3(0.31, 0.2, 0.93))), v = cross(u, way);
           float t = position.y + 0.5;
           // It swells and thins along its length, as a thread does before it breaks (told by the speed there, which runs on from piece to piece).
           float beads = 1.0 + 0.42 * sin(length(mix(aPush.xyz, aLink.xyz, t)) * 24.0 + age * 18.0);
@@ -62,20 +62,19 @@ const FRAGMENT = /* glsl */ `
   uniform vec3 uSkyTop;
   uniform vec3 uSkyBottom;
   uniform vec3 uKeyLight;
-  uniform vec3 uSunDirection;
   varying vec3 vOut;
   varying vec3 vAt;
   varying float vFine;
   void main() {
-    vec3 n = normalize(vOut), eye = normalize(cameraPosition - vAt), sun = normalize(uSunDirection);
+    vec3 n = normalize(vOut), eye = normalize(cameraPosition - vAt), sun = airSun.xyz; // the moon at night
     float rim = 1.0 - abs(dot(n, eye)), low = smoothstep(0.25, -0.75, n.y);
-    vec3 sky = mix(uSkyBottom, uSkyTop, 0.35), lit = sky * 0.55 + uKeyLight * 0.24 * max(sun.y, 0.0);
+    vec3 key = uKeyLight * airSun.w, sky = mix(uSkyBottom, uSkyTop, 0.35) * airSun.w, lit = sky * 0.55 + key * 0.24 * max(sun.y, 0.0);
     // The sun, mirrored on the side towards it and gathered on the one away from it.
     float glint = pow(max(dot(reflect(-eye, n), sun), 0.0), 60.0) + 0.5 * pow(max(dot(refract(-eye, n, 0.75), sun), 0.0), 24.0);
     float clear = 0.06 + 0.85 * rim * rim + 0.34 * low * low;
     // The fine ones are more air than water: white, and soft at the edge.
     float cover = mix(clear, 0.85 * (1.0 - rim * rim), vFine);
-    vec3 col = mix(mix(lit * 0.75, sky * 1.15, low), lit * (1.0 + 0.3 * n.y) * 1.15, vFine) * cover + uKeyLight * min(glint, 1.0) * 0.55 * (1.0 - 0.6 * vFine);
+    vec3 col = mix(mix(lit * 0.75, sky * 1.15, low), lit * (1.0 + 0.3 * n.y) * 1.15, vFine) * cover + key * min(glint, 1.0) * 0.55 * (1.0 - 0.6 * vFine);
     gl_FragColor = vec4(col, min(cover + glint * 0.5, 0.95));
   }
 `;
@@ -83,7 +82,7 @@ const FRAGMENT = /* glsl */ `
 const made = (geometry: THREE.InstancedBufferGeometry, defines: Record<string, string>): THREE.Mesh => {
   const mesh = new THREE.Mesh(geometry, shaderMaterial({
     vertexShader: VERTEX, fragmentShader: FRAGMENT, defines,
-    uniforms: { uTime: sharedUniforms.uTime, uSkyTop: sharedUniforms.uSkyTop, uSkyBottom: sharedUniforms.uSkyBottom, uKeyLight: sharedUniforms.uKeyLight, uSunDirection: sharedUniforms.uSunDirection },
+    uniforms: { uTime: sharedUniforms.uTime, uSkyTop: sharedUniforms.uSkyTop, uSkyBottom: sharedUniforms.uSkyBottom, uKeyLight: sharedUniforms.uKeyLight },
     transparent: true, depthWrite: false, fleeting: true, toneMapped: false,
     blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
   }));
@@ -93,7 +92,7 @@ const made = (geometry: THREE.InstancedBufferGeometry, defines: Record<string, s
 };
 
 export const Spray: React.FC = () => {
-  const { group, drops, threads, from, push, link, until } = useMemo(() => {
+  const { group, drops, threads, from, push, link, flying } = useMemo(() => {
     const many = (size: number): THREE.InstancedBufferAttribute => new THREE.InstancedBufferAttribute(new Float32Array(MOST_SPRAY * size), size);
     const from = many(4), push = many(4), link = many(4);
     const shape = (g: THREE.BufferGeometry): THREE.InstancedBufferGeometry => {
@@ -106,10 +105,9 @@ export const Spray: React.FC = () => {
     threads.setAttribute('aLink', link);
     const group = new THREE.Group();
     group.add(made(threads, { THREAD: '' }), made(drops, {}));
-    return { group, drops, threads, from, push, link, until: { is: 0 } };
+    return { group, drops, threads, from, push, link, flying: new Flying(MOST_SPRAY) };
   }, []);
   useEffect(() => {
-    let next = 0;
     const splash = (e: Event): void => {
       const o = (e as CustomEvent<ImpactOptions>).detail;
       if (o?.kind !== 'water') return;
@@ -118,12 +116,13 @@ export const Spray: React.FC = () => {
     const spray = (e: Event): void => throwUp((e as CustomEvent<SprayDrop[]>).detail, 5);
     const throwUp = (thrown: readonly SprayDrop[], ringing: number): void => {
       if (!thrown.length) return;
+      const now = sharedUniforms.uTime.value as number;
       for (const d of thrown) {
+        const next = flying.place(now, d.at + (2 * d.vy) / FALL + 0.1);
+        if (next < 0) break;
         from.setXYZW(next, d.x, d.y, d.z, d.at);
         push.setXYZW(next, d.vx, d.vy, d.vz, d.size);
         link.setXYZW(next, d.link?.vx ?? 0, d.link?.vy ?? 0, d.link?.vz ?? 0, d.link?.thick ?? 0);
-        until.is = Math.max(until.is, d.at + (2 * d.vy) / FALL + 0.1);
-        next = (next + 1) % MOST_SPRAY;
       }
       from.needsUpdate = push.needsUpdate = link.needsUpdate = true;
       landings(thrown, sharedUniforms.uTime.value as number, undefined, ringing);
@@ -131,8 +130,8 @@ export const Spray: React.FC = () => {
     window.addEventListener('vc-impact', splash);
     window.addEventListener('vc-spray', spray);
     return () => { window.removeEventListener('vc-spray', spray); window.removeEventListener('vc-impact', splash); for (const m of group.children as THREE.Mesh[]) { m.geometry.dispose(); (m.material as THREE.Material).dispose(); } };
-  }, [group, from, push, link, until]);
+  }, [group, from, push, link, flying]);
   // With nothing in the air one of each is left, far below: their shaders stay built.
-  useFrame(() => { drops.instanceCount = threads.instanceCount = (sharedUniforms.uTime.value as number) < until.is ? MOST_SPRAY : 1; });
+  useFrame(() => { drops.instanceCount = threads.instanceCount = Math.max(1, flying.upTo(sharedUniforms.uTime.value as number)); });
   return <primitive object={group} />;
 };

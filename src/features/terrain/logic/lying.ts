@@ -17,8 +17,9 @@ const TAKEN = -9000;
 /** With no ground left under it at all (the edge of an island dug away) a thing is gone. */
 const GONE = -10000;
 
-/** The surface (air over earth) nearest to height `y` at a place in the chunk, `up` above it at most; when there is none near, the first one below. */
-export function groundUnder(density: Float32Array, x: number, y: number, z: number, up = 1.6): number | null {
+/** The surface (air over earth) nearest to height `y` at a place in the chunk, `up` above it at most; when there is none near, the first one below, or with `filled` (earth may have been put over it) the first above, if it is buried. */
+export function groundUnder(density: Float32Array, x: number, y: number, z: number, filled = false): number | null {
+  const up = 1.6;
   const last = TOTAL_SIZE_XZ - 1.001;
   const gx = Math.min(last, Math.max(0, x + PAD)), gz = Math.min(last, Math.max(0, z + PAD));
   const i = Math.floor(gx), k = Math.floor(gz), u = gx - i, v = gz - k, at = i + k * LAYER;
@@ -27,15 +28,6 @@ export function groundUnder(density: Float32Array, x: number, y: number, z: numb
     return (density[o] * (1 - u) + density[o + 1] * u) * (1 - v) + (density[o + LAYER] * (1 - u) + density[o + LAYER + 1] * u) * v;
   };
   const level = y - MESH_Y_OFFSET + PAD;
-  // Buried (a pit filled over it): up to the first air. Looked for downwards, it fell through to a cave far below.
-  const eye = Math.min(TOTAL_SIZE_Y - 2, Math.max(0, level + 0.3)), low = Math.floor(eye);
-  if (full(low) * (1 - eye + low) + full(low + 1) * (eye - low) > ISO_LEVEL) {
-    for (let j = low; j < TOTAL_SIZE_Y - 1; j++) {
-      const here = full(j), next = full(j + 1);
-      if (here > ISO_LEVEL && next <= ISO_LEVEL) return j + (here - ISO_LEVEL) / (here - next) - PAD + MESH_Y_OFFSET;
-    }
-    return null;
-  }
   let best: number | null = null, above = full(Math.min(TOTAL_SIZE_Y - 1, Math.ceil(level + up)));
   for (let j = Math.min(TOTAL_SIZE_Y - 1, Math.ceil(level + up)) - 1; j >= 1; j--) {
     const here = full(j);
@@ -45,6 +37,18 @@ export function groundUnder(density: Float32Array, x: number, y: number, z: numb
     }
     above = here;
     if (best !== null && level - j > Math.abs(best - level) + 1) break;
+  }
+  // Buried by a filled pit: up to the first air. Looked for downwards, it fell through to a cave far below. Never for new
+  // land: there a cave's stone may start inside the wall, and came out on the grass above.
+  if (filled && (best === null || Math.abs(best - level) > up)) {
+    const eye = Math.min(TOTAL_SIZE_Y - 2, Math.max(0, level + 0.3)), low = Math.floor(eye);
+    if (full(low) * (1 - eye + low) + full(low + 1) * (eye - low) > ISO_LEVEL) {
+      best = null;
+      for (let j = low; j < TOTAL_SIZE_Y - 1 && best === null; j++) {
+        const here = full(j), next = full(j + 1);
+        if (here > ISO_LEVEL && next <= ISO_LEVEL) best = j + (here - ISO_LEVEL) / (here - next);
+      }
+    }
   }
   return best === null ? null : best - PAD + MESH_Y_OFFSET;
 }
@@ -67,8 +71,8 @@ export function stickWay(nx: number, ny: number, nz: number, seed: number): [num
 
 interface Slope { y: number; gx: number; gz: number }
 /** Mean height and slope of the ground within `r`. A step in it (a hole, a wall) is left out. */
-function slopeAt(density: Float32Array, x: number, y: number, z: number, r: number): Slope | null {
-  const mid = groundUnder(density, x, y, z);
+function slopeAt(density: Float32Array, x: number, y: number, z: number, r: number, filled: boolean): Slope | null {
+  const mid = groundUnder(density, x, y, z, filled);
   if (mid === null) return null;
   const rise = (dx: number, dz: number): number => {
     const a = groundUnder(density, x + dx, mid, z + dz), b = groundUnder(density, x - dx, mid, z - dz);
@@ -79,8 +83,8 @@ function slopeAt(density: Float32Array, x: number, y: number, z: number, r: numb
 }
 
 const STEPS = 4;
-function layStick(density: Float32Array, row: Float32Array): void {
-  const s = slopeAt(density, row[0], row[1], row[2], 0.35);
+function layStick(density: Float32Array, row: Float32Array, filled = false): void {
+  const s = slopeAt(density, row[0], row[1], row[2], 0.35, filled);
   if (!s) { row[1] = GONE; return; }
   let { gx, gz } = s;
   const upright = (): [number, number, number] => { const l = Math.hypot(gx, 1, gz); return [-gx / l, 1 / l, -gz / l]; };
@@ -110,8 +114,8 @@ function layStick(density: Float32Array, row: Float32Array): void {
   row[1] = y; row[3] = n[0]; row[4] = n[1]; row[5] = n[2];
 }
 
-function layStone(density: Float32Array, row: Float32Array): void {
-  const s = slopeAt(density, row[0], row[1], row[2], 0.18);
+function layStone(density: Float32Array, row: Float32Array, filled = false): void {
+  const s = slopeAt(density, row[0], row[1], row[2], 0.18, filled);
   if (!s) { row[1] = GONE; return; }
   const l = Math.hypot(s.gx, 1, s.gz);
   row[1] = s.y; row[3] = -s.gx / l; row[4] = 1 / l; row[5] = -s.gz / l;
@@ -164,7 +168,7 @@ export function laidAgain(density: Float32Array, rows: Float32Array, kind: 'stic
   for (let i = 0; i < rows.length; i += LYING_STRIDE) {
     if (rows[i + 1] < TAKEN) continue;
     const row = rows.slice(i, i + LYING_STRIDE);
-    lay(density, row);
+    lay(density, row, true);
     if (Math.abs(row[1] - rows[i + 1]) < 0.02) continue;
     (next ??= rows.slice()).set(row, i);
   }

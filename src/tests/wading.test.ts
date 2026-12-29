@@ -3,6 +3,7 @@ import { PAD, TOTAL_SIZE_XZ, TOTAL_SIZE_Y, MESH_Y_OFFSET, WATER_LEVEL } from '@/
 import { MaterialType } from '@/types';
 import { TerrainRuntime } from '@features/terrain/logic/TerrainRuntime';
 import { footfall, kick, wade } from '@features/water/wading';
+import { Flying } from '@features/water/splash';
 
 /** A beach that sinks by a third of a metre each metre; its ground is the height `4.5 + 5 - x / 3`. */
 const beach = (): TerrainRuntime => {
@@ -46,5 +47,25 @@ describe('wading', () => {
     expect(fast.reduce((s, d) => s + d.vx, 0) / fast.length).toBeGreaterThan(1);
     expect(footfall(0, 4.5, 0, { ...w, depth: 1.1 }, 0, into)).toHaveLength(0);
     for (const d of kick(0, 4.5, 0, 1, 0, 1, 0)) expect(d.vy).toBeGreaterThan(0);
+  });
+});
+
+describe('drops in the air', () => {
+  it('take the lowest free places, never one that is still flying, and only those are drawn', () => {
+    const f = new Flying(4);
+    expect([f.place(0, 1), f.place(0, 3), f.place(0, 1)]).toEqual([0, 1, 2]);
+    expect(f.upTo(0.5)).toBe(3);
+    expect([f.place(2, 5), f.place(2, 5), f.place(2, 5), f.place(2, 5)]).toEqual([0, 2, 3, -1]);
+    expect(f.upTo(4)).toBe(4);
+    expect(f.upTo(6)).toBe(0);
+  });
+  it('the drops of a thread leave one place at one time, or it would be drawn between strangers', () => {
+    const drops = kick(0, 0, 0, 1, 0, 5, 0.6, 2), linked = drops.filter((d) => d.link);
+    expect(linked.length).toBeGreaterThan(20);
+    for (const d of linked) {
+      const other = drops.find((o) => o.vx === d.link!.vx && o.vy === d.link!.vy && o.vz === d.link!.vz);
+      if (other) expect([other.x, other.y, other.z, other.at]).toEqual([d.x, d.y, d.z, d.at]);
+    }
+    expect(linked.some((d) => drops.some((o) => o.vx === d.link!.vx && o.vz === d.link!.vz))).toBe(true);
   });
 });

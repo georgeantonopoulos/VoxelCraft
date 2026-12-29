@@ -10,7 +10,7 @@ import { ItemType } from '@/types';
 import * as THREE from 'three';
 
 /** Seen in play: sticks hung in the air. They took their height from the corner of their square metre. */
-interface Land { density: Float32Array; sticks: Float32Array; stones: Float32Array; before: Float32Array; heights: (x: number, z: number, near: number) => number | null }
+interface Land { density: Float32Array; sticks: Float32Array; stones: Float32Array; before: Float32Array; stonesBefore: Float32Array; heights: (x: number, z: number, near: number) => number | null }
 const lands: Land[] = [];
 beforeAll(() => {
   // The land it was seen in.
@@ -30,10 +30,10 @@ beforeAll(() => {
       }
       return best;
     };
-    const before = c.stickPositions.slice();
+    const before = c.stickPositions.slice(), stonesBefore = c.rockPositions.slice();
     laySticks(c.density, c.stickPositions, c.treePositions);
     layStones(c.density, c.rockPositions);
-    lands.push({ density: c.density, sticks: c.stickPositions, stones: c.rockPositions, before, heights });
+    lands.push({ density: c.density, sticks: c.stickPositions, stones: c.rockPositions, before, stonesBefore, heights });
   }
 }, 120_000);
 
@@ -98,6 +98,21 @@ describe('Sticks and stones lie on the ground', () => {
     for (let z = 0; z < TOTAL_SIZE_XZ; z++) for (let y = 0; y < top; y++) for (let x = 0; x < TOTAL_SIZE_XZ; x++) if (!cave || y < cave[0] || y > cave[1]) d[x + y * TOTAL_SIZE_XZ + z * TOTAL_SIZE_XZ * TOTAL_SIZE_Y] = 1;
     return d;
   };
+  it('new land leaves a cave its stones, and digging elsewhere does not call them up', () => {
+    let deep = 0;
+    for (const l of lands) for (let i = 0; i < l.stones.length; i += 8) {
+      const was = l.stonesBefore[i + 1], y = l.stones[i + 1];
+      if (y < -9000) continue;
+      expect(y - was).toBeLessThan(2);
+      const top = groundUnder(l.density, l.stones[i], 90, l.stones[i + 2]);
+      if (top !== null && y < top - 3) deep++;
+    }
+    expect(deep).toBeGreaterThan(5); // there are some to look at
+    for (const l of lands) for (const kind of ['stick', 'stone'] as const) {
+      const rows = kind === 'stick' ? l.sticks : l.stones, next = laidAgain(l.density, rows, kind);
+      if (next) for (let i = 0; i < rows.length; i += 8) expect(next[i + 1] - rows[i + 1]).toBeLessThan(2);
+    }
+  });
   it('a pit filled over a stick brings it up, never down into the cave below; with no ground at all it is gone', () => {
     const pit = groundUnder(flat(60, [40, 50]), 16, 200, 16)!, row = new Float32Array([16, pit, 16, 0, 1, 0, 0, 0.4]);
     const filled = flat(64, [40, 50]);

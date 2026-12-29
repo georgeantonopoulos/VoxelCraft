@@ -213,7 +213,10 @@ export const BUILD_FRAGMENT = /* glsl */ `
         if (stood > 0.0) trust *= smoothstep(0.86, 0.94, stood / max(here, 1e-3));
       }
       // What was there must look like something around here now; otherwise it has gone.
-      vec3 box = spread * mix(1.6, 1.0, clamp(moved * 0.1, 0.0, 1.0)) + 0.004;
+      // In what slides by, the leeway shrinks with the light: as large by night as by day, no old frame was ever thrown out
+      // (stitches on a moonlit bed). What hardly moves keeps it, or things fading in by grain show their dots.
+      float slides = clamp(moved * 0.1, 0.0, 1.0);
+      vec3 box = spread * mix(1.6, 1.0, slides) + mix(0.004, 0.0002 + min(mean.x * 0.05, 0.0038), slides);
       vec3 off = (last - mean) / box;
       float far = max(abs(off.x), max(abs(off.y), abs(off.z)));
       if (far > 1.0) last = mean + (last - mean) / far;
