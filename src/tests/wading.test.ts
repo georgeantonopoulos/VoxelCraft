@@ -85,6 +85,30 @@ describe('the bow wave', () => {
   it('is not there treading water, wading or diving', () => {
     for (const o of [{ speed: 0 }, { swimming: false, depth: 0.5 }, { over: 1 }]) expect(after(2, o).bow.might).toBeLessThan(0.01);
   });
+  it('goes ahead again after a turn right about: the old one sinks first, and never swings through him', () => {
+    const s = after(2, {});
+    let least = 1;
+    for (let i = 0; i < 180; i++) {
+      after(1 / 60, { wayZ: -1 }, s);
+      least = Math.min(least, s.bow.might);
+      if (s.bow.wayZ > 0) expect(s.bow.wayZ).toBeCloseTo(1); else expect(s.bow.wayZ).toBeCloseTo(-1);
+    }
+    expect(least).toBeLessThan(0.05);
+    expect(s.bow.wayZ).toBeCloseTo(-1);
+    expect(s.bow.might).toBeGreaterThan(0.8);
+  });
+  it('swings round with him in a lesser turn, and keeps its height', () => {
+    const s = after(2, {});
+    after(1, { wayX: 1, wayZ: 0 }, s);
+    expect(s.bow.wayX).toBeGreaterThan(0.99);
+    expect(s.bow.might).toBeGreaterThan(0.9);
+  });
+  it('lets the water come to rest over a diver', () => {
+    const s = after(2, {});
+    after(4, { over: 2 }, s);
+    expect(s.bow.might).toBe(0);
+    expect(s.out.stirred).toBe(false);
+  });
   it('sheds its beads from its crest, ahead of the swimmer and to both sides', () => {
     const beads = Array.from({ length: 800 }, () => bowBeads(w, 4.5, 1 / 60, 0)).flat();
     expect(beads.length).toBeGreaterThan(50);

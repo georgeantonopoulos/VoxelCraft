@@ -169,6 +169,7 @@ export const WATER_FRAGMENT = /* glsl */ `
       return vec3(slope * (1.0 - smoothstep(10.0, 60.0, dist) * 0.7), white);
     }
   #endif
+  ${BEACH_MAP_GLSL}
   #ifndef FAR_WATER
     uniform sampler2D uSeabed;
     uniform float uHasSeabed;
@@ -176,7 +177,6 @@ export const WATER_FRAGMENT = /* glsl */ `
     uniform vec4 uRipples[${MAX_WATER_RIPPLES}];
     uniform sampler2D uFlow; // rg river direction, b strength
     uniform float uHasFlow;
-    ${BEACH_MAP_GLSL}
     ${SWASH_GLSL}
     ${LIVE_GLSL}
     float bedDepth(vec2 local) { return ${WATER_LEVEL.toFixed(2)} - texture2D(uSeabed, (local + 0.5) / uChunkSize).r; }
@@ -315,6 +315,8 @@ export const WATER_FRAGMENT = /* glsl */ `
       vec2 off = abs(vWorldPos.xz - airEye.xz);
       if (max(off.x, off.y) < 124.0 && groundTexel(ivec2(floor(vWorldPos.xz))).x > -900.0) discard;
       float depth = 40.0, water = 40.0, flecks = 0.0, current = 0.0;
+      // (The map of the beaches ends half a kilometre out.)
+      openSea = mix(beachAt(vWorldPos.xz).w, 1.0, smoothstep(400.0, 480.0, max(off.x, off.y)));
     #else
       float depth = 40.0;
       if (uHasSeabed > 0.5) depth = bedDepth(vLocal);
@@ -363,9 +365,9 @@ export const WATER_FRAGMENT = /* glsl */ `
     const vec2 WINDWARD = vec2(0.924, 0.383), ALONG = vec2(-0.383, 0.924);
     vec2 uvL = vec2(dot(xz, WINDWARD), dot(xz, ALONG) * 0.30 + 0.35 * sin(dot(xz, WINDWARD) * 0.23)) / ${(RIPPLE_TILE * 1.45).toFixed(2)};
     vec2 sL = texture(uWaves, uvL).xy;
-    s2 = mix(s2, (WINDWARD * sL.x + ALONG * sL.y * 0.30) * 1.75, openSea);
     // From below the surface is a lens over your head: its rim would show the squares of the waves' map.
-    if (under) { s1 = smoothWaves(uv1).xy; s2 = mix(smoothWaves(uv2).xy * TURN, s2, openSea); s3 = smoothWaves(uv3).zw; }
+    if (under) { s1 = smoothWaves(uv1).xy; s2 = smoothWaves(uv2).xy * TURN; s3 = smoothWaves(uv3).zw; sL = smoothWaves(uvL).xy; }
+    s2 = mix(s2, (WINDWARD * sL.x + ALONG * sL.y * 0.30) * 1.75, openSea);
     vec2 slope = (s1 * 0.8 + s2 * 0.75) * wind + s3 * wind * open;
     // Waves too small to see from here become roughness.
     float lost = smoothstep(0.05, 1.6, px), lostSwell = smoothstep(1.0, 14.0, px);
@@ -559,7 +561,9 @@ export const WATER_FRAGMENT = /* glsl */ `
     // The finest wrinkles break its picture into sparks: on water without them it lay in white pools. Right before the eye they are still large, and so held back.
     float held = min(dist * dist / 25.0, 1.0);
     vec3 G = N;
-    #ifndef BROOK
+    #ifdef BROOK
+      held = 1.0; // small and weak as they are there
+    #else
       if (dist < 30.0 && dot(normalize(V + sun), N) > 0.86) {
         vec2 run = vec2(uTime * 0.21, uTime * 0.17);
         vec2 w = texture(uWaves, uv1 * 9.0 + run).xy * 1.5 + texture(uWaves, uv2 * 31.0 - run.yx * 2.0).xy * TURN * 1.2;

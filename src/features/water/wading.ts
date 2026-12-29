@@ -39,8 +39,11 @@ export function wade(w: Wader, into: Pick<Stirs, 'body' | 'swims'> = stirs): voi
   if (w.swimming) into.swims(w.x, w.z, w.wayX, w.wayZ, pushes(w));
 }
 
-/** How much of a bow wave a swimmer pushes: none treading water, none well under it. */
-const pushes = (w: Pick<Wader, 'speed' | 'over'>): number => Math.min(1, Math.max(0, w.speed - 0.4) / 2.6) * Math.exp(-w.over / 0.12);
+/** How much of a bow wave a swimmer pushes: none treading water, none well under it (none at all, or the water never comes to rest). */
+const pushes = (w: Pick<Wader, 'speed' | 'over'>): number => {
+  const might = Math.min(1, Math.max(0, w.speed - 0.4) / 2.6) * Math.exp(-w.over / 0.12);
+  return might < 0.01 ? 0 : might;
+};
 
 /** The crest of the bow wave sheds a bead now and then. */
 export function bowBeads(w: Wader, y: number, dt: number, now: number, random: () => number = Math.random): SprayDrop[] {

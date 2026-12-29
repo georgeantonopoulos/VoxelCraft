@@ -55,14 +55,16 @@ export class Stirs {
   }
 
   private swell(dt: number): void {
-    const p = this.pushed, b = this.bow, wanted = this.time - p.said < FORGOTTEN ? p.wanted : 0;
+    const p = this.pushed, b = this.bow, swims = this.time - p.said < FORGOTTEN && p.wanted > 0;
     if (b.might < 0.02) { b.wayX = p.wayX; b.wayZ = p.wayZ; }
+    // Turned about, he does not swing it round with him: it sinks behind him, and a new one rises ahead.
+    const about = b.wayX * p.wayX + b.wayZ * p.wayZ < -0.5, wanted = swims && !about ? p.wanted : 0;
+    if (swims) { b.x = p.x; b.z = p.z; }
     if (wanted > 0) {
       const turn = 1 - Math.exp(-dt * 5), x = b.wayX + (p.wayX - b.wayX) * turn, z = b.wayZ + (p.wayZ - b.wayZ) * turn, l = Math.hypot(x, z);
       if (l > 0.05) { b.wayX = x / l; b.wayZ = z / l; } else { b.wayX = p.wayX; b.wayZ = p.wayZ; }
-      b.x = p.x; b.z = p.z;
     }
-    b.might += (wanted - b.might) * (1 - Math.exp(-dt * (wanted > b.might ? 2.2 : 3.5)));
+    b.might += (wanted - b.might) * (1 - Math.exp(-dt * (wanted > b.might ? 2.2 : about ? 8 : 3.5)));
     if (b.might < 0.004 && wanted === 0) b.might = 0;
   }
 
