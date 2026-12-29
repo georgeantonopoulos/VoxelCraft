@@ -10,6 +10,7 @@ import { MeshData } from '@/types';
 import type { ChunkModification } from '@/state/WorldDB';
 import { buildTreeBatches } from '@features/flora/logic/treeInstance';
 import { BiomeManager } from './BiomeManager';
+import { buildRockData, buildStickData, laySticks, layStones } from './lying';
 import { BARREN, BIOME_IDS } from './biomeIds';
 import { getVegetationForBiome } from './VegetationConfig';
 import { noise, noiseToUniform } from '@core/math/noise';
@@ -45,67 +46,6 @@ const buildFloraHotspotsPacked = (floraPositions: Float32Array): Float32Array =>
         packed.push(floraPositions[i], floraPositions[i + 2]);
     }
     return new Float32Array(packed);
-};
-
-const buildStickData = (stickPositions: Float32Array, cx: number, cz: number) => {
-    const packedHotspots: number[] = [];
-    const drySticks: number[] = [];
-    const jungleSticks: number[] = [];
-
-    for (let i = 0; i < stickPositions.length; i += 8) {
-        if (stickPositions[i + 1] < -9999) continue;
-        const wx = stickPositions[i] + cx * CHUNK_SIZE_XZ;
-        const wz = stickPositions[i + 2] + cz * CHUNK_SIZE_XZ;
-        packedHotspots.push(wx, wz);
-
-        const variant = stickPositions[i + 6];
-        const target = variant === 0 ? drySticks : jungleSticks;
-        target.push(
-            stickPositions[i + 0], stickPositions[i + 1], stickPositions[i + 2],
-            stickPositions[i + 3], stickPositions[i + 4], stickPositions[i + 5],
-            stickPositions[i + 7] // seed
-        );
-    }
-
-    return {
-        stickHotspots: new Float32Array(packedHotspots),
-        drySticks: new Float32Array(drySticks),
-        jungleSticks: new Float32Array(jungleSticks)
-    };
-};
-
-const buildRockData = (rockPositions: Float32Array, cx: number, cz: number) => {
-    const packedHotspots: number[] = [];
-    const rockBuckets: Record<number, number[]> = {};
-
-    for (let i = 0; i < rockPositions.length; i += 8) {
-        if (rockPositions[i + 1] < -9999) continue;
-        const wx = rockPositions[i] + cx * CHUNK_SIZE_XZ;
-        const wz = rockPositions[i + 2] + cz * CHUNK_SIZE_XZ;
-        packedHotspots.push(wx, wz);
-
-        const variant = rockPositions[i + 6];
-        if (!rockBuckets[variant]) rockBuckets[variant] = [];
-        rockBuckets[variant].push(
-            rockPositions[i + 0], rockPositions[i + 1], rockPositions[i + 2],
-            rockPositions[i + 3], rockPositions[i + 4], rockPositions[i + 5],
-            rockPositions[i + 7] // seed
-        );
-    }
-
-    const rockDataBuckets: Record<number, Float32Array> = {};
-    const rockBuffers: ArrayBuffer[] = [];
-    for (const [rKey, points] of Object.entries(rockBuckets)) {
-        const f32 = new Float32Array(points);
-        rockDataBuckets[parseInt(rKey)] = f32;
-        rockBuffers.push(f32.buffer);
-    }
-
-    return {
-        rockHotspots: new Float32Array(packedHotspots),
-        rockDataBuckets,
-        rockBuffers
-    };
 };
 
 // ============================================================================
@@ -328,6 +268,8 @@ export function buildGeneratedChunk(
     modifications: ChunkModification[]
 ): PipelineResult {
     const { density, material, metadata, mouths, floraPositions, treePositions, stickPositions, rockPositions, largeRockPositions, rootHollowPositions, fireflyPositions } = TerrainService.generateChunk(cx, cz, modifications);
+    laySticks(density, stickPositions, treePositions);
+    layStones(density, rockPositions);
     let isEmpty = true;
     for (let i = 0; i < density.length; i++) { if (density[i] > ISO_LEVEL) { isEmpty = false; break; } }
     if (isEmpty) {

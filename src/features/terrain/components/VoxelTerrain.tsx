@@ -49,6 +49,7 @@ import { filterRemovedTrees, removedTreeEntries, addFelledStumps } from '@state/
 import { BiomeManager, WorldType, getFogSettings, BiomeFogSettings } from '@features/terrain/logic/BiomeManager';
 
 // Extracted modules
+import { lyingAfterDig } from '@features/terrain/logic/lying';
 import { buildFloraHotspots, buildChunkLocalHotspots } from '@features/terrain/logic/raycastUtils';
 import {
   useTerrainInteraction,
@@ -1206,7 +1207,7 @@ export const VoxelTerrain: React.FC<VoxelTerrainProps> = React.memo(({
       const { key, version } = payload;
       // A chunk unloaded while its remesh was in flight must stay unloaded
       // (re-adding it left an invisible, collider-less hole).
-      const current = chunkDataRef.current.has(key) ? chunkDataManager.getChunk(key) : undefined;
+      let current = chunkDataRef.current.has(key) ? chunkDataManager.getChunk(key) : undefined;
       if (!current) return;
       const wanted = current.terrainVersion ?? 0, shown = shownShape.current.get(key) ?? 0;
       if (payload.materialOnly) {
@@ -1215,6 +1216,9 @@ export const VoxelTerrain: React.FC<VoxelTerrainProps> = React.memo(({
       } else {
         if (version < shown) return;
         shownShape.current.set(key, version);
+        // Sticks and stones come down with the ground they lay on.
+        const fell = lyingAfterDig(current);
+        if (fell) chunkDataManager.replaceChunk(key, current = { ...current, ...fell });
       }
       const updatedChunk = {
         ...current,
