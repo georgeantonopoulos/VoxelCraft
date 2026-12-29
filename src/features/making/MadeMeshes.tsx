@@ -1,3 +1,4 @@
+import { FlowerMesh, SeedMesh } from '@features/garden/plantMeshes';
 import React, { useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
@@ -321,6 +322,17 @@ export const MADE_MESHES: Record<MadeItem, React.FC> = {
   [ItemType.ROAST]: () => <RoastMesh />,
   [ItemType.ROD]: () => <RodMesh />,
   [ItemType.CONCH]: ConchMesh,
+  [ItemType.ACORN]: () => <SeedMesh item={ItemType.ACORN} />,
+  [ItemType.CONE]: () => <SeedMesh item={ItemType.CONE} />,
+  [ItemType.POD]: () => <SeedMesh item={ItemType.POD} />,
+  [ItemType.GUMNUT]: () => <SeedMesh item={ItemType.GUMNUT} />,
+  [ItemType.DAISY]: () => <FlowerMesh item={ItemType.DAISY} />,
+  [ItemType.BUTTERCUP]: () => <FlowerMesh item={ItemType.BUTTERCUP} />,
+  [ItemType.POPPY]: () => <FlowerMesh item={ItemType.POPPY} />,
+  [ItemType.CORNFLOWER]: () => <FlowerMesh item={ItemType.CORNFLOWER} />,
+  [ItemType.KNAPWEED]: () => <FlowerMesh item={ItemType.KNAPWEED} />,
+  [ItemType.BLUEBELL]: () => <FlowerMesh item={ItemType.BLUEBELL} />,
+  [ItemType.ANEMONE]: () => <FlowerMesh item={ItemType.ANEMONE} />,
 };
 
 export const MadeMesh: React.FC<{ item: MadeItem }> = ({ item }) => {

@@ -1,6 +1,7 @@
 import { burners } from '@features/air/burners';
 import { physicsItemBodies } from '@state/physicsItemBodies';
 import { foodOf, isSet } from '@features/making/makings';
+import { plantInHand } from '@features/garden/gardening';
 import { eatInHand } from '@features/food/eating';
 import { fishing } from '@features/food/fishingHand';
 import { kilns } from '@features/kiln/kilns';
@@ -493,6 +494,7 @@ export const InteractionHandler: React.FC<InteractionHandlerProps> = () => {
         if (isSet(selectedItem)) { setInPlace(selectedItem, world, rapier, camera.position.clone(), look); return; }
         if (selectedItem === ItemType.WHISTLE) { blowWhistle(); return; }
         if (selectedItem === ItemType.CONCH) { blowConch(camera.position, look); return; }
+        if (plantInHand(selectedItem as ItemType, world, rapier, camera.position, look)) return;
         if (foodOf(selectedItem)) { eatInHand(selectedItem as ItemType); return; }
         if (selectedItem === ItemType.ROD) { fishing.use(); return; }
         if (selectedItem === ItemType.LADDER) { ladders.letDown(look); return; }

@@ -214,7 +214,19 @@ export enum ItemType {
   /** Stick, line and feather. */
   ROD = 'rod',
   /** A great sea shell, worn open at its tip: blown, it is heard a long way up (features/visitors). */
-  CONCH = 'conch'
+  CONCH = 'conch',
+  // Put into the ground, they grow (features/garden): seeds from under their trees, flowers with the root.
+  ACORN = 'acorn',
+  CONE = 'pinecone',
+  POD = 'seedpod',
+  GUMNUT = 'gumnut',
+  DAISY = 'daisy',
+  BUTTERCUP = 'buttercup',
+  POPPY = 'poppy',
+  CORNFLOWER = 'cornflower',
+  KNAPWEED = 'knapweed',
+  BLUEBELL = 'bluebell',
+  ANEMONE = 'anemone'
 }
 
 export interface ActivePhysicsItem {

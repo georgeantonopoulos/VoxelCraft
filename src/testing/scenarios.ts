@@ -15,7 +15,9 @@ import { findRing, treesRound, type StoneRing } from '@features/terrain/logic/st
 import { findNearestGroveCenter } from '@features/grove/hollowSense';
 import { chunkDataManager } from '@core/terrain/ChunkDataManager';
 import { terrainRuntime } from '@features/terrain/logic/TerrainRuntime';
-import { CHUNK_SIZE_XZ, WATER_LEVEL } from '@/constants';
+import { CHUNK_SIZE_XZ, GEN_VERSION, WATER_LEVEL } from '@/constants';
+import { sownFlowers } from '@features/flora/flowers/sownFlowers';
+import { youngTrees } from '@features/flora/trees/youngTrees';
 import { useLogStore, type LogData } from '@/state/LogStore';
 import { usePhysicsItemStore } from '@/state/PhysicsItemStore';
 import { ItemType } from '@/types';
@@ -723,6 +725,28 @@ export const SCENARIOS: Record<string, Scenario> = {
       __forage?.lay('feather', p.x - 0.5, p.z - 1.7, 0.5); __forage?.lay('antler', p.x + 0.35, p.z - 2.0, 0.4);
       __forage?.lay('shell', p.x - 0.1, p.z - 1.5, 1.2); __forage?.lay('shell', p.x + 0.08, p.z - 1.42, 2.6, true);
       await t.wait(1500);
+    },
+  },
+  garden: {
+    description: 'A garden before a wall of logs: a bed of flowers set by hand, oaks and pines planted one minute to an hour ago, brambles from new to bearing. Acorn, cone, berries, flowers and a shovel in the pack',
+    time: 15.5,
+    give: ['shovel', 'acorn:5', 'pinecone:3', 'berries:4', 'poppy:3', 'daisy:3'],
+    spawn: () => searchOut(400, 6, (x, z) => (BiomeManager.getBiomeAt(x, z) === 'THE_GROVE' || BiomeManager.getBiomeAt(x, z) === 'PLAINS') && TerrainService.getHeightAt(x, z) > WATER_LEVEL + 2
+      && DIRS.every((a) => Math.abs(TerrainService.getHeightAt(x + Math.cos(a) * 5, z + Math.sin(a) * 5) - TerrainService.getHeightAt(x, z)) < 0.5) && sees(x, z, x, z - 6) ? { x, z, yaw: 0, pitch: -0.2 } : null),
+    setup: async (t) => {
+      const p = t.player(), y = (dx: number, dz: number) => t.groundAt(p.x + dx, p.z + dz), now = Date.now(), minute = 60_000;
+      const along = lyingQuat(new THREE.Vector3(1, 0, 0)), low = Math.max(y(-2, -5), y(0, -5), y(2, -5));
+      if (!useLogStore.getState().logs['gd-0']) useLogStore.getState().addLogs([0, 1, 2].map((k): LogData => ({ id: `gd-${k}`, kind: 'log', state: 'placed', length: 4.4, radius: 0.16, bark: '#5b4a38', position: [p.x, low + 0.12 + k * 0.32, p.z - 5], rotation: [along.x, along.y, along.z, along.w] })));
+      const flowers = (['poppy', 'cornflower', 'daisy', 'knapweed', 'buttercup'] as const).flatMap((kind, k) => Array.from({ length: 4 }, (_, i) => ({ kind, dx: -1.75 + k * 0.72 + (i % 2) * 0.3 + 0.07 * Math.sin(k * 5 + i * 3), dz: -4.45 + Math.floor(i / 2) * 0.36 + 0.06 * Math.sin(k * 3 + i * 7) })));
+      sownFlowers.load([
+        ...flowers.map((f) => ({ x: p.x + f.dx, z: p.z + f.dz, kind: f.kind, born: now - 60 * minute, hand: now - 2 * minute, y: y(f.dx, f.dz), gen: GEN_VERSION })),
+        ...[0.3, 4, 8, 13].map((m, k) => ({ x: p.x + 3.3 + k * 1.0, z: p.z - 4.4 + k * 0.8, kind: 'bramble', born: now - m * minute, hand: now - m * minute, y: y(3.3 + k * 1.0, -4.4 + k * 0.8), gen: GEN_VERSION })),
+      ]);
+      youngTrees.kept.load([[0, 1], [0, 5], [0, 15], [0, 58], [1, 1], [1, 5], [1, 15], [1, 58]].map(([type, m], k) => {
+        const dx = -3.4 - (k % 4) * 1.75, dz = k < 4 ? -4.8 : -2.6;
+        return { x: Math.round((p.x + dx) * 16) / 16, y: y(dx, dz), z: Math.round((p.z + dz) * 16) / 16, type, born: now - m * minute, hand: now - m * minute, gen: GEN_VERSION };
+      }));
+      await t.wait(2500);
     },
   },
   kiln: {

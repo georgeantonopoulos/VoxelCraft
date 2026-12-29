@@ -340,6 +340,21 @@ PAGES.push({
   ],
 });
 
+const SPROUTS: [MadeItem, string][] = [[ItemType.ACORN, 'lies under oaks'], [ItemType.CONE, 'lies under pines, and grows in the cold'], [ItemType.GUMNUT, 'lies under the gums by the river'], [ItemType.POD, 'lies under acacias, and likes it hot'], [ItemType.POPPY, 'and other flowers come up with the root'], [ItemType.BERRIES, 'grow to a bush in bare earth']];
+PAGES.push({
+  title: 'A garden of your own',
+  picture: (
+    <div className="mt-2 grid grid-cols-2 gap-x-5 gap-y-2 font-display text-[15.5px] italic leading-tight">
+      {SPROUTS.map(([k, says]) => <div key={k} className="flex items-center gap-2.5"><Pic of={k} size={62} /><span>{MADE[k].name}: {says}</span></div>)}
+    </div>
+  ),
+  notes: [
+    <><K>Right click</K> on grass or earth presses what you hold into the ground. Look closely at a flower and <K>Q</K> lifts it.</>,
+    <>Berries want bare earth: dig a little first. Anywhere else you eat them.</>,
+    <>Everything grows faster in rain. Deer like young leaves, so put a few logs round a young tree as a fence.</>,
+  ],
+});
+
 // --- The book ----------------------------------------------------------------
 
 

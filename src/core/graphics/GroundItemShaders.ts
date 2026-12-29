@@ -694,6 +694,62 @@ export const FORAGE_SHADER = {
                 col = mix(col, vec3(0.085, 0.080, 0.125), smoothstep(0.80, 0.97, t + (mid - 0.5) * 0.08) * 0.85);
                 rough = 0.24;
             }
+        } else if (uKind > 10.5) {
+            // What falls from trees (features/garden/seedShapes.ts): the whole of y is the part, the rest how far round it.
+            float t = vPart.x, part = floor(vPart.y + 0.01), turn = clamp(vPart.y - part, 0.0, 0.4) * 2.5;
+            if (part < 0.5) {
+                // An acorn: fresh at the cup, brown to the point, dark lines down its length.
+                float line = grain(vec3(turn * 5.0, t * 0.35, 0.3));
+                col = mix(vec3(0.170, 0.115, 0.030), vec3(0.135, 0.050, 0.013), smoothstep(0.15, 0.65, t + (broad - 0.5) * 0.7));
+                col = mix(col, vec3(0.050, 0.018, 0.007), smoothstep(0.50, 0.68, line) * 0.65);
+                col = mix(col, vec3(0.20, 0.14, 0.07), smoothstep(0.93, 1.0, t) * 0.6);
+                rough = mix(0.42, 0.55, mid);
+            } else if (part < 1.5) {
+                // Its cup: small scales, one row over the next.
+                vec2 g = vec2(turn * 20.0, t * 7.5);
+                g.x += 0.5 * mod(floor(g.y), 2.0);
+                float scale = 1.0 - smoothstep(0.18, 0.56, length((fract(g) - 0.5) * vec2(1.0, 0.85)));
+                col = mix(vec3(0.030, 0.022, 0.012), vec3(0.165, 0.135, 0.072), scale) * mix(0.8, 1.15, broad);
+                shut = 0.5 * (1.0 - scale);
+                rough = 0.85;
+            } else if (part < 2.5) {
+                col = mix(vec3(0.150, 0.100, 0.050), vec3(0.260, 0.200, 0.105), mid);
+                rough = 0.75;
+            } else if (part < 3.5) {
+                // A leaf of last year.
+                float rib = 1.0 - smoothstep(0.015, 0.07, t), vein = 1.0 - smoothstep(0.03, 0.10, abs(fract(turn * 9.0 - t * 0.55) - 0.5));
+                col = mix(vec3(0.105, 0.046, 0.014), vec3(0.215, 0.115, 0.040), smoothstep(0.3, 0.7, broad * 0.6 + mid * 0.4));
+                col = mix(col, vec3(0.27, 0.17, 0.075), max(rib, vein * 0.45) * 0.7);
+                col *= mix(1.0, 0.55, smoothstep(0.62, 0.72, fine * 0.4 + mid * 0.6));
+                rough = 0.7;
+            } else if (part < 4.5) {
+                // A scale of a pine cone: nearly black where it grows, its thick end pale, with a knob in the middle.
+                float end = smoothstep(0.55, 0.88, t + (mid - 0.5) * 0.12);
+                col = mix(vec3(0.016, 0.009, 0.005), vec3(0.180, 0.105, 0.050), end) * mix(0.75, 1.2, broad);
+                col = mix(col, vec3(0.27, 0.20, 0.12), smoothstep(0.95, 1.0, t) * 0.7);
+                shut = 0.75 * (1.0 - smoothstep(0.1, 0.8, t));
+                rough = 0.7;
+            } else if (part < 5.5) {
+                // A dry pod: leathery, darker over each seed, a seam down both edges.
+                float seed = 0.5 + 0.5 * cos(t * 43.98), seam = 1.0 - smoothstep(0.02, 0.05, min(abs(turn - 0.5), min(turn, 1.0 - turn)));
+                col = mix(vec3(0.150, 0.072, 0.030), vec3(0.062, 0.024, 0.011), seed * 0.7 + (broad - 0.5) * 0.7);
+                col = mix(col, vec3(0.20, 0.12, 0.06), seam * 0.6);
+                col *= mix(0.8, 1.2, fine);
+                rough = 0.42;
+            } else if (part < 6.5) {
+                // A gum nut: weathered wood, a rim worn pale.
+                float furrow = grain(vec3(turn * 6.0, t * 1.2, 0.6));
+                col = mix(vec3(0.045, 0.029, 0.020), vec3(0.175, 0.130, 0.095), smoothstep(0.32, 0.66, furrow * 0.6 + fine * 0.4));
+                col = mix(col, vec3(0.21, 0.15, 0.10), smoothstep(0.86, 0.96, t) * 0.6);
+                shut = 0.3 * (1.0 - smoothstep(0.32, 0.55, furrow));
+                rough = 0.82;
+            } else {
+                // Inside: dark, with red valves folded in.
+                float valve = smoothstep(0.35, 0.5, abs(fract(turn * 4.0) - 0.5)) ;
+                col = mix(vec3(0.230, 0.082, 0.036), vec3(0.030, 0.014, 0.009), max(valve, 1.0 - smoothstep(0.35, 0.75, t)));
+                shut = 0.35;
+                rough = 0.8;
+            }
         } else if (uKind > 9.5) {
             // A triton's shell: x turns from the tip, y round the tube (0.5 outermost), from 2 inside its mouth, 4 the worn hole.
             float turn = vPart.x, round = vPart.y, lip = smoothstep(6.05, 6.2, turn);

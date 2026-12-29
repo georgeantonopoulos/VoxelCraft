@@ -1,4 +1,5 @@
 import { FORAGE, MADE, foundLine, isMade, isTorch, type ForageKind, type MadeItem } from '@features/making/makings';
+import { flowerAhead, liftFlower } from '@features/garden/gardening';
 import { fruitAhead, pick } from '@features/food/brambles';
 import { forageAhead, forageLying } from '@features/making/ForageLying';
 import { gain, tellOnce } from '@features/making/atHand';
@@ -420,11 +421,11 @@ export function useItemPickup({
         const { place: { key, kind }, at } = forage.lies;
         forageLying.take(key);
         hand.stoop = THREE.MathUtils.clamp((origin.y - at.position.y - 0.4) / 1.4, 0, 1) * 0.6;
-        // Too great for the pouch: it goes into the pack, and into the hand.
-        if (kind === ItemType.CONCH) {
+        // The great shell and the seeds: into the pack, and into the hand.
+        if (isMade(kind)) {
           packed.addItem(kind, 1);
           take(at, kind, MADE[kind].name, MADE[kind].color, true);
-          tellOnce('conch', foundLine(kind)!);
+          tellOnce(kind, foundLine(kind)!);
           return;
         }
         setPickupEffects((prev) => [...prev, { id: `${key}-${Date.now()}`, from: at, forage: kind }]);
@@ -443,6 +444,17 @@ export function useItemPickup({
         take(standing(fruit.at), ItemType.BERRIES, MADE[ItemType.BERRIES].name, MADE[ItemType.BERRIES].color);
         window.dispatchEvent(new CustomEvent('vc-audio-woodwork', { detail: { kind: 'leaves', loudness: 0.5 } }));
         tellOnce('berries', foundLine(ItemType.BERRIES)!);
+        return;
+      }
+
+      // A flower comes up with its root; whatever else lies there is meant first.
+      const flower = flowerAhead(origin, dir);
+      if (flower && (nearest === Infinity || (flower.off < 0.05 && flower.t < nearest)) && open(flower.at)) {
+        const { item, flower: { x, y, z } } = flower;
+        liftFlower(flower);
+        packed.addItem(item, 1);
+        take(standing(new THREE.Vector3(x, y + 0.05, z)), item, MADE[item].name, MADE[item].color, true);
+        tellOnce('lifted', foundLine(item)!);
         return;
       }
 

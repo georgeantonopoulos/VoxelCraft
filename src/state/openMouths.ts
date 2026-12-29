@@ -10,6 +10,7 @@ import { laddersKey } from '@features/rope/ladders';
 import { raftsKey } from '@features/raft/raft';
 import { kilnsKey } from '@features/kiln/kiln';
 import { youngKey } from '@features/flora/trees/youngTrees';
+import { sownKey } from '@features/flora/flowers/sownFlowers';
 
 /**
  * Caves open to the sky in worlds that were begun before they did. Where the
@@ -45,6 +46,7 @@ export function spotsOf(type: string, seed: number, read: (key: string) => unkno
     ...list(read(raftsKey(seed, type))).flatMap((r) => spot((r as { p?: unknown }).p)),
     ...list(read(kilnsKey(seed, type))).flatMap((k) => spot((k as { p?: unknown }).p)),
     ...list(read(youngKey(seed, type))).flatMap((t) => ofPoint(t as Spot)),
+    ...list(read(sownKey(seed, type))).flatMap((s) => ((s as { hand?: unknown }).hand ? ofPoint(s as Spot) : [])),
     ...ofPoint(read(placeKey(type, seed)) as Spot | null),
   ];
 }

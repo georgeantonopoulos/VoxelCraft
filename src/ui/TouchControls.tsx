@@ -1,3 +1,4 @@
+import { useGardenAim } from '@features/garden/gardening';
 import { MADE, isMade, type MadeUse } from '@features/making/makings';
 import { isEdge } from '@features/crafting/CraftingData';
 import React, { useRef, useState } from 'react';
@@ -19,7 +20,7 @@ const touchAction = (button: number, pressed: boolean) => {
   window.dispatchEvent(new CustomEvent('vc-touch-action', { detail: { button, pressed } }));
 };
 
-const USE_WORD: Record<MadeUse, string> = { stand: 'Plant', hang: 'Hang', burn: 'Place', blow: 'Blow', dig: 'Fill', let: 'Let down', pour: 'Pour', eat: 'Eat', fish: 'Line' };
+const USE_WORD: Record<MadeUse, string> = { stand: 'Plant', hang: 'Hang', burn: 'Place', blow: 'Blow', dig: 'Fill', let: 'Let down', pour: 'Pour', eat: 'Eat', fish: 'Line', plant: 'Plant' };
 
 export const TouchControls: React.FC = () => {
   const inputMode = useSettingsStore(s => s.inputMode);
@@ -48,7 +49,8 @@ export const TouchControls: React.FC = () => {
   const primaryLabel = caps.canSaw ? 'Saw' : caps.canChop && !caps.canDig ? 'Chop' : caps.canSmash ? 'Strike' : isEdge(selected) ? 'Cut' : 'Dig';
   const onRope = useRopeHands((s) => s.hands);
   const friend = useFriendAhead((s) => s.word);
-  const useLabel = friend ?? (carrying ? 'Place' : onRope === 'gripped' ? 'Let go' : onRope === 'thrown' ? 'Pull' : isHook(selectedTool) ? 'Throw' : isMade(selected) ? USE_WORD[MADE[selected].use] : 'Use');
+  const plants = useGardenAim((g) => g.plants);
+  const useLabel = friend ?? (carrying ? 'Place' : onRope === 'gripped' ? 'Let go' : onRope === 'thrown' ? 'Pull' : isHook(selectedTool) ? 'Throw' : plants ? 'Plant' : isMade(selected) ? USE_WORD[MADE[selected].use] : 'Use');
   const inPack = useInventoryStore(canCraft), inPouch = useMaterialsStore(canCraft), showCraft = (inPack || inPouch) && !carrying;
 
   if (inputMode !== 'touch') return null;

@@ -136,6 +136,7 @@ export const eraseWorldData = async (type: WorldType, seed: number, seedWide: bo
     window.localStorage.removeItem(`vc-sky-v1-${seed}:${type}`);
     window.localStorage.removeItem(`vc-body-v1-${seed}:${type}`);
     window.localStorage.removeItem(`vc-flowers-v1-${seed}:${type}`);
+    window.localStorage.removeItem(`vc-lifted-v1-${seed}:${type}`);
     window.localStorage.removeItem(`vc-trees-v1-${seed}:${type}`);
     window.localStorage.removeItem(`vc-journal-v1-${seed}:${type}`);
     window.localStorage.removeItem(`vc-friends-v1-${seed}:${type}`);
