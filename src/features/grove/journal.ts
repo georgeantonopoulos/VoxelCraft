@@ -21,6 +21,8 @@ export interface Deed {
   when: (s: Sight) => boolean;
   /** Read from the ground instead, off one of these prints; can be known before the animal itself is met. */
   prints?: readonly Print[];
+  /** Lived through with one that knows the player, not looked on at: `friends.ts` writes it. */
+  shared?: boolean;
 }
 
 export interface JournalPage {
@@ -39,6 +41,8 @@ export interface JournalPage {
 const eats = (s: Sight) => s.state === 'graze' && s.agent.head > 0.6;
 /** What its tracks tell. */
 const track = (seen: string, ...prints: Print[]): Deed => ({ id: 'track', seen, hint: 'Look for its tracks in snow or sand.', when: () => false, prints });
+/** What one learns only from an animal that comes to the hand. */
+const hand = (seen: string, hint: string): Deed => ({ id: 'hand', seen, hint, when: () => false, shared: true });
 const inState = (...states: string[]) => (s: Sight) => states.includes(s.state);
 
 export const ANIMAL_PAGES = {
@@ -49,6 +53,7 @@ export const ANIMAL_PAGES = {
       { id: 'drink', seen: 'Comes down to the water when it is thirsty.', hint: 'Follow one until it is thirsty.', when: inState('drink') },
       { id: 'rest', seen: 'Stands under the trees at night and in the rain.', hint: 'Where does it go when it rains?', when: inState('rest') },
       { id: 'flee', seen: 'Bolts when you come too near, and takes the others along.', hint: 'Come too close, once.', when: inState('flee') },
+      hand('Ate berries from your hand, once you stood still for long enough.', 'Hold out berries and keep very still.'),
       track('Two narrow slots side by side, set down lightly, left and right.', 'hoof'),
     ],
   },
@@ -59,6 +64,7 @@ export const ANIMAL_PAGES = {
       { id: 'eat', seen: 'Crops the grass short where it feeds.', hint: 'Keep still and let it feed.', when: eats },
       { id: 'still', seen: 'Freezes first and hopes you have not seen it.', hint: 'Let it notice you.', when: inState('press', 'alert') },
       { id: 'flee', seen: 'Runs in a zigzag, so nothing can follow.', hint: 'What does it do when it is found out?', when: inState('flee') },
+      hand('Stood up on its hind legs for the berries you held out.', 'It likes berries, and somebody who keeps still.'),
       track('Two small round prints, and in front of them two long ones. The hind feet land first.', 'hareHind', 'hareFore'),
     ],
   },
@@ -69,6 +75,7 @@ export const ANIMAL_PAGES = {
       { id: 'root', seen: 'Digs for roots and acorns with its snout.', hint: 'Watch it at its meal.', when: eats },
       { id: 'drink', seen: 'Comes down to the water with the others.', hint: 'It gets thirsty too.', when: inState('drink') },
       { id: 'charge', seen: 'Rushes at those who come too near, to scare them off.', hint: 'It has a warning for those who come too near.', when: inState('charge') },
+      hand('Took berries from your hand, grunting all the while.', 'Even a boar can be won over with berries.'),
       track('Broad, blunt hooves, with two small claws pressed in behind them.', 'boar'),
     ],
   },
@@ -79,6 +86,7 @@ export const ANIMAL_PAGES = {
       { id: 'stalk', seen: 'Creeps up on a hare, belly to the ground.', hint: 'Watch it when hares are about.', when: inState('stalk') },
       { id: 'hunt', seen: 'Runs after hares and never seems to catch one.', hint: 'See how the hunt ends.', when: inState('hunt') },
       { id: 'pounce', seen: 'Listens for mice, then leaps and comes down nose first.', hint: 'It eats smaller things as well.', when: (s) => s.state === 'pounce' && (s.agent.air ?? 0) > 0.15 },
+      hand('Took a roast fish from your fingers, very carefully.', 'It smells a roast fish from far off.'),
       track('Small neat paws, one before the other, as if along a string.', 'fox'),
     ],
   },
@@ -90,6 +98,7 @@ export const ANIMAL_PAGES = {
       { id: 'howl', seen: 'One begins to howl at dusk, and the others join in.', hint: 'Stay near until the light goes.', when: (s) => s.agent.call !== undefined },
       { id: 'shadow', seen: 'Follows you in the dark to see who you are. Fire keeps it away.', hint: 'What does it do when you walk at night?', when: inState('shadow') },
       { id: 'hunt', seen: 'Runs after deer until it is spent, and mostly goes hungry.', hint: 'Watch them when deer are about.', when: inState('hunt') },
+      hand('Came out of the dark for a roast fish, and stayed.', 'One of them may come for a roast fish. It takes patience.'),
       track('A paw as broad as a hand, claws and all. One trail may be five of them.', 'wolf'),
     ],
   },

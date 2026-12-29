@@ -107,8 +107,8 @@ export function playHowl(v: AnimalVoice, h: Howl): void {
   voice.onended = () => { from.disconnect(); ring.disconnect(); };
 }
 
-/** A short call near by: a deer's bark, a boar's huff, the thin note of a small bird that has seen you. */
-export interface Cry { what: 'bark' | 'huff' | 'seep'; x: number; y: number; z: number; /** The animal's own: 0..1, high or low. */ seed: number }
+/** A short call near by: a deer's bark, a boar's huff, the thin note of a small bird that has seen you; and what is only said to friends: a deer's mew, a boar's low grunt, a dog's whine. */
+export interface Cry { what: 'bark' | 'huff' | 'seep' | 'mew' | 'grunt' | 'whine'; x: number; y: number; z: number; /** The animal's own: 0..1, high or low. */ seed: number }
 
 /** Each as it is made: `tone` from one pitch to another (Hz) with its wave, `breath` through a band (Hz), how long (s) and how loud. */
 const CRIES = {
@@ -117,6 +117,9 @@ const CRIES = {
   // Hardly a voice: air pushed hard through a wide snout.
   huff: { wave: 'sawtooth', from: 105, to: 66, tone: 0.3, band: 430, breath: 1.5, q: 0.7, rough: 31, rise: 0.03, lasts: 0.36, loud: 0.1, near: 7, ring: 0.5 },
   seep: { wave: 'sine', from: 7650, to: 7350, tone: 0.1, band: 7500, breath: 0, q: 6, rough: 0, rise: 0.05, lasts: 0.3, loud: 1.2, near: 8, ring: 0.6 },
+  mew: { wave: 'triangle', from: 640, to: 455, tone: 0.5, band: 1100, breath: 0.12, q: 1.2, rough: 0, rise: 0.06, lasts: 0.42, loud: 0.07, near: 4, ring: 0.4 },
+  grunt: { wave: 'sawtooth', from: 92, to: 74, tone: 0.32, band: 380, breath: 0.5, q: 0.8, rough: 24, rise: 0.04, lasts: 0.3, loud: 0.07, near: 4, ring: 0.3 },
+  whine: { wave: 'triangle', from: 1180, to: 760, tone: 0.42, band: 1900, breath: 0.1, q: 1.4, rough: 0, rise: 0.09, lasts: 0.5, loud: 0.045, near: 4, ring: 0.4 },
 } as const;
 
 export function playCry(v: AnimalVoice, h: Cry): void {

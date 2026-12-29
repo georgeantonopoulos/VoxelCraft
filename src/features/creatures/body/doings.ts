@@ -16,6 +16,8 @@ export interface Doings {
   stand?: number;
   /** What it looks at, if that is not the player. */
   gaze?: { x: number; y: number; z: number };
+  /** 0..1 neck stretched out toward what it looks at: to a hand, say. And whether it has something in its mouth. */
+  stretch?: number; chews?: boolean;
   /** Its small habits are given to it (`habit`): it has none of its own accord. */
   led?: boolean;
   /** A small habit and the seconds into it; it ends when the field goes. */

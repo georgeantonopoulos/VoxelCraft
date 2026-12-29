@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { LIMITS } from '@/testing/animalFaults';
-import { ANIMAL_PAGES } from '@features/grove/journal';
+import { ANIMAL_PAGES, type Deed } from '@features/grove/journal';
 import { makeAgent, updateRootling, type RootlingState } from '@features/creatures/wildlife/wildlifeSim';
 import { freeRun, table, type Kept } from './freeRun';
 import { makeWood } from './goingWood';
@@ -22,7 +22,7 @@ describe('left to themselves for four days', () => {
     }
   });
   it('every deed the field notes wait for comes up in play', () => {
-    for (const [kind, k] of Object.entries(all)) for (const d of ANIMAL_PAGES[kind as keyof typeof ANIMAL_PAGES].deeds) if (!('prints' in d)) expect(k.deeds.has(d.id), `${kind}: ${d.id}`).toBe(true);
+    for (const [kind, k] of Object.entries(all)) for (const d of ANIMAL_PAGES[kind as keyof typeof ANIMAL_PAGES].deeds as readonly Deed[]) if (!d.prints && !d.shared) expect(k.deeds.has(d.id), `${kind}: ${d.id}`).toBe(true);
     expect(Object.keys(all).length).toBe(Object.keys(ANIMAL_PAGES).length - 1);
     // The rootling, that goes with somebody.
     const { world } = makeWood(3), modes = new Set<string>(), r: RootlingState = { active: true, agent: makeAgent(0, 14, 0, 0, mulberry32(1)), mode: 'wait', targetX: -30, targetZ: 30, timer: 0 }, p = { x: 4, y: 14, z: 0, speed: 3 };

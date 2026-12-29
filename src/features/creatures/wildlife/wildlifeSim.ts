@@ -22,6 +22,7 @@
  */
 
 import type { Doings } from '../body/doings';
+import type { Bond } from './bond';
 import type { PackMind } from './pack';
 import { WAYS, cry, keepWatch, looksRound, lookUp, lying, onTrail, potter, rubs, runTo, setOff, settle, stampOn, takeNotice, warn, within } from './ways';
 import { CALLED, enough, hearing, towards } from './called';
@@ -117,6 +118,8 @@ export interface Agent extends Doings {
   lies?: boolean; low?: number;
   /** Small habits (`ways.ts`): seconds until the next and how long this one lasts, kept still by another's, the trunk it means to rub against, wet, just got up. */
   small?: number; lasts?: number; holds?: number; trunk?: { x: number; z: number; yaw: number; left: number }; soaked?: boolean; rested?: boolean;
+  /** Meals it has had from somebody's hand, since it was last seen. */
+  taken?: number;
   groundY: number; groundX: number; groundZ: number;
 }
 
@@ -140,6 +143,8 @@ export interface Group {
   leave?: number;
   /** Wolves: what the pack has in mind. */
   pack?: PackMind;
+  /** One that knows the player, or is about to: it lives by `bond.ts`. */
+  bond?: Bond;
   /** Has just taken fright (read and cleared by `spreadAlarm`). */
   alarm?: boolean;
   /** A whistle was heard from here; they are coming to look, for so many seconds more (`called.ts`). */

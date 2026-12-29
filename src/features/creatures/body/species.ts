@@ -152,7 +152,7 @@ export const SPECIES = {
     },
   },
   boar: {
-    file: boarFile, colours: boarColours, capacity: 10, size: [0.82, 1.12], look: { hair: 0.0032 },
+    file: boarFile, colours: boarColours, capacity: 14, size: [0.82, 1.12], look: { hair: 0.0032 },
     frame: {
       legs: sided((s) => [hind(`body_${s}.001`, `body_${s}.003`, `body_${s}.002`, `body_${s}.hoof`), fore(`body.001_${s}.001`, `body.001_${s}.003`, `body.001_${s}.002`, `body.001_${s}.hoof`)]),
       gait: 'boar', reach: 0.8, spine: ['body.001'], chest: 'body.001', lies: 'cattle',
@@ -174,7 +174,7 @@ export const SPECIES = {
     },
   },
   fox: {
-    file: foxFile, colours: foxColours, capacity: 2, size: [0.92, 1.08], look: { hair: 0.0013 }, frame: DOG_FRAME,
+    file: foxFile, colours: foxColours, capacity: 6, size: [0.92, 1.08], look: { hair: 0.0013 }, frame: DOG_FRAME,
     move: (pose, m) => {
       const { speed, dt, agent, time, state } = m, feeds = mannerOf(agent).feeds(m), up = agent.air ?? 0;
       pose.play('stand', dt, { fade: 0.2 });
@@ -189,7 +189,7 @@ export const SPECIES = {
     },
   },
   wolf: {
-    file: wolfFile, colours: wolfColours, capacity: 5, size: [0.9, 1.08], look: { hair: 0.003, grizzle: 0.6 }, frame: DOG_FRAME,
+    file: wolfFile, colours: wolfColours, capacity: 9, size: [0.9, 1.08], look: { hair: 0.003, grizzle: 0.6 }, frame: DOG_FRAME,
     move: (pose, m) => {
       const { speed, dt, agent, time, state } = m, feeds = mannerOf(agent).feeds(m);
       pose.play('stand', dt, { fade: 0.3 });

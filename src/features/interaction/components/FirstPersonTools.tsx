@@ -261,6 +261,8 @@ export const FirstPersonTools: React.FC = () => {
     const isDigging = useRef(false);
     const digProgress = useRef(0); // seconds into the swing
     const swingStyle = useRef<'CHOP' | 'DIG' | 'SHOVEL' | 'SMASH' | 'THROW' | 'SAW' | 'EAT' | 'PULL' | 'BLOW'>('DIG');
+    /** How far food is held out, and how low (0..1 each, eased). */
+    const offered = useMemo(() => ({ out: 0, low: 0 }), []);
     const swingOff = useMemo(() => new THREE.Vector3(), []);
     const swingScratch = useMemo(() => ({
         ePose: new THREE.Euler(), eSwing: new THREE.Euler(),
@@ -516,6 +518,14 @@ export const FirstPersonTools: React.FC = () => {
             }
         } else {
             rotationZ += Math.sin(time * 2) * 0.02;
+        }
+
+        const reaching = Math.min(1, delta * 2.6);
+        offered.out += (hand.offer - offered.out) * reaching;
+        offered.low += ((hand.offerLow ? hand.offer : 0) - offered.low) * reaching;
+        if (offered.out > 0.002) {
+            swingOff.x -= 0.43 * offered.out; swingOff.y -= 0.07 * offered.out + 0.1 * offered.low; swingOff.z -= 0.2 * offered.out;
+            swingPitch -= 0.16 * offered.out;
         }
 
         impactKick.current = THREE.MathUtils.lerp(impactKick.current, impactKickTarget.current, 1 - Math.pow(0.10, delta * 60));

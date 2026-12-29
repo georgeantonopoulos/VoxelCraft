@@ -325,6 +325,17 @@ export const SCENARIOS: Record<string, Scenario> = {
       await t.wait(800);
     },
   },
+  friends: {
+    description: 'Open ground, berries and roast fish in the pack, a doe 12 m ahead with another behind it (`__animals`, then `__wildlife.release()` for others).',
+    give: ['berries:9', 'roast:9', 'whistle'],
+    spawn: () => SCENARIOS.animals.spawn!() as SpawnSpot | null,
+    setup: async (t) => {
+      (window as unknown as { __animals: (cast: Cast[]) => void }).__animals = (cast) => placeAnimals(t, cast);
+      await t.wait(1200);
+      placeAnimals(t, [{ who: 'doe', ahead: 12, right: 0.5, turn: 1.2, state: 'graze' }, { who: 'doe', ahead: 17, right: 4, turn: -2, state: 'graze' }]);
+      (window as unknown as { __wildlife: { release: () => void } }).__wildlife.release();
+    },
+  },
   yard: {
     description: 'Open ground with walls of logs, corners to run into and a boulder (`check-animals.mjs` drives animals through it). `__yard` is its middle.',
     spawn: () => searchOut(1400, 8, (x, z) => {

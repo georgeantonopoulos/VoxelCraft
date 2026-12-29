@@ -729,7 +729,7 @@ const App: React.FC = () => {
               {gameStarted && spawnPos && collidersReady && worldType && <><RopeLayer seed={worldSeed} worldType={worldType} /><LadderLayer seed={worldSeed} worldType={worldType} /><RaftLayer seed={worldSeed} worldType={worldType} /><KilnLayer seed={worldSeed} worldType={worldType} /></>}
               {!gameStarted && <CinematicCamera spawnPos={spawnPos} />}
               <AmbientLife enabled={gameStarted} />
-              {gameStarted && terrainLoaded && <WildlifeManager enabled />}
+              {gameStarted && terrainLoaded && worldType && <WildlifeManager enabled seed={worldSeed} worldType={worldType} />}
               {gameStarted && terrainLoaded && worldType && <CaveLife seed={worldSeed} worldType={worldType} />}
               {gameStarted && terrainLoaded && worldType && <FieldNotes seed={worldSeed} worldType={worldType} />}
               {gameStarted && (

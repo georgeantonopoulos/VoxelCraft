@@ -1,0 +1,236 @@
+/**
+ * The animals that know the player, in this world: who they are, where they were
+ * left, what is said about them. The rules of their trust are in `bond.ts`.
+ *
+ * An animal that has eaten from the hand once is remembered (`Known`), friend or
+ * not. What is in sight has a group of its own among the others; who is far off is
+ * only a line here, and is put back where it was left, or behind the player's back
+ * if it was coming along.
+ */
+import { create } from 'zustand';
+import { ItemType } from '@/types';
+import { MADE } from '@features/making/makings';
+import { hand as heldOut } from '@features/interaction/logic/pickup';
+import { forageLying } from '@features/making/ForageLying';
+import { tellInTurn } from '@features/grove/FieldNotes';
+import { inWords, tellOnce } from '@features/making/atHand';
+import { journal } from '@features/grove/journal';
+import { BiomeManager } from '@features/terrain/logic/BiomeManager';
+import { useGroveStore } from '@state/GroveStore';
+import { useInventoryStore } from '@/state/InventoryStore';
+import { useLogStore } from '@/state/LogStore';
+import { usePhysicsItemStore } from '@/state/PhysicsItemStore';
+import { liesAt } from '@/state/physicsItemBodies';
+import { SavedList } from '@state/savedList';
+import { BOND, TRUST, callOut, hearsFriend, isFriend, isTame, likes, nameFor, shows, stroke, updateBond, whoComes, type Bond, type Company, type Tame } from './bond';
+import { dryWay } from './needs';
+import { freeSpot, moverOf } from './going';
+import { makeAgent, type Group, type PlayerInfo, type WildlifeWorld } from './wildlifeSim';
+
+export interface Known { id: string; kind: Tame; species: string; seed: number; name?: string; meals: number; follows: boolean; x: number; z: number }
+
+export const friendsKey = (seed: number, worldType: string): string => `vc-friends-v1-${seed}:${worldType}`;
+const MOST = 40;
+const isTold = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length < 40;
+export const readKnown = (s: Partial<Known>): Known | null => (
+  isTold(s.id) && isTold(s.species) && typeof s.kind === 'string' && isTame(s.kind) && [s.seed, s.meals, s.x, s.z].every(Number.isFinite)
+    ? { id: s.id, kind: s.kind, species: s.species, seed: s.seed!, meals: s.meals!, x: s.x!, z: s.z!, follows: !!s.follows, ...(isTold(s.name) ? { name: s.name } : {}) } : null);
+
+const WORDS: Record<Tame, { a: string; voice?: 'mew' | 'grunt' | 'whine' }> = {
+  deer: { a: 'deer', voice: 'mew' }, hare: { a: 'hare' }, boar: { a: 'boar', voice: 'grunt' }, fox: { a: 'fox', voice: 'whine' }, wolf: { a: 'wolf', voice: 'whine' },
+};
+const AROUND = 90, GONE = 135;
+/** Seconds between looks round, and between what a fox shows and a boar digs up. */
+const LOOK = 1, SHOWS = [50, 90] as const, DIGS = [120, 220] as const;
+
+/** What the use button does with the animal looked at, for touch. */
+export const useFriendAhead = create<{ word: string | null }>(() => ({ word: null }));
+
+class Friends {
+  readonly kept = new SavedList<Known>(friendsKey, readKnown, MOST);
+  private still = 0; private wait = 0; private groups: Group[] = []; private next = new Map<string, number>(); private shown = new Set<string>(); private danger: { x: number; z: number } | null = null;
+  private laid: Company['laid'] = [];
+
+  bind(seed: number, worldType: string): () => void { this.next.clear(); this.shown.clear(); this.still = 0; return this.kept.bind(seed, worldType); }
+  namesOf(kind: string): string[] { return this.kept.all.flatMap((k) => (k.kind === kind && k.name ? [k.name] : [])); }
+
+  private inHand(): ItemType | null {
+    const pack = useInventoryStore.getState(), held = pack.inventorySlots[pack.selectedSlotIndex];
+    return typeof held === 'string' && !held.startsWith('tool_') && !useLogStore.getState().carriedId ? held as ItemType : null;
+  }
+
+  /** The others of a herd are easier with somebody who holds out food and keeps still. */
+  get calms(): number { return this.still > BOND.patience && Object.values(TRUST).some((t) => t.likes.includes(this.inHand()!)) ? 0.6 : 1; }
+
+  /** One frame of everyone with a bond. Returns the groups as they are now. */
+  live(groups: Group[], dt: number, player: PlayerInfo, world: WildlifeWorld, rand: () => number, unseen: (x: number, z: number) => boolean): Group[] {
+    this.still = (player.speed ?? 0) < BOND.quiet ? this.still + dt : 0;
+    const item = this.inHand();
+    if ((this.wait -= dt) <= 0) { this.wait = LOOK; groups = this.look(groups, player, world, rand, unseen); }
+    const c: Company = {
+      player, hand: item, still: this.still, laid: this.laid, danger: this.danger,
+      takes: (what, id) => {
+        if (id) { const store = usePhysicsItemStore.getState(); if (!store.items.some((i) => i.id === id)) return false; store.removeItem(id); this.laid = this.laid.filter((l) => l.id !== id); return true; }
+        const pack = useInventoryStore.getState();
+        if (pack.getItemCount(what) < 1) return false;
+        pack.removeItem(what, 1);
+        return true;
+      },
+    };
+    let offers = 0;
+    for (const g of [...groups]) {
+      const b = g.bond;
+      if (!b) continue;
+      updateBond(g, dt, c, world, rand, groups);
+      if (b.news) this.tell(g, b, rand);
+      if (g.bond && !b.meal && (b.mood === 'smells' || b.mood === 'comes' && Math.hypot(g.members[0].x - player.x, g.members[0].z - player.z) < 4)) { offers = b.mood === 'smells' ? 1 : 0.35; heldOut.offerLow = !!TRUST[g.kind as Tame].stands || g.kind === 'fox'; }
+    }
+    heldOut.offer = offers;
+    this.groups = groups.some((g) => !g.members.length) ? groups.filter((g) => g.members.length) : groups;
+    return this.groups;
+  }
+
+  /** Once a second: who has noticed something, who is far off, who comes back. */
+  private look(groups: Group[], player: PlayerInfo, world: WildlifeWorld, rand: () => number, unseen: (x: number, z: number) => boolean): Group[] {
+    this.laid = usePhysicsItemStore.getState().items.filter((i) => Object.values(TRUST).some((t) => t.likes.includes(i.type))).map((i) => { const p = liesAt(i); return { id: i.id, item: i.type, x: p.x, z: p.z }; });
+    this.danger = null;
+    let near = 45;
+    for (const g of groups) if (!g.bond && (g.kind === 'fox' || g.kind === 'wolf')) for (const a of g.members) { const d = Math.hypot(a.x - player.x, a.z - player.z); if (d < near) { near = d; this.danger = a; } }
+    const out = [...groups];
+
+    // Somebody dares.
+    if (!out.some((g) => g.bond && (g.bond.mood === 'thinks' || g.bond.mood === 'comes' || g.bond.mood === 'smells' || g.bond.mood === 'chews' || g.bond.mood === 'starts'))) {
+      const who = whoComes(out, { player, hand: this.inHand(), still: this.still, laid: this.laid, takes: () => false }, world);
+      if (who) { const g = callOut(who.g, who.a, `${Date.now().toString(36)}${Math.floor(rand() * 1296).toString(36)}`, who.meal); if (!out.includes(g)) out.push(g); }
+    }
+
+    // A wolf at one's side: the others keep away.
+    if (out.some((g) => g.kind === 'wolf' && isFriend(g.bond) && Math.hypot(g.members[0].x - player.x, g.members[0].z - player.z) < 25)) for (const g of out) if (g.pack && !g.bond) g.pack.bored = Math.max(g.pack.bored, 20);
+
+    for (let i = out.length - 1; i >= 0; i--) {
+      const g = out[i], b = g.bond;
+      if (!b || !b.meals) continue;
+      const [a] = g.members, d = Math.hypot(a.x - player.x, a.z - player.z), ground = world.groundAt(a.x, a.z);
+      this.remember(g, b);
+      // Lost behind somebody who has run, sailed or climbed away: it catches up when nobody looks. Not from the last one it saw, nor out of sight's reach for good.
+      const lost = b.follows && b.mood === 'along' && (d > BOND.lost || d > 24 && !!b.to && Math.abs(a.y - ground) < 3 && !dryWay(a.x, a.z, player.x, player.z, world));
+      if (lost && unseen(a.x, a.z)) {
+        const spot = this.behind(player, g.kind, world, unseen);
+        if (spot) { Object.assign(a, { x: spot.x, z: spot.z, y: world.groundAt(spot.x, spot.z), vx: 0, vz: 0, going: undefined, groundX: 1e9 }); b.to = b.goal = undefined; }
+      }
+      if (d > GONE) out.splice(i, 1);
+      else this.helps(g, b, d, player, world, rand);
+    }
+
+    // Who is remembered and not here.
+    for (const k of this.kept.all) {
+      if (out.some((g) => g.bond?.id === k.id)) continue;
+      const room = moverOf(k.kind).room + 0.1;
+      const spot = k.follows ? this.behind(player, k.kind, world, unseen) : Math.hypot(k.x - player.x, k.z - player.z) < AROUND ? freeSpot(world, k.x, k.z, room, 14) : null;
+      if (!spot || !k.follows && Math.hypot(spot.x - player.x, spot.z - player.z) < 45 && !unseen(spot.x, spot.z) && this.settled) continue;
+      const a = makeAgent(spot.x, world.groundAt(spot.x, spot.z), spot.z, 0, rand);
+      a.species = k.species; a.seed = k.seed;
+      out.push({ kind: k.kind, state: 'graze', timer: 5, tx: spot.x, ty: a.y, tz: spot.z, members: [a], bond: { id: k.id, meals: k.meals, name: k.name, follows: k.follows, home: { x: k.x, z: k.z }, mood: k.follows ? 'along' : 'about', t: 2, left: 70 } });
+    }
+    this.settled = true;
+    return out;
+  }
+  /** The first look after a world is entered may put them down in view. */
+  private settled = false;
+
+  private behind(player: PlayerInfo, kind: string, world: WildlifeWorld, unseen: (x: number, z: number) => boolean): { x: number; z: number } | null {
+    for (let i = 0; i < 12; i++) {
+      const w = Math.random() * Math.PI * 2, r = (this.settled ? 15 : 7) + Math.random() * 9, spot = freeSpot(world, player.x + Math.sin(w) * r, player.z + Math.cos(w) * r, moverOf(kind).room + 0.1, 2);
+      if (spot && (!this.settled || unseen(spot.x, spot.z)) && Math.abs(world.groundAt(spot.x, spot.z) - player.y) < 5 && dryWay(spot.x, spot.z, player.x, player.z, world)) return spot;
+    }
+    return null;
+  }
+
+  /** What friends do for one: a fox finds what lies about, a boar digs up mushrooms. */
+  private helps(g: Group, b: Bond, away: number, player: PlayerInfo, world: WildlifeWorld, rand: () => number): void {
+    if (b.mood !== 'along' || away > 14 || g.kind !== 'fox' && g.kind !== 'boar') return;
+    const span = g.kind === 'fox' ? SHOWS : DIGS, at = this.next.get(b.id) ?? Math.round(span[0] / 2);
+    if (at > 0) { this.next.set(b.id, at - LOOK); return; }
+    const [a] = g.members, again = () => this.next.set(b.id, span[0] + rand() * (span[1] - span[0]));
+    if (g.kind === 'boar') {
+      if ((world.wooded?.(a.x, a.z) ?? 0) < 0.25) return;
+      const spot = freeSpot(world, a.x + (rand() - 0.5) * 6, a.z + (rand() - 0.5) * 6, 0.4, 2);
+      if (spot && dryWay(a.x, a.z, spot.x, spot.z, world) && shows(g, spot, true)) again();
+      return;
+    }
+    const find = forageLying.all.filter((l) => !this.shown.has(l.place.key)).map((l) => ({ key: l.place.key, x: l.at.position.x, z: l.at.position.z, d: Math.hypot(l.at.position.x - player.x, l.at.position.z - player.z) }))
+      .filter((l) => l.d > 5 && l.d < 27).sort((p, q) => p.d - q.d)[0];
+    if (find && dryWay(a.x, a.z, find.x, find.z, world) && shows(g, find)) { this.shown.add(find.key); again(); tellOnce('friend-fox', `${b.name} has smelled something. See where it goes`); }
+  }
+
+  private remember(g: Group, b: Bond): void {
+    const [a] = g.members, had = this.kept.all.find((k) => k.id === b.id), at = b.follows ? a : b.home;
+    const now: Known = { id: b.id, kind: g.kind as Tame, species: a.species ?? g.kind, seed: a.seed, meals: b.meals, follows: b.follows, x: Math.round(at.x * 10) / 10, z: Math.round(at.z * 10) / 10, ...(b.name ? { name: b.name } : {}) };
+    if (had && had.meals === now.meals && had.name === now.name && had.follows === now.follows && Math.hypot(had.x - now.x, had.z - now.z) < 3) return;
+    const others = this.kept.all.filter((k) => k !== had);
+    // Room is made by those who only ate once, never by a friend.
+    while (others.length >= MOST - 4) { const i = others.findIndex((k) => !k.name); if (i < 0) break; others.splice(i, 1); }
+    this.kept.set([...others, now]);
+  }
+
+  private tell(g: Group, b: Bond, rand: () => number): void {
+    const news = b.news!, [a] = g.members, w = WORDS[g.kind as Tame];
+    b.news = undefined;
+    if (news === 'came') { if (!b.meal) { const held = this.inHand(); tellOnce('friend-comes', `A ${w.a} has smelled the ${held && held in MADE ? MADE[held as keyof typeof MADE].name.toLowerCase() : 'food'}. Keep still and let it come`); } return; }
+    if (news === 'dug') { forageLying.lay('mushroom', a.x + Math.sin(a.yaw) * 0.75, a.z + Math.cos(a.yaw) * 0.75); tellOnce('friend-boar', `${b.name} has dug up a mushroom`); return; }
+    window.dispatchEvent(new CustomEvent('vc-audio-woodwork', { detail: { kind: 'bite', loudness: b.meal ? 0.3 : 0.7 } }));
+    if (!b.meal) { const had = !!journal.saw(g.kind, 'hand'); journal.write({ page: g.kind, land: BiomeManager.getBiomeAt(a.x, a.z), at: Date.now() }); if (!had) journal.write({ page: g.kind, deed: 'hand', at: Date.now() }); }
+    if (news === 'friend') {
+      b.name = nameFor(rand(), this.kept.all.flatMap((k) => (k.name ? [k.name] : [])));
+      this.voice(g);
+      useGroveStore.getState().announce({ kind: 'discovery', title: b.name, detail: `This ${w.a} is your friend now` });
+      tellInTurn(inWords(`{use} on ${b.name} to stroke it. It comes along, and stays when you stroke it again`));
+    } else if (!isFriend(b)) tellOnce('friend-ate', 'It knows you now. A little more, another time or now, and it is your friend');
+    this.remember(g, b);
+  }
+
+  private voice(g: Group): void {
+    const [a] = g.members, what = WORDS[g.kind as Tame].voice;
+    if (what) window.dispatchEvent(new CustomEvent('vc-audio-animal', { detail: { what, x: a.x, y: a.y, z: a.z, seed: a.seed } }));
+  }
+
+  /** The one with a bond that is looked at within reach of a hand. */
+  lookedAt(eye: { x: number; y: number; z: number }, dir: { x: number; y: number; z: number }): Group | null {
+    let best: Group | null = null, off = 0.62;
+    for (const g of this.groups) {
+      if (!g.bond?.meals || !g.members[0]) continue;
+      const [a] = g.members, m = moverOf(g.kind), x = a.x - eye.x, y = a.y + m.tall * 0.55 - eye.y, z = a.z - eye.z, t = x * dir.x + y * dir.y + z * dir.z;
+      if (t < 0 || Math.hypot(x, z) > BOND.stroke + m.r) continue;
+      const by = Math.hypot(x - dir.x * t, y - dir.y * t, z - dir.z * t) - m.tall * 0.3;
+      if (by < off) { off = by; best = g; }
+    }
+    return best;
+  }
+
+  /** Right click on an animal that knows the player. True when the click was for it. */
+  touch(eye: { x: number; y: number; z: number }, dir: { x: number; y: number; z: number }): boolean {
+    const g = this.lookedAt(eye, dir), b = g?.bond;
+    if (!g || !b) return false;
+    // Food it likes is held out to it, not eaten before its eyes.
+    if (likes(g.kind, this.inHand())) { if (b.mood === 'along' || b.mood === 'about') { b.mood = 'comes'; b.t = 4; b.leg = 4; b.left = 30; b.to = { x: g.members[0].x, z: g.members[0].z }; b.goal = b.rest = undefined; } return true; }
+    if (!isFriend(b)) return false;
+    if (!stroke(g)) return true;
+    this.voice(g);
+    window.dispatchEvent(new CustomEvent('vc-audio-woodwork', { detail: { kind: 'leaves', loudness: 0.35 } }));
+    window.dispatchEvent(new CustomEvent('vc-hud-note', { detail: { text: b.follows ? `${b.name} comes along` : `${b.name} stays here` } }));
+    this.remember(g, b);
+    return true;
+  }
+
+  /** For the word on the touch button. */
+  glance(eye: { x: number; y: number; z: number }, dir: { x: number; y: number; z: number }): void {
+    const g = this.lookedAt(eye, dir), word = !g ? null : likes(g.kind, this.inHand()) ? 'Offer' : isFriend(g.bond) ? 'Stroke' : null;
+    if (useFriendAhead.getState().word !== word) useFriendAhead.setState({ word });
+  }
+
+  /** The whistle. */
+  call(from: { x: number; z: number }): void { for (const g of this.groups) if (hearsFriend(g, from)) setTimeout(() => this.voice(g), 900 + Math.random() * 1500); }
+  leave(): void { this.groups = []; this.settled = false; heldOut.offer = 0; useFriendAhead.setState({ word: null }); }
+}
+
+export const friends = new Friends();

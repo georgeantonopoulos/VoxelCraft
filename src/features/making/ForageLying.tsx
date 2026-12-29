@@ -31,7 +31,7 @@ const nameOf = (k: LyingKind): string => (k === ItemType.CONCH ? MADE[k] : FORAG
 
 interface Lies { place: ForagePlace; at: Lying }
 /** What lies near the player now; asked by the hand that takes it up. */
-export const forageLying: { all: Lies[]; take: (key: string) => void } = { all: [], take: () => {} };
+export const forageLying: { all: Lies[]; take: (key: string) => void; /** One more, where somebody has dug it up. */ lay: (kind: LyingKind, x: number, z: number) => void } = { all: [], take: () => {}, lay: () => {} };
 export const forageAhead = (eye: THREE.Vector3, dir: THREE.Vector3, reach: number): { lies: Lies; t: number; off: number } | null => {
   let best: { lies: Lies; t: number; off: number } | null = null;
   const to = new THREE.Vector3();
@@ -80,10 +80,11 @@ export const ForageLying: React.FC<{ seed: number; worldType: string }> = ({ see
       forageLying.all = forageLying.all.filter((l) => l.place.key !== key);
       setShown(forageLying.all);
     };
+    forageLying.lay = (kind, x, z) => { const key = `dug:${kind}:${Date.now().toString(36)}`; w.laid.push({ key, kind, x, z, turn: x * 7 + z, over: false }); w.out.add(key); };
     (window as unknown as { __forage?: unknown }).__forage = { lying: () => forageLying.all.map((l) => ({ kind: l.place.kind, key: l.place.key, x: l.at.position.x, y: l.at.position.y, z: l.at.position.z })), places: () => [...w.chunks.values()].flatMap((c) => c.places),
       /** Lay one down to look at or take up. */
       lay: (kind: LyingKind, x: number, z: number, turn = 0.6, over = false) => { const key = `laid:${kind}:${w.laid.length}`; w.laid.push({ key, kind, x, z, turn, over }); w.out.add(key); } };
-    return () => { forageLying.all = []; forageLying.take = () => {}; w.chunks.clear(); w.seats.clear(); w.out.clear(); };
+    return () => { forageLying.all = []; forageLying.take = () => {}; forageLying.lay = () => {}; w.chunks.clear(); w.seats.clear(); w.out.clear(); };
   }, [seed, worldType]);
 
   useFrame(({ camera }, delta) => {

@@ -1,0 +1,384 @@
+/**
+ * Animals that come to trust somebody.
+ *
+ * Whoever holds out what an animal likes and keeps still is looked at, thought
+ * about, and in the end come up to: a few steps, a stop, a long look, a few steps
+ * more. It stretches its neck, takes the food and steps back. The next time it
+ * thinks for less long. After a few meals it is a friend: it has a name, comes
+ * along when it is asked to by a hand on its neck, and stays when it is asked again.
+ * It never needs anything and never dies.
+ *
+ * Pure, like the rest of the behaviour. One animal is taken out of its herd into a
+ * `Group` of its own that has a `bond`; `updateBond` then lives in place of its kind's rules.
+ */
+import { ItemType } from '@/types';
+import type { Agent, Group, GroupKind, PlayerInfo, WildlifeWorld } from './wildlifeSim';
+import { takeFlight } from './wildlifeSim';
+import { dryWay } from './needs';
+import { gaveUp, isFree, move, moverOf, wayFrom, type Wish } from './going';
+import { lying } from './ways';
+
+type Rand = () => number;
+interface Spot { x: number; z: number }
+
+export type Tame = 'deer' | 'hare' | 'boar' | 'fox' | 'wolf';
+interface Trust {
+  /** What it cannot resist, best first. */
+  likes: readonly ItemType[];
+  /** Meals until it is a friend. */
+  meals: number;
+  /** From how far it notices food in a quiet hand (m). */
+  notices: number;
+  /** Where its middle stands when it eats from a hand (m from the player). */
+  reach: number;
+  /** How long it thinks between steps the first time (s), and how many metres it comes at a go. */
+  thinks: readonly [number, number]; steps: readonly [number, number];
+  /** Pace when it is wary, beside a friend, and flat out (m/s). */
+  walk: number; along: number; run: number;
+  /** How near a friend keeps, and from how far it comes after (m). */
+  near: number; far: number;
+  /** How far it bends its neck down to a hand (0..1): the small ones look up to it instead. */
+  bends: number;
+  /** Up on its hind legs for the food. */
+  stands?: boolean;
+  /** Sits like a dog, or feeds, when there is nothing to do. */
+  idles: 'sits' | 'grazes';
+}
+
+export const TRUST: Record<Tame, Trust> = {
+  deer: { likes: [ItemType.BERRIES], meals: 3, notices: 26, reach: 1.62, thinks: [1.4, 3.4], steps: [2.2, 4.5], walk: 0.95, along: 2.4, run: 9, near: 3.4, far: 7.5, bends: 1, idles: 'grazes' },
+  hare: { likes: [ItemType.BERRIES], meals: 2, notices: 16, reach: 1.02, thinks: [0.9, 2.6], steps: [0.8, 2], walk: 1.1, along: 2.6, run: 9.5, near: 2.2, far: 5, bends: 0, stands: true, idles: 'grazes' },
+  boar: { likes: [ItemType.BERRIES, ItemType.SKEWER], meals: 3, notices: 22, reach: 1.42, thinks: [0.8, 2], steps: [2.5, 5], walk: 0.9, along: 2.2, run: 7.5, near: 3, far: 7, bends: 0, idles: 'grazes' },
+  fox: { likes: [ItemType.ROAST, ItemType.SKEWER], meals: 3, notices: 28, reach: 1.22, thinks: [1.6, 4], steps: [1.8, 4], walk: 1.0, along: 2.6, run: 9.2, near: 2.6, far: 7, bends: 0, idles: 'sits' },
+  wolf: { likes: [ItemType.ROAST, ItemType.SKEWER], meals: 5, notices: 40, reach: 1.5, thinks: [2.2, 5], steps: [3, 6], walk: 1.1, along: 2.8, run: 9.8, near: 3, far: 8, bends: 0.1, idles: 'sits' },
+};
+export const isTame = (kind: GroupKind): kind is Tame => kind in TRUST;
+
+export const BOND = {
+  /** Slower than this is standing quietly; faster than `starts` close by and a stranger starts back; faster than `runs` and it is gone (m/s). */
+  quiet: 1.6, starts: 2.6, runs: 6.5, close: 9,
+  /** Seconds of quiet before anyone dares. */
+  patience: 1.6,
+  /** It smells what is held out for so long before it takes it, and chews for so long (s). */
+  smells: 1.1, chews: 3.2,
+  /** Hand on its neck: from how near, and how long it leans into it (m, s). */
+  stroke: 2.7, leans: 2.6,
+  /** A friend this far off that nobody sees is let catch up (m); it comes when it is called from this far (m). */
+  lost: 55, hears: 140,
+  /** Standing still for so long, somebody has settled: it sits or lies down too (s). */
+  settles: 14,
+};
+
+/** What an animal is told about whoever it trusts, or might. */
+export interface Company {
+  player: PlayerInfo;
+  /** What the hand holds out, if it can be eaten; null with a closed or full hand. */
+  hand: ItemType | null;
+  /** Seconds they have been standing quietly. */
+  still: number;
+  /** Food that lies on the ground. */
+  laid: readonly { id: string; item: ItemType; x: number; z: number }[];
+  /** A fox or a wolf that is nobody's friend, close enough to mind. */
+  danger?: Spot | null;
+  /** It takes what is held out, or what lies there (`id`). False: too late, it is gone. */
+  takes(item: ItemType, id?: string): boolean;
+}
+
+export type BondMood = 'thinks' | 'comes' | 'smells' | 'chews' | 'starts' | 'about' | 'along' | 'leans' | 'called' | 'shows';
+export interface Bond {
+  /** Its own for good, once it has eaten. */
+  id: string;
+  meals: number;
+  /** Friends have one. */
+  name?: string;
+  follows: boolean;
+  /** Where it lives when it does not come along. */
+  home: Spot;
+  mood: BondMood;
+  /** Seconds left of the mood, and until it gives up on whoever holds the food. */
+  t: number; left: number;
+  /** What it is after, if that lies on the ground. */
+  meal?: string;
+  /** Where it is going in small. */
+  to?: Spot;
+  /** What it shows has to be dug out first, for so many seconds more. */
+  digs?: number;
+  /** The herd it came out of. */
+  herd?: Group;
+  /** Told once to whoever looks after it, then cleared: it has eaten, become a friend, been stroked, seen something. */
+  news?: 'came' | 'ate' | 'friend' | 'dug';
+  /** Metres it comes at this go. */
+  leg?: number;
+  /** Seconds it still lies there. */
+  rest?: number;
+  /** A few steps to another place, for no reason. */
+  goal?: Spot;
+}
+
+export const isFriend = (b: Bond | undefined): boolean => !!b?.name;
+/** What it likes of what there is. */
+export const likes = (kind: GroupKind, item: ItemType | null): boolean => !!item && isTame(kind) && TRUST[kind].likes.includes(item);
+
+const NAMES = ['Bramble', 'Fern', 'Alder', 'Moss', 'Willow', 'Rowan', 'Hazel', 'Sorrel', 'Thistle', 'Juniper', 'Linden', 'Clover', 'Teasel', 'Nettle', 'Tansy', 'Burr', 'Yarrow', 'Birch', 'Acorn', 'Heather', 'Maple', 'Barley', 'Reed', 'Sedge', 'Lichen', 'Pebble', 'Ember', 'Dusk', 'Frost', 'Wren'];
+/** A name nobody has yet. */
+export const nameFor = (seed: number, taken: readonly string[]): string => {
+  const from = Math.floor(seed * NAMES.length);
+  for (let i = 0; i < NAMES.length; i++) { const n = NAMES[(from + i) % NAMES.length]; if (!taken.includes(n)) return n; }
+  return `${NAMES[from]} ${taken.length}`;
+};
+
+const apart = (a: Spot, b: Spot): number => Math.hypot(a.x - b.x, a.z - b.z);
+const within = ([a, b]: readonly [number, number], rand: Rand): number => a + (b - a) * rand();
+/** Too busy, or too frightened, to think of food. */
+const ELSEWHERE = new Set<Group['state']>(['flee', 'charge', 'hunt', 'stalk', 'pounce', 'lookBack']);
+/** The grass a head is lowered into, or the hand: how high that is over its feet (m). */
+const HAND = 0.95;
+
+/** Who of all these, if anyone, takes an interest now, and in what. The nearest that can walk here. */
+export const whoComes = (groups: readonly Group[], c: Company, world: WildlifeWorld): { g: Group; a: Agent; meal?: string } | null => {
+  let best: { g: Group; a: Agent; meal?: string } | null = null, near = Infinity;
+  for (const g of groups) {
+    if (!isTame(g.kind) || g.bond && (g.bond.mood !== 'about' || isFriend(g.bond)) || ELSEWHERE.has(g.state)) continue;
+    const T = TRUST[g.kind], held = c.still > BOND.patience && likes(g.kind, c.hand);
+    for (const a of g.members) {
+      const d = apart(a, c.player);
+      if (held && d < T.notices && d < near && Math.abs(a.y - c.player.y) < 7) { near = d; best = { g, a }; }
+      // What lies there is no gift: once it has eaten from the ground, only a hand makes a friend.
+      if (!g.bond) for (const m of c.laid) if (likes(g.kind, m.item) && (d > BOND.close || c.still > BOND.patience)) {
+        const to = apart(a, m) + 4;
+        if (to < T.notices * 0.7 && to < near) { near = to; best = { g, a, meal: m.id }; }
+      }
+    }
+  }
+  if (!best) return null;
+  const to = best.meal ? c.laid.find((m) => m.id === best!.meal)! : c.player;
+  return dryWay(best.a.x, best.a.z, to.x, to.z, world) ? best : null;
+};
+
+/** It leaves the others standing and turns to look. Returns its own group (the same one, if it was alone). */
+export const callOut = (g: Group, a: Agent, id: string, meal?: string): Group => {
+  a.acts = undefined; a.lag = a.wait = 0; a.habit = undefined; a.trunk = undefined; a.head = 0; a.watch = undefined;
+  const fresh: Bond = { id, meals: 0, follows: false, home: { x: a.x, z: a.z }, mood: 'thinks', t: 2.2, left: 70, meal, news: 'came' };
+  if (g.bond) { Object.assign(g.bond, { mood: 'thinks', t: 1, left: 70, meal, to: undefined }); return g; }
+  if (g.members.length === 1) { g.bond = fresh; g.state = 'alert'; return g; }
+  g.members = g.members.filter((m) => m !== a);
+  return { kind: g.kind, state: 'alert', timer: 5, tx: a.x, ty: a.y, tz: a.z, members: [a], bond: { ...fresh, herd: g } };
+};
+
+/** It does not dare after all. A stranger goes back to its own kind. */
+const loses = (g: Group, groups: Group[]): Group => {
+  const b = g.bond!;
+  if (b.meals > 0) { b.mood = 'about'; b.t = 6; b.meal = undefined; b.to = undefined; g.state = 'graze'; return g; }
+  g.bond = undefined; g.state = 'graze'; g.timer = 4;
+  const [a] = g.members;
+  a.gaze = undefined; a.stretch = undefined; a.stand = undefined; a.watch = undefined;
+  if (b.herd && groups.includes(b.herd) && b.herd.members.length && apart(b.herd.members[0], a) < 40) { b.herd.members.push(a); g.members = []; return b.herd; }
+  return g;
+};
+
+/** A hand on its neck: it leans into it, and from then on comes along, or stays. */
+export const stroke = (g: Group): boolean => {
+  const b = g.bond;
+  if (!b || !isFriend(b) || b.mood === 'leans') return false;
+  b.mood = 'leans'; b.t = BOND.leans; b.follows = !b.follows; b.to = b.goal = undefined;
+  b.home = { x: g.members[0].x, z: g.members[0].z };
+  return true;
+};
+/** Somebody blew the whistle: friends come from far, whether they were told to stay or not. */
+export const hearsFriend = (g: Group, from: Spot): boolean => {
+  const b = g.bond;
+  if (!b || !isFriend(b) || apart(g.members[0], from) > BOND.hears) return false;
+  b.mood = 'called'; b.t = 40; b.to = b.goal = undefined;
+  return true;
+};
+
+/** It has found something and goes there; it stays by it until somebody comes to look. `dig`: it is still in the ground. */
+export const shows = (g: Group, at: Spot, dig = false): boolean => {
+  const b = g.bond;
+  if (!b || !isFriend(b) || b.mood !== 'along' || b.to) return false;
+  b.mood = 'shows'; b.t = 45; b.to = { ...at }; b.goal = b.rest = undefined; b.digs = dig ? 3.5 : undefined;
+  return true;
+};
+
+const go = (g: Group, a: Agent, to: Spot, far: number, speed: number, dt: number, world: WildlifeWorld, more: Partial<Wish> = {}): void =>
+  move(a, moverOf(g.kind), { way: Math.atan2(to.x - a.x, to.z - a.z), far, speed: far > 0.06 ? speed : 0, settles: true, close: true, ...more }, dt, world);
+const standAndFace = (g: Group, a: Agent, at: Spot, dt: number, world: WildlifeWorld): void =>
+  move(a, moverOf(g.kind), { way: Math.atan2(at.x - a.x, at.z - a.z), speed: 0, face: true, close: true }, dt, world);
+
+/** One moment of an animal with somebody on its mind. `groups`: everyone, for the way back to its herd. */
+export function updateBond(g: Group, dt: number, c: Company, world: WildlifeWorld, rand: Rand, groups: Group[]): void {
+  const b = g.bond!, [a] = g.members, T = TRUST[g.kind as Tame], { player } = c, speed = player.speed ?? 0;
+  const d = apart(a, player), friend = isFriend(b), trust = Math.min(1, b.meals / T.meals);
+  b.t -= dt; g.timer = 9;
+  a.led = true;
+  a.gaze = undefined; a.stand = undefined; a.stretch = undefined;
+  const meal = b.meal ? c.laid.find((m) => m.id === b.meal) : undefined;
+  const wants = b.meal ? !!meal : likes(g.kind, c.hand);
+  const eyes = { x: player.x, y: player.y + 0.6, z: player.z };
+  const watches = () => { a.gaze = eyes; };
+
+  // Somebody who comes on fast is nobody to eat with.
+  if (!friend && b.mood !== 'about' && b.mood !== 'starts') {
+    if (speed > BOND.runs && d < BOND.close * 1.6) { if (b.meals) { b.mood = 'starts'; b.t = 3.5; b.to = undefined; } else takeFlight(loses(g, groups), player, rand, world); return; }
+    if (speed > BOND.starts && d < BOND.close * (1 - 0.6 * trust)) { b.mood = 'starts'; b.t = 1.1 + rand() * 0.6; b.to = undefined; }
+  }
+
+  // Up from where it lay before anything else.
+  const lies = (b.mood === 'along' || b.mood === 'about') && (b.rest ?? 0) > 0;
+  if (lying(a, lies, dt, false, T.idles === 'sits' ? 2.2 : 3.2) && !lies) { g.state = 'lie'; a.head = 0; watches(); standAndFace(g, a, { x: a.x + Math.sin(a.yaw), z: a.z + Math.cos(a.yaw) }, dt, world); return; }
+
+  switch (b.mood) {
+    case 'thinks': {
+      g.state = 'alert'; a.head = 0; watches();
+      b.left -= dt;
+      if (!wants || b.left < 0) { if (b.t < 0 || b.left < 0) loses(g, groups); standAndFace(g, a, meal ?? player, dt, world); return; }
+      standAndFace(g, a, meal ?? player, dt, world);
+      if (b.t <= 0) { b.mood = 'comes'; const by = Math.min(within(T.steps, rand) * (1 + trust), Math.max(0, apart(a, meal ?? player))); b.t = by / T.walk + 1; b.to = { x: a.x, z: a.z }; b.leg = by; }
+      return;
+    }
+    case 'comes': {
+      const at = meal ?? player, goal = meal ? moverOf(g.kind).nose + 0.12 : T.reach, far = apart(a, at) - goal;
+      g.state = 'walk'; a.head = 0; watches(); b.left -= dt;
+      if (!wants) { b.mood = 'thinks'; b.t = 2.5; return; }
+      if (gaveUp(a)) { b.left -= 20; b.mood = 'thinks'; b.t = 1; return; }
+      go(g, a, at, Math.max(0, far), T.walk * (1 + 0.5 * trust) * (far < 2 ? 0.7 : 1), dt, world);
+      if (far < 0.1) { b.mood = 'smells'; b.t = BOND.smells * (1.5 - 0.7 * trust); }
+      // A few steps, and it thinks again: the nearer it is, the longer. One that knows you hardly stops.
+      else if (b.t <= 0 || apart(a, b.to ?? a) > (b.leg ?? 3)) { b.mood = 'thinks'; b.t = within(T.thinks, rand) * (1 - 0.75 * trust) * (d < 6 ? 1.2 : 0.8); }
+      return;
+    }
+    case 'smells': {
+      g.state = 'alert';
+      const at = meal ?? player;
+      standAndFace(g, a, at, dt, world);
+      if (!wants) { b.mood = 'thinks'; b.t = 2; return; }
+      if (apart(a, at) > (meal ? 1.4 : T.reach + 0.55)) { b.mood = 'comes'; b.t = 3; b.leg = 3; b.to = { x: a.x, z: a.z }; return; }
+      if (meal) a.head = 1; else { a.gaze = { x: player.x, y: a.y + HAND, z: player.z }; a.stretch = T.bends; if (T.stands) a.stand = 1; }
+      if (b.t > 0) return;
+      if (!c.takes(meal ? meal.item : c.hand!, b.meal)) { b.mood = 'thinks'; b.t = 1; return; }
+      if (!b.meal || b.meals === 0) b.meals++;
+      b.home = { x: a.x, z: a.z };
+      b.news = !b.meal && b.meals >= T.meals && !friend ? 'friend' : 'ate';
+      b.mood = 'chews'; b.t = BOND.chews; b.left = 70;
+      a.taken = (a.taken ?? 0) + 1;
+      return;
+    }
+    case 'chews': {
+      g.state = 'alert';
+      standAndFace(g, a, meal ?? player, dt, world);
+      a.chews = true; a.watch = undefined;
+      if (b.meal) a.head = 0.85; else watches();
+      if (b.t < 0) {
+        a.chews = undefined; a.head = 0; b.meal = undefined;
+        if (friend) { b.mood = b.follows ? 'along' : 'about'; b.t = 1; } else if (likes(g.kind, c.hand)) { b.mood = 'thinks'; b.t = 1; } else { b.mood = 'about'; b.t = 5; }
+      }
+      return;
+    }
+    case 'starts': {
+      // Back a few metres, and round again to look.
+      g.state = 'flee'; a.head = 0; a.chews = undefined;
+      if (!b.to) { const { way, far } = wayFrom(world, a.x, a.z, player, 7); b.to = { x: a.x + Math.sin(way) * Math.min(far, 7), z: a.z + Math.cos(way) * Math.min(far, 7) }; }
+      const far = apart(a, b.to);
+      if (b.t > 0 && far > 0.4) go(g, a, b.to, far, T.run * 0.5, dt, world, { quick: true, settles: true });
+      else if (Math.hypot(a.vx, a.vz) > 0.1) go(g, a, b.to, 0, 0, dt, world);
+      else { b.to = undefined; b.mood = 'thinks'; b.t = 2 + 2 * (1 - trust); b.left -= 12; }
+      return;
+    }
+    case 'leans': {
+      g.state = 'alert'; a.head = 0; a.chews = undefined; b.rest = undefined;
+      standAndFace(g, a, player, dt, world);
+      a.gaze = { x: player.x, y: a.y + HAND, z: player.z }; a.stretch = 0.75 * T.bends;
+      if (a.habit) a.habit.t += dt; else if (T.idles === 'sits') a.habit = { what: 'greet', t: 0 };
+      if (b.t < 0) { a.habit = undefined; b.mood = b.follows ? 'along' : 'about'; b.t = 3; }
+      return;
+    }
+    case 'called': {
+      const far = d - T.near;
+      a.head = 0; b.rest = undefined;
+      if (far > 0.3 && b.t > 0) { g.state = 'walk'; go(g, a, player, far, d > 14 ? T.run * 0.85 : T.along, dt, world, { quick: d > 14 }); if (gaveUp(a)) b.t -= 12; return; }
+      g.state = 'alert'; watches(); standAndFace(g, a, player, dt, world);
+      if (b.t > 3) b.t = 3; else if (b.t < 0) { b.mood = b.follows ? 'along' : 'about'; b.home = { x: a.x, z: a.z }; b.t = 2; }
+      return;
+    }
+    case 'shows': {
+      const at = b.to!, far = apart(a, at) - moverOf(g.kind).nose - 0.15;
+      if (b.t < 0 || !b.digs && far < 0.6 && d < 3 || d > 40 || gaveUp(a)) { b.mood = 'along'; b.to = undefined; b.digs = undefined; a.head = 0; b.t = 3; return; }
+      if (far > 0.12 && Math.hypot(a.vx, a.vz) + far > 0.2) { g.state = 'walk'; a.head = 0; go(g, a, at, far, T.along, dt, world); return; }
+      standAndFace(g, a, at, dt, world);
+      if (b.digs) { // snout in the soil
+        g.state = 'graze'; a.head = 1;
+        if ((b.digs -= dt) <= 0) { b.digs = undefined; b.news = 'dug'; b.t = 45; }
+        return;
+      }
+      // There, and then to you: well?
+      g.state = 'alert'; a.head = 0;
+      if (T.idles === 'sits') a.down = 0.5;
+      if (Math.sin(b.t * 1.7) > -0.3) watches(); else { a.gaze = { x: at.x, y: a.y, z: at.z }; }
+      return;
+    }
+    case 'along': {
+      // Beside somebody it knows: near, but never in the way.
+      const back = b.to !== undefined, wanted = d > (back ? T.near : T.far);
+      if (wanted) {
+        a.head = 0; a.habit = undefined; b.rest = b.goal = undefined; a.watch = undefined;
+        b.to = { x: player.x, z: player.z };
+        // It falls in beside them, on its own side, and keeps their pace.
+        const side = (a.seed > 0.5 ? 1 : -1) * T.near * 0.8, l = Math.max(0.1, d), at = { x: player.x + ((player.z - a.z) / l) * side, z: player.z - ((player.x - a.x) / l) * side };
+        const pace = d > 16 ? T.run : Math.min(T.run, Math.max(T.along * (d > T.far ? 1.25 : 0.8), speed * (d > T.far ? 1.25 : 1)));
+        g.state = 'walk';
+        go(g, a, at, Math.max(0.2, d - T.near), pace, dt, world, { quick: pace > 4, shun: [player] });
+        gaveUp(a); // nobody asks it to give up: it is let catch up when it is lost (`BOND.lost`)
+        b.t = 2 + rand() * 3;
+        return;
+      }
+      b.to = undefined;
+      idle(g, a, b, T, dt, c, world, rand, player);
+      return;
+    }
+    default:
+      if (!friend && speed > BOND.runs && d < 4.5) { b.mood = 'starts'; b.t = 1.5; b.left = 20; b.to = b.goal = b.rest = undefined; return; }
+      // At home: about the place where it was last asked to stay.
+      idle(g, a, b, T, dt, c, world, rand, b.home);
+  }
+}
+
+/** Nothing to do but to be there: it feeds, sits, lies down when they have settled, and looks up now and then. */
+function idle(g: Group, a: Agent, b: Bond, T: Trust, dt: number, c: Company, world: WildlifeWorld, rand: Rand, about: Spot): void {
+  const night = (world.conditions?.daylight ?? 1) < 0.2, settled = b.mood === 'about' ? night : c.still > BOND.settles, body = moverOf(g.kind), shun = [c.player];
+  a.chews = undefined;
+  if (settled && b.rest === undefined && b.t < 0) b.rest = 30 + rand() * 40;
+  if (b.rest !== undefined) {
+    b.rest -= dt;
+    if (!settled) b.rest = Math.min(b.rest, 0);
+    if (b.rest <= 0) { b.rest = undefined; b.t = 4 + rand() * 4; }
+    g.state = 'lie'; a.head = 0;
+    move(a, body, { way: a.yaw, speed: 0, close: true, still: true }, dt, world);
+    return;
+  }
+  const spot = b.goal;
+  if (spot) {
+    const far = apart(a, spot);
+    g.state = 'walk'; a.head = 0;
+    move(a, body, { way: Math.atan2(spot.x - a.x, spot.z - a.z), far, speed: far > 0.25 ? Math.min(T.walk, 0.3 + far) : 0, settles: true, close: true, shun }, dt, world);
+    if (far < 0.3 || gaveUp(a) || (a.going?.rests ?? 0) > 0.4) { b.goal = undefined; b.t = 4 + rand() * 8; }
+    return;
+  }
+  const looks = c.player && apart(a, c.player) < 7 && Math.sin(b.t * 0.9 + a.seed * 20) > 0.55;
+  if (T.idles === 'grazes') {
+    g.state = 'graze'; a.head = looks ? 0 : 1;
+    if (!looks) world.graze?.(g.kind, a.x + Math.sin(a.yaw) * body.nose * 1.5, a.z + Math.cos(a.yaw) * body.nose * 1.5, dt);
+  } else { g.state = 'graze'; a.head = 0; a.down = 0.5; }
+  if (looks) a.gaze = { x: c.player.x, y: c.player.y + 0.6, z: c.player.z };
+  // It smells a hunter long before anybody sees one.
+  if (c.danger && T.idles === 'grazes') { g.state = 'alert'; a.head = 0; a.gaze = { x: c.danger.x, y: a.y + 0.4, z: c.danger.z }; if (T.stands) a.stand = 1; }
+  // It gives way to whoever walks into it.
+  move(a, body, { way: a.yaw, speed: 0, close: true, shun }, dt, world);
+  if (b.t > 0) return;
+  // A few steps to somewhere else, not far from where it wants to be.
+  const reach = b.mood === 'about' ? 9 : T.far * 0.72;
+  for (let i = 0; i < 6; i++) {
+    const w = rand() * Math.PI * 2, r = 1.2 + rand() * 3.4, x = a.x + Math.sin(w) * r, z = a.z + Math.cos(w) * r, off = Math.hypot(x - about.x, z - about.z);
+    if (off < Math.max(reach, apart(a, about) - 1) && apart(c.player, { x, z }) > T.near * 0.7 && Math.abs(world.groundAt(x, z) - a.y) < 2.5 && isFree(world, x, z, body.room) && dryWay(a.x, a.z, x, z, world)) { b.goal = { x, z }; break; }
+  }
+  b.t = 5 + rand() * 9;
+}

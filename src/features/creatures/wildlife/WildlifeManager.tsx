@@ -27,6 +27,7 @@ import {
   updateBirds, updateBoars, updateButterflies, updateDeer, updateFish, updateHares, updateRootling,
 } from './wildlifeSim';
 import { dryWay, NEEDS, spreadAlarm } from './needs';
+import { friends } from './friends';
 import { threatTo, updateFox } from './hunting';
 import { updatePack } from './pack';
 import { freeSpot, moverOf } from './going';
@@ -273,7 +274,8 @@ function mulberry32(seed: number) {
   };
 }
 
-export const WildlifeManager: React.FC<{ enabled: boolean }> = ({ enabled }) => {
+export const WildlifeManager: React.FC<{ enabled: boolean; seed: number; worldType: string }> = ({ enabled, seed, worldType }) => {
+  useEffect(() => friends.bind(seed, worldType), [seed, worldType]);
   const { world: physics, rapier } = useRapier();
   const world = useMemo(() => {
     const w = createWorld();
@@ -301,7 +303,7 @@ export const WildlifeManager: React.FC<{ enabled: boolean }> = ({ enabled }) => 
   const groups = useRef<Group[]>([]);
   world.prey = (x, z, reach, kind = 'hare') => {
     let best: Group['members'][number] | null = null, near = reach;
-    for (const g of groups.current) if (g.kind === kind) for (const a of g.members) {
+    for (const g of groups.current) if (g.kind === kind && !g.bond) for (const a of g.members) {
       const d = Math.hypot(a.x - x, a.z - z);
       if (d < near) { near = d; best = a; }
     }
@@ -333,9 +335,11 @@ export const WildlifeManager: React.FC<{ enabled: boolean }> = ({ enabled }) => 
 
   // The whistle: who hears it, comes or answers.
   useEffect(() => {
+    const wild = () => groups.current.filter((g) => !g.bond);
     const blown = () => {
       const daylight = world.conditions?.daylight ?? 1, near = { x: playerState.x, z: playerState.z };
-      for (const { who, x, z, away } of answerCall(groups.current, near, daylight, suitsAnimal('bird', near.x, near.z), rand)) {
+      friends.call(near);
+      for (const { who, x, z, away } of answerCall(wild(), near, daylight, suitsAnimal('bird', near.x, near.z), rand)) {
         if (who === 'wolves') continue; // the pack sings for itself (`pack.song`)
         // Left or right of where the player looks.
         const side = Math.sin(Math.atan2(x - near.x, -(z - near.z)) + playerState.rotation);
@@ -343,16 +347,16 @@ export const WildlifeManager: React.FC<{ enabled: boolean }> = ({ enabled }) => 
       }
     };
     // The bell: wolves go, and a rootling that has something to show comes at once.
-    const rung = (e: Event) => { hearBell(groups.current, (e as CustomEvent<{ x: number; y: number; z: number }>).detail, rand, world); rootlingCooldown.current = Math.min(rootlingCooldown.current, 3); };
+    const rung = (e: Event) => { hearBell(wild(), (e as CustomEvent<{ x: number; y: number; z: number }>).detail, rand, world); rootlingCooldown.current = Math.min(rootlingCooldown.current, 3); };
     window.addEventListener('vc-audio-whistle', blown);
     window.addEventListener('vc-audio-bell', rung);
-    const conch = () => hearConch(groups.current, playerState, world.conditions?.daylight ?? 1, rand);
+    const conch = () => hearConch(wild(), playerState, world.conditions?.daylight ?? 1, rand);
     window.addEventListener('vc-audio-conch', conch);
     return () => { window.removeEventListener('vc-audio-whistle', blown); window.removeEventListener('vc-audio-bell', rung); window.removeEventListener('vc-audio-conch', conch); };
   }, [world, rand]);
 
   useEffect(() => () => {
-    forget();
+    forget(); friends.leave();
     answers.forEach(clearTimeout); answers.clear();
   }, [world]);
 
@@ -395,7 +399,7 @@ export const WildlifeManager: React.FC<{ enabled: boolean }> = ({ enabled }) => 
     const inst = lp && dt > 0 ? Math.min(40, Math.hypot(playerState.x - lp.x, playerState.z - lp.z) / dt) : 0;
     const playerSpeed = lp ? lp.speed + (inst - lp.speed) * Math.min(1, dt * 5) : 0;
     lastPlayer.current = { x: playerState.x, z: playerState.z, speed: playerSpeed };
-    const player = { x: playerState.x, y: playerState.y, z: playerState.z, speed: playerSpeed, softly: gifted('softStep') ? GIFT.softStep : 1 };
+    const player = { x: playerState.x, y: playerState.y, z: playerState.z, speed: playerSpeed, softly: (gifted('softStep') ? GIFT.softStep : 1) * friends.calms };
     const daylight = THREE.MathUtils.smoothstep(sharedUniforms.uSunDir.value.y, -0.1, 0.15);
     const rain = Math.max(sharedUniforms.uRain.value, sharedUniforms.uSnowfall.value); // snow drives them under trees too
     if (world.conditions) { world.conditions.daylight = daylight; world.conditions.rain = rain; }
@@ -410,6 +414,7 @@ export const WildlifeManager: React.FC<{ enabled: boolean }> = ({ enabled }) => 
       const facing = state.camera.getWorldDirection(scratchFacing);
       // Despawn far groups (and birds at night: they roost out of sight).
       groups.current = groups.current.filter((g) => {
+        if (g.bond) return true; // `friends` sees to them
         const a = g.members[0];
         const away = Math.hypot(a.x - player.x, a.z - player.z), k = KINDS[g.kind];
         if (g.kind === 'butterfly' && away > 12 && k.groups(life, daylight, rain) === 0) return false; // gone to shelter
@@ -417,8 +422,8 @@ export const WildlifeManager: React.FC<{ enabled: boolean }> = ({ enabled }) => 
         const roost = g.kind === 'bird' && daylight < 0.15 && Math.hypot(a.x - player.x, a.z - player.z) > 40;
         return !far && !roost;
       });
-      const count = (k: Group['kind']) => groups.current.filter((g) => g.kind === k).length;
-      const members = (k: Group['kind']) => groups.current.filter((g) => g.kind === k).reduce((n, g) => n + g.members.length, 0);
+      const count = (k: Group['kind']) => groups.current.filter((g) => g.kind === k && !g.bond).length;
+      const members = (k: Group['kind']) => groups.current.filter((g) => g.kind === k && !g.bond).reduce((n, g) => n + g.members.length, 0);
       const healed = healedLand.haven(player.x, player.z, 30);
       for (const [kind, k] of KIND_LIST) {
         const usual = k.groups(life, daylight, rain);
@@ -478,8 +483,11 @@ export const WildlifeManager: React.FC<{ enabled: boolean }> = ({ enabled }) => 
       // Posed animals only keep the speed they were given.
       if (rootling.current.active) { const a = rootling.current.agent; a.x += a.vx * dt; a.z += a.vz * dt; }
       for (const g of groups.current) for (const a of g.members) { a.x += a.vx * dt; a.z += a.vz * dt; if (g.state !== 'fly' && g.kind !== 'fish' && g.kind !== 'pike' && !a.spot?.high) a.y = world.groundAt(a.x, a.z); }
-    } else for (const g of groups.current) {
-      KINDS[g.kind].live(g, dt, threatTo(g, groups.current, player), world, rand);
+    } else {
+      const eye = state.camera.position, looks = state.camera.getWorldDirection(scratchFacing);
+      groups.current = friends.live(groups.current, dt, player, world, rand, (x, z) => { const dx = x - eye.x, dz = z - eye.z, d = Math.hypot(dx, dz); return d > 90 || (dx * looks.x + dz * looks.z) / Math.max(0.1, d * Math.hypot(looks.x, looks.z)) < 0.25; });
+      friends.glance(eye, looks);
+      for (const g of groups.current) if (!g.bond) KINDS[g.kind].live(g, dt, threatTo(g, groups.current, player), world, rand);
     }
     for (const g of groups.current) {
       const h = HOOVES[g.kind];

@@ -4,6 +4,7 @@ import { BiomeManager } from '@features/terrain/logic/BiomeManager';
 import { ANIMAL_PAGES, CAVE_PAGES, FIND_PAGES, FLOWER_PAGES, journal, landName, pagesIn, PAGES, PLACE_PAGES } from '@features/grove/journal';
 import { useSettingsStore } from '@/state/SettingsStore';
 import { useSketchbookStore } from '@/state/SketchbookStore';
+import { friends } from '@features/creatures/wildlife/friends';
 import { WornPage } from './WornPage';
 
 /** Photographs of the game's own animals and flowers (`scripts/creatures/journal-pictures.mjs`). */
@@ -88,6 +89,7 @@ export const FieldJournal: React.FC = () => {
                   ? <li key={d.id}>{d.seen}</li>
                   : <li key={d.id} className="italic opacity-55">{d.hint}</li>))}
               </ul>
+              {friends.namesOf(page).length > 0 && <p className="mt-3 font-display text-[17px] leading-snug">Your friends: {friends.namesOf(page).join(', ')}</p>}
             </div>
           </>
         ) : (

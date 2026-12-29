@@ -97,7 +97,7 @@ export class Manner {
     yaw = clamp(yaw, -1.35, 1.35) * (1 - asleep) * (1 - this.much) + clamp((walker?.turning ?? 0) * 0.32, -0.7, 0.7);
     this.yaw.to(clamp(yaw, -1.5, 1.5), dt, minds ? 7.5 : 5);
     this.pitch.to(clamp(up, -0.4, 0.22), dt, 5);
-    this.low.to(bow, dt, 6);
+    this.low.to(bow + 0.75 * (agent.stretch ?? 0), dt, agent.stretch ? 3.4 : 6);
 
     // ---- small things ----
     if (agent.habit) { this.does = agent.habit.what; this.since = agent.habit.t; this.much = Math.min(1, this.much + dt / 0.35); this.told = true; }

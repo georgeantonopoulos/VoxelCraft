@@ -15,6 +15,7 @@ import { isEdge } from '@features/crafting/CraftingData';
 import React, { useEffect, useRef } from 'react';
 import { useThree } from '@react-three/fiber';
 import * as THREE from 'three';
+import { friends } from '@features/creatures/wildlife/friends';
 import { useInventoryStore } from '@state/InventoryStore';
 import { usePhysicsItemStore } from '@state/PhysicsItemStore';
 import { useWorldStore } from '@state/WorldStore';
@@ -452,6 +453,7 @@ export const InteractionHandler: React.FC<InteractionHandlerProps> = () => {
 
       // Right Click: BUILD or Throw
       if (e.button === 2) {
+        if (friends.touch(camera.position, look)) return;
         const kiln = aimedKiln();
         if (kiln) { kilns.use(kiln, selectedItem); return; }
         const fire = aimedFire();
