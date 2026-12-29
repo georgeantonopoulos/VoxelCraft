@@ -143,7 +143,13 @@ const SHOW = /* glsl */ `
   uniform vec4 uBow;     // the swimmer (metres from the corner), his way
   uniform vec2 uBowMight; // how much of a bow wave he pushes, seconds
   ${BOW_GLSL}
-  float bow(ivec2 p, float deep) { return uBowMight.x <= 0.0 ? 0.0 : uBowMight.x * smoothstep(0.1, 0.8, deep) * bowLift((vec2(p) + 0.5) * ${CELL.toFixed(4)} - uBow.xy, uBow.zw, uBowMight.y); }
+  float bow(ivec2 p, float deep) {
+    vec2 d = (vec2(p) + 0.5) * ${CELL.toFixed(4)} - uBow.xy;
+    float far = dot(d, d);
+    // Further off there is nothing of it: most of the map is spared.
+    if (uBowMight.x <= 0.0 || far > 20.0) return 0.0;
+    return uBowMight.x * smoothstep(0.1, 0.8, deep) * (1.0 - smoothstep(12.0, 20.0, far)) * bowLift(d, uBow.zw, uBowMight.y);
+  }
   vec2 lie(ivec2 p, float own) { vec4 s = texelFetch(uState, clamp(p, ivec2(0), ivec2(${CELLS - 1})), 0); return vec2(s.w < 0.015 ? own : s.x + bow(p, s.w), s.z); }
   void main() {
     ivec2 p = ivec2(floor(vUv * ${CELLS}.0));
@@ -194,10 +200,10 @@ export const LIVE_GLSL = /* glsl */ `
   }
   // The water is drawn as a flat sheet: where a look that meets it at \`flat\` really meets the waves on it. (ray: down, length 1)
   vec2 liveMeets(vec2 level, vec3 ray) {
-    float high = 0.16, low = -0.10, dy = min(ray.y, -0.03);
-    vec2 go = ray.xz / dy, from = level + go * high, step_ = go * (low - high) / 14.0;
-    float h = high, was = 0.0, fall = (low - high) / 14.0;
-    for (int i = 0; i < 14; i++) {
+    float high = 0.13, low = -0.07, dy = min(ray.y, -0.03);
+    vec2 go = ray.xz / dy, from = level + go * high, step_ = go * (low - high) / 9.0;
+    float h = high, was = 0.0, fall = (low - high) / 9.0;
+    for (int i = 0; i < 9; i++) {
       from += step_; h += fall;
       float over = h - textureLod(uLive, (from - uLiveAt.xy) * uLiveAt.z, 0.0).z;
       if (over <= 0.0) { float back = over / min(over - was, -1e-5); return from - step_ * clamp(back, 0.0, 1.0); }

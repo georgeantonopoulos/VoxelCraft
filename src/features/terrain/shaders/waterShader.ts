@@ -510,7 +510,7 @@ export const WATER_FRAGMENT = /* glsl */ `
       // (N leans against the slope: adding fine and heaved takes them out of it.) A slope of 1 throws it aside by a quarter of the depth. (More than that folded the picture over: weed in shreds.)
       // Only the longer waves move it: every ripple told, the picture would be cut to strips. It sways.
       vec2 lean = N.xz + fine * 0.92 + heaved;
-      if (dist < 30.0) lean += (s1 * 0.8 + s2 * 0.75 - textureLod(uWaves, uv1, 3.6).xy * 0.8 - mix(textureLod(uWaves, uv2, 3.0).xy * TURN, (WINDWARD * textureLod(uWaves, uvL, 3.4).x) * 1.75, openSea) * 0.75) * swayed * (1.0 - smoothstep(18.0, 30.0, dist));
+      if (dist < 30.0 && thick > 0.05) lean += (s1 * 0.8 + s2 * 0.75 - textureLod(uWaves, uv1, 3.6).xy * 0.8 - mix(textureLod(uWaves, uv2, 3.0).xy * TURN, (WINDWARD * textureLod(uWaves, uvL, 3.4).x) * 1.75, openSea) * 0.75) * swayed * (1.0 - smoothstep(18.0, 30.0, dist));
       vec2 bend = (viewMatrix * vec4(lean.x, 0.0, lean.y, 0.0)).xy * min(thick, 2.5) * 0.25 / max(zHere, 1.0);
       bend.y = -bend.y;
       // Steep waves do not throw the picture about without end, and at its rim there is nothing more to see: it bends less there.
@@ -549,7 +549,9 @@ export const WATER_FRAGMENT = /* glsl */ `
     R = normalize(R);
     // Waves too small to see draw the picture of the sky out into streaks, up and down it.
     float draws = 0.025 + sigma * 1.1;
-    vec3 mirror = (skyIn(R) * 0.4 + skyIn(normalize(R + vec3(0.0, draws * (0.6 + 0.5 * grain), 0.0))) * 0.35 + skyIn(normalize(vec3(R.x, max(R.y - draws * (0.3 + 0.5 * grain), 0.02), R.z))) * 0.25) * daylight;
+    vec3 mirror = skyIn(R) * daylight;
+    // (Looking down into it there is too little of the sky in it to tell.)
+    if (F > 0.035) mirror = mix(mirror, skyIn(normalize(vec3(R.x, max(R.y + draws * (1.5 * grain - 0.45), 0.02), R.z))) * daylight, 0.5);
     vec4 bank = uHasBehind > 0.5 ? mirrored(vWorldPos + vec3(0.0, 0.03, 0.0), R, grain) : vec4(0.0);
     mirror = mix(mirror, bank.rgb, bank.a);
 
@@ -558,7 +560,7 @@ export const WATER_FRAGMENT = /* glsl */ `
     float held = min(dist * dist / 25.0, 1.0);
     vec3 G = N;
     #ifndef BROOK
-      if (dist < 30.0) {
+      if (dist < 30.0 && dot(normalize(V + sun), N) > 0.86) {
         vec2 run = vec2(uTime * 0.21, uTime * 0.17);
         vec2 w = texture(uWaves, uv1 * 9.0 + run).xy * 1.5 + texture(uWaves, uv2 * 31.0 - run.yx * 2.0).xy * TURN * 1.2;
         G = normalize(N - vec3(w.x, 0.0, w.y) * mix(0.5, 1.0, openSea) * (1.0 - smoothstep(12.0, 30.0, dist)));
@@ -595,8 +597,9 @@ export const WATER_FRAGMENT = /* glsl */ `
         churned *= mix(1.0, smoothstep(0.50, 0.92, thread + 0.35 * (bubbles - 0.5) + 0.35 * churned) * (0.6 + 0.7 * bubbles), close);
       }
       density = max(density, churned);
-      float foam = density > 0.02 ? foamShows(clamp(density, 0.0, 1.0), foamLace(xz + uTime * 0.013)) * (1.0 - smoothstep(90.0, 150.0, dist)) : 0.0;
-      if (churned > 0.02 && close > 0.0) foam = mix(foam, foamShows(clamp(density, 0.0, 1.0), foamLace(xz * 3.7 + 5.0)), close);
+      bool finer = churned > 0.02 && close > 0.0;
+      float foam = density > 0.02 && !(finer && close >= 1.0) ? foamShows(clamp(density, 0.0, 1.0), foamLace(xz + uTime * 0.013)) * (1.0 - smoothstep(90.0, 150.0, dist)) : 0.0;
+      if (finer) foam = mix(foam, foamShows(clamp(density, 0.0, 1.0), foamLace(xz * 3.7 + 5.0)), close);
       if (foam > 0.0) {
         // Froth has a body: heaped and hollow, and thin enough in places for the water to show.
         vec2 q = xz + uTime * 0.013, toSun = sun.xz * 0.035;
