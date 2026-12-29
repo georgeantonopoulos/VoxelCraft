@@ -275,8 +275,18 @@ function mulberry32(seed: number) {
 }
 
 export const WildlifeManager: React.FC<{ enabled: boolean; seed: number; worldType: string }> = ({ enabled, seed, worldType }) => {
-  useEffect(() => friends.bind(seed, worldType), [seed, worldType]);
+
   const { world: physics, rapier } = useRapier();
+  useEffect(() => friends.bind(seed, worldType), [seed, worldType]);
+  useEffect(() => {
+    const ray = new rapier.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 1 });
+    // The player's own body is about the eye: whoever has no type is nobody's wall.
+    friends.blocked = (eye, dir, within) => {
+      ray.origin = { x: eye.x, y: eye.y, z: eye.z }; ray.dir = { x: dir.x, y: dir.y, z: dir.z };
+      return within > 0 && !!physics.castRay(ray, within, true, rapier.QueryFilterFlags.EXCLUDE_SENSORS, undefined, undefined, undefined, (c) => !!(c.parent()?.userData as { type?: string } | undefined)?.type);
+    };
+    return () => { friends.blocked = () => false; };
+  }, [physics, rapier]);
   const world = useMemo(() => {
     const w = createWorld();
     w.flower = (x, z, reach, rand, like) => {

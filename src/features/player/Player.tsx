@@ -4,6 +4,10 @@ import { useCommandStore } from '@/state/CommandStore';
 import { useRef, useState, useEffect, useMemo } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import { RigidBody, CapsuleCollider, useRapier } from '@react-three/rapier';
+import { TerrainService } from '@features/terrain/logic/terrainService';
+import { mount, RIDE, wayRound } from '@features/riding/riding';
+import { useSitStore } from '@features/rest/sit';
+import { isAsleep } from '@features/rest/sleep';
 import { ISO_LEVEL, PLAYER_SPEED, PLAYER_RUN_SPEED, JUMP_FORCE, WATER_LEVEL } from '@/constants';
 import { note } from '@core/log/gameLog';
 import { MaterialType } from '@/types';
@@ -123,6 +127,7 @@ export const Player = ({ position = [16, 32, 16], yaw = null }: { position?: [nu
   const { rapier, world } = useRapier();
   // Reused every frame for the camera wall probes (no per-frame allocations).
   const cameraRay = useMemo(() => new rapier.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: -1 }), [rapier]);
+  const rideRay = useMemo(() => new rapier.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 1 }), [rapier]);
   const groundProbeRay = useMemo(() => new rapier.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 }), [rapier]);
   /** Only by command (/fly): see CommandStore. */
   const isFlying = useCommandStore((s) => s.flying);
@@ -536,6 +541,31 @@ export const Player = ({ position = [16, 32, 16], yaw = null }: { position?: [nu
       // Off the raft with a leap, the way one looks.
       if (wasAboard && !isFlying) { walk.kick = { x: scratchForward.x * 3.6, y: 6.5, z: scratchForward.z * 3.6 }; walk.lift = undefined; }
       const { climber } = ropes;
+      if (mount.on && (isFlying || climber.line || ladders.climber.on || useSitStore.getState().seat || isAsleep())) mount.end('asked');
+      if (mount.on && inWater && paddling.current > RIDE.wades + 0.25) mount.end('water');
+      if (mount.on) {
+        // As far as it sees: rock, trunks, walls at the height of its chest, and water too deep for it.
+        const see = RIDE.sees + mount.speed * RIDE.foresees, { EXCLUDE_SENSORS, EXCLUDE_DYNAMIC } = rapier.QueryFilterFlags;
+        const free = (heading: number): number => {
+          const sx = Math.sin(heading), sz = Math.cos(heading);
+          let clear = Infinity;
+          for (const side of [0, -RIDE.half, RIDE.half]) {
+            rideRay.origin = { x: walker.at.x + sz * side, y: walker.at.y + 0.15, z: walker.at.z - sx * side }; rideRay.dir = { x: sx, y: 0, z: sz };
+            const met = world.castRayAndGetNormal(rideRay, see, true, EXCLUDE_SENSORS | EXCLUDE_DYNAMIC, undefined, undefined, body.current);
+            if (met && met.normal.y < 0.55) clear = Math.min(clear, met.timeOfImpact);
+          }
+          const wx = walker.at.x + sx * see, wz = walker.at.z + sz * see;
+          return terrainRuntime.waterOverFeet(wx, TerrainService.getHeightAt(wx, wz), wz) > RIDE.wades ? Math.min(clear, see - 0.4) : clear;
+        };
+        const going = scratchMoveDir.lengthSq() > 0.01, want = going ? Math.atan2(scratchMoveDir.x, scratchMoveDir.z) : mount.yaw;
+        // Coming round first, it looks where it faces; else where it is to go.
+        const comes = Math.cos(want - mount.yaw) < 0.8, round = comes ? { by: 0, clear: free(mount.yaw) } : wayRound(want, see, mount.swerve || Math.sin(mount.yaw - want), free);
+        const way = mount.step(dt, scratchMoveDir.x, scratchMoveDir.z, shift, round.clear, walker.grounded, round.by);
+        walk.x = way.x; walk.z = way.z; walk.speed = way.speed * drag; walk.jump = false; walk.heft = 0;
+        // Asked for between two bounds, it leaps from the next.
+        mount.asked = leap ? 0.25 : Math.max(0, mount.asked - dt);
+        if (mount.asked > 0 && walker.grounded) { mount.asked = 0; walk.kick = { x: way.x * (way.speed + RIDE.on), y: RIDE.up, z: way.z * (way.speed + RIDE.on) }; mount.speed += RIDE.on; window.dispatchEvent(new CustomEvent('vc-audio-animal', { detail: { what: 'huff', x: walker.at.x, y: walker.at.y, z: walker.at.z, seed: 0.5 } })); }
+      }
       if (climber.line || isFlying) ladders.climber.letGo();
       // A rope in the hands: it takes the weight wherever the ground does not.
       const wish = climber.line && ropes.around && !isFlying ? climber.wish(dt, walker.at, walker.grounded || inWater, {
@@ -548,6 +578,10 @@ export const Player = ({ position = [16, 32, 16], yaw = null }: { position?: [nu
       walker.step(dt, wish, mover.current);
       // Hand over hand past bumps and ledges the body goes by fits and starts; the head rides it out.
       if (climbing > 0) eye.follow(scratchVelocity.sub(walker.at).multiplyScalar(climbing));
+      if (mount.on) {
+        const feet = walker.at.y - feetBelow(), sx = Math.sin(mount.yaw), sz = Math.cos(mount.yaw), under = TerrainService.getHeightAt(walker.at.x, walker.at.z);
+        Object.assign(mount.at, { x: walker.at.x + sx * RIDE.ahead, y: feet, z: walker.at.z + sz * RIDE.ahead, yaw: mount.yaw, vx: walker.velocity.x, vy: walker.velocity.y, vz: walker.velocity.z, air: walker.grounded ? 0 : Math.max(0, Math.min(6, feet - under)) });
+      }
       ropes.body.copy(walker.at);
       body.current.setTranslation(walker.at, true);
       eye.shift(walker.stepped * (1 - climbing));
@@ -584,7 +618,7 @@ export const Player = ({ position = [16, 32, 16], yaw = null }: { position?: [nu
       strides.current = 0;
     } else if (!isFlying && horizSpeed > 0.6) {
       const before = Math.floor(strides.current);
-      strides.current += (horizSpeed * dt) / ((isCrouching.current ? 1.1 : 1.45 + 0.09 * horizSpeed) * underLoad.stride(heft));
+      strides.current += (horizSpeed * dt) / (mount.on ? 0.75 + 0.09 * horizSpeed : (isCrouching.current ? 1.1 : 1.45 + 0.09 * horizSpeed) * underLoad.stride(heft));
       if (Math.floor(strides.current) > before) {
         if (wet || walker.grounded) hand.footfall = Math.min(1, horizSpeed / PLAYER_SPEED);
         const halfHeight = isCrouching.current ? CAPSULE_HALF_HEIGHT_CROUCHED : CAPSULE_HALF_HEIGHT_NORMAL;
@@ -606,14 +640,14 @@ export const Player = ({ position = [16, 32, 16], yaw = null }: { position?: [nu
             window.dispatchEvent(new CustomEvent('vc-audio-water', { detail: { kind: 'wade', depth: ankleDeep ? 0 : THREE.MathUtils.clamp(waterAtFeet / 1.1, 0, 1), loudness: loudness * 1.2 } }));
           } else {
             window.dispatchEvent(new CustomEvent('vc-audio-footstep', { detail: { surface: withCover(surface, pos.x, feetY, pos.z), loudness } }));
-            printBoot(pos, feetY, scratchForward, Math.floor(strides.current) % 2 ? 1 : -1, isCrouching.current ? 0.7 : 0.85 + 0.15 * underLoad.tread(heft));
+            if (!mount.on) printBoot(pos, feetY, scratchForward, Math.floor(strides.current) % 2 ? 1 : -1, isCrouching.current ? 0.7 : 0.85 + 0.15 * underLoad.tread(heft));
           }
         }
       }
     } else if (strides.current % 1 > 0) {
       // Stopping: the foot in the air comes down softly.
       strides.current = Math.min(Math.ceil(strides.current), strides.current + dt * 2.5);
-      if (strides.current % 1 === 0 && walker.grounded && !wet) printBoot(pos, bodyFeetY, scratchForward, strides.current % 2 ? 1 : -1, 0.8);
+      if (strides.current % 1 === 0 && walker.grounded && !wet && !mount.on) printBoot(pos, bodyFeetY, scratchForward, strides.current % 2 ? 1 : -1, 0.8);
     }
 
     // The body breaks the surface: rings spread from it, more often and
@@ -637,9 +671,9 @@ export const Player = ({ position = [16, 32, 16], yaw = null }: { position?: [nu
     // Sync camera to body eye level with wall collision detection
     // Start with intended eye position (lower when crouching)
     const eyeHeight = isCrouching.current ? EYE_HEIGHT_CROUCHED : EYE_HEIGHT;
-    scratchCameraPos.set(pos.x, pos.y + eyeHeight, pos.z);
+    scratchCameraPos.set(pos.x, pos.y + eyeHeight + mount.seat(dt, walker.grounded), pos.z);
     if (hand.stoop > 0) { eye.stoop(hand.stoop); hand.stoop = 0; }
-    scratchCameraPos.add(eye.step(dt, horizSpeed, walker.grounded && !inWater && !isFlying, strides.current, scratchSide.x, scratchSide.z, heft));
+    scratchCameraPos.add(eye.step(dt, horizSpeed, walker.grounded && !mount.on && !inWater && !isFlying, strides.current, scratchSide.x, scratchSide.z, heft));
     if (wellbeing.shiver !== 0) scratchCameraPos.addScaledVector(scratchSide, wellbeing.shiver * 0.004).setY(scratchCameraPos.y + wellbeing.shiver * 0.003);
     scratchPushDir.set(0, 0, 0);
 

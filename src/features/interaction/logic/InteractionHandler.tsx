@@ -454,7 +454,8 @@ export const InteractionHandler: React.FC<InteractionHandlerProps> = () => {
 
       // Right Click: BUILD or Throw
       if (e.button === 2) {
-        if (friends.touch(camera.position, look)) return;
+        // A line that is out is wound in first.
+        if (selectedItem !== ItemType.ROD && friends.touch(camera.position, look)) return;
         const kiln = aimedKiln();
         if (kiln) { kilns.use(kiln, selectedItem); return; }
         const fire = aimedFire();

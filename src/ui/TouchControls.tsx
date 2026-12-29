@@ -48,9 +48,10 @@ export const TouchControls: React.FC = () => {
   const caps = getToolCapabilities(selectedTool ?? (selected as ItemType | null));
   const primaryLabel = caps.canSaw ? 'Saw' : caps.canChop && !caps.canDig ? 'Chop' : caps.canSmash ? 'Strike' : isEdge(selected) ? 'Cut' : 'Dig';
   const onRope = useRopeHands((s) => s.hands);
-  const friend = useFriendAhead((s) => s.word);
+  const friend = useFriendAhead((s) => s.word), rides = useFriendAhead((s) => s.rides);
+  const takeLabel = (carrying && rides !== 'Get off' ? null : rides) ?? (carrying ? 'Set down' : 'Gather');
   const plants = useGardenAim((g) => g.plants);
-  const useLabel = friend ?? (carrying ? 'Place' : onRope === 'gripped' ? 'Let go' : onRope === 'thrown' ? 'Pull' : isHook(selectedTool) ? 'Throw' : plants ? 'Plant' : isMade(selected) ? USE_WORD[MADE[selected].use] : 'Use');
+  const useLabel = (!carrying && onRope !== 'gripped' && onRope !== 'thrown' ? friend : null) ?? (carrying ? 'Place' : onRope === 'gripped' ? 'Let go' : onRope === 'thrown' ? 'Pull' : isHook(selectedTool) ? 'Throw' : plants ? 'Plant' : isMade(selected) ? USE_WORD[MADE[selected].use] : 'Use');
   const inPack = useInventoryStore(canCraft), inPouch = useMaterialsStore(canCraft), showCraft = (inPack || inPouch) && !carrying;
 
   if (inputMode !== 'touch') return null;
@@ -174,14 +175,14 @@ export const TouchControls: React.FC = () => {
         <div className="flex gap-3">
           {/* Gather (Q): pick up what you look at; with a log in hand, set it down. */}
           <button
-            aria-label={carrying ? 'Set down' : 'Gather'}
+            aria-label={takeLabel}
             className="grove-touch h-16 w-16 text-[14px]"
             onPointerDown={(event) => {
               event.preventDefault();
               window.dispatchEvent(new Event('vc-item-pickup-request'));
             }}
           >
-            {carrying ? 'Set down' : 'Gather'}
+            {takeLabel}
           </button>
 
           {/* Use (right click): place / throw / use; with a log in hand, place it. */}

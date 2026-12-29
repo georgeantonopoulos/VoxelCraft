@@ -11,14 +11,15 @@ const herd = (kind: Tame, x: number, n: number, rand: () => number): Group => ({
 
 /** Somebody with food in the hand; `run` lets time pass and says how it went. */
 const meeting = (kind: Tame, x: number, n = 2, seed = 5, world: WildlifeWorld = flat) => {
-  const rand = mulberry32(seed), groups = [herd(kind, x, n, rand)], eaten: (string | undefined)[] = [], news: string[] = [];
-  const c: Company = { player: { x: 0, y: 10, z: 0, speed: 0 }, hand: TRUST[kind].likes[0], still: 5, laid: [], takes: (_item, id) => { eaten.push(id); if (id) c.laid = c.laid.filter((m) => m.id !== id); return true; } };
+  const rand = mulberry32(seed), groups = [herd(kind, x, n, rand)], eaten: string[] = [], news: string[] = [];
+  const c: Company = { player: { x: 0, y: world.groundAt(0, 0), z: 0, speed: 0 }, hand: TRUST[kind].likes[0], still: 5, takes: () => { eaten.push(kind); return true; } };
   const step = 1 / 30;
   let nearest = 99;
   const run = (seconds: number, each?: (g: Group) => void) => {
     for (let t = 0; t < seconds; t += step) {
-      if (!groups.some((g) => g.bond && g.bond.mood !== 'about')) { const w = whoComes(groups, c, world); if (w) { const g = callOut(w.g, w.a, 'a', w.meal); if (!groups.includes(g)) groups.push(g); } }
-      c.player.x += 0; c.still = (c.player.speed ?? 0) < BOND.quiet ? c.still + step : 0;
+      if (!groups.some((g) => g.bond && g.bond.mood !== 'about')) { const w = whoComes(groups, c, world); if (w) { const g = callOut(w.g, w.a, 'a'); if (!groups.includes(g)) groups.push(g); } }
+      if (world !== flat) c.player.y = world.groundAt(c.player.x, c.player.z);
+      c.still = (c.player.speed ?? 0) < BOND.quiet ? c.still + step : 0;
       for (const g of [...groups]) if (g.bond) {
         updateBond(g, step, c, world, rand, groups);
         if (g.bond?.news) { news.push(g.bond.news); if (g.bond.news === 'friend') { g.bond.name = nameFor(0.3, []); } g.bond.news = undefined; }
@@ -75,11 +76,9 @@ describe('an animal and somebody with food in a quiet hand', () => {
     m.run(1.5); expect(Math.hypot(m.bonded()!.members[0].x, m.bonded()!.members[0].z)).toBeGreaterThan(5.5);
     m.run(70); expect(m.eaten.length).toBeGreaterThan(0);
   });
-  it('food left on the ground is eaten, and counts once', () => {
-    const m = meeting('hare', 14, 1);
-    m.c.hand = null; m.c.player.x = -14;
-    m.c.laid = [{ id: 'one', item: ItemType.BERRIES, x: 8, z: 0 }];
-    m.run(45); expect(m.eaten).toEqual(['one']); expect(m.bonded()!.bond!.meals).toBe(1);
+  it('takes nothing through a floor: somebody a storey higher keeps the food', () => {
+    const m = meeting('deer', 12, 1); m.c.player.y = 13;
+    m.run(60); expect(m.eaten.length).toBe(0);
   });
 });
 
@@ -100,6 +99,12 @@ describe('a friend', () => {
     stroke(g); m.run(4); const { x, z } = g.members[0];
     m.c.player.x += 60; m.run(30);
     expect(Math.hypot(g.members[0].x - x, g.members[0].z - z)).toBeLessThan(13);
+  });
+  it('one that comes along still does after food was held out and put away', () => {
+    const m = friend('deer'), g = m.bonded()!;
+    stroke(g); m.run(4); m.c.hand = ItemType.BERRIES; m.run(1); g.bond!.mood = 'thinks'; m.c.hand = null; m.run(5);
+    expect(g.bond!.mood).toBe('along');
+    m.c.player.speed = 4; m.run(15, () => { m.c.player.x += 4 / 30; }); expect(off(m)).toBeLessThan(14);
   });
   it('comes to the whistle from far', () => {
     const m = friend('fox');

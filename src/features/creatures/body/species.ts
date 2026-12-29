@@ -138,7 +138,7 @@ export const SPECIES = {
   doe: { file: doeFile, colours: doeColours, capacity: 24, size: [0.86, 1.0], look: {}, frame: DEER_FRAME, move: deer(DOE) },
   stag: { file: stagFile, colours: stagColours, capacity: 12, size: [0.94, 1.08], look: { hair: 0.0019, stagFace: true }, frame: DEER_FRAME, move: stag },
   hare: {
-    file: hareFile, colours: hareColours, capacity: 12, size: [0.9, 1.1], look: { hair: 0.0011 },
+    file: hareFile, colours: hareColours, capacity: 24, size: [0.9, 1.1], look: { hair: 0.0011 },
     frame: {
       legs: sided((s) => [hind(`BackUpLeg_${s}`, `BackLeg_${s}`, `BackLeg_${s}.001`, `BackPaw_${s}`), { chain: [`FrontUpLeg_${s}`, `FrontLeg_${s}`, `FrontPaw_${s}`], stands: [0.8, -0.8], swings: [0.7, -1], fore: true }]),
       gait: 'hare', spine: ['Spine', 'Spine.001'], chest: 'Spine.001', sits: true, lies: 'hare',
@@ -174,7 +174,7 @@ export const SPECIES = {
     },
   },
   fox: {
-    file: foxFile, colours: foxColours, capacity: 6, size: [0.92, 1.08], look: { hair: 0.0013 }, frame: DOG_FRAME,
+    file: foxFile, colours: foxColours, capacity: 10, size: [0.92, 1.08], look: { hair: 0.0013 }, frame: DOG_FRAME,
     move: (pose, m) => {
       const { speed, dt, agent, time, state } = m, feeds = mannerOf(agent).feeds(m), up = agent.air ?? 0;
       pose.play('stand', dt, { fade: 0.2 });

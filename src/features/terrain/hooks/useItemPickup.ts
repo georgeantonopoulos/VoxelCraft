@@ -1,6 +1,8 @@
 import { FORAGE, MADE, foundLine, isMade, isTorch, type ForageKind, type MadeItem } from '@features/making/makings';
 import { flowerAhead, liftFlower } from '@features/garden/gardening';
 import { fruitAhead, pick } from '@features/food/brambles';
+import { friends } from '@features/creatures/wildlife/friends';
+import { mount } from '@features/riding/riding';
 import { forageAhead, forageLying } from '@features/making/ForageLying';
 import { gain, tellOnce } from '@features/making/atHand';
 import { setThingAhead } from '@features/making/setting';
@@ -137,6 +139,9 @@ export function useItemPickup({
         if (mine) ropes.takeBack(mine.rope);
         return;
       }
+
+      // Onto the back of a stag, and down again; with wood in the arms Q is for the wood.
+      if ((mount.on || !useLogStore.getState().carriedId) && friends.ride(origin, dir)) return;
 
       const packed = useInventoryStore.getState();
       const heldBefore = packed.inventorySlots[packed.selectedSlotIndex] ?? null;

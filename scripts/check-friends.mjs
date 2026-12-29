@@ -62,6 +62,15 @@ for (const who of only.length ? only : ['doe', 'fox']) {
     // Told to stay: the whistle brings it.
     m = await until((x) => x.mood === 'along', 5);
     if (m.d > 2.3) { await run(`const p = t.player(), k = 1.8 / ${m.d}; await t.goto(${m.x} + (p.x - ${m.x}) * k, ${m.z} + (p.z - ${m.z}) * k);`); await wait(600); await look(); }
+    // Something solid between: the click is not for the animal behind it.
+    m = await mate();
+    await run(`const p = t.player(), x = (p.x + ${m.x}) / 2, z = (p.z + ${m.z}) / 2, a = Math.atan2(${m.x} - p.x, ${m.z} - p.z) + Math.PI / 2, y = t.groundAt(x, z), s = Math.SQRT1_2;
+      const q = [s * Math.cos(a), 0, -s * Math.sin(a), s]; window.__wall = Array.from({ length: 5 }, (_, i) => 'fence-' + i);
+      __logStore.getState().addLogs(__wall.map((id, i) => ({ id, kind: 'log', state: 'placed', length: 3, radius: 0.2, bark: '#5b4a38', position: [x, y + 0.2 + i * 0.38, z], rotation: q }))); await t.wait(900);`);
+    await look(); await shot('6-fence'); await click('right'); await wait(500);
+    ok((await mate()).follows, 'a click through a wall is not for it');
+    await run('for (const id of __wall) __logStore.getState().removeLog?.(id); await t.wait(500);');
+    m = await look(); if (m.d > 2.3) { await run(`const p = t.player(), k = 1.8 / ${m.d}; await t.goto(${m.x} + (p.x - ${m.x}) * k, ${m.z} + (p.z - ${m.z}) * k);`); await wait(600); await look(); }
     await click('right'); await wait(600); ok(!(await mate()).follows, 'stroked again, it stays');
     await wait(3000);
     await run(`const p = t.player(); await t.goto(p.x + 32, p.z); await t.frames(20);`); await wait(4000);
