@@ -5,7 +5,8 @@ import { useRef, useState, useEffect, useMemo } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import { RigidBody, CapsuleCollider, useRapier } from '@react-three/rapier';
 import { TerrainService } from '@features/terrain/logic/terrainService';
-import { mount, RIDE, wayRound } from '@features/riding/riding';
+import { useSettingsStore } from '@/state/SettingsStore';
+import { mount, RIDE, shallowFor, wayRound } from '@features/riding/riding';
 import { useSitStore } from '@features/rest/sit';
 import { isAsleep } from '@features/rest/sleep';
 import { ISO_LEVEL, PLAYER_SPEED, PLAYER_RUN_SPEED, JUMP_FORCE, WATER_LEVEL } from '@/constants';
@@ -536,6 +537,7 @@ export const Player = ({ position = [16, 32, 16], yaw = null }: { position?: [nu
       body.current.setTranslation(walker.at, true);
       // Continue goes on from here.
       markStanding();
+      mount.end('asked');
     } else if (spawnSettled) {
       const walk: Wish = { x: scratchMoveDir.x, z: scratchMoveDir.z, speed: baseSpeed * drag, jump: leap, lift, heft };
       // Off the raft with a leap, the way one looks.
@@ -544,23 +546,43 @@ export const Player = ({ position = [16, 32, 16], yaw = null }: { position?: [nu
       if (mount.on && (isFlying || climber.line || ladders.climber.on || useSitStore.getState().seat || isAsleep())) mount.end('asked');
       if (mount.on && inWater && paddling.current > RIDE.wades + 0.25) mount.end('water');
       if (mount.on) {
-        // As far as it sees: rock, trunks, walls at the height of its chest, and water too deep for it.
+        if (inWater) walk.lift = undefined; // it stands on the bed
+        // As far as it sees: rock, trunks, walls at the height of its chest, beams at the rider's, and water too deep for it.
         const see = RIDE.sees + mount.speed * RIDE.foresees, { EXCLUDE_SENSORS, EXCLUDE_DYNAMIC } = rapier.QueryFilterFlags;
         const free = (heading: number): number => {
           const sx = Math.sin(heading), sz = Math.cos(heading);
           let clear = Infinity;
           for (const side of [0, -RIDE.half, RIDE.half]) {
             rideRay.origin = { x: walker.at.x + sz * side, y: walker.at.y + 0.15, z: walker.at.z - sx * side }; rideRay.dir = { x: sx, y: 0, z: sz };
-            const met = world.castRayAndGetNormal(rideRay, see, true, EXCLUDE_SENSORS | EXCLUDE_DYNAMIC, undefined, undefined, body.current);
-            if (met && met.normal.y < 0.55) clear = Math.min(clear, met.timeOfImpact);
+            // Rising ground is no wall, but may hide one: on from there, as high over it as before.
+            for (let gone = 0, hop = 0; hop < 4 && gone < see; hop++) {
+              const met = world.castRayAndGetNormal(rideRay, see - gone, true, EXCLUDE_SENSORS | EXCLUDE_DYNAMIC, undefined, undefined, body.current);
+              if (!met) break;
+              gone += met.timeOfImpact;
+              if (met.normal.y < 0.55) { clear = Math.min(clear, gone); break; }
+              const { origin } = rideRay; rideRay.origin = { x: origin.x + sx * met.timeOfImpact, y: origin.y + 0.95, z: origin.z + sz * met.timeOfImpact };
+            }
           }
-          const wx = walker.at.x + sx * see, wz = walker.at.z + sz * see;
-          return terrainRuntime.waterOverFeet(wx, TerrainService.getHeightAt(wx, wz), wz) > RIDE.wades ? Math.min(clear, see - 0.4) : clear;
+          rideRay.origin = { x: walker.at.x, y: walker.at.y + EYE_HEIGHT + RIDE.seat, z: walker.at.z };
+          const beam = world.castRayAndGetNormal(rideRay, see, true, EXCLUDE_SENSORS | EXCLUDE_DYNAMIC, undefined, undefined, body.current);
+          if (beam && beam.normal.y < 0.55) clear = Math.min(clear, beam.timeOfImpact);
+          return Math.min(clear, shallowFor(Math.min(see, clear), (far) => {
+            const wx = walker.at.x + sx * far, wz = walker.at.z + sz * far, deep = terrainRuntime.waterOverFeet(wx, TerrainService.getHeightAt(wx, wz), wz);
+            if (deep <= RIDE.wades) return deep;
+            // A bridge over it?
+            groundProbeRay.origin.x = wx; groundProbeRay.origin.y = walker.at.y + 0.6; groundProbeRay.origin.z = wz;
+            const deck = world.castRay(groundProbeRay, 4, true, EXCLUDE_SENSORS | EXCLUDE_DYNAMIC, undefined, undefined, body.current);
+            return deck ? terrainRuntime.waterOverFeet(wx, walker.at.y + 0.6 - deck.timeOfImpact, wz) : deep;
+          }));
         };
+        // A thumb has no Shift: pushed all the way, it gallops.
+        const touching = useSettingsStore.getState().inputMode === 'touch';
         const going = scratchMoveDir.lengthSq() > 0.01, want = going ? Math.atan2(scratchMoveDir.x, scratchMoveDir.z) : mount.yaw;
         // Coming round first, it looks where it faces; else where it is to go.
-        const comes = Math.cos(want - mount.yaw) < 0.8, round = comes ? { by: 0, clear: free(mount.yaw) } : wayRound(want, see, mount.swerve || Math.sin(mount.yaw - want), free);
-        const way = mount.step(dt, scratchMoveDir.x, scratchMoveDir.z, shift, round.clear, walker.grounded, round.by);
+        const comes = Math.cos(want - mount.yaw) < 0.5, round = comes ? { by: 0, clear: free(mount.yaw) } : wayRound(want, see, mount.swerve || Math.sin(mount.yaw - want), free);
+        // Swerving, the way it still faces counts: along a wall every side looks open until it is too late.
+        if (round.by) round.clear = free(mount.yaw);
+        const way = mount.step(dt, scratchMoveDir.x, scratchMoveDir.z, shift || touching && scratchMoveDir.lengthSq() > 0.9, round.clear, walker.grounded, round.by);
         walk.x = way.x; walk.z = way.z; walk.speed = way.speed * drag; walk.jump = false; walk.heft = 0;
         // Asked for between two bounds, it leaps from the next.
         mount.asked = leap ? 0.25 : Math.max(0, mount.asked - dt);
@@ -575,10 +597,12 @@ export const Player = ({ position = [16, 32, 16], yaw = null }: { position?: [nu
       sinceHung.current = climber.line && (climber.hanging || (wish as Wish).steep) || ladders.climber.on ? 0 : sinceHung.current + dt;
       const climbing = 1 - THREE.MathUtils.smoothstep(sinceHung.current, 0.3, 1.1);
       scratchVelocity.copy(walker.at);
+      const fromX = walker.at.x, fromZ = walker.at.z;
       walker.step(dt, wish, mover.current);
       // Hand over hand past bumps and ledges the body goes by fits and starts; the head rides it out.
       if (climbing > 0) eye.follow(scratchVelocity.sub(walker.at).multiplyScalar(climbing));
       if (mount.on) {
+        if (dt > 0) mount.went(Math.hypot(walker.at.x - fromX, walker.at.z - fromZ) / dt / drag, walker.grounded);
         const feet = walker.at.y - feetBelow(), sx = Math.sin(mount.yaw), sz = Math.cos(mount.yaw), under = TerrainService.getHeightAt(walker.at.x, walker.at.z);
         Object.assign(mount.at, { x: walker.at.x + sx * RIDE.ahead, y: feet, z: walker.at.z + sz * RIDE.ahead, yaw: mount.yaw, vx: walker.velocity.x, vy: walker.velocity.y, vz: walker.velocity.z, air: walker.grounded ? 0 : Math.max(0, Math.min(6, feet - under)) });
       }
@@ -697,7 +721,9 @@ export const Player = ({ position = [16, 32, 16], yaw = null }: { position?: [nu
       scratchPushDir.divideScalar(far);
       cameraRay.origin.x = pos.x; cameraRay.origin.y = pos.y; cameraRay.origin.z = pos.z;
       cameraRay.dir = scratchPushDir;
-      const hit = world.castRay(cameraRay, far + least, true, undefined, undefined, undefined, undefined, isTerrainCollider);
+      // In the saddle the eye is above the body: there roofs and beams stop it too.
+      const hit = mount.up > 0 ? world.castRay(cameraRay, far + least, true, rapier.QueryFilterFlags.EXCLUDE_SENSORS | rapier.QueryFilterFlags.EXCLUDE_DYNAMIC, undefined, undefined, body.current)
+        : world.castRay(cameraRay, far + least, true, undefined, undefined, undefined, undefined, isTerrainCollider);
       if (hit) scratchCameraPos.copy(pos).addScaledVector(scratchPushDir, Math.max(0, hit.timeOfImpact - least));
     }
 

@@ -17,6 +17,8 @@ export const RIDE = {
   seat: 0.74, ahead: 0.42,
   /** It looks this far ahead for what it could run into, plus this many seconds of its way. */
   sees: 2.6, foresees: 0.5,
+  /** It is never faster than what it can stop from in the room it sees, losing this much in a second (m/s). */
+  stops: 11,
   /** Room it keeps before it (its head goes first), and half its width (m). */
   short: 1.9, half: 0.42,
   /** How far it swerves round what stands in its way (radians), the least first. */
@@ -30,6 +32,14 @@ export const RIDE = {
 const turned = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a));
 
 export interface Ridden { x: number; y: number; z: number; yaw: number; vx: number; vy: number; vz: number; air: number }
+
+/** How far the way is shallow enough: `depth` tells how deep somebody would stand so many metres on. */
+export const shallowFor = (sees: number, depth: (far: number) => number): number => {
+  for (let far = 1.5; ; far = Math.min(sees, far + 1.5)) {
+    if (depth(far) > RIDE.wades) return far;
+    if (far >= sees) return Infinity;
+  }
+};
 
 /**
  * Which way round: `free` tells how many metres are open that way (a heading). Straight on when that is open; else the
@@ -51,8 +61,8 @@ export class Mount {
   up = 0; phase = 0;
   /** Seconds a leap that was asked for is still remembered. */
   asked = 0;
-  /** How far it swerves just now (radians). */
-  swerve = 0;
+  /** How far it swerves just now (radians), and the metres free before it. */
+  swerve = 0; clear = 0;
   /** Where the stag stands, for whoever draws it. */
   readonly at: Ridden = { x: 0, y: 0, z: 0, yaw: 0, vx: 0, vy: 0, vz: 0, air: 0 };
   /** Set for one frame: down again, and why. */
@@ -61,6 +71,8 @@ export class Mount {
   get on(): boolean { return this.id !== null; }
 
   begin(id: string, yaw: number): void { this.id = id; this.yaw = yaw; this.speed = 0; this.asked = this.swerve = 0; this.off = null; this.at.yaw = yaw; }
+  /** What came of it: it is no faster than its body got on, and a row of leaps does not add up. */
+  went(speed: number, grounded: boolean): void { this.speed = Math.min(this.speed, RIDE.gallop + RIDE.on, grounded ? speed + 1.5 : Infinity); }
   end(why: NonNullable<Mount['off']>): void { if (!this.id) return; this.id = null; this.speed = 0; this.off = why; }
 
   /**
@@ -70,7 +82,7 @@ export class Mount {
    */
   step(dt: number, x: number, z: number, fast: boolean, clear: number, grounded: boolean, by = 0): { x: number; z: number; speed: number } {
     const want = Math.min(1, Math.hypot(x, z)), k = Math.min(1, this.speed / RIDE.gallop);
-    this.swerve = by;
+    this.swerve = by; this.clear = clear;
     let goal = 0;
     if (want > 0.1) {
       const off = turned(Math.atan2(x, z) + by - this.yaw), most = (RIDE.turns[0] + (RIDE.turns[1] - RIDE.turns[0]) * k) * (by ? 1.7 : 1) * dt * (grounded ? 1 : 0.35);
@@ -80,8 +92,10 @@ export class Mount {
       goal = (fast ? RIDE.gallop : RIDE.trot) * want * (0.25 + 0.75 * facing) * (Math.abs(off) > 2 && this.speed < 1 ? 0.2 : 1);
     }
     // What stands in its way brings it to a stop before it, not against it.
-    if (grounded) goal = Math.min(goal, Math.max(0, clear - RIDE.short) * 5);
+    if (grounded) goal = Math.min(goal, Math.sqrt(2 * RIDE.stops * Math.max(0, clear - RIDE.short)));
     if (grounded || goal < this.speed) this.speed = goal > this.speed ? Math.min(goal, this.speed + RIDE.gains * dt) : Math.max(goal, this.speed - RIDE.slows * (clear < 90 ? 3 : 1) * (grounded ? 1 : 0.1) * dt);
+    // Few pictures a second: never further in one than there is room.
+    if (grounded && clear < 90) this.speed = Math.min(this.speed, Math.max(0, clear - RIDE.short * 0.7) / Math.max(dt, 1 / 60) * 0.5);
     this.phase += (this.speed * dt) / (1.3 + 0.17 * this.speed);
     return { x: Math.sin(this.yaw), z: Math.cos(this.yaw), speed: this.speed };
   }
@@ -96,3 +110,4 @@ export class Mount {
 }
 
 export const mount = new Mount();
+if (import.meta.env?.DEV && typeof window !== 'undefined') (window as unknown as { __mount: Mount }).__mount = mount;

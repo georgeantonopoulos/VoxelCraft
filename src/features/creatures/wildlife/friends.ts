@@ -22,6 +22,7 @@ import { useLogStore } from '@/state/LogStore';
 import { useSettingsStore } from '@/state/SettingsStore';
 import { SavedList } from '@state/savedList';
 import { BOND, TRUST, callOut, hearsFriend, isFriend, isTame, likes, nameFor, shows, stroke, updateBond, whoComes, type Bond, type Company, type Tame } from './bond';
+import { rafts } from '@features/raft/rafts';
 import { mount, RIDE } from '@features/riding/riding';
 import { dryWay } from './needs';
 import { freeSpot, moverOf } from './going';
@@ -47,6 +48,8 @@ const LOOK = 1, SHOWS = [50, 90] as const, DIGS = [120, 220] as const;
 export const useFriendAhead = create<{ word: string | null; /** And the gather button. */ rides: string | null }>(() => ({ word: null, rides: null }));
 
 type Eyes = { x: number; y: number; z: number };
+
+const rideable = (g: Group, eye: { x: number; z: number }): boolean => isFriend(g.bond) && g.members[0].species === 'stag' && Math.hypot(g.members[0].x - eye.x, g.members[0].z - eye.z) <= RIDE.reach;
 
 class Friends {
   readonly kept = new SavedList<Known>(friendsKey, readKnown, MOST);
@@ -77,9 +80,14 @@ class Friends {
         return true;
       },
     };
-    if (mount.on && !groups.some((g) => g.bond?.id === mount.id)) mount.end('gone');
+    if (mount.on && !groups.some((g) => g.bond?.id === mount.id && g.bond.mood === 'ridden')) mount.end('gone');
     if (mount.off === 'water') tellOnce('ride-water', 'Too deep for it. It waits on dry land');
     mount.off = null;
+    if (this.rising) {
+      const { id } = this.rising, g = groups.find((one) => one.bond?.id === id);
+      if (!g || (this.rising.left -= dt) < 0 || !rideable(g, player) || mount.on || rafts.aboard) this.rising = null;
+      else if (!g.members[0].low) this.mountUp(g);
+    }
     let offers = 0;
     for (const g of [...groups]) {
       const b = g.bond;
@@ -229,29 +237,41 @@ class Friends {
     return true;
   }
 
+  /** Asked to carry somebody while it lay, and for how long that still holds (s). */
+  private rising: { id: string; left: number } | null = null;
+
   /** Q: onto the back of a stag that is a friend, and down again. True when it was meant for that. */
   ride(eye: Eyes, dir: Eyes): boolean {
     if (mount.on) { mount.end('asked'); return true; }
-    const g = this.lookedAt(eye, dir), b = g?.bond, a = g?.members[0];
-    if (!g || !b || !a || a.species !== 'stag' || !isFriend(b) || Math.hypot(a.x - eye.x, a.z - eye.z) > RIDE.reach) return false;
-    if ((a.low ?? 0) > 0) return true; // it has to get up first, and does: somebody stands by it
+    if (rafts.aboard) return false;
+    const g = this.lookedAt(eye, dir);
+    if (!g || !rideable(g, eye)) return false;
+    const b = g.bond, [a] = g.members;
+    // It has to get up first; then it is asked again.
+    if ((a.low ?? 0) > 0) { b.rest = undefined; b.goal = undefined; b.t = 8; this.rising = { id: b.id, left: 5 }; return true; }
+    this.mountUp(g);
+    return true;
+  }
+
+  private mountUp(g: Group): void {
+    const b = g.bond!, [a] = g.members;
+    this.rising = null;
     b.mood = 'ridden'; b.follows = true; b.goal = b.rest = b.to = b.digs = undefined;
     Object.assign(mount.at, { x: a.x, y: a.y, z: a.z, vx: 0, vy: 0, vz: 0, air: 0 });
     mount.begin(b.id, a.yaw);
     tellOnce('ride', `${useSettingsStore.getState().inputMode === 'touch' ? 'Tap Get off' : 'Shift gallops, Space leaps. Press Q'} to get down`);
-    return true;
   }
 
   /** For the word on the touch button. */
   glance(eye: Eyes, dir: Eyes): void {
     const g = this.lookedAt(eye, dir), word = !g ? null : likes(g.kind, this.inHand()) ? 'Offer' : isFriend(g.bond) ? 'Stroke' : null;
-    const rides = mount.on ? 'Get off' : g && isFriend(g.bond) && g.members[0].species === 'stag' ? 'Ride' : null, now = useFriendAhead.getState();
+    const rides = mount.on ? 'Get off' : g && rideable(g, eye) ? 'Ride' : null, now = useFriendAhead.getState();
     if (now.word !== word || now.rides !== rides) useFriendAhead.setState({ word, rides });
   }
 
   /** The whistle. */
   call(from: { x: number; z: number }): void { for (const g of this.groups) if (hearsFriend(g, from)) setTimeout(() => this.voice(g), 900 + Math.random() * 1500); }
-  leave(): void { this.groups = []; this.settled = false; heldOut.offer = 0; mount.end('gone'); mount.off = null; mount.up = 0; useFriendAhead.setState({ word: null, rides: null }); }
+  leave(): void { this.groups = []; this.settled = false; heldOut.offer = 0; this.rising = null; mount.end('gone'); mount.off = null; mount.up = 0; useFriendAhead.setState({ word: null, rides: null }); }
 }
 
 export const friends = new Friends();

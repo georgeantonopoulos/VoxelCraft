@@ -19,6 +19,7 @@ const look = async (up = 1) => { const m = await stag(); if (m) await run(`t.loo
 
 await page.goto(`${url}/?test=friends&time=9.5`);
 await page.waitForFunction('!!window.__vcTest');
+if (process.env.SLOW) await (await page.context().newCDPSession(page)).send('Emulation.setCPUThrottlingRate', { rate: Number(process.env.SLOW) }); // as on a slow computer
 await run('await t.ready();'); await page.waitForFunction('!!window.__animals'); await wait(2500);
 await run(`const s = __inventoryStore.getState(); s.setSelectedSlotIndex(s.inventorySlots.indexOf('berries')); __animals([{ who: 'stag', ahead: 9, turn: 1.2, state: 'graze' }]); __wildlife.release();`);
 await page.mouse.move(640, 360);
@@ -44,6 +45,27 @@ if (ok(!!m?.name, `a stag is a friend: ${m?.name}`)) {
   ok(trot > 3.5, `it trots at ${trot.toFixed(1)} m/s`); ok(most > trot + 2, `and gallops at ${most.toFixed(1)}`); ok(high > 1.2, `leaps ${high.toFixed(1)} m high`);
   const to = await run('return t.player()'); ok(Math.hypot(to.x - from.x, to.z - from.z) > 20, 'and is somewhere else');
   await wait(1500); await run(`const p = t.player(); t.lookAt(p.x + ${dx} * 3, p.y - 2.2, p.z + ${dz} * 3); await t.frames(5);`); await shot('5-back');
+  // At a wide wall, at a gallop: it stops before it, with room for its head.
+  const wall = await run(`const p = t.player(), dx = ${dx}, dz = ${dz}, a = Math.atan2(dx, dz) + Math.PI / 2, s = Math.SQRT1_2, q = [s * Math.cos(a), 0, -s * Math.sin(a), s], at = { x: p.x + dx * 17, z: p.z + dz * 17 }, logs = [];
+    for (let i = -6; i <= 6; i++) { const x = at.x + dz * i * 3, z = at.z - dx * i * 3, y = t.groundAt(x, z); for (let k = 0; k < 7; k++) logs.push({ id: 'wall-' + i + '-' + k, kind: 'log', state: 'placed', length: 3.1, radius: 0.2, bark: '#5b4a38', position: [x, y - 0.4 + k * 0.38, z], rotation: q }); }
+    __logStore.getState().addLogs(logs); await t.wait(1200); return at;`);
+  await ahead(dx, dz); await page.keyboard.down('ShiftLeft'); await page.keyboard.down('KeyW');
+  let left = 99; for (let i = 0; i < 25; i++) { await wait(160); left = Math.min(left, await run(`const p = t.player(); return (${wall.x} - p.x) * ${dx} + (${wall.z} - p.z) * ${dz};`)); }
+  await shot('5b-wall'); await page.keyboard.up('KeyW'); await page.keyboard.up('ShiftLeft');
+  ok(left > 1 && left < 9, `stops ${left.toFixed(1)} m before a wall`);
+  await run(`__logStore.getState().removeLogs(Object.keys(__logStore.getState().logs).filter((id) => id.startsWith('wall-')));`);
+  // Into the sea or a river at a gallop: it stops on the shore, or wades where it can.
+  const sea = await run(`const p = t.player(); for (let r = 20; r < 400; r += 6) for (let i = 0; i < 48; i++) { const w = i / 48 * 6.283, x = Math.sin(w), z = Math.cos(w), g = (d) => t.groundAt(p.x + x * d, p.z + z * d); if (g(r) < 2 && g(r + 5) < 2 && g(r + 10) < 2 && g(r - 25) > 5.2 && g(r - 12) > 4.8) return { x: p.x + x * (r - 22), z: p.z + z * (r - 22), dx: x, dz: z }; } return null;`);
+  if (ok(!!sea, 'there is water to ride at')) {
+    await run(`await t.goto(${sea.x}, ${sea.z}); await t.wait(6000);`); await ahead(sea.dx, sea.dz, 1);
+    await page.keyboard.down('ShiftLeft'); await page.keyboard.down('KeyW');
+    let deepest = 0; for (let i = 0; i < 40; i++) { await wait(150); deepest = Math.max(deepest, await run('const p = t.player(); return 4.5 - t.groundAt(p.x, p.z);')); }
+    await shot('5c-shore'); await page.keyboard.up('KeyW'); await page.keyboard.up('ShiftLeft');
+    ok((await stag())?.mood === 'ridden' && deepest < 1.35, `it does not swim with somebody on its back (${deepest.toFixed(1)} m of water at most)`);
+    // And comes out again by itself.
+    const was = await run('return t.player()'); await ahead(-sea.dx, -sea.dz, -2); await page.keyboard.down('KeyW'); await wait(3500); await page.keyboard.up('KeyW');
+    const now = await run('return t.player()'); ok(Math.hypot(now.x - was.x, now.z - was.z) > 6, 'and turns back when told');
+  }
   // Out of the seat, seen from the ground.
   await page.keyboard.press('KeyQ'); await wait(1500); m = await stag();
   ok(m.mood === 'along', 'Q gets down again');

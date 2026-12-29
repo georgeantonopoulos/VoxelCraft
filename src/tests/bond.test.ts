@@ -106,6 +106,9 @@ describe('a friend', () => {
     expect(g.bond!.mood).toBe('along');
     m.c.player.speed = 4; m.run(15, () => { m.c.player.x += 4 / 30; }); expect(off(m)).toBeLessThan(14);
   });
+  it('does not leave the one it carries for a whistle', () => {
+    const g = friend('deer').bonded()!; g.bond!.mood = 'ridden'; expect(hearsFriend(g, { x: 0, z: 0 })).toBe(false); expect(g.bond!.mood).toBe('ridden');
+  });
   it('comes to the whistle from far', () => {
     const m = friend('fox');
     m.c.player.x += 90;

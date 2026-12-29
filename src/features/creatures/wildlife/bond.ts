@@ -183,7 +183,7 @@ export const stroke = (g: Group): boolean => {
 /** Somebody blew the whistle: friends come from far, whether they were told to stay or not. */
 export const hearsFriend = (g: Group, from: Spot): boolean => {
   const b = g.bond;
-  if (!b || !isFriend(b) || apart(g.members[0], from) > BOND.hears) return false;
+  if (!b || !isFriend(b) || b.mood === 'ridden' || apart(g.members[0], from) > BOND.hears) return false;
   b.mood = 'called'; b.t = 40; b.to = b.goal = undefined;
   return true;
 };
