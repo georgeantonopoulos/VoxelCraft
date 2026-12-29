@@ -20,7 +20,9 @@ export const GATHERED_GLSL = /* glsl */ `
     vec2 b0 = textureLod(uWaves, b, lod).zw, bx = textureLod(uWaves, b + vec2(db, 0.0), lod).zw, bz = textureLod(uWaves, b + vec2(0.0, db), lod).zw;
     float ka = h / (da * ${RIPPLE_TILE.toFixed(1)}), kb = h / (db * ${SWELL_TILE.toFixed(1)});
     vec2 X = vec2(1.0, 0.0) + (ax - a0) * ka + (bx - b0) * kb, Z = vec2(0.0, 1.0) + (az - a0) * ka + (bz - b0) * kb;
-    return min(1.0 / max(abs(X.x * Z.y - X.y * Z.x), 0.16), 5.0);
+    // Threads of light, not patches: what is gathered most keeps rising to a narrow peak, what lies between is duller.
+    float g = min(1.0 / max(abs(X.x * Z.y - X.y * Z.x), 0.07), 9.0);
+    return mix(g, g * g / (g + 1.3) * 1.55, 1.0 - blur);
   }
   /** The same on a thing as it is seen: no web where it lies in shade, told by how little light it sends back. */
   float webOn(vec3 seen, vec3 key, vec3 sky, vec2 xz, vec3 sun, float drop, float blur, float cloudy) {

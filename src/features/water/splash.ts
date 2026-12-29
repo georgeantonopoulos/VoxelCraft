@@ -5,10 +5,12 @@ import { stirs, type Stirs } from './stirs';
  * when the hollow closes, a few larger ones straight up out of its middle. Each comes down somewhere, and the larger
  * make a ring of their own where they land. Pure; the picture of it is in `Spray.tsx`.
  */
-export const MOST_SPRAY = 2200;
+export const MOST_SPRAY = 6000;
 export const FALL = 9.81;
 
-export interface SprayDrop { x: number; y: number; z: number; vx: number; vy: number; vz: number; size: number; at: number }
+export interface SprayDrop { x: number; y: number; z: number; vx: number; vy: number; vz: number; size: number; at: number;
+  /** The drop behind it on the same thread, which left the same place at the same time: its speed, and how thick the water between them is (m). */
+  link?: { vx: number; vy: number; vz: number; thick: number } }
 
 /** `strength` 0.3 (a pebble) to 3 (somebody jumping in); `way` is where to it was moving (m/s). */
 export const splashOf = (x: number, y: number, z: number, strength: number, now: number, way: { x: number; z: number } = { x: 0, z: 0 }, random: () => number = Math.random): SprayDrop[] => {

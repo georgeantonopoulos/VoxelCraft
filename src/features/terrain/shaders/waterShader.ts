@@ -362,6 +362,7 @@ export const WATER_FRAGMENT = /* glsl */ `
       + mix(0.00002, 0.0003, smoothstep(0.006, 0.05, px));
 
     float silt = 0.0;
+    vec2 heaved = vec2(0.0); // what of it is left out there: steep short waves close by would tear it to pieces
     vec2 fine = vec2(0.0); // what of the slope is too small to move the picture of the bed about
     #ifndef FAR_WATER
       float near = 1.0 - smoothstep(14.0, 40.0, dist);
@@ -407,6 +408,8 @@ export const WATER_FRAGMENT = /* glsl */ `
         // Waves too small for its map ride on what is stirred (drawn without them it looked like poured glass). They
         // are the wind's own, finer, and strongest where it is steep or has just been churned.
         float broken = min(1.3 * smoothstep(0.012, 0.16, stirred) + min(live.w, 1.0), 1.6) * near * (under ? 0.0 : 1.0);
+        // A little of them always: on water without any the sun lay as one white oval.
+        if (!under) broken = max(broken, 0.24 * alive);
         if (broken > 0.0) {
           vec2 drift = vec2(uTime * 0.11, -uTime * 0.09);
           vec2 f1 = texture(uWaves, uv1 * 5.3 + drift).xy, f2 = texture(uWaves, uv2 * 23.0 - drift.yx * 2.0).xy * TURN;
@@ -417,6 +420,7 @@ export const WATER_FRAGMENT = /* glsl */ `
       }
       if (uDebugMode == 5) { gl_FragColor = vec4(live.z * 8.0 + 0.5, live.xy * 1.5 + 0.5, 1.0); return; }
       vec2 touched = live.xy;
+      heaved = live.xy * (1.0 - 1.0 / (1.0 + 7.0 * length(live.xy)));
       if (alive < 1.0) touched += touchSlope(xz, uTime) * (1.0 - alive);
       slope += touched;
       rough += dot(touched, touched) * mix(0.07, 0.002, alive); // stirred water is finely broken up as well
@@ -487,7 +491,8 @@ export const WATER_FRAGMENT = /* glsl */ `
         // No ruler drew its edge: it ends sooner here and later there.
         if (abs(vBrook.x) > 0.2 && vBrook.z < 0.07 * surfNoise(xz * 1.7) + 0.035 * surfNoise(xz * 6.0) - 0.022) discard;
       #endif
-      vec2 bend = (viewMatrix * vec4(N.x + fine.x * 0.65, 0.0, N.z + fine.y * 0.65, 0.0)).xy * min(thick, 2.5) * 0.42 / max(zHere, 1.0);
+      // (N leans against the slope: adding fine and heaved takes them out of it.) A slope of 1 throws it aside by a quarter of the depth. (More than that folded the picture over: weed in shreds.)
+      vec2 bend = (viewMatrix * vec4(N.x + fine.x * 0.92 + heaved.x, 0.0, N.z + fine.y * 0.92 + heaved.y, 0.0)).xy * min(thick, 2.5) * 0.25 / max(zHere, 1.0);
       bend.y = -bend.y;
       // Steep waves do not throw the picture about without end, and at its rim there is nothing more to see: it bends less there.
       bend /= 1.0 + length(bend) * 9.0;
@@ -549,14 +554,16 @@ export const WATER_FRAGMENT = /* glsl */ `
       #endif
       if (density > 0.02 && sea > 0.0) density *= foamSpread(xz, length(toDeep));
       density = max(density, flecks * 0.8);
-      density = max(density, live.w);
+      // Froth of what stirs it: bubbles from the start, never a smooth patch, and torn to nothing at its end.
+      float churned = live.w > 0.02 ? clamp(live.w * (0.55 + 1.1 * surfNoise(xz * 34.0)) + 0.35 * (surfNoise(xz * 90.0) - 0.5) - 0.08, 0.0, 1.0) : 0.0;
+      density = max(density, churned);
       float foam = density > 0.02 ? foamShows(clamp(density, 0.0, 1.0), foamLace(xz + uTime * 0.013)) * (1.0 - smoothstep(90.0, 150.0, dist)) : 0.0;
       if (foam > 0.0) {
         // Froth has a body: heaped and hollow, and thin enough in places for the water to show.
         vec2 q = xz + uTime * 0.013, toSun = sun.xz * 0.035;
         float heap = surfNoise(q * 8.0) * 0.6 + surfNoise(q * 21.0) * 0.4;
         float lee = heap - surfNoise((q + toSun) * 8.0) * 0.6 - surfNoise((q + toSun) * 21.0) * 0.4;
-        col = mix(col, lit * clamp(0.52 + 0.30 * (heap - 0.5) + 0.55 * lee, 0.26, 0.80), clamp(foam * mix(0.62, 1.0, smoothstep(0.25, 0.6, heap)), 0.0, 0.9));
+        col = mix(col, lit * clamp(0.52 + 0.22 * min(churned * 2.0, 1.0) + 0.30 * (heap - 0.5) + 0.55 * lee, 0.26, 0.92), clamp(foam * mix(0.62, 1.0, smoothstep(0.25, 0.6, heap)), 0.0, 0.9));
       }
     #endif
 

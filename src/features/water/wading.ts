@@ -39,7 +39,8 @@ export function wade(w: Wader, into: Pick<Stirs, 'body'> = stirs): void {
 
 /**
  * Water thrown ahead by a foot or an arm (target picture: `thing-wading`): a white heart of fine drops where it struck,
- * and out of it a few threads, drops one behind another on one curve, the largest at the tip, with strays between.
+ * and out of it a few threads of clear water with beads on them, the largest at the tip, that snap as they are drawn out,
+ * with strays between.
  * `might` 0..1; `carried`: how fast the leg itself goes (m/s), which the drops keep.
  */
 export function kick(x: number, y: number, z: number, wayX: number, wayZ: number, might: number, now: number, carried = 0, random: () => number = Math.random): SprayDrop[] {
@@ -52,15 +53,26 @@ export function kick(x: number, y: number, z: number, wayX: number, wayZ: number
       size, at: now + late,
     });
   };
-  for (let i = Math.round(8 + 120 * m); i > 0; i--) leaves(way + (random() - 0.5) * 4, 0.6 + 0.85 * random(), (0.5 + 1.3 * m) * (0.35 + 0.8 * random()), 0.0014 + 0.0026 * random() ** 2, 0.45 + 0.3 * random(), random() * 0.08, 0.12 + 0.14 * m);
-  for (let k = Math.round(2 + 6 * m); k > 0; k--) {
-    const a = way + (random() + random() - 1) * 1.5, up = 0.45 + 0.75 * random(), tip = (1 + 2.3 * m) * (0.7 + 0.5 * random()), n = Math.round(5 + 13 * m * random() + 4 * m), held = 0.5 + 0.35 * random(), bend = (random() - 0.5) * 0.35;
+  // The heart: fine as mist, steep and short.
+  for (let i = Math.round(40 + 640 * m); i > 0; i--) leaves(way + (random() - 0.5) * 4.5, 0.55 + 0.9 * random(), (0.45 + 1.15 * m) * (0.25 + 0.85 * random()), 0.001 + 0.0019 * random() ** 1.5, 0.45 + 0.35 * random(), random() * 0.09, 0.1 + 0.16 * m);
+  // The threads: all of one leaves one place at one time, the faster the nearer to its tip, so water hangs between them.
+  for (let k = Math.round(4 + 13 * m); k > 0; k--) {
+    const a = way + (random() + random() - 1) * 1.7, up = 0.5 + 0.75 * random(), tip = (1.1 + 2.1 * m) * (0.65 + 0.55 * random()), n = Math.round(8 + 8 * m + 5 * random()), held = 0.55 + 0.35 * random(), bend = (random() - 0.5) * 0.9;
+    const side = (random() - 0.5) * 0.16, px = x - wayZ * side, pz = z + wayX * side, late = random() * 0.03, turn = random() * 6.28;
+    let behind: SprayDrop | null = null;
     for (let i = 0; i < n; i++) {
-      const t = (i + 0.6 * random()) / n; // 0 in the heart, 1 at the tip
-      leaves(a + bend * t, up + 0.12 * (1 - t), tip * (0.4 + 0.6 * t), (0.0022 + 0.0022 * random() + 0.004 * t ** 6) * (0.65 + 0.5 * m), held, 0.012 * (1 - t), 0.02);
+      const t = i / (n - 1), at = a + bend * t * t + 0.05 * Math.sin(t * 5 + turn), steep = up + 0.15 * (1 - t) + 0.06 * Math.sin(t * 7 + turn * 2), fast = tip * (0.3 + 0.7 * t);
+      const drop: SprayDrop = {
+        x: px, y, z: pz, vx: Math.cos(at) * Math.cos(steep) * fast + wayX * carried * held, vy: Math.max(0.3, Math.sin(steep) * fast), vz: Math.sin(at) * Math.cos(steep) * fast + wayZ * carried * held,
+        // A bead here and there and one at the tip; between them only the thread.
+        size: (i === n - 1 ? 0.0065 + 0.0035 * random() : random() < 0.16 ? 0.0042 + 0.0026 * random() : 0.0008) * (0.6 + 0.5 * m), at: now + late,
+      };
+      if (behind) drop.link = { vx: behind.vx, vy: behind.vy, vz: behind.vz, thick: (0.0062 - 0.0036 * t) * (0.6 + 0.5 * m) };
+      out.push(drop);
+      behind = drop;
     }
   }
-  for (let i = Math.round(4 + 26 * m); i > 0; i--) leaves(way + (random() + random() - 1) * 1.6, 0.35 + 0.9 * random(), (0.9 + 2.6 * m) * (0.4 + 0.8 * random()), 0.0014 + 0.0045 * random() ** 3, 0.35 + 0.6 * random(), random() * 0.05, 0.06);
+  for (let i = Math.round(5 + 34 * m); i > 0; i--) leaves(way + (random() + random() - 1) * 1.7, 0.4 + 0.85 * random(), (0.9 + 2 * m) * (0.4 + 0.8 * random()), 0.0014 + 0.0055 * random() ** 3, 0.35 + 0.6 * random(), random() * 0.05, 0.06);
   return out;
 }
 /** Hands drops to the picture (`Spray.tsx`). */
