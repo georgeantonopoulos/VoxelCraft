@@ -106,6 +106,7 @@ import { chunkDataManager } from '@core/terrain/ChunkDataManager';
 import { terrainRuntime } from '@features/terrain/logic/TerrainRuntime';
 import { metadataDB } from '@state/MetadataDB';
 import { clearAllFireflies } from '@features/environment/fireflyRegistry';
+import { useInputStore } from '@/state/InputStore';
 import { useWorldStore } from '@state/WorldStore';
 import { useInventoryStore } from '@state/InventoryStore';
 import { useEntityHistoryStore } from '@state/EntityHistoryStore';
@@ -273,6 +274,7 @@ const App: React.FC = () => {
     metadataDB.clear();
     clearAllFireflies();
     useWorldStore.getState().resetAll();
+    useInputStore.getState().resetInput();
     useEntityHistoryStore.getState().reset();
     useGroveStore.getState().resetWorld();
     // Dropped and thrown items, fires, belong to the world being left.

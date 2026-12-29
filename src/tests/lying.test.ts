@@ -91,4 +91,20 @@ describe('Sticks and stones lie on the ground', () => {
     expect(next[1]).toBeLessThan(rows[1] - 1);
     expect(next[9]).toBe(-10000);
   });
+
+  /** Flat ground with its top at grid height `top`, and a cave under it. */
+  const flat = (top: number, cave?: [number, number]): Float32Array => {
+    const d = new Float32Array(TOTAL_SIZE_XZ * TOTAL_SIZE_Y * TOTAL_SIZE_XZ);
+    for (let z = 0; z < TOTAL_SIZE_XZ; z++) for (let y = 0; y < top; y++) for (let x = 0; x < TOTAL_SIZE_XZ; x++) if (!cave || y < cave[0] || y > cave[1]) d[x + y * TOTAL_SIZE_XZ + z * TOTAL_SIZE_XZ * TOTAL_SIZE_Y] = 1;
+    return d;
+  };
+  it('a pit filled over a stick brings it up, never down into the cave below; with no ground at all it is gone', () => {
+    const pit = groundUnder(flat(60, [40, 50]), 16, 200, 16)!, row = new Float32Array([16, pit, 16, 0, 1, 0, 0, 0.4]);
+    const filled = flat(64, [40, 50]);
+    for (const kind of ['stick', 'stone'] as const) {
+      expect(laidAgain(filled, row, kind)![1]).toBeCloseTo(pit + 4, 1);
+      expect(laidAgain(flat(0), row, kind)![1]).toBeLessThan(-9999);
+      expect(laidAgain(flat(60, [40, 50]), row, kind)).toBeNull();
+    }
+  });
 });

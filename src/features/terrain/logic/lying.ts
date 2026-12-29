@@ -14,6 +14,8 @@ export const LYING_STRIDE = 8; // x, y, z, normal, variant, seed
 const COLUMN = TOTAL_SIZE_XZ, LAYER = TOTAL_SIZE_XZ * TOTAL_SIZE_Y;
 /** Taken things are parked far down. */
 const TAKEN = -9000;
+/** With no ground left under it at all (the edge of an island dug away) a thing is gone. */
+const GONE = -10000;
 
 /** The surface (air over earth) nearest to height `y` at a place in the chunk, `up` above it at most; when there is none near, the first one below. */
 export function groundUnder(density: Float32Array, x: number, y: number, z: number, up = 1.6): number | null {
@@ -25,6 +27,15 @@ export function groundUnder(density: Float32Array, x: number, y: number, z: numb
     return (density[o] * (1 - u) + density[o + 1] * u) * (1 - v) + (density[o + LAYER] * (1 - u) + density[o + LAYER + 1] * u) * v;
   };
   const level = y - MESH_Y_OFFSET + PAD;
+  // Buried (a pit filled over it): up to the first air. Looked for downwards, it fell through to a cave far below.
+  const eye = Math.min(TOTAL_SIZE_Y - 2, Math.max(0, level + 0.3)), low = Math.floor(eye);
+  if (full(low) * (1 - eye + low) + full(low + 1) * (eye - low) > ISO_LEVEL) {
+    for (let j = low; j < TOTAL_SIZE_Y - 1; j++) {
+      const here = full(j), next = full(j + 1);
+      if (here > ISO_LEVEL && next <= ISO_LEVEL) return j + (here - ISO_LEVEL) / (here - next) - PAD + MESH_Y_OFFSET;
+    }
+    return null;
+  }
   let best: number | null = null, above = full(Math.min(TOTAL_SIZE_Y - 1, Math.ceil(level + up)));
   for (let j = Math.min(TOTAL_SIZE_Y - 1, Math.ceil(level + up)) - 1; j >= 1; j--) {
     const here = full(j);
@@ -70,7 +81,7 @@ function slopeAt(density: Float32Array, x: number, y: number, z: number, r: numb
 const STEPS = 4;
 function layStick(density: Float32Array, row: Float32Array): void {
   const s = slopeAt(density, row[0], row[1], row[2], 0.35);
-  if (!s) return;
+  if (!s) { row[1] = GONE; return; }
   let { gx, gz } = s;
   const upright = (): [number, number, number] => { const l = Math.hypot(gx, 1, gz); return [-gx / l, 1 / l, -gz / l]; };
   const half = halfLength(row[7]);
@@ -101,7 +112,7 @@ function layStick(density: Float32Array, row: Float32Array): void {
 
 function layStone(density: Float32Array, row: Float32Array): void {
   const s = slopeAt(density, row[0], row[1], row[2], 0.18);
-  if (!s) return;
+  if (!s) { row[1] = GONE; return; }
   const l = Math.hypot(s.gx, 1, s.gz);
   row[1] = s.y; row[3] = -s.gx / l; row[4] = 1 / l; row[5] = -s.gz / l;
 }
