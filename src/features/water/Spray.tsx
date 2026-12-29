@@ -51,9 +51,9 @@ const FRAGMENT = /* glsl */ `
     float rim = 1.0 - abs(dot(n, eye));
     float low = smoothstep(0.35, -0.5, n.y);
     float grain = fract(52.9829189 * fract(dot(gl_FragCoord.xy + 5.588238 * mod(airSky.w, 32.0), vec2(0.06711056, 0.00583715))));
-    if (grain > 0.35 + 0.6 * max(rim, low)) discard;
-    csm_DiffuseColor = vec4(vec3(0.72, 0.76, 0.77), 1.0);
-    csm_Emissive = mix(uSkyBottom, uSkyTop, 0.4) * (0.38 + 0.9 * low + 0.5 * rim * rim);
+    if (grain > 0.30 + 0.65 * max(rim * rim, low)) discard;
+    csm_DiffuseColor = vec4(vec3(0.90, 0.93, 0.94), 1.0);
+    csm_Emissive = mix(uSkyBottom, uSkyTop, 0.4) * (0.42 + 1.5 * low + 0.7 * rim * rim);
   }
 `;
 

@@ -5,7 +5,7 @@ import { stirs, type Stirs } from './stirs';
  * when the hollow closes, a few larger ones straight up out of its middle. Each comes down somewhere, and the larger
  * make a ring of their own where they land. Pure; the picture of it is in `Spray.tsx`.
  */
-export const MOST_SPRAY = 1400;
+export const MOST_SPRAY = 2200;
 export const FALL = 9.81;
 
 export interface SprayDrop { x: number; y: number; z: number; vx: number; vy: number; vz: number; size: number; at: number }

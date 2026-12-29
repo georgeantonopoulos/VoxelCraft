@@ -37,18 +37,30 @@ export function wade(w: Wader, into: Pick<Stirs, 'body'> = stirs): void {
   if (trunk > 0) into.body('player', w.x, w.z, trunk * deep, TRUNK, w.swimming ? w.wayX * 0.3 * Math.min(1, w.speed) : 0, w.swimming ? w.wayZ * 0.3 * Math.min(1, w.speed) : 0);
 }
 
-/** Water thrown ahead by a foot or an arm: a ragged fan along the way it goes, not a crown. `might` 0..1; `carried`: how fast the leg itself goes (m/s), which the drops keep. */
+/**
+ * Water thrown ahead by a foot or an arm (target picture: `thing-wading`): a white heart of fine drops where it struck,
+ * and out of it a few threads, drops one behind another on one curve, the largest at the tip, with strays between.
+ * `might` 0..1; `carried`: how fast the leg itself goes (m/s), which the drops keep.
+ */
 export function kick(x: number, y: number, z: number, wayX: number, wayZ: number, might: number, now: number, carried = 0, random: () => number = Math.random): SprayDrop[] {
-  const out: SprayDrop[] = [], m = Math.min(1, Math.max(0, might)), n = Math.round(12 + 170 * m), way = Math.atan2(wayZ, wayX);
-  for (let i = 0; i < n; i++) {
-    // Most go low and forward; a few high.
-    const held = carried * (0.35 + 0.65 * random()), a = way + (random() + random() - 1) * 1.15, up = 0.4 + 0.95 * random() ** 1.4, fast = (0.9 + 2.6 * m) * (0.4 + 0.8 * random());
+  const out: SprayDrop[] = [], m = Math.min(1, Math.max(0, might)), way = Math.atan2(wayZ, wayX);
+  const leaves = (a: number, up: number, fast: number, size: number, held: number, late: number, wide: number): void => {
+    const side = (random() - 0.5) * wide, on = random() * wide;
     out.push({
-      x: x + Math.cos(a) * 0.09 + (random() - 0.5) * 0.08, y, z: z + Math.sin(a) * 0.09 + (random() - 0.5) * 0.08,
-      vx: Math.cos(a) * Math.cos(up) * fast + wayX * held, vy: Math.max(0.25, Math.sin(up) * fast), vz: Math.sin(a) * Math.cos(up) * fast + wayZ * held,
-      size: 0.0016 + 0.0052 * random() ** 3 * (0.5 + m), at: now + random() * 0.09,
+      x: x + Math.cos(a) * on - wayZ * side, y, z: z + Math.sin(a) * on + wayX * side,
+      vx: Math.cos(a) * Math.cos(up) * fast + wayX * carried * held, vy: Math.max(0.25, Math.sin(up) * fast), vz: Math.sin(a) * Math.cos(up) * fast + wayZ * carried * held,
+      size, at: now + late,
     });
+  };
+  for (let i = Math.round(8 + 120 * m); i > 0; i--) leaves(way + (random() - 0.5) * 4, 0.6 + 0.85 * random(), (0.5 + 1.3 * m) * (0.35 + 0.8 * random()), 0.0014 + 0.0026 * random() ** 2, 0.45 + 0.3 * random(), random() * 0.08, 0.12 + 0.14 * m);
+  for (let k = Math.round(2 + 6 * m); k > 0; k--) {
+    const a = way + (random() + random() - 1) * 1.5, up = 0.45 + 0.75 * random(), tip = (1 + 2.3 * m) * (0.7 + 0.5 * random()), n = Math.round(5 + 13 * m * random() + 4 * m), held = 0.5 + 0.35 * random(), bend = (random() - 0.5) * 0.35;
+    for (let i = 0; i < n; i++) {
+      const t = (i + 0.6 * random()) / n; // 0 in the heart, 1 at the tip
+      leaves(a + bend * t, up + 0.12 * (1 - t), tip * (0.4 + 0.6 * t), (0.0022 + 0.0022 * random() + 0.004 * t ** 6) * (0.65 + 0.5 * m), held, 0.012 * (1 - t), 0.02);
+    }
   }
+  for (let i = Math.round(4 + 26 * m); i > 0; i--) leaves(way + (random() + random() - 1) * 1.6, 0.35 + 0.9 * random(), (0.9 + 2.6 * m) * (0.4 + 0.8 * random()), 0.0014 + 0.0045 * random() ** 3, 0.35 + 0.6 * random(), random() * 0.05, 0.06);
   return out;
 }
 /** Hands drops to the picture (`Spray.tsx`). */

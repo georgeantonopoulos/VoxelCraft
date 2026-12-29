@@ -11,7 +11,9 @@ export const WATER_BODY_GLSL = /* glsl */ `
 export const GATHERED_GLSL = /* glsl */ `
   /** How the waves gather (above 1) or spread (below 1) the light fall metres under them. */
   float gathered(vec2 xz, float fall, float blur) {
-    float h = min(fall, 5.0) * 0.25; // how far a slope of 1 throws the light aside
+    // How far a slope of 1 throws the light aside; more than that where it is shallow, for there the ripples too small for
+    // the map do the gathering (without them the web on a knee-deep bed was a blur).
+    float h = (min(fall, 5.0) + 1.0 - exp(-fall * 2.6)) * 0.25;
     vec2 a = xz / ${RIPPLE_TILE.toFixed(1)}, b = xz / ${SWELL_TILE.toFixed(1)};
     float da = 0.012 + 0.02 * blur, db = 0.008 + 0.01 * blur, lod = 0.5 + 2.5 * blur;
     vec2 a0 = textureLod(uWaves, a, lod).xy, ax = textureLod(uWaves, a + vec2(da, 0.0), lod).xy, az = textureLod(uWaves, a + vec2(0.0, da), lod).xy;
