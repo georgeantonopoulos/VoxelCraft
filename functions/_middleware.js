@@ -30,9 +30,17 @@ export async function onRequest({ request, env, next }) {
     });
   }
   const page = await next();
+  const asset = url.pathname.startsWith('/assets/');
+  // A file that is not there (a page opened while a new version goes up) is answered with the start page: never let that be kept in its name.
+  if (asset && (page.headers.get('Content-Type') ?? '').includes('text/html')) {
+    return new Response('Not here (yet).', {
+      status: 404,
+      headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex' },
+    });
+  }
   const out = new Response(page.body, page);
   out.headers.set('X-Robots-Tag', 'noindex');
   // Private: shared caches must not hand the files to someone without the key.
-  out.headers.set('Cache-Control', url.pathname.startsWith('/assets/') ? 'private, max-age=31536000, immutable' : 'private, no-cache');
+  out.headers.set('Cache-Control', asset ? 'private, max-age=31536000, immutable' : 'private, no-cache');
   return out;
 }
