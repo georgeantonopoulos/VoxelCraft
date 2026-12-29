@@ -24,7 +24,7 @@ import { onLeaves } from '@features/terrain/logic/fallenLeaves';
 import { onPebbles } from '@features/terrain/logic/beaches';
 import { terrainRuntime } from '@features/terrain/logic/TerrainRuntime';
 import { addWaterRipple } from '@core/graphics/waterRipples';
-import { footfall, stroke, throwSpray, wade } from '@features/water/wading';
+import { bowBeads, footfall, stroke, throwSpray, wade } from '@features/water/wading';
 import { sharedUniforms } from '@core/graphics/SharedUniforms';
 import { brooks } from '@features/terrain/logic/brooks';
 import { bedOfBrook } from '@features/terrain/logic/brookBed';
@@ -630,7 +630,10 @@ export const Player = ({ position = [16, 32, 16], yaw = null }: { position?: [nu
     // Whatever part of the body is in the water moves it (`features/water`): deep down it is hardly noticed above. Treading water it goes up and down a little.
     if (wadesIn > 0) {
       const over = Math.max(0, WATER_LEVEL - headY), tread = swimming && over === 0 ? 0.05 * Math.sin(state.clock.elapsedTime * 2.6) : 0;
-      wade({ x: pos.x, z: pos.z, wayX, wayZ, speed: horizSpeed, depth: waterAtFeet, strides: strides.current, swimming, over, tread });
+      const body = { x: pos.x, z: pos.z, wayX, wayZ, speed: horizSpeed, depth: waterAtFeet, strides: strides.current, swimming, over, tread };
+      wade(body);
+      const beads = bowBeads(body, seaSurfaceY ?? WATER_LEVEL, delta, sharedUniforms.uTime.value as number);
+      if (beads.length) throwSpray(beads);
     } else if (inBrook(pos.x, bodyFeetY, pos.z)) wade({ x: pos.x, z: pos.z, wayX, wayZ, speed: horizSpeed, depth: 0.08, strides: strides.current, swimming: false, over: 0, tread: 0 });
     wasAtSurface.current = atSurface;
 

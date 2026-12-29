@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { PAD, TOTAL_SIZE_XZ, TOTAL_SIZE_Y, MESH_Y_OFFSET, WATER_LEVEL } from '@/constants';
 import { MaterialType } from '@/types';
 import { TerrainRuntime } from '@features/terrain/logic/TerrainRuntime';
-import { footfall, kick, wade } from '@features/water/wading';
+import { bowBeads, footfall, kick, wade } from '@features/water/wading';
 import { Flying } from '@features/water/splash';
+import { Stirs } from '@features/water/stirs';
+import { BOW, bowCrest } from '@features/water/waveMath';
 
 /** A beach that sinks by a third of a metre each metre; its ground is the height `4.5 + 5 - x / 3`. */
 const beach = (): TerrainRuntime => {
@@ -32,7 +34,7 @@ describe('water over the feet', () => {
 
 describe('wading', () => {
   const w = { x: 0, z: 0, wayX: 1, wayZ: 0, speed: 4, depth: 0.5, strides: 0, swimming: false, over: 0, tread: 0 };
-  const said = (o: Partial<typeof w>) => { const out = new Map<string, number[]>(); wade({ ...w, ...o }, { body: (id, x, z, draft) => { out.set(id, [x, z, draft]); } }); return out; };
+  const said = (o: Partial<typeof w>) => { const out = new Map<string, number[]>(); wade({ ...w, ...o }, { body: (id, x, z, draft) => { out.set(id, [x, z, draft]); }, swims: () => {} }); return out; };
   it('two legs go in turn, and the trunk only when it is in', () => {
     const a = said({ strides: 0 }), b = said({ strides: 1 });
     expect(a.get('left leg')![0]).toBeGreaterThan(a.get('right leg')![0]);
@@ -67,5 +69,28 @@ describe('drops in the air', () => {
       if (other) expect([other.x, other.y, other.z, other.at]).toEqual([d.x, d.y, d.z, d.at]);
     }
     expect(linked.some((d) => drops.some((o) => o.vx === d.link!.vx && o.vz === d.link!.vz))).toBe(true);
+  });
+});
+
+describe('the bow wave', () => {
+  const w = { x: 3, z: 5, wayX: 0, wayZ: 1, speed: 4, depth: 2, strides: 0, swimming: true, over: 0, tread: 0 };
+  const after = (seconds: number, say: Partial<typeof w> | null, s = new Stirs()) => { for (let i = 0; i < seconds * 60; i++) { if (say) wade({ ...w, ...say }, s); s.gather(1 / 60, -8, -8, -8, -8, 24); } return s; };
+  it('swells while somebody swims at the surface, and is gone soon after', () => {
+    const s = after(2, {});
+    expect(s.bow.might).toBeGreaterThan(0.9);
+    expect(s.bow.wayZ).toBeCloseTo(1);
+    expect(after(2.5, null, s).bow.might).toBe(0);
+    expect(s.out.stirred).toBe(false);
+  });
+  it('is not there treading water, wading or diving', () => {
+    for (const o of [{ speed: 0 }, { swimming: false, depth: 0.5 }, { over: 1 }]) expect(after(2, o).bow.might).toBeLessThan(0.01);
+  });
+  it('sheds its beads from its crest, ahead of the swimmer and to both sides', () => {
+    const beads = Array.from({ length: 800 }, () => bowBeads(w, 4.5, 1 / 60, 0)).flat();
+    expect(beads.length).toBeGreaterThan(50);
+    expect(Math.min(...beads.map((b) => b.x))).toBeLessThan(2.5);
+    expect(Math.max(...beads.map((b) => b.x))).toBeGreaterThan(3.5);
+    for (const b of beads) { expect(b.z - 5).toBeLessThanOrEqual(BOW.ahead + 0.1); expect(b.y).toBeGreaterThanOrEqual(4.5); expect(b.vy).toBeGreaterThan(0); }
+    expect(bowCrest(1.5)).toBeLessThan(bowCrest(0));
   });
 });

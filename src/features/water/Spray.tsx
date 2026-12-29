@@ -13,7 +13,7 @@ import { FALL, Flying, landings, MOST_SPRAY, splashOf, type SprayDrop } from './
  */
 const VERTEX = /* glsl */ `
   attribute vec4 aFrom;  // where it left, w: when
-  attribute vec4 aPush;  // the speed it left with (m/s), w: its radius (m)
+  attribute vec4 aPush;  // the speed it left with (m/s), w: its radius (m), below 0 for a rag of froth
   #ifdef THREAD
     attribute vec4 aLink; // the speed of the drop behind it on the same thread, w: the thread's radius when it is 3 cm long
   #endif
@@ -21,14 +21,23 @@ const VERTEX = /* glsl */ `
   varying vec3 vOut;
   varying vec3 vAt;
   varying float vFine;
+  varying vec4 vRag; // where on a rag of froth, w: how much of it is left (0: no rag)
   vec3 flown(vec3 push, float age) { return aFrom.xyz + push * age - vec3(0.0, ${(FALL / 2).toFixed(3)} * age * age, 0.0); }
   void main() {
     float age = uTime - aFrom.w, whole = 2.0 * aPush.y / ${FALL.toFixed(2)};
     vec3 at = vec3(0.0, -9999.0, 0.0);
+    vec3 mine0 = at;
     vOut = vec3(0.0, 1.0, 0.0);
     vFine = 0.0;
-    if (age >= 0.0 && age <= whole && aPush.w > 0.0) {
+    vRag = vec4(0.0);
+    #ifdef THREAD
+      bool flies = aPush.w > 0.0;
+    #else
+      bool flies = aPush.w != 0.0;
+    #endif
+    if (age >= 0.0 && age <= whole && flies) {
       vec3 mine = flown(aPush.xyz, age);
+      mine0 = mine;
       #ifdef THREAD
         vec3 other = flown(aLink.xyz, age), along = other - mine;
         float far = length(along) + 0.0001, thick = aLink.w * min(sqrt(0.03 / far), 2.0);
@@ -48,11 +57,21 @@ const VERTEX = /* glsl */ `
         vec3 way = going / fast;
         // A drop trembles as it flies; the eye draws the fine ones out a little.
         float shiver = 0.16 * sin(age * 70.0 + aPush.x * 40.0);
-        vFine = 1.0 - smoothstep(0.0022, 0.0034, aPush.w);
-        at = mine + position * aPush.w * (1.0 - 0.5 * shiver) + way * dot(position, way) * (aPush.w * 1.5 * shiver + fast * 0.0012);
+        if (aPush.w > 0.0) {
+          vFine = 1.0 - smoothstep(0.0022, 0.0034, aPush.w);
+          at = mine + position * aPush.w * (1.0 - 0.5 * shiver) + way * dot(position, way) * (aPush.w * 1.5 * shiver + fast * 0.0012);
+        } else {
+          // It swells as it is torn apart, drawn out the way it goes.
+          float gone = age / max(whole, 0.05);
+          at = mine + (position - way * dot(position, way) * 0.35) * -aPush.w * (0.7 + 1.1 * gone) + way * dot(position, way) * fast * 0.006;
+          vRag = vec4(position * 1.6 + aPush.xyz * 9.0, 1.0 - gone * 0.7);
+        }
         vOut = normalize(position);
       #endif
     }
+    // Right before the eye a drop is a blur nobody sees.
+    float eyed = distance(at, cameraPosition);
+    if (eyed < 0.45) at = mix(mine0, at, smoothstep(0.2, 0.45, eyed));
     vAt = at;
     gl_Position = projectionMatrix * viewMatrix * vec4(at, 1.0);
   }
@@ -65,17 +84,27 @@ const FRAGMENT = /* glsl */ `
   varying vec3 vOut;
   varying vec3 vAt;
   varying float vFine;
+  varying vec4 vRag;
+  float torn(vec3 p) { return dot(sin(p), cos(p.yzx)); }
   void main() {
     vec3 n = normalize(vOut), eye = normalize(cameraPosition - vAt), sun = airSun.xyz; // the moon at night
     float rim = 1.0 - abs(dot(n, eye)), low = smoothstep(0.25, -0.75, n.y);
-    vec3 key = uKeyLight * airSun.w, sky = mix(uSkyBottom, uSkyTop, 0.35) * airSun.w, lit = sky * 0.55 + key * 0.24 * max(sun.y, 0.0);
+    vec3 key = uKeyLight * airSun.w, above = mix(uSkyBottom, uSkyTop, 0.35) * airSun.w, sky = mix(vec3(dot(above, vec3(0.3, 0.5, 0.2))), above, 0.35), lit = sky * 0.55 + key * 0.24 * max(sun.y, 0.0);
     // The sun, mirrored on the side towards it and gathered on the one away from it.
     float glint = pow(max(dot(reflect(-eye, n), sun), 0.0), 60.0) + 0.5 * pow(max(dot(refract(-eye, n, 0.75), sun), 0.0), 24.0);
-    float clear = 0.06 + 0.85 * rim * rim + 0.34 * low * low;
+    float edge = smoothstep(0.25, 0.92, rim), clear = 0.11 + 0.80 * edge + 0.36 * low * low;
     // The fine ones are more air than water: white, and soft at the edge.
     float cover = mix(clear, 0.85 * (1.0 - rim * rim), vFine);
-    vec3 col = mix(mix(lit * 0.75, sky * 1.15, low), lit * (1.0 + 0.3 * n.y) * 1.15, vFine) * cover + key * min(glint, 1.0) * 0.55 * (1.0 - 0.6 * vFine);
-    gl_FragColor = vec4(col, min(cover + glint * 0.5, 0.95));
+    // Round its edge a drop shows what is far to the sides, dark, but for the sky mirrored on its back and turned over in its foot.
+    vec3 col = mix(mix(lit * 0.55, sky * 2.6 + lit * 0.7, max(low * low, smoothstep(0.35, 0.9, n.y))), lit * (1.0 + 0.3 * n.y) * 1.15, vFine) * cover + key * min(glint, 1.0) * 1.6 * (1.0 - 0.75 * vFine);
+    float alpha = min(cover + glint * 0.5, 0.95);
+    if (vRag.w > 0.0) {
+      // Froth: bubbles heaped and torn, no edge of a ball anywhere.
+      float a = torn(vRag.xyz * 3.1) + 0.6 * torn(vRag.xyz * 7.3 + 2.0) + 0.45 * torn(vRag.xyz * 17.0), middle = 1.0 - rim;
+      alpha = smoothstep(0.35, 1.55, middle * 1.6 + a * 0.5 - 1.0 * (1.0 - vRag.w)) * 0.85;
+      col = lit * max(1.35 + 0.4 * n.y + 0.42 * a, 0.5) * alpha;
+    }
+    gl_FragColor = vec4(col, alpha);
   }
 `;
 
@@ -121,7 +150,7 @@ export const Spray: React.FC = () => {
         const next = flying.place(now, d.at + (2 * d.vy) / FALL + 0.1);
         if (next < 0) break;
         from.setXYZW(next, d.x, d.y, d.z, d.at);
-        push.setXYZW(next, d.vx, d.vy, d.vz, d.size);
+        push.setXYZW(next, d.vx, d.vy, d.vz, d.froth ? -d.size : d.size);
         link.setXYZW(next, d.link?.vx ?? 0, d.link?.vy ?? 0, d.link?.vz ?? 0, d.link?.thick ?? 0);
       }
       from.needsUpdate = push.needsUpdate = link.needsUpdate = true;

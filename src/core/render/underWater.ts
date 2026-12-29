@@ -2,9 +2,9 @@ import { RIPPLE_TILE, SWELL_TILE } from './waterWaves';
 
 /** What water does to light, from the clear sea (0) to a river with silt in it (1): share lost per metre, and its own colour. */
 export const WATER_BODY_GLSL = /* glsl */ `
-  vec3 waterTakes(float silt) { return mix(vec3(0.330, 0.088, 0.080), vec3(0.190, 0.146, 0.225), silt); }
-  vec3 waterTakesDown(float silt) { return mix(vec3(0.260, 0.062, 0.055), vec3(0.118, 0.090, 0.145), silt); }
-  vec3 waterBody(float silt) { return mix(vec3(0.016, 0.070, 0.088), vec3(0.080, 0.092, 0.058), silt); }
+  vec3 waterTakes(float silt) { return mix(vec3(0.200, 0.074, 0.054), vec3(0.190, 0.146, 0.225), silt); }
+  vec3 waterTakesDown(float silt) { return mix(vec3(0.180, 0.048, 0.036), vec3(0.118, 0.090, 0.145), silt); }
+  vec3 waterBody(float silt) { return mix(vec3(0.011, 0.064, 0.100), vec3(0.080, 0.092, 0.058), silt); }
 `;
 
 /** Sunlight on a bed, gathered by the waves above it (needs `uWaves`). */
@@ -13,7 +13,7 @@ export const GATHERED_GLSL = /* glsl */ `
   float gathered(vec2 xz, float fall, float blur) {
     // How far a slope of 1 throws the light aside; more than that where it is shallow, for there the ripples too small for
     // the map do the gathering (without them the web on a knee-deep bed was a blur).
-    float h = (min(fall, 5.0) + 1.0 - exp(-fall * 2.6)) * 0.25;
+    float h = (min(fall, 5.0) + 3.0 * (1.0 - exp(-fall * 2.6)) * exp(-fall * 0.35)) * 0.25;
     vec2 a = xz / ${RIPPLE_TILE.toFixed(1)}, b = xz / ${SWELL_TILE.toFixed(1)};
     float da = 0.012 + 0.02 * blur, db = 0.008 + 0.01 * blur, lod = 0.5 + 2.5 * blur;
     vec2 a0 = textureLod(uWaves, a, lod).xy, ax = textureLod(uWaves, a + vec2(da, 0.0), lod).xy, az = textureLod(uWaves, a + vec2(0.0, da), lod).xy;
@@ -22,13 +22,13 @@ export const GATHERED_GLSL = /* glsl */ `
     vec2 X = vec2(1.0, 0.0) + (ax - a0) * ka + (bx - b0) * kb, Z = vec2(0.0, 1.0) + (az - a0) * ka + (bz - b0) * kb;
     // Threads of light, not patches: what is gathered most keeps rising to a narrow peak, what lies between is duller.
     float g = min(1.0 / max(abs(X.x * Z.y - X.y * Z.x), 0.07), 9.0);
-    return mix(g, g * g / (g + 1.3) * 1.55, 1.0 - blur);
+    return mix(g, g * (g + 0.7) / (g + 1.3) * 1.24, 1.0 - blur);
   }
   /** The same on a thing as it is seen: no web where it lies in shade, told by how little light it sends back. */
   float webOn(vec3 seen, vec3 key, vec3 sky, vec2 xz, vec3 sun, float drop, float blur, float cloudy) {
     vec3 down = -refract(-sun, vec3(0.0, 1.0, 0.0), 0.75);
     float k = dot(key, vec3(0.3333)) * max(sun.y, 0.0) / 3.14159, s = dot(sky, vec3(0.3333)), lit = dot(seen, vec3(0.3333)) / (k + s + 1e-5);
-    float share = k / (k + s + 1e-5) * smoothstep(0.0, 0.12, sun.y) * smoothstep(0.1, 0.7, drop) * smoothstep(0.04, 0.12, lit) * 0.85 * (1.0 - cloudy);
+    float share = k / (k + s + 1e-5) * smoothstep(0.0, 0.12, sun.y) * smoothstep(0.1, 0.7, drop) * smoothstep(0.04, 0.12, lit) * 0.74 * (1.0 - cloudy);
     return share < 0.01 ? 1.0 : mix(1.0, gathered(xz + down.xz / max(down.y, 0.3) * drop, drop, blur), share);
   }
 `;

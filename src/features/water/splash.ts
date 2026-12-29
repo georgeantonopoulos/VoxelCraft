@@ -9,6 +9,8 @@ export const MOST_SPRAY = 6000;
 export const FALL = 9.81;
 
 export interface SprayDrop { x: number; y: number; z: number; vx: number; vy: number; vz: number; size: number; at: number;
+  /** Not a drop but a rag of froth, more air than water, `size` metres round. */
+  froth?: boolean;
   /** The drop behind it on the same thread, which left the same place at the same time: its speed, and how thick the water between them is (m). */
   link?: { vx: number; vy: number; vz: number; thick: number } }
 

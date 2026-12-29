@@ -5,7 +5,7 @@ import { WATER_LEVEL } from '@/constants';
 import { groundAtlas, GROUND_ATLAS_GLSL } from '@features/terrain/logic/groundAtlas';
 import { SHADE_GLSL, woodShade } from '@features/terrain/logic/woodShade';
 import { MOST_BODIES, MOST_DROPS, stirs } from './stirs';
-import { CELL, GRAVITY, LEVELS, RISE_GLSL } from './waveMath';
+import { BOW_GLSL, CELL, GRAVITY, LEVELS, RISE_GLSL } from './waveMath';
 
 /**
  * The water round the player, alive: a square of its surface that is really worked out, one step a frame, on the
@@ -140,10 +140,15 @@ const SHRINK = /* glsl */ `
 const SHOW = /* glsl */ `
   ${COMMON}
   uniform sampler2D uState;
-  vec2 lie(ivec2 p, float own) { vec4 s = texelFetch(uState, clamp(p, ivec2(0), ivec2(${CELLS - 1})), 0); return vec2(s.w < 0.015 ? own : s.x, s.z); }
+  uniform vec4 uBow;     // the swimmer (metres from the corner), his way
+  uniform vec2 uBowMight; // how much of a bow wave he pushes, seconds
+  ${BOW_GLSL}
+  float bow(ivec2 p, float deep) { return uBowMight.x <= 0.0 ? 0.0 : uBowMight.x * smoothstep(0.1, 0.8, deep) * bowLift((vec2(p) + 0.5) * ${CELL.toFixed(4)} - uBow.xy, uBow.zw, uBowMight.y); }
+  vec2 lie(ivec2 p, float own) { vec4 s = texelFetch(uState, clamp(p, ivec2(0), ivec2(${CELLS - 1})), 0); return vec2(s.w < 0.015 ? own : s.x + bow(p, s.w), s.z); }
   void main() {
     ivec2 p = ivec2(floor(vUv * ${CELLS}.0));
     vec4 s = texelFetch(uState, p, 0);
+    s.x += bow(p, s.w);
     vec2 l = lie(p - ivec2(1, 0), s.x), r = lie(p + ivec2(1, 0), s.x), b = lie(p - ivec2(0, 1), s.x), f = lie(p + ivec2(0, 1), s.x);
     gl_FragColor = vec4(vec2(r.x - l.x, f.x - b.x) / ${(2 * CELL).toFixed(4)}, s.x, s.z);
   }
@@ -187,13 +192,26 @@ export const LIVE_GLSL = /* glsl */ `
     return (textureLod(uLive, a, 0.0) * g0.x + textureLod(uLive, vec2(b.x, a.y), 0.0) * g1.x) * g0.y
          + (textureLod(uLive, vec2(a.x, b.y), 0.0) * g0.x + textureLod(uLive, b, 0.0) * g1.x) * g1.y;
   }
+  // The water is drawn as a flat sheet: where a look that meets it at \`flat\` really meets the waves on it. (ray: down, length 1)
+  vec2 liveMeets(vec2 level, vec3 ray) {
+    float high = 0.16, low = -0.10, dy = min(ray.y, -0.03);
+    vec2 go = ray.xz / dy, from = level + go * high, step_ = go * (low - high) / 14.0;
+    float h = high, was = 0.0, fall = (low - high) / 14.0;
+    for (int i = 0; i < 14; i++) {
+      from += step_; h += fall;
+      float over = h - textureLod(uLive, (from - uLiveAt.xy) * uLiveAt.z, 0.0).z;
+      if (over <= 0.0) { float back = over / min(over - was, -1e-5); return from - step_ * clamp(back, 0.0, 1.0); }
+      was = over;
+    }
+    return level;
+  }
   // Sunlight on the bed under it: gathered beneath crests, thinned out beneath hollows. (at: on the surface, drop: metres down)
   float liveLens(vec2 at, float drop) {
     vec2 uv = (at - uLiveAt.xy) * uLiveAt.z, e = vec2(1.5 / ${CELLS}.0, 0.0);
     float bends = (textureLod(uLive, uv + e.xy, 0.0).x - textureLod(uLive, uv - e.xy, 0.0).x + textureLod(uLive, uv + e.yx, 0.0).y - textureLod(uLive, uv - e.yx, 0.0).y) / ${(3 * CELL).toFixed(4)};
     // Gathered light has no edge: cut off at a brightest, it lay on the sand as a disc.
     float gathers = -0.25 * min(drop, 2.5) * bends;
-    return gathers > 0.0 ? 1.0 + 0.9 * gathers / (0.8 + gathers) : 1.0 / (1.0 - 0.8 * gathers);
+    return gathers > 0.0 ? 1.0 + 0.4 * gathers / (0.8 + gathers) : 1.0 / (1.0 - 0.5 * gathers);
   }
 `;
 
@@ -208,6 +226,7 @@ class LiveWater {
   /** Seconds since anything stirred it. */
   private still = CALM;
   private frame = 0;
+  private seconds = 0;
   private asking = false;
   private felt: { data: Uint16Array; x: number; z: number; stride: number; below: boolean } | null = null;
   /** Off: for looking at what it adds. */
@@ -229,7 +248,7 @@ class LiveWater {
     quad.frustumCulled = false;
     stage.add(quad);
     liveUniforms.uLive.value = show.texture;
-    return { states, levels, show, tell, step, shrink, shown: pass(SHOW, { uState: { value: states[0].texture } }), told: pass(TELL, { uShow: { value: show.texture } }), stage, quad, lens: new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1) };
+    return { states, levels, show, tell, step, shrink, shown: pass(SHOW, { uState: { value: states[0].texture }, uBow: { value: new THREE.Vector4() }, uBowMight: { value: new THREE.Vector2() } }), told: pass(TELL, { uShow: { value: show.texture } }), stage, quad, lens: new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1) };
   }
 
   /** Frames that are worked out while the game loads, though nothing stirs: its shaders are built then, not at the first splash. */
@@ -281,6 +300,10 @@ class LiveWater {
     m.shrink[0].uniforms.uFrom.value = m.states[0].texture;
     m.shrink.forEach((p, i) => draw(p, m.levels[i]));
     m.shown.uniforms.uState.value = m.states[0].texture;
+    const bow = stirs.bow;
+    this.seconds = (this.seconds + time) % 600;
+    m.shown.uniforms.uBow.value.set(bow.x - this.x, bow.z - this.z, bow.wayX, bow.wayZ);
+    m.shown.uniforms.uBowMight.value.set(bow.might, this.seconds);
     draw(m.shown, m.show);
     if (!this.asking && this.frame++ % 2 === 0) { draw(m.told, m.tell); this.ask(renderer, m.tell); }
     renderer.setRenderTarget(before);

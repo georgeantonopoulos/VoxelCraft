@@ -25,6 +25,26 @@ export const SHARES: readonly { level: number; share: number }[] = [
 ];
 const FEELS_BED = 2.2;
 
+/**
+ * The wave a swimmer pushes ahead: a smooth lip across the way, rounded before the chest, that runs off to both sides and
+ * back. It goes with the body and so is laid on the water, not worked out in it. Where its crest lies: metres ahead of the
+ * body, `aside` metres from its middle line.
+ */
+export const BOW = { ahead: 1.05, round: 0.6, back: 0.55, high: 0.066, wide: 2.0 } as const;
+export const bowCrest = (aside: number): number => BOW.ahead - BOW.back * (Math.sqrt(aside * aside + BOW.round ** 2) - BOW.round);
+export const BOW_GLSL = /* glsl */ `
+  // d: from the body, way: where it goes, t: seconds.
+  float bowLift(vec2 d, vec2 way, float t) {
+    float a = dot(d, way), b = dot(d, vec2(way.y, -way.x)), root = sqrt(b * b + ${(BOW.round ** 2).toFixed(4)});
+    // No ruler drew it: it wavers, and is higher here and lower there.
+    float wavers = 0.05 * sin(b * 3.1 + t * 1.7) + 0.025 * sin(b * 7.3 - t * 2.9);
+    float n = (a - ${BOW.ahead.toFixed(3)} + ${BOW.back.toFixed(3)} * (root - ${BOW.round.toFixed(3)}) + wavers * min(abs(b) * 1.5, 1.0)) / sqrt(1.0 + ${(BOW.back ** 2).toFixed(4)} * b * b / (root * root));
+    float s = n > 0.0 ? n / 0.12 : n / 0.27, hollow = (n + 0.45) / 0.25, after = (n + 0.85) / 0.2;
+    float high = 1.0 + 0.22 * sin(b * 4.3 + t * 2.3) + 0.12 * sin(b * 9.7 - t * 3.7);
+    return ${BOW.high.toFixed(4)} * exp(-b * b / ${(BOW.wide ** 2).toFixed(4)}) * (high * exp(-s * s) - 0.42 * exp(-hollow * hollow) + 0.22 * high * exp(-after * after));
+  }
+`;
+
 /** Size (m) that level's surroundings go by. */
 export const reachOf = (level: number): number => CELL * 2 ** (level - 1);
 /** How much of a level is left in water `depth` deep. */
