@@ -4,7 +4,7 @@ import { useCommandStore } from '@/state/CommandStore';
 import { useRef, useState, useEffect, useMemo } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import { RigidBody, CapsuleCollider, useRapier } from '@react-three/rapier';
-import { ISO_LEVEL, PLAYER_SPEED, PLAYER_RUN_SPEED, JUMP_FORCE } from '@/constants';
+import { ISO_LEVEL, PLAYER_SPEED, PLAYER_RUN_SPEED, JUMP_FORCE, WATER_LEVEL } from '@/constants';
 import { note } from '@core/log/gameLog';
 import { MaterialType } from '@/types';
 import { useLogStore, CARRY_CAPACITY } from '@/state/LogStore';
@@ -24,7 +24,8 @@ import { onLeaves } from '@features/terrain/logic/fallenLeaves';
 import { onPebbles } from '@features/terrain/logic/beaches';
 import { terrainRuntime } from '@features/terrain/logic/TerrainRuntime';
 import { addWaterRipple } from '@core/graphics/waterRipples';
-import { stirs } from '@features/water/stirs';
+import { footfall, stroke, throwSpray, wade } from '@features/water/wading';
+import { sharedUniforms } from '@core/graphics/SharedUniforms';
 import { brooks } from '@features/terrain/logic/brooks';
 import { bedOfBrook } from '@features/terrain/logic/brookBed';
 import { laid, levelOn, topOver } from '@features/terrain/logic/ledges';
@@ -135,6 +136,9 @@ export const Player = ({ position = [16, 32, 16], yaw = null }: { position?: [nu
   const push = useMemo(() => new THREE.Vector3(), []);
   /** Strides walked: whole numbers are footfalls. */
   const strides = useRef(0);
+  const leftArm = useRef(false);
+  /** Water over the feet, a frame ago: it holds the legs back more the deeper it is. */
+  const paddling = useRef(0);
   // Rings on the water around the body (wading, swimming, landing in it).
   // Swim strokes / treading sounds while floating or underwater.
   const swimSoundTimer = useRef(0);
@@ -454,7 +458,7 @@ export const Player = ({ position = [16, 32, 16], yaw = null }: { position?: [nu
     const afloat = headInWater || (inWater && seaSurfaceY != null && seaSurfaceY - (pos.y - CAPSULE_HALF_HEIGHT_NORMAL - CAPSULE_RADIUS) > 1.15);
     const swimMul = (afloat && gifted('riverFriend') ? GIFT.swim : 1) * wellbeing.stroke;
     const pace = shift && !isCrouching.current && move.z < 0 ? PLAYER_RUN_SPEED : PLAYER_SPEED;
-    const baseSpeed = isFlying ? FLY_SPEED : (inWater ? SWIM_SPEED * swimMul : pace * crouchMul * strideMul * carryMul);
+    const baseSpeed = isFlying ? FLY_SPEED : (inWater ? SWIM_SPEED * swimMul : THREE.MathUtils.lerp(pace, Math.min(pace, SWIM_SPEED), THREE.MathUtils.smoothstep(paddling.current, 0.12, 0.8)) * crouchMul * strideMul * carryMul);
     const drag = (inWater && !isFlying) ? (1.0 - 0.35 * submersion) : 1.0;
 
     if (scratchMoveDir.lengthSq() > 1.0) scratchMoveDir.normalize();
@@ -560,8 +564,12 @@ export const Player = ({ position = [16, 32, 16], yaw = null }: { position?: [nu
     const horizSpeed = Math.hypot(scratchVelocity.x, scratchVelocity.z);
     // How deep the water is at the feet: wading below ~1.15 m, floating above it.
     const bodyFeetY = pos.y - (isCrouching.current ? CAPSULE_HALF_HEIGHT_CROUCHED : CAPSULE_HALF_HEIGHT_NORMAL) - CAPSULE_RADIUS;
-    const waterAtFeet = inWater ? (seaSurfaceY != null ? seaSurfaceY - bodyFeetY : 0.6) : 0;
+    const wadesIn = terrainRuntime.waterOverFeet(pos.x, bodyFeetY, pos.z), wet = inWater || wadesIn > 0.02;
+    const waterAtFeet = wadesIn > 0 ? wadesIn : inWater ? 0.6 : 0;
+    paddling.current = waterAtFeet;
     const swimming = inWater && !isFlying && (waterAtFeet > 1.15 || isFullyUnderwater);
+    // The way the body goes through the water; standing still, the way it looks.
+    const going = horizSpeed > 0.3, wayX = going ? scratchVelocity.x / horizSpeed : scratchForward.x, wayZ = going ? scratchVelocity.z / horizSpeed : scratchForward.z;
     if (swimming) {
       // Strokes while moving (every ~1 s, alternating arms), a slow slosh treading water;
       // underwater, muffled swirls and bubble trails.
@@ -571,19 +579,23 @@ export const Player = ({ position = [16, 32, 16], yaw = null }: { position?: [nu
         const kind = isFullyUnderwater ? 'under' : moving ? 'stroke' : 'tread';
         swimSoundTimer.current = isFullyUnderwater ? (moving ? 1.2 : 3.5) : moving ? 1.0 : 2.4;
         window.dispatchEvent(new CustomEvent('vc-audio-water', { detail: { kind, depth: 1, loudness: moving ? 0.8 : 0.5 } }));
+        if (kind === 'stroke' && going && seaSurfaceY != null) throwSpray(stroke({ x: pos.x, z: pos.z, wayX, wayZ }, seaSurfaceY, leftArm.current = !leftArm.current, sharedUniforms.uTime.value as number));
       }
       strides.current = 0;
     } else if (!isFlying && horizSpeed > 0.6) {
       const before = Math.floor(strides.current);
       strides.current += (horizSpeed * dt) / ((isCrouching.current ? 1.1 : 1.45 + 0.09 * horizSpeed) * underLoad.stride(heft));
       if (Math.floor(strides.current) > before) {
-        if (inWater || walker.grounded) hand.footfall = Math.min(1, horizSpeed / PLAYER_SPEED);
+        if (wet || walker.grounded) hand.footfall = Math.min(1, horizSpeed / PLAYER_SPEED);
         const halfHeight = isCrouching.current ? CAPSULE_HALF_HEIGHT_CROUCHED : CAPSULE_HALF_HEIGHT_NORMAL;
         const feetY = pos.y - halfHeight - CAPSULE_RADIUS;
-        const ankleDeep = !inWater && walker.grounded && inBrook(pos.x, feetY, pos.z);
+        const ankleDeep = !wet && walker.grounded && inBrook(pos.x, feetY, pos.z);
         // The foot comes down in it, left and right in turn.
-        if (inWater || ankleDeep) { const side = Math.floor(strides.current) % 2 ? 0.13 : -0.13; stirs.drop(pos.x + scratchSide.x * side + scratchForward.x * 0.2, pos.z + scratchSide.z * side + scratchForward.z * 0.2, 0.12, 0.012 + 0.012 * Math.min(1, horizSpeed / PLAYER_SPEED)); }
-        const surface = inWater || ankleDeep ? 'water' : walker.grounded
+        if (wet || ankleDeep) {
+          const side = Math.floor(strides.current) % 2 ? -0.12 : 0.12, depth = ankleDeep ? 0.08 : waterAtFeet, surfaceY = feetY + depth;
+          throwSpray(footfall(pos.x + wayZ * side + wayX * 0.42, surfaceY, pos.z - wayX * side + wayZ * 0.42, { wayX, wayZ, speed: horizSpeed, depth }, sharedUniforms.uTime.value as number));
+        }
+        const surface = wet || ankleDeep ? 'water' : walker.grounded
           ? (footstepSurface(terrainRuntime.getMaterialAtWorld(pos.x, feetY - 0.35, pos.z))
             ?? footstepSurface(terrainRuntime.getMaterialAtWorld(pos.x, feetY - 1.0, pos.z)))
           : null;
@@ -601,7 +613,7 @@ export const Player = ({ position = [16, 32, 16], yaw = null }: { position?: [nu
     } else if (strides.current % 1 > 0) {
       // Stopping: the foot in the air comes down softly.
       strides.current = Math.min(Math.ceil(strides.current), strides.current + dt * 2.5);
-      if (strides.current % 1 === 0 && walker.grounded && !inWater) printBoot(pos, bodyFeetY, scratchForward, strides.current % 2 ? 1 : -1, 0.8);
+      if (strides.current % 1 === 0 && walker.grounded && !wet) printBoot(pos, bodyFeetY, scratchForward, strides.current % 2 ? 1 : -1, 0.8);
     }
 
     // The body breaks the surface: rings spread from it, more often and
@@ -616,10 +628,10 @@ export const Player = ({ position = [16, 32, 16], yaw = null }: { position?: [nu
       }
     }
     // Whatever part of the body is in the water moves it (`features/water`): deep down it is hardly noticed above. Treading water it goes up and down a little.
-    if (inWater && seaSurfaceY != null) {
-      const over = Math.max(0, seaSurfaceY - headY), tread = swimming && over === 0 ? 0.05 * Math.sin(state.clock.elapsedTime * 2.6) : 0;
-      stirs.body('player', pos.x, pos.z, Math.max(0, Math.min(waterAtFeet, 1.7) + tread) * Math.exp(-over / 0.3), 0.27);
-    } else if (inBrook(pos.x, bodyFeetY, pos.z)) stirs.body('player', pos.x, pos.z, 0.06, 0.14);
+    if (wadesIn > 0) {
+      const over = Math.max(0, WATER_LEVEL - headY), tread = swimming && over === 0 ? 0.05 * Math.sin(state.clock.elapsedTime * 2.6) : 0;
+      wade({ x: pos.x, z: pos.z, wayX, wayZ, speed: horizSpeed, depth: waterAtFeet, strides: strides.current, swimming, over, tread });
+    } else if (inBrook(pos.x, bodyFeetY, pos.z)) wade({ x: pos.x, z: pos.z, wayX, wayZ, speed: horizSpeed, depth: 0.08, strides: strides.current, swimming: false, over: 0, tread: 0 });
     wasAtSurface.current = atSurface;
 
     // Sync camera to body eye level with wall collision detection

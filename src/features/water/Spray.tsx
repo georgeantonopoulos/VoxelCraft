@@ -4,7 +4,7 @@ import { useFrame } from '@react-three/fiber';
 import { sharedUniforms } from '@core/graphics/SharedUniforms';
 import { litMaterial } from '@core/render/materials';
 import type { ImpactOptions } from '@features/interaction/components/ImpactFX';
-import { FALL, landings, MOST_SPRAY, splashOf } from './splash';
+import { FALL, landings, MOST_SPRAY, splashOf, type SprayDrop } from './splash';
 
 /**
  * Drops in the air. Each is drawn as the eye takes it in: drawn out along the way it flies by how far it gets in a
@@ -75,7 +75,11 @@ export const Spray: React.FC = () => {
     const splash = (e: Event): void => {
       const o = (e as CustomEvent<ImpactOptions>).detail;
       if (o?.kind !== 'water') return;
-      const now = sharedUniforms.uTime.value as number, drops = splashOf(o.position.x, o.position.y, o.position.z, o.strength ?? 1, now, o.direction);
+      throwUp(splashOf(o.position.x, o.position.y, o.position.z, o.strength ?? 1, sharedUniforms.uTime.value as number, o.direction), 14);
+    };
+    const spray = (e: Event): void => throwUp((e as CustomEvent<SprayDrop[]>).detail, 5);
+    const throwUp = (drops: readonly SprayDrop[], ringing: number): void => {
+      if (!drops.length) return;
       for (const d of drops) {
         from.setXYZW(next, d.x, d.y, d.z, d.at);
         push.setXYZW(next, d.vx, d.vy, d.vz, d.size);
@@ -83,10 +87,11 @@ export const Spray: React.FC = () => {
         next = (next + 1) % MOST_SPRAY;
       }
       from.needsUpdate = push.needsUpdate = true;
-      landings(drops, now);
+      landings(drops, sharedUniforms.uTime.value as number, undefined, ringing);
     };
     window.addEventListener('vc-impact', splash);
-    return () => { window.removeEventListener('vc-impact', splash); mesh.geometry.dispose(); (mesh.material as THREE.Material).dispose(); };
+    window.addEventListener('vc-spray', spray);
+    return () => { window.removeEventListener('vc-spray', spray); window.removeEventListener('vc-impact', splash); mesh.geometry.dispose(); (mesh.material as THREE.Material).dispose(); };
   }, [mesh, from, push, until]);
   // With nothing in the air one drop is left, far below: its shader stays built.
   useFrame(() => { geometry.instanceCount = (sharedUniforms.uTime.value as number) < until.is ? MOST_SPRAY : 1; });

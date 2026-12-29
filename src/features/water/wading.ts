@@ -1,0 +1,73 @@
+import { type SprayDrop } from './splash';
+import { stirs, type Stirs } from './stirs';
+
+/**
+ * Somebody in the water, as the water knows them: two legs that swing through it in turn, and the trunk of the body once
+ * it is in too; swimming, arms that come down ahead and feet that kick behind. One thick post for all of it raised one
+ * smooth swell, however one moved. Pure; `Player.tsx` tells it the way and the stride.
+ */
+export interface Wader {
+  x: number; z: number;
+  /** Which way they go (level, length 1), and how fast (m/s). */
+  wayX: number; wayZ: number; speed: number;
+  /** Water over the feet (m). */
+  depth: number;
+  /** Steps taken so far; a whole number is a foot coming down, left and right in turn. */
+  strides: number;
+  swimming: boolean;
+  /** Water over the head (m), and how the body bobs treading water. */
+  over: number; tread: number;
+}
+/** A leg and a trunk: half as thick as they are, half of how far feet swing, how far apart they go, how high a foot is lifted. */
+const LEG = 0.1, TRUNK = 0.2, SWING = 0.3, APART = 0.12, LIFT = 0.2;
+/** Where the legs end and the trunk begins. */
+const HIPS = 0.85;
+
+export function wade(w: Wader, into: Pick<Stirs, 'body'> = stirs): void {
+  const sideX = w.wayZ, sideZ = -w.wayX;
+  const deep = Math.exp(-w.over / 0.3);
+  if (!w.swimming) for (const s of [1, -1]) {
+    const turn = w.strides * Math.PI, swing = SWING * Math.min(1, w.speed / 2) * s, ahead = swing * Math.cos(turn);
+    // The foot that comes forward is lifted: in the shallows clear of the water.
+    const lift = LIFT * Math.min(1, w.speed / 1.5) * Math.max(0, -s * Math.sin(turn));
+    // Below the knee it is not noticed above.
+    into.body(s > 0 ? 'left leg' : 'right leg', w.x + w.wayX * ahead + sideX * APART * s, w.z + w.wayZ * ahead + sideZ * APART * s, Math.min(0.16, Math.max(0, w.depth - lift)) * deep, LEG);
+  }
+  const trunk = w.swimming ? 0.2 + w.tread : Math.min(0.24, w.depth - HIPS);
+  if (trunk > 0) into.body('player', w.x, w.z, trunk * deep, TRUNK, w.swimming ? w.wayX * 0.3 * Math.min(1, w.speed) : 0, w.swimming ? w.wayZ * 0.3 * Math.min(1, w.speed) : 0);
+}
+
+/** Water thrown ahead by a foot or an arm: a ragged fan along the way it goes, not a crown. `might` 0..1; `carried`: how fast the leg itself goes (m/s), which the drops keep. */
+export function kick(x: number, y: number, z: number, wayX: number, wayZ: number, might: number, now: number, carried = 0, random: () => number = Math.random): SprayDrop[] {
+  const out: SprayDrop[] = [], m = Math.min(1, Math.max(0, might)), n = Math.round(12 + 170 * m), way = Math.atan2(wayZ, wayX);
+  for (let i = 0; i < n; i++) {
+    // Most go low and forward; a few high.
+    const held = carried * (0.35 + 0.65 * random()), a = way + (random() + random() - 1) * 1.15, up = 0.4 + 0.95 * random() ** 1.4, fast = (0.9 + 2.6 * m) * (0.4 + 0.8 * random());
+    out.push({
+      x: x + Math.cos(a) * 0.09 + (random() - 0.5) * 0.08, y, z: z + Math.sin(a) * 0.09 + (random() - 0.5) * 0.08,
+      vx: Math.cos(a) * Math.cos(up) * fast + wayX * held, vy: Math.max(0.25, Math.sin(up) * fast), vz: Math.sin(a) * Math.cos(up) * fast + wayZ * held,
+      size: 0.0016 + 0.0052 * random() ** 3 * (0.5 + m), at: now + random() * 0.09,
+    });
+  }
+  return out;
+}
+/** Hands drops to the picture (`Spray.tsx`). */
+export const throwSpray = (drops: readonly SprayDrop[]): void => { window.dispatchEvent(new CustomEvent('vc-spray', { detail: drops })); };
+
+/** A foot comes down at (x, z): a hollow that closes with a little froth, and what it throws ahead when the water is shallow enough to get out of. */
+export function footfall(x: number, y: number, z: number, w: Pick<Wader, 'wayX' | 'wayZ' | 'speed' | 'depth'>, now: number, into: Pick<Stirs, 'drop'> = stirs): SprayDrop[] {
+  const quick = Math.min(1, w.speed / 5), shallow = 1 - Math.min(1, Math.max(0, w.depth - 0.25) / 0.7);
+  const blow = (0.03 + 0.09 * quick) * (0.4 + 0.6 * shallow);
+  into.drop(x, z, 0.12 + 0.05 * quick, blow);
+  // The leg pulled out behind leaves a swirl.
+  into.drop(x - w.wayX * 0.75, z - w.wayZ * 0.75, 0.11, blow * 0.6, 0.06);
+  return shallow > 0.05 && w.speed > 0.8 ? kick(x, y, z, w.wayX, w.wayZ, (0.15 + 0.75 * quick) * shallow, now, w.speed * 0.75) : [];
+}
+
+/** One stroke: the arm goes in ahead, to its side; a moment later the feet kick behind. */
+export function stroke(w: Pick<Wader, 'x' | 'z' | 'wayX' | 'wayZ'>, y: number, left: boolean, now: number, into: Pick<Stirs, 'drop'> = stirs): SprayDrop[] {
+  const s = left ? 0.26 : -0.26, x = w.x + w.wayX * 0.7 + w.wayZ * s, z = w.z + w.wayZ * 0.7 - w.wayX * s;
+  into.drop(x, z, 0.12, 0.05);
+  for (let i = 0; i < 3; i++) into.drop(w.x - w.wayX * 0.8 + w.wayZ * (i - 1) * 0.12, w.z - w.wayZ * 0.8 - w.wayX * (i - 1) * 0.12, 0.1, 0.045, 0.18 + i * 0.2);
+  return kick(x, y, z, w.wayX, w.wayZ, 0.32, now);
+}

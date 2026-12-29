@@ -95,7 +95,7 @@ const STEP = /* glsl */ `
         vec4 d = uDrops[i];
         float r2 = dot(at - d.xy, at - d.xy) / (d.z * d.z);
         s.x -= d.w * (1.0 - r2) * exp(-r2);
-        churn += max(abs(d.w) - 0.03, 0.0) * exp(-r2 * 0.6) * 3.0;
+        churn += max(abs(d.w) - 0.025, 0.0) * exp(-r2 * 0.35) * 13.0;
       }
     }
     // Too steep, it breaks: foam, and most of its force is gone.
@@ -191,7 +191,9 @@ export const LIVE_GLSL = /* glsl */ `
   float liveLens(vec2 at, float drop) {
     vec2 uv = (at - uLiveAt.xy) * uLiveAt.z, e = vec2(1.5 / ${CELLS}.0, 0.0);
     float bends = (textureLod(uLive, uv + e.xy, 0.0).x - textureLod(uLive, uv - e.xy, 0.0).x + textureLod(uLive, uv + e.yx, 0.0).y - textureLod(uLive, uv - e.yx, 0.0).y) / ${(3 * CELL).toFixed(4)};
-    return clamp(1.0 / max(1.0 + 0.25 * min(drop, 2.5) * bends, 0.3), 0.55, 2.6);
+    // Gathered light has no edge: cut off at a brightest, it lay on the sand as a disc.
+    float gathers = -0.25 * min(drop, 2.5) * bends;
+    return gathers > 0.0 ? 1.0 + 0.9 * gathers / (0.8 + gathers) : 1.0 / (1.0 - 0.8 * gathers);
   }
 `;
 

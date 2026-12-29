@@ -362,6 +362,7 @@ export const WATER_FRAGMENT = /* glsl */ `
       + mix(0.00002, 0.0003, smoothstep(0.006, 0.05, px));
 
     float silt = 0.0;
+    vec2 fine = vec2(0.0); // what of the slope is too small to move the picture of the bed about
     #ifndef FAR_WATER
       float near = 1.0 - smoothstep(14.0, 40.0, dist);
       if (uRain > 0.01) slope += rainSlope(xz, uTime) * uRain * near;
@@ -400,9 +401,19 @@ export const WATER_FRAGMENT = /* glsl */ `
       vec4 live = vec4(0.0);
       if (alive > 0.0) { 
         live = liveAt(xz) * alive;
-        // Drawn steeper than it is, and through calmer water: beside the river's own ripples true rings are hardly seen.
-        live.xy *= 1.9 / sqrt(1.0 + dot(live.xy, live.xy) * 2.5);
-        slope *= 1.0 - 0.55 * smoothstep(0.02, 0.22, length(live.xy));
+        // A little steeper than it is, or true rings are lost beside the river's own ripples.
+        float stirred = length(live.xy);
+        live.xy *= 1.3 / sqrt(1.0 + stirred * stirred * 1.6);
+        // Waves too small for its map ride on what is stirred (drawn without them it looked like poured glass). They
+        // are the wind's own, finer, and strongest where it is steep or has just been churned.
+        float broken = min(1.3 * smoothstep(0.012, 0.16, stirred) + min(live.w, 1.0), 1.6) * near * (under ? 0.0 : 1.0);
+        if (broken > 0.0) {
+          vec2 drift = vec2(uTime * 0.11, -uTime * 0.09);
+          vec2 f1 = texture(uWaves, uv1 * 5.3 + drift).xy, f2 = texture(uWaves, uv2 * 23.0 - drift.yx * 2.0).xy * TURN;
+          fine = (f1 * 1.1 + f2 * 1.2) * broken;
+          slope += fine;
+          rough += 0.0012 * broken;
+        }
       }
       if (uDebugMode == 5) { gl_FragColor = vec4(live.z * 8.0 + 0.5, live.xy * 1.5 + 0.5, 1.0); return; }
       vec2 touched = live.xy;
@@ -476,7 +487,7 @@ export const WATER_FRAGMENT = /* glsl */ `
         // No ruler drew its edge: it ends sooner here and later there.
         if (abs(vBrook.x) > 0.2 && vBrook.z < 0.07 * surfNoise(xz * 1.7) + 0.035 * surfNoise(xz * 6.0) - 0.022) discard;
       #endif
-      vec2 bend = (viewMatrix * vec4(N.x, 0.0, N.z, 0.0)).xy * min(thick, 2.5) * 0.42 / max(zHere, 1.0);
+      vec2 bend = (viewMatrix * vec4(N.x + fine.x * 0.65, 0.0, N.z + fine.y * 0.65, 0.0)).xy * min(thick, 2.5) * 0.42 / max(zHere, 1.0);
       bend.y = -bend.y;
       // Steep waves do not throw the picture about without end, and at its rim there is nothing more to see: it bends less there.
       bend /= 1.0 + length(bend) * 9.0;

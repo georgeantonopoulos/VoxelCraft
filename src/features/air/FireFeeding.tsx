@@ -6,6 +6,10 @@ import { liesAt, physicsItemBodies } from '@state/physicsItemBodies';
 import { ItemType } from '@/types';
 import { burners } from './burners';
 import { FEED, Feeding } from './feeding';
+import { useInventoryStore } from '@state/InventoryStore';
+import { useSettingsStore } from '@state/SettingsStore';
+import { playerState } from '@core/player/PlayerState';
+import { tellOnce } from '@features/making/atHand';
 
 /** Plain sticks that lie in a campfire make it flare and burn away. Never a tool, and nothing else. */
 export const FireFeeding: React.FC = () => {
@@ -17,6 +21,10 @@ export const FireFeeding: React.FC = () => {
     const at = (type: ItemType) => items.filter((it) => it.type === type && !it.customToolData).map((it) => ({ id: it.id, ...pick(liesAt(it)) }));
     const fires = at(ItemType.FIRE);
     if (!fires.length) return;
+    const pack = useInventoryStore.getState();
+    if (pack.inventorySlots[pack.selectedSlotIndex] === ItemType.STICK && fires.some((f) => burners.hearths.has(f.id) && Math.hypot(f.x - playerState.x, f.z - playerState.z) < 3 && Math.abs(f.y - playerState.y) < 2.5)) {
+      tellOnce('feed', `Look at the fire: {use} lays the stick on it, ${useSettingsStore.getState().inputMode === 'touch' ? 'Dig' : 'left click'} lights it as a torch`);
+    }
     const { caught, gone } = feeding.look(fires, at(ItemType.STICK).map((s) => {
       const b = physicsItemBodies.get(s.id)?.();
       return b?.isValid() ? { ...s, along: along(b.rotation()), half: ITEM_DIMENSIONS.stick.height / 2 } : s;

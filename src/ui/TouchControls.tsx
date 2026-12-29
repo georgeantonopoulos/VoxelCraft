@@ -22,7 +22,7 @@ const USE_WORD: Record<MadeUse, string> = { stand: 'Plant', hang: 'Hang', burn: 
 
 export const TouchControls: React.FC = () => {
   const inputMode = useSettingsStore(s => s.inputMode);
-  const { setMoveVector, setLookDelta, setJumping, setDigging } = useInputStore();
+  const { setMoveVector, setLookDelta, setJumping, setDigging, setCrouching, isCrouching } = useInputStore();
 
   // Joystick State
   const [joystickPos, setJoystickPos] = useState({ x: 0, y: 0 }); // Visual offset
@@ -220,6 +220,13 @@ export const TouchControls: React.FC = () => {
             onPointerDown={(event) => { event.preventDefault(); useSketchbookStore.getState().setOpen(true, 'map'); }}
           >
             Map
+          </button>
+          <button
+            aria-label={isCrouching ? 'Stand' : 'Crouch'}
+            className="grove-touch h-12 w-12 text-[13px]"
+            onPointerDown={(event) => { event.preventDefault(); setCrouching(!isCrouching); }}
+          >
+            {isCrouching ? 'Stand' : 'Crouch'}
           </button>
           <button
             aria-label="Jump"

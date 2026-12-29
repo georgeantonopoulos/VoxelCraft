@@ -55,7 +55,6 @@ describe('Sticks and stones lie on the ground', () => {
     const now = lands.flatMap((l) => gaps(l, l.sticks)), before = lands.flatMap((l) => gaps(l, l.before));
     const off = (g: { least: number }[]) => g.filter((v) => Math.abs(v.least) > 0.12).length / g.length;
     expect(now.length).toBeGreaterThan(80);
-    console.log('off the ground before', off(before).toFixed(3), 'now', off(now).toFixed(3), 'worst', Math.max(...now.map((v) => v.least)).toFixed(2), Math.min(...now.map((v) => v.least)).toFixed(2));
     expect(off(before)).toBeGreaterThan(0.2); // the measure sees the fault
     expect(off(now)).toBeLessThan(0.02);
     expect(Math.max(...now.map((v) => v.least))).toBeLessThan(0.15);
@@ -67,7 +66,6 @@ describe('Sticks and stones lie on the ground', () => {
       if (h === null) continue;
       n++; if (Math.abs(y - h) > 0.15) off++;
     }
-    console.log('stones off', off, 'of', n);
     expect(off / n).toBeLessThan(0.05);
   });
   it('keeps their number, order and seeds: what was picked up is remembered by them', () => {
