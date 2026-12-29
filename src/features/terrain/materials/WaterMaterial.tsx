@@ -81,7 +81,7 @@ const createChunkWaterMaterial = (seabed: THREE.Texture | null, flow: THREE.Text
 export const createBrookMaterial = (stones: THREE.Texture): UniformMaterial => createChunkWaterMaterial(null, null, stones);
 
 /** Water beyond the loaded chunks (FarLand). */
-export const createFarWaterMaterial = (): UniformMaterial => createWaterMaterial({ uGround: { value: groundAtlas.texture } }, true);
+export const createFarWaterMaterial = (): UniformMaterial => createWaterMaterial({ uGround: { value: groundAtlas.texture }, uBeach: { value: beachMap.texture } }, true);
 
 /** Seabed (surface height, world Y) texture from the chunk's 32x32 height map. */
 export const createSeabedTexture = (heights: Float32Array | undefined): THREE.DataTexture | null => {

@@ -67,4 +67,10 @@ describe('a splash', () => {
     expect(into).toHaveLength(14);
     for (const [x, z, later] of into) { expect(Math.hypot(x, z)).toBeLessThan(2.5); expect(later).toBeGreaterThan(0); }
   });
+  it('froth leaves no mark, however large, and takes no place of a drop', () => {
+    const drops = splashOf(0, 4.5, 0, 1, 5, undefined, seeded()), marks = (all: typeof drops) => { const out: number[][] = []; landings(all, 5, { drop: (...a) => { out.push(a); } }, 5); return out; };
+    const froth = drops.map((d) => ({ ...d, size: 0.03, froth: true }));
+    expect(marks([...froth, ...drops])).toEqual(marks(drops));
+    expect(marks(froth)).toHaveLength(0);
+  });
 });

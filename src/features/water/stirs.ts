@@ -11,6 +11,8 @@ export const MOST_DROPS = 12;
 const FORGOTTEN = 0.25;
 
 interface Body { x: number; z: number; draft: number; radius: number; hx: number; hz: number; seen: number; was: { x: number; z: number; draft: number; hx: number; hz: number } | null }
+/** The wave pushed ahead by a swimmer (`BOW` in waveMath.ts): where he is, his way (length 1), how much of it there is (0..1). */
+export interface Bow { x: number; z: number; wayX: number; wayZ: number; might: number }
 interface Drop { x: number; z: number; radius: number; height: number; at: number }
 
 /** Metres of water a body lifts out of its way. The deep part of it is hardly noticed above. */
@@ -31,6 +33,9 @@ export class Stirs {
   private readonly bodies = new Map<string, Body>();
   private drops: Drop[] = [];
   private time = 0;
+  private readonly pushed = { x: 0, z: 0, wayX: 1, wayZ: 0, wanted: 0, said: -1 };
+  /** As it is now: it swells and sinks, and swings round slower than he turns. */
+  readonly bow: Bow = { x: 0, z: 0, wayX: 1, wayZ: 0, might: 0 };
   readonly out: Stirring = {
     now: new Float32Array(MOST_BODIES * 4), was: new Float32Array(MOST_BODIES * 4), along: new Float32Array(MOST_BODIES * 4), drops: new Float32Array(MOST_DROPS * 4),
     bodies: 0, falls: 0, stirred: false,
@@ -43,12 +48,32 @@ export class Stirs {
     else this.bodies.set(id, { x, z, draft, radius: r, hx, hz, seen: this.time, was: null });
   }
 
+  /** Somebody swims here, that way (length 1): `might` 0..1 of a full bow wave. */
+  swims(x: number, z: number, wayX: number, wayZ: number, might: number): void {
+    const p = this.pushed;
+    p.x = x; p.z = z; p.wayX = wayX; p.wayZ = wayZ; p.wanted = might; p.said = this.time;
+  }
+
+  private swell(dt: number): void {
+    const p = this.pushed, b = this.bow, swims = this.time - p.said < FORGOTTEN && p.wanted > 0;
+    if (b.might < 0.02) { b.wayX = p.wayX; b.wayZ = p.wayZ; }
+    // Turned about, he does not swing it round with him: it sinks behind him, and a new one rises ahead.
+    const about = b.wayX * p.wayX + b.wayZ * p.wayZ < -0.5, wanted = swims && !about ? p.wanted : 0;
+    if (swims) { b.x = p.x; b.z = p.z; }
+    if (wanted > 0) {
+      const turn = 1 - Math.exp(-dt * 5), x = b.wayX + (p.wayX - b.wayX) * turn, z = b.wayZ + (p.wayZ - b.wayZ) * turn, l = Math.hypot(x, z);
+      if (l > 0.05) { b.wayX = x / l; b.wayZ = z / l; } else { b.wayX = p.wayX; b.wayZ = p.wayZ; }
+    }
+    b.might += (wanted - b.might) * (1 - Math.exp(-dt * (wanted > b.might ? 2.2 : about ? 8 : 3.5)));
+    if (b.might < 0.004 && wanted === 0) b.might = 0;
+  }
+
   /** Something strikes the surface: a hollow of so many metres that closes again. `later`: seconds from now. */
   drop(x: number, z: number, radius: number, height: number, later = 0): void {
     if (this.drops.length < 200) this.drops.push({ x, z, radius: Math.max(radius, CELL * 1.4), height, at: this.time + later });
   }
 
-  clear(): void { this.bodies.clear(); this.drops = []; }
+  clear(): void { this.bodies.clear(); this.drops = []; this.pushed.wanted = this.bow.might = 0; }
 
   /** Is anything in or about to fall into the water within `reach` of here? */
   near(x: number, z: number, reach: number): boolean {
@@ -63,7 +88,8 @@ export class Stirs {
   gather(dt: number, x0: number, z0: number, lastX: number, lastZ: number, size: number): Stirring {
     const o = this.out, mx = x0 + size / 2, mz = z0 + size / 2;
     this.time += dt;
-    o.stirred = false;
+    this.swell(dt);
+    o.stirred = this.bow.might > 0;
     for (const [id, b] of this.bodies) if (this.time - b.seen > FORGOTTEN) this.bodies.delete(id);
     const near = [...this.bodies.values()].filter((b) => Math.max(Math.abs(b.x - mx), Math.abs(b.z - mz)) < size * 0.47)
       .sort((a, b) => Math.hypot(a.x - mx, a.z - mz) - Math.hypot(b.x - mx, b.z - mz)).slice(0, MOST_BODIES);
