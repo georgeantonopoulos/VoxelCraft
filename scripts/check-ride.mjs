@@ -54,6 +54,9 @@ if (ok(!!m?.name, `a stag is a friend: ${m?.name}`)) {
   await shot('5b-wall'); await page.keyboard.up('KeyW'); await page.keyboard.up('ShiftLeft');
   ok(left > 1 && left < 9, `stops ${left.toFixed(1)} m before a wall`);
   await run(`__logStore.getState().removeLogs(Object.keys(__logStore.getState().logs).filter((id) => id.startsWith('wall-')));`);
+  // Set down far away again and again, at any moment of a second: the stag comes along under its rider.
+  const kept = await run(`const p = t.player(); for (let i = 0; i < 24; i++) { t.teleport(p.x + (i % 2 ? 0 : 200), 60, p.z); await t.wait(330); if (__wildlife.groups.find((g) => g.bond)?.bond.mood !== 'ridden') return i; } await t.goto(p.x, p.z); return -1;`);
+  ok(kept < 0, kept < 0 ? 'nobody is set down without their stag' : `loses its rider at jump ${kept + 1}`);
   // Into the sea or a river at a gallop: it stops on the shore, or wades where it can.
   const sea = await run(`const p = t.player(); for (let r = 20; r < 400; r += 6) for (let i = 0; i < 48; i++) { const w = i / 48 * 6.283, x = Math.sin(w), z = Math.cos(w), g = (d) => t.groundAt(p.x + x * d, p.z + z * d); if (g(r) < 2 && g(r + 5) < 2 && g(r + 10) < 2 && g(r - 25) > 5.2 && g(r - 12) > 4.8) return { x: p.x + x * (r - 22), z: p.z + z * (r - 22), dx: x, dz: z }; } return null;`);
   if (ok(!!sea, 'there is water to ride at')) {

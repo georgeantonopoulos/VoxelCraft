@@ -117,6 +117,8 @@ export interface Bond {
 }
 
 export const isFriend = (b: Bond | undefined): boolean => !!b?.name;
+/** Too far off to be kept alive (m)? Never the one that carries somebody: a rider may be set down elsewhere before it is drawn under them. */
+export const farOff = (b: Bond, metres: number): boolean => b.mood !== 'ridden' && metres > 135;
 /** What it likes of what there is. */
 export const likes = (kind: GroupKind, item: ItemType | null): boolean => !!item && isTame(kind) && TRUST[kind].likes.includes(item);
 

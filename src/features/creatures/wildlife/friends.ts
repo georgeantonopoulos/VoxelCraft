@@ -21,7 +21,7 @@ import { useInventoryStore } from '@/state/InventoryStore';
 import { useLogStore } from '@/state/LogStore';
 import { useSettingsStore } from '@/state/SettingsStore';
 import { SavedList } from '@state/savedList';
-import { BOND, TRUST, callOut, hearsFriend, isFriend, isTame, likes, nameFor, shows, stroke, updateBond, whoComes, type Bond, type Company, type Tame } from './bond';
+import { BOND, TRUST, callOut, hearsFriend, farOff, isFriend, isTame, likes, nameFor, shows, stroke, updateBond, whoComes, type Bond, type Company, type Tame } from './bond';
 import { rafts } from '@features/raft/rafts';
 import { mount, RIDE } from '@features/riding/riding';
 import { dryWay } from './needs';
@@ -40,7 +40,7 @@ export const readKnown = (s: Partial<Known>): Known | null => (
 const WORDS: Record<Tame, { a: string; voice?: 'mew' | 'grunt' | 'whine' }> = {
   deer: { a: 'deer', voice: 'mew' }, hare: { a: 'hare' }, boar: { a: 'boar', voice: 'grunt' }, fox: { a: 'fox', voice: 'whine' }, wolf: { a: 'wolf', voice: 'whine' },
 };
-const AROUND = 90, GONE = 135;
+const AROUND = 90;
 /** Seconds between looks round, and between what a fox shows and a boar digs up. */
 const LOOK = 1, SHOWS = [50, 90] as const, DIGS = [120, 220] as const;
 
@@ -128,7 +128,7 @@ class Friends {
         const spot = this.behind(player, g.kind, world, unseen);
         if (spot) { Object.assign(a, { x: spot.x, z: spot.z, y: world.groundAt(spot.x, spot.z), vx: 0, vz: 0, going: undefined, groundX: 1e9 }); b.to = b.goal = undefined; }
       }
-      if (d > GONE) out.splice(i, 1);
+      if (farOff(b, d)) out.splice(i, 1);
       else this.helps(g, b, d, player, world, rand);
     }
 

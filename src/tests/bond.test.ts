@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ItemType } from '@/types';
-import { BOND, TRUST, callOut, hearsFriend, isFriend, isTame, nameFor, shows, stroke, updateBond, whoComes, type Company, type Tame } from '@features/creatures/wildlife/bond';
+import { BOND, TRUST, callOut, farOff, hearsFriend, isFriend, isTame, nameFor, shows, stroke, updateBond, whoComes, type Company, type Tame } from '@features/creatures/wildlife/bond';
 import { makeAgent, type Group, type WildlifeWorld } from '@features/creatures/wildlife/wildlifeSim';
 import { makeWood } from './goingWood';
 import { mulberry32 } from './random';
@@ -141,6 +141,10 @@ describe('a friend', () => {
     const m = friend('boar'), g = m.bonded()!;
     stroke(g); m.run(4); for (let i = 0; i < 20 && !shows(g, { x: 6, z: 4 }, true); i++) m.run(0.5); m.run(18);
     expect(m.news.filter((n) => n === 'dug').length).toBe(1);
+  });
+  it('one that is far off is let go, but never from under its rider', () => {
+    const b = { id: 'a', meals: 9, name: 'Willow', follows: true, home: { x: 0, z: 0 }, mood: 'along', t: 0, left: 0 } as const;
+    expect(farOff(b, 100)).toBe(false); expect(farOff(b, 400)).toBe(true); expect(farOff({ ...b, mood: 'ridden' }, 400)).toBe(false);
   });
   it('only these make friends, and names are not given twice', () => {
     expect(isTame('bird')).toBe(false); expect(isTame('pike')).toBe(false);
