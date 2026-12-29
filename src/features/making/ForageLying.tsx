@@ -18,16 +18,18 @@ import { wounds } from './resin';
 import { ItemType } from '@/types';
 import { beachAt } from '@features/terrain/logic/beaches';
 import { placesIn, taken, type ForagePlace, type LyingKind } from './forage';
-import { FORAGE, MADE } from './makings';
+import { FORAGE, MADE, isMade, oneOf } from './makings';
+import { isSeed } from '@features/garden/garden';
+import { SeedMesh } from '@features/garden/plantMeshes';
 import { ConchMesh, ForageMesh } from './MadeMeshes';
 
 /** Drawn a little larger than life, or nobody would ever see them. */
-const SIZE: Record<LyingKind, number> = { resin: 1, feather: 1.45, shell: 1.5, antler: 1.2, mushroom: 1.3, [ItemType.CONCH]: 1.4 };
+const SIZE: Record<LyingKind, number> = { resin: 1, feather: 1.45, shell: 1.5, antler: 1.2, mushroom: 1.3, [ItemType.CONCH]: 1.4, [ItemType.ACORN]: 1.35, [ItemType.CONE]: 1.3, [ItemType.POD]: 1.3, [ItemType.GUMNUT]: 1.4 };
 /** Lifted off the ground: on its back a shell rocks on its curve. */
-const LIFT: Record<LyingKind, number> = { resin: 0.01, feather: 0.012, shell: 0.0, antler: 0.0, mushroom: 0.0, [ItemType.CONCH]: 0.09 };
+const LIFT: Record<LyingKind, number> = { resin: 0.01, feather: 0.012, shell: 0.0, antler: 0.0, mushroom: 0.0, [ItemType.CONCH]: 0.09, [ItemType.ACORN]: 0.012, [ItemType.CONE]: 0.01, [ItemType.POD]: 0.012, [ItemType.GUMNUT]: 0.012 };
 /** On its side, the mouth half in the sand. */
 const ON_ITS_SIDE = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0, 1.42)).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), 0.5));
-const nameOf = (k: LyingKind): string => (k === ItemType.CONCH ? MADE[k] : FORAGE[k]).name.toLowerCase();
+const nameOf = (k: LyingKind): string => (isMade(k) ? MADE[k] : FORAGE[k]).name.toLowerCase();
 
 interface Lies { place: ForagePlace; at: Lying }
 /** What lies near the player now; asked by the hand that takes it up. */
@@ -136,8 +138,8 @@ export const ForageLying: React.FC<{ seed: number; worldType: string }> = ({ see
     if (taken.kept.all.some((k) => !k.key.startsWith('berries:'))) return;
     camera.getWorldDirection(dir);
     const seen = lying.find((l) => inView(camera.position, dir, l.at.position, 4, 0.93));
-    if (seen) tellOnce('lies', `${seen.place.kind === 'antler' ? 'An' : 'A'} ${nameOf(seen.place.kind)} ${seen.place.kind === 'mushroom' ? 'grows' : 'lies'} here. ${useSettingsStore.getState().inputMode === 'touch' ? 'Gather' : 'Q'} takes it up`);
+    if (seen) tellOnce('lies', `${oneOf(nameOf(seen.place.kind)).replace('a', 'A')} ${seen.place.kind === 'mushroom' ? 'grows' : 'lies'} here. ${useSettingsStore.getState().inputMode === 'touch' ? 'Gather' : 'Q'} takes it up`);
   });
 
-  return <>{shown.map((l) => <group key={l.place.key} position={l.at.position} quaternion={l.at.quaternion}>{l.place.kind === ItemType.CONCH ? <group scale={SIZE[ItemType.CONCH]}><ConchMesh /></group> : <ForageMesh kind={l.place.kind} scale={SIZE[l.place.kind]} />}</group>)}</>;
+  return <>{shown.map((l) => <group key={l.place.key} position={l.at.position} quaternion={l.at.quaternion}>{l.place.kind === ItemType.CONCH ? <group scale={SIZE[ItemType.CONCH]}><ConchMesh /></group> : isSeed(l.place.kind) ? <SeedMesh item={l.place.kind} scale={SIZE[l.place.kind]} /> : <ForageMesh kind={l.place.kind} scale={SIZE[l.place.kind]} />}</group>)}</>;
 };

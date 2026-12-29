@@ -27,8 +27,8 @@ export const FORAGE = {
 export type ForageKind = keyof typeof FORAGE;
 export const FORAGE_KINDS = Object.keys(FORAGE) as ForageKind[];
 
-/** How a made thing is used: set on the ground, hung from something, burnt like a torch, let down from an edge, or used in the hand (blown, dug with, poured out, eaten, fished with). */
-export type MadeUse = 'stand' | 'hang' | 'burn' | 'blow' | 'dig' | 'let' | 'pour' | 'eat' | 'fish';
+/** How a made thing is used: set on the ground, hung from something, burnt like a torch, let down from an edge, or used in the hand (blown, dug with, poured out, eaten, fished with, planted). */
+export type MadeUse = 'stand' | 'hang' | 'burn' | 'blow' | 'dig' | 'let' | 'pour' | 'eat' | 'fish' | 'plant';
 
 interface Made {
   name: string;
@@ -67,11 +67,23 @@ export const MADE = {
   [ItemType.HANGING]: { name: 'Knotted hanging', color: '#c9b288', use: 'hang', heldLike: ItemType.STONE, weight: 0.3, water: 0.8, body: [0.2, 0.1, 0.05], flat: true },
   [ItemType.ANTLERS]: { name: 'Antlers', color: '#c7ab82', use: 'hang', heldLike: ItemType.STONE, weight: 0.6, water: 1.3, body: [0.2, 0.18, 0.07], flat: true },
   [ItemType.BELL]: { name: 'Copper bell', color: '#c9764a', use: 'hang', heldLike: ItemType.STONE, weight: 0.5, water: 3, body: [0.06, 0.08, 0.045] },
-  [ItemType.BERRIES]: { name: 'Blackberries', color: '#4a2a4c', use: 'eat', heldLike: ItemType.STONE, weight: 0.15, water: 0.95, body: [0.05, 0.03, 0.05], feeds: 0.2, found: 'A handful of blackberries. {use} eats them. The bush bears again after a while' },
+  [ItemType.BERRIES]: { name: 'Blackberries', color: '#4a2a4c', use: 'eat', heldLike: ItemType.STONE, weight: 0.15, water: 0.95, body: [0.05, 0.03, 0.05], feeds: 0.2, found: 'A handful of blackberries. {use} eats them, or plants a bush where the earth is bare' },
   [ItemType.SKEWER]: { name: 'Mushroom skewer', color: '#b9803f', use: 'eat', heldLike: ItemType.STICK, weight: 0.25, water: 0.7, body: [0.05, 0.28, 0.05], feeds: 0.45, hot: true },
   [ItemType.ROAST]: { name: 'Roast fish', color: '#c08a4a', use: 'eat', heldLike: ItemType.STICK, weight: 0.35, water: 0.9, body: [0.05, 0.3, 0.05], feeds: 0.7, hot: true },
   [ItemType.ROD]: { name: 'Fishing rod', color: '#b59a6c', use: 'fish', heldLike: ItemType.STICK, weight: 0.4, water: 0.6, body: [0.04, 0.6, 0.04] },
   [ItemType.CONCH]: { name: 'Great shell', color: '#d9a877', use: 'blow', heldLike: ItemType.STONE, weight: 0.4, water: 0.97, body: [0.08, 0.16, 0.08], found: 'A great sea shell, worn open at the tip. {use} blows it. It carries far, on a clear night' },
+  // What grows where it is put (features/garden).
+  [ItemType.ACORN]: { name: 'Acorn', color: '#8a5a2a', use: 'plant', heldLike: ItemType.STONE, weight: 0.05, water: 0.95, body: [0.05, 0.015, 0.03], found: 'An acorn. {use} on grass or earth presses it in, and an oak grows' },
+  [ItemType.CONE]: { name: 'Pine cone', color: '#8a6238', use: 'plant', heldLike: ItemType.STONE, weight: 0.08, water: 0.6, body: [0.035, 0.024, 0.026], found: 'A pine cone, open, with its seeds. {use} on the ground presses one in, and a pine grows' },
+  [ItemType.POD]: { name: 'Acacia pod', color: '#7a4a28', use: 'plant', heldLike: ItemType.STONE, weight: 0.05, water: 0.7, body: [0.06, 0.012, 0.03], found: 'An acacia pod, dry and rattling. {use} on grass or earth presses it in, and an acacia grows' },
+  [ItemType.GUMNUT]: { name: 'Gum nut', color: '#7d6a58', use: 'plant', heldLike: ItemType.STONE, weight: 0.05, water: 0.8, body: [0.045, 0.015, 0.035], found: 'A gum nut, from the trees by the river. {use} on grass or earth presses it in, and a gum grows' },
+  [ItemType.DAISY]: { name: 'Daisy', color: '#f0efe6', use: 'plant', heldLike: ItemType.STONE, weight: 0.1, water: 0.9, body: [0.05, 0.12, 0.05], found: 'A daisy, with its root. {use} on grass or earth sets it there' },
+  [ItemType.BUTTERCUP]: { name: 'Buttercup', color: '#eac22a', use: 'plant', heldLike: ItemType.STONE, weight: 0.1, water: 0.9, body: [0.05, 0.12, 0.05], found: 'A buttercup, with its root. {use} on grass or earth sets it there' },
+  [ItemType.POPPY]: { name: 'Poppy', color: '#c8281e', use: 'plant', heldLike: ItemType.STONE, weight: 0.1, water: 0.9, body: [0.05, 0.12, 0.05], found: 'A poppy, with its root. {use} on grass or earth sets it there' },
+  [ItemType.CORNFLOWER]: { name: 'Cornflower', color: '#4f68d8', use: 'plant', heldLike: ItemType.STONE, weight: 0.1, water: 0.9, body: [0.05, 0.12, 0.05], found: 'A cornflower, with its root. {use} on grass or earth sets it there' },
+  [ItemType.KNAPWEED]: { name: 'Knapweed', color: '#b560a8', use: 'plant', heldLike: ItemType.STONE, weight: 0.1, water: 0.9, body: [0.05, 0.12, 0.05], found: 'A knapweed, with its root. {use} on grass or earth sets it there' },
+  [ItemType.BLUEBELL]: { name: 'Bluebell', color: '#6f74d2', use: 'plant', heldLike: ItemType.STONE, weight: 0.1, water: 0.9, body: [0.05, 0.12, 0.05], found: 'A bluebell, with its root. {use} on grass or earth sets it there' },
+  [ItemType.ANEMONE]: { name: 'Wood anemone', color: '#eceae4', use: 'plant', heldLike: ItemType.STONE, weight: 0.1, water: 0.9, body: [0.05, 0.12, 0.05], found: 'A wood anemone, with its root. {use} on grass or earth sets it there' },
 } as const satisfies Partial<Record<ItemType, Made>>;
 export type MadeItem = keyof typeof MADE;
 export const MADE_ITEMS = Object.keys(MADE) as MadeItem[];

@@ -13,6 +13,7 @@ import { groundAtlas } from '@features/terrain/logic/groundAtlas';
 import { swardWear } from '@features/terrain/logic/swardWear';
 import { TreeType, getTreeForBiome } from '@features/terrain/logic/VegetationConfig';
 import { YOUNG_HEIGHT, type YoungStage } from './treeGrowth';
+import { GARDEN, type Refusal } from '@features/garden/garden';
 
 /**
  * Trees that came from seed: carried by birds, blown from a crown, or shaken out
@@ -29,6 +30,8 @@ export interface YoungTree {
   felled?: number;
   /** The version of the land its height belongs to. */
   gen: number;
+  /** When somebody pressed its seed in (ms): it may stand near a house, and feet and deer never end it. */
+  hand?: number;
 }
 
 const MINUTE = 60_000;
@@ -52,7 +55,7 @@ export const YOUNG = {
   /** Deer reach this high (m); below `tender` a bite is the end of it. */
   bite: 1.5, tender: 0.14,
 };
-export type SeedWay = 'bird' | 'wind' | 'fall';
+export type SeedWay = 'bird' | 'wind' | 'fall' | 'hand';
 
 export const youngKey = (seed: number, worldType: string): string => `vc-trees-v1-${seed}:${worldType}`;
 
@@ -88,15 +91,15 @@ export interface TreeGround {
   suits(type: TreeType, x: number, z: number): boolean;
   /** How far the standing trees within `reach` are. */
   trees(x: number, z: number, reach: number): number[];
-  /** Whether something the player built stands over or beside this place. */
-  built(x: number, z: number): boolean;
+  /** Whether something the player built stands over or beside this place (within `reach` metres). */
+  built(x: number, z: number, reach?: number): boolean;
   /** Whether a brook runs here. */
   wet?(x: number, z: number): boolean;
 }
 
 const real: TreeGround = {
   wet: (x, z) => brooks.at(x, z) > 0.35,
-  built: (x, z) => (!!heartHere.at && Math.hypot(heartHere.at.x - x, heartHere.at.z - z) < 11) || Object.values(useLogStore.getState().logs).some((l) => l.state === 'placed' && Math.abs(l.position[0] - x) < 6 && Math.abs(l.position[2] - z) < 6 && besidePiece(l, x, z) < YOUNG.fromBuild),
+  built: (x, z, reach = YOUNG.fromBuild) => (!!heartHere.at && Math.hypot(heartHere.at.x - x, heartHere.at.z - z) < 11) || Object.values(useLogStore.getState().logs).some((l) => l.state === 'placed' && Math.abs(l.position[0] - x) < 6 && Math.abs(l.position[2] - z) < 6 && besidePiece(l, x, z) < reach),
   ground: (x, z) => groundUnder(groundAtlas, x, z),
   suits: (type, x, z) => {
     const biome = BiomeManager.getBiomeAt(x, z), { climate } = BiomeManager.getGround(x, z);
@@ -135,8 +138,59 @@ export class YoungTrees {
     return g.y > WATER_LEVEL + 0.3 && g.slope <= 0.8 && (type === TreeType.PINE || g.cover >= 0.25);
   }
 
+  /** Why a seed pressed in by hand would not grow here: it asks for room, but not for how many there are already. What the ground is made of the hand has seen (`soilRefuses`): bare earth carries no grass. */
+  refuses(type: number, x: number, z: number, now = Date.now()): Refusal | null {
+    x = snap(x); z = snap(z);
+    const g = this.world.ground(x, z);
+    if (!g || !SPREADS.has(type)) return 'hard';
+    if (g.y <= WATER_LEVEL + 0.3 || this.world.wet?.(x, z)) return 'wet';
+    if (g.slope > 0.8) return 'steep';
+    if (burntAt(x, g.y, z)) return 'burnt';
+    if (this.world.built(x, z, GARDEN.fromWall)) return 'built';
+    if (this.world.trees(x, z, YOUNG.fromTree).length) return 'tree';
+    for (const t of this.kept.all) {
+      if (t.felled) continue;
+      const d = Math.hypot(t.x - x, t.z - z);
+      if (d < YOUNG.fromYoung) return 'young';
+      if (d < YOUNG.fromTree && growth(t, now) >= 1) return 'tree';
+    }
+    return this.kept.all.length < YOUNG.most || this.gives(now) ? null : 'full';
+  }
+
+  /** What makes room when the world is full: an old stump, or for a hand also a seedling nobody planted. A tree never does. */
+  private gives(now: number, forHand = true): YoungTree | undefined {
+    return this.kept.all.find((t) => t.felled) ?? (forHand ? this.kept.all.find((t) => !t.hand && growth(t, now) < 1) : undefined);
+  }
+
+  /** Somebody presses a seed into the ground. */
+  plant(type: number, x: number, z: number, now = Date.now()): Refusal | null {
+    const why = this.refuses(type, x, z, now);
+    if (why) return why;
+    x = snap(x); z = snap(z);
+    this.add({ x, y: Math.round(this.world.ground(x, z)!.y * 100) / 100, z, type, born: now, gen: GEN_VERSION, hand: now }, now);
+    return null;
+  }
+
+  private add(t: YoungTree, now: number): boolean {
+    let list = [...this.kept.all];
+    if (list.length >= YOUNG.most) {
+      const old = this.gives(now, !!t.hand);
+      if (!old) return false;
+      list = list.filter((o) => o !== old);
+    }
+    this.kept.set([...list, t]);
+    return true;
+  }
+
+  /** Rain on what still grows: it gets this much older at once (ms). */
+  water(ms: number, now = Date.now()): void {
+    if (ms <= 0 || !this.kept.all.some((t) => !t.felled && growth(t, now) < 1)) return;
+    this.kept.set(this.kept.all.map((t) => (t.felled || growth(t, now) >= 1 ? t : { ...t, born: t.born - ms })));
+  }
+
   /** A seed falls. Most find no room; true when one took. */
   sow(type: number, x: number, z: number, way: SeedWay, now = Date.now()): boolean {
+    if (way === 'hand') return !this.plant(type, x, z, now);
     if (!SPREADS.has(type)) return false;
     x = snap(x); z = snap(z);
     const g = this.world.ground(x, z);
@@ -148,15 +202,7 @@ export class YoungTrees {
     const crowd = sown.filter(({ d }) => d < YOUNG.around && !near.some((n) => Math.abs(n - d) < 0.01)).length + near.length;
     if (crowd >= YOUNG.crowd) return false;
     if (way !== 'fall' && (sown.filter(({ d }) => d < YOUNG.patch).length >= YOUNG.enough || this.kept.all.length >= YOUNG.spread)) return false;
-    let list = [...this.kept.all];
-    if (list.length >= YOUNG.most) {
-      // An old stump makes room; a living tree never does.
-      const stump = list.findIndex((t) => t.felled);
-      if (stump < 0) return false;
-      list = list.filter((_t, i) => i !== stump);
-    }
-    this.kept.set([...list, { x, y: Math.round(g.y * 100) / 100, z, type, born: now, gen: GEN_VERSION }]);
-    return true;
+    return this.add({ x, y: Math.round(g.y * 100) / 100, z, type, born: now, gen: GEN_VERSION }, now);
   }
 
   /** A tree has come down: if it was one of these its stump is remembered, and its crown throws seed. */
@@ -176,7 +222,7 @@ export class YoungTrees {
     if (!t) return;
     const tall = heightOf(t, now);
     if (tall > YOUNG.bite) return;
-    if (tall < YOUNG.tender) { this.remove([t]); return; }
+    if (tall < YOUNG.tender) { if (!t.hand) this.remove([t]); return; }
     // A minute of feeding undoes a third of its life so far.
     this.kept.set(this.kept.all.map((o) => (o === t ? { ...o, born: Math.min(now, o.born + (now - o.born) * 0.33 * (dt / 60)) } : o)));
   }
@@ -189,13 +235,13 @@ export class YoungTrees {
     if (this.kept.all.some((t) => t.gen !== GEN_VERSION && this.world.ground(t.x, t.z))) {
       this.kept.set(this.kept.all.flatMap((t) => {
         const g = t.gen === GEN_VERSION ? null : this.world.ground(t.x, t.z);
-        return !g ? [t] : this.holds(t.type, g) ? [{ ...t, y: Math.round(g.y * 100) / 100, gen: GEN_VERSION }] : [];
+        return !g ? [t] : this.holds(t.type, t.hand ? { ...g, cover: 1 } : g) ? [{ ...t, y: Math.round(g.y * 100) / 100, gen: GEN_VERSION }] : [];
       }));
     }
     this.remove(this.young(now).filter((t) => {
       const g = this.world.ground(t.x, t.z);
       if (!g || t.gen !== GEN_VERSION) return false; // not loaded
-      return this.world.built(t.x, t.z) || Math.abs(g.y - t.y) > 0.6 || burntAt(t.x, t.y, t.z) || (heightOf(t, now) < 0.3 && swardWear.at(t.x, t.z).trodden > 0.6);
+      return (t.hand ? this.world.built(t.x, t.z, GARDEN.under) : this.world.built(t.x, t.z)) || Math.abs(g.y - t.y) > 0.6 || burntAt(t.x, t.y, t.z) || (!t.hand && heightOf(t, now) < 0.3 && swardWear.at(t.x, t.z).trodden > 0.6);
     }));
   }
 }

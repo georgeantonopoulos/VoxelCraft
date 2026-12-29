@@ -12,7 +12,7 @@ import { addFelledStumps, treeRecordIndex } from '@state/pickupKeys';
 import type { ChunkState } from '@/types';
 
 /** Different plants of each kind and stage, and how many of one there is room for. */
-const VARIANTS = 3, ROOM = 40;
+const VARIANTS = 3, ROOM = 120;
 /** Drawn this far (m). */
 const FAR = 70;
 /** A sapling becomes a tree, and a tree a bigger one, when nobody stands this close (m). */

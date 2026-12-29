@@ -11,9 +11,9 @@ import { gustAt, swardHeight } from '@features/terrain/logic/meadowMap';
 import { RIVER_SPEED, RiverCurrent } from '@features/terrain/logic/waterFlow';
 import { columnInfo } from '@features/terrain/logic/terrainShape';
 import { TerrainService } from '@features/terrain/logic/terrainService';
-import { WATER_LEVEL } from '@/constants';
+import { GEN_VERSION, WATER_LEVEL } from '@/constants';
 import { FLOWERS, FLOWER_IDS, type FlowerId, type FlowerKind } from './flowerKinds';
-import { sownFlowers, type Sown } from './sownFlowers';
+import { liftedFlowers, sownFlowers, type Sown } from './sownFlowers';
 
 /**
  * Where the flowers stand. A pure function of the world's seed and the ground,
@@ -31,6 +31,8 @@ export interface Flower {
   light: number;
   /** 0 a seed .. 1 grown. */
   age: number;
+  /** Set there by hand: the grass round it is kept short, and that does not hide it. */
+  hand?: boolean;
   /** Of what grows under water: which way the current lays it (radians about up, from +x), and how hard (0..1). */
   drawn?: { way: number; pull: number };
 }
@@ -124,7 +126,7 @@ const untouched = (atlas: GroundAtlas, g: { y: number; slope: number }, x: numbe
 const DEPTH = { least: 0.7, most: 7 };
 const current = new RiverCurrent(), pulled = { vx: 0, vz: 0 };
 
-function plant(atlas: GroundAtlas, asMade: AsMade | undefined, kind: FlowerId, x: number, z: number, seed: number, age: number): Flower | null {
+function plant(atlas: GroundAtlas, asMade: AsMade | undefined, kind: FlowerId, x: number, z: number, seed: number, age: number, hand?: Sown): Flower | null {
   const g = groundUnder(atlas, x, z);
   if (!g || g.slope > 0.9) return null;
   const { above, tall, bare, wet, mouths, bank }: FlowerKind = FLOWERS[kind];
@@ -135,11 +137,16 @@ function plant(atlas: GroundAtlas, asMade: AsMade | undefined, kind: FlowerId, x
     current.at(x, z, pulled);
     return { x, y: g.y, z, kind, seed, light: g.light, age, tall: Math.min(tall[0] + (tall[1] - tall[0]) * seed, depth - 0.12), drawn: { way: Math.atan2(-pulled.vz, pulled.vx), pull: Math.min(1, Math.hypot(pulled.vx, pulled.vz) / RIVER_SPEED) } };
   }
-  const rooted = g.cover >= 0.4 || !!bank && bankAt(x, z, g.y) > 0 && !atlas.earth(x, z) || !!mouths && dampAt(x, z) > 0 && (!asMade || Math.abs(asMade(x, z) - g.y) < BENDS);
+  // Set by hand it holds in bare earth too, until that is dug away or buried.
+  const held = !!hand?.hand && g.y > WATER_LEVEL && (hand.gen !== GEN_VERSION || Math.abs(g.y - (hand.y ?? g.y)) < DISTURBED);
+  const rooted = held || g.cover >= 0.4 || !!bank && bankAt(x, z, g.y) > 0 && !atlas.earth(x, z) || !!mouths && dampAt(x, z) > 0 && (!asMade || Math.abs(asMade(x, z) - g.y) < BENDS);
   if (bare ? !untouched(atlas, g, x, z, asMade) : !rooted) return null;
   const grass = swardHeight(x, z, g.biome) * (1 - (1 - SHADED_HEIGHT) * woodShade.at(x, z));
-  return { x, y: g.y, z, kind, seed, light: g.light, age, tall: tall ? tall[0] + (tall[1] - tall[0]) * seed : grass * 1.12 + above[0] + (above[1] - above[0]) * seed };
+  return { x, y: g.y, z, kind, seed, light: g.light, age, ...(held ? { hand: true } : {}), tall: tall ? tall[0] + (tall[1] - tall[0]) * seed : (held ? Math.min(grass, IN_BEDS) : grass) * 1.12 + above[0] + (above[1] - above[0]) * seed };
 }
+
+/** In a bed, where no grass stands about them, flowers need not reach over it (m). */
+const IN_BEDS = 0.24;
 
 /** Ground a hollow brought back flowers this much more than any other. */
 const HEALED_BLOOM = 1.5;
@@ -152,6 +159,7 @@ export class MeadowFlowers {
   private readonly sown = new Map<string, Sown[]>();
   private seen = -1;
   private built = -1;
+  private lifted = -1;
   /** The sown flowers when they were last sorted into squares. */
   private had: readonly Sown[] = [];
   constructor(private readonly atlas: GroundAtlas = groundAtlas, private readonly asMade?: AsMade) {}
@@ -159,19 +167,16 @@ export class MeadowFlowers {
   /** The flowers of one CELL x CELL square. */
   cell(cx: number, cz: number): readonly Flower[] {
     if (this.seen !== sownFlowers.version) {
-      // A new seed touches its own square; another world touches them all.
-      const all = sownFlowers.all, had = this.had, forget = (s: Sown | undefined) => { if (s) this.cells.delete(`${Math.floor(s.x / CELL)},${Math.floor(s.z / CELL)}`); };
-      if (this.seen === sownFlowers.version - 1 && all.length > 0 && all[all.length - 2] === had[had.length - 1]) {
-        forget(all[all.length - 1]);
-        if (had[0] !== all[0]) forget(had[0]); // the oldest made room
-      }
-      else this.cells.clear();
+      // What came, went or changed touches its own square only.
+      const all = sownFlowers.all, was = new Set(this.had), are = new Set(all);
+      for (const s of [...this.had.filter((o) => !are.has(o)), ...all.filter((o) => !was.has(o))]) this.cells.delete(`${Math.floor(s.x / CELL)},${Math.floor(s.z / CELL)}`);
       this.sown.clear(); this.seen = sownFlowers.version; this.had = all;
       for (const s of sownFlowers.all) {
         const k = `${Math.floor(s.x / CELL)},${Math.floor(s.z / CELL)}`, there = this.sown.get(k);
         if (there) there.push(s); else this.sown.set(k, [s]);
       }
     }
+    if (this.lifted !== liftedFlowers.version) { this.cells.clear(); this.lifted = liftedFlowers.version; }
     this.heedBuilds();
     const key = `${cx},${cz}`;
     const stamp = this.stamp(cx, cz), known = this.cells.get(key);
@@ -183,7 +188,7 @@ export class MeadowFlowers {
       const a = h(0) * Math.PI * 2, r = SCATTER * Math.sqrt(h(1));
       const x = (cx + t(0)) * CELL + Math.cos(a) * r, z = (cz + t(1)) * CELL + Math.sin(a) * r;
       const o = this.atlas.at(x, z);
-      if (o < 0 || (this.atlas.data[o] > WATER_LEVEL && brooks.at(x, z) > 0.45)) continue; // none in a brook
+      if (o < 0 || liftedFlowers.has(x, z) || (this.atlas.data[o] > WATER_LEVEL && brooks.at(x, z) > 0.45)) continue; // none in a brook
       const here = abundance(this.atlas.biome(o)), shade = woodShade.at(x, z), sunk = this.atlas.data[o] < WATER_LEVEL - DEPTH.least, bloom = 1 + HEALED_BLOOM * this.atlas.life(o), damp = dampAt(x, z), bank = sunk ? 0 : bankAt(x, z, this.atlas.data[o]);
       // Each kind has its share of the chance; where drifts meet, they mingle.
       let roll = h(2), kind = -1;
@@ -199,13 +204,23 @@ export class MeadowFlowers {
     }
     let growing = false;
     for (const s of this.sown.get(key) ?? []) {
-      if (inShade(FLOWERS[s.kind], woodShade.at(s.x, s.z)) < 0.25) continue; // the wood closed over it, or opened
-      const f = plant(this.atlas, this.asMade, s.kind, s.x, s.z, hash01(s.x, 0, s.z, SALT + 3), sownFlowers.age(s));
+      if (!s.hand && inShade(FLOWERS[s.kind], woodShade.at(s.x, s.z)) < 0.25) continue; // the wood closed over it, or opened
+      const f = plant(this.atlas, this.asMade, s.kind, s.x, s.z, hash01(s.x, 0, s.z, SALT + 3), sownFlowers.age(s), s);
       if (f) { list.push(f); growing ||= f.age < 1; }
     }
     if (this.cells.size > 6000) this.cells.clear();
     this.cells.set(key, { stamp, list, growing });
     return list;
+  }
+
+  /** One is taken up with its root: nothing grows there again until something is set there. */
+  lift(f: Flower): void {
+    if (sownFlowers.remove(f.x, f.z)) return;
+    liftedFlowers.add(f.x, f.z);
+    // Tufts reach over the edges of their square: it may belong to one beside this.
+    const cx = Math.floor(f.x / CELL), cz = Math.floor(f.z / CELL);
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) this.cells.delete(`${cx + i},${cz + j}`);
+    if (this.lifted === liftedFlowers.version - 1) this.lifted = liftedFlowers.version;
   }
 
   /** Something was built or taken away: every square is looked at again, a few a frame. */
@@ -222,7 +237,7 @@ export class MeadowFlowers {
   /** Whether a flower is still there: not dug up, burnt or eaten. */
   stands(f: Flower): boolean {
     // Tufts reach over the edge of their square, so look in the ones around too.
-    return !gone(f.x, f.y, f.z) && this.near(f.x, f.z, 0.05).some((o) => o.kind === f.kind);
+    return !(f.hand ? burntAt(f.x, f.y, f.z) : gone(f.x, f.y, f.z)) && this.near(f.x, f.z, 0.05).some((o) => o.kind === f.kind);
   }
 
   /** Whether a square is worked out already (doing it takes ~20 microseconds: do not ask for a thousand at once). */
@@ -252,7 +267,7 @@ export class MeadowFlowers {
 
   /** One to feed on: a grown one, of the kind it was last on when there is any (they keep to a kind). */
   pick(x: number, z: number, reach: number, rand: () => number, like?: string): Flower | null {
-    const all = this.near(x, z, reach).filter((f) => FLOWERS[f.kind].heads[1] > 0 && f.age > 0.9 && !gone(f.x, f.y, f.z) && Math.hypot(f.x - x, f.z - z) > 0.4);
+    const all = this.near(x, z, reach).filter((f) => FLOWERS[f.kind].heads[1] > 0 && f.age > 0.9 && !(f.hand ? burntAt(f.x, f.y, f.z) : gone(f.x, f.y, f.z)) && Math.hypot(f.x - x, f.z - z) > 0.4);
     const same = all.filter((f) => f.kind === like);
     const from = same.length ? same : all;
     return from.length ? from[Math.floor(rand() * from.length)] : null;

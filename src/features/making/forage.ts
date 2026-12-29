@@ -3,6 +3,7 @@ import { SavedList } from '@/state/savedList';
 import { hash01 } from '@core/math/noise';
 import { TreeType } from '@features/terrain/logic/VegetationConfig';
 import { ItemType } from '@/types';
+import { isSeed, seedOf, type SeedItem } from '@features/garden/garden';
 import type { ForageKind } from './makings';
 
 /**
@@ -14,8 +15,8 @@ import type { ForageKind } from './makings';
  * places. A place that was emptied gets something new after a while, somewhere
  * else nearby.
  */
-/** What lies about: finds for the pouch, and the great shell, which goes into the pack. */
-export type LyingKind = ForageKind | ItemType.CONCH;
+/** What lies about: finds for the pouch, and the great shell and the seeds of trees, which go into the pack. */
+export type LyingKind = ForageKind | ItemType.CONCH | SeedItem;
 export interface ForagePlace { key: string; kind: LyingKind; x: number; z: number; turn: number; /** Fell on its back. */ over: boolean }
 
 export interface ForageLand {
@@ -41,17 +42,19 @@ export const FORAGE_TUNING = {
   conchChance: 0.16, conchShore: [0.2, 1.3] as [number, number],
   /** Mushrooms stand two or three together by the foot of a tree. */
   mushroomChance: 0.34, mushrooms: 3,
+  /** Acorns, cones, pods and gum nuts under their own trees: so many places in a chunk, each with this chance. */
+  seeds: 3, seedChance: 0.55,
   /** One antler in a block of this many chunks a side. */
   antlerBlock: 3,
 };
 
 /** The tree of a chunk that comes first for this place and turn; felling another does not change it. */
-const pickTree = (trees: Float32Array, cx: number, cz: number, salt: number, fits: (type: number, size: number) => boolean): { x: number; z: number; size: number } | null => {
-  let best: { x: number; z: number; size: number } | null = null, most = -1;
+const pickTree = (trees: Float32Array, cx: number, cz: number, salt: number, fits: (type: number, size: number) => boolean): { x: number; z: number; size: number; type: number } | null => {
+  let best: { x: number; z: number; size: number; type: number } | null = null, most = -1;
   for (let o = 0; o + 4 < trees.length; o += 5) {
     if (!fits(trees[o + 3], trees[o + 4])) continue;
     const x = cx * CHUNK + trees[o], z = cz * CHUNK + trees[o + 2], like = hash01(x, salt, z, 9301);
-    if (like > most) { most = like; best = { x, z, size: trees[o + 4] }; }
+    if (like > most) { most = like; best = { x, z, size: trees[o + 4], type: trees[o + 3] }; }
   }
   return best;
 };
@@ -60,7 +63,7 @@ const pickTree = (trees: Float32Array, cx: number, cz: number, salt: number, fit
 export const placesIn = (cx: number, cz: number, land: ForageLand, times: (key: string) => number): ForagePlace[] => {
   const T = FORAGE_TUNING, out: ForagePlace[] = [];
   const lay = (kind: LyingKind, key: string, x: number, z: number, n: number): void => {
-    out.push({ key, kind, x, z, turn: hash01(x, n, z, 9310) * Math.PI * 2, over: kind !== 'mushroom' && kind !== ItemType.CONCH && hash01(x, n, z, 9311) < 0.45 });
+    out.push({ key, kind, x, z, turn: hash01(x, n, z, 9310) * Math.PI * 2, over: kind !== 'mushroom' && kind !== ItemType.CONCH && !isSeed(kind) && hash01(x, n, z, 9311) < 0.45 });
   };
 
   if (land.trees) {
@@ -78,6 +81,12 @@ export const placesIn = (cx: number, cz: number, land: ForageLand, times: (key: 
       const key = `${ring}:${i}`, n = times(key), a = hash01(by.x, 77, by.z, 9315) * Math.PI * 2 + n * 2.4 + (i - 1) * 0.16, r = 1.35 + hash01(by.x, n * 8 + i, by.z, 9316) * 0.5;
       const x = by.x + Math.cos(a) * r, z = by.z + Math.sin(a) * r;
       if (land.height(x, z) > WATER_LEVEL + 0.4) lay('mushroom', key, x, z, n);
+    }
+    for (let i = 0; i < T.seeds; i++) {
+      const key = `seed:${cx},${cz}:${i}`, n = times(key), salt = 200 + n * 8 + i, tree = pickTree(land.trees, cx, cz, salt, (type, size) => seedOf(type) !== null && size >= 0.7);
+      if (!tree || hash01(cx, salt, cz, 9320) > T.seedChance) continue;
+      const a = hash01(tree.x, salt, tree.z, 9321) * Math.PI * 2, r = 1.3 + hash01(tree.x, salt, tree.z, 9322) * 1.8, x = tree.x + Math.cos(a) * r, z = tree.z + Math.sin(a) * r;
+      if (land.height(x, z) > WATER_LEVEL + 0.2) lay(seedOf(tree.type)!, key, x, z, n);
     }
     const B = T.antlerBlock, bx = Math.floor(cx / B), bz = Math.floor(cz / B), key = `antler:${bx},${bz}`, n = times(key);
     const here = Math.floor(hash01(bx, n, bz, 9305) * B * B);

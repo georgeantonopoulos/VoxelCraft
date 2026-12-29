@@ -26,6 +26,7 @@ import { SwardWearDirector } from './SwardWearDirector';
 import { BrushDirector } from '@features/flora/components/BrushDirector';
 import { LooseThings } from './LooseThings';
 import { YoungTreeField } from './YoungTreeField';
+import { GardenField } from '@features/garden/GardenField';
 import { woodShade } from '../logic/woodShade';
 import { youngTrees } from '@features/flora/trees/youngTrees';
 import { emitGroveEvent } from '@features/grove/groveEvents';
@@ -1671,6 +1672,7 @@ export const VoxelTerrain: React.FC<VoxelTerrainProps> = React.memo(({
       <Brooks seed={seed} worldType={worldType} />
       <HeartTree seed={seed} worldType={worldType} />
       <YoungTreeField seed={seed} worldType={worldType} showChunk={showChunk} />
+      <GardenField />
       {worldType !== WorldType.SKY_ISLANDS && <FarLand seed={seed} worldType={worldType as WorldType} />}
       {Object.keys(chunkVersions).map(key => {
         // Use chunkDataRef instead of chunkDataManager to get NEW object references

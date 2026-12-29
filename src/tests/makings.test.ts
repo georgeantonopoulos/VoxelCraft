@@ -1,3 +1,4 @@
+import { isSeed } from '@features/garden/garden';
 import { existsSync, readFileSync } from 'node:fs';
 import * as THREE from 'three';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -111,10 +112,10 @@ describe('where finds lie', () => {
     expect(antlers.length).toBe(16); // one in each block of nine chunks
     expect(found.some((p) => p.kind === 'shell')).toBe(false);
   });
-  it('nothing falls where no bird or deer lives; mushrooms ask for neither, only for a tree', () => {
+  it('nothing falls where no bird or deer lives; mushrooms and seeds ask for neither, only for a tree', () => {
     const left = all({ ...wood, birds: () => 0, deer: () => 0 });
     expect(left.length).toBeGreaterThan(5);
-    expect(left.every((p) => p.kind === 'mushroom')).toBe(true);
+    expect(left.every((p) => p.kind === 'mushroom' || isSeed(p.kind))).toBe(true);
   });
   it('shells lie by the water, together', () => {
     const shore: ForageLand = { trees: undefined, height: (x) => WATER_LEVEL + (x - 5) * 0.12, birds: () => 1, deer: () => 1, sea: () => 0 };

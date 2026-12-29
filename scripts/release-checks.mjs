@@ -38,6 +38,7 @@ const CHECKS = [
   script('fluids-webgl', 110, 'check-fluids', ['OUT', H, 'webgl'], { weight: 2 }),
   script('hinges', 60, 'check-hinges', ['OUT', H]),
   script('food', 90, 'check-food', ['OUT', H]),
+  ...[['tree'], ['flower', 'touch'], ['berries', 'find']].map((parts) => script(`garden-${parts[0]}`, 90, 'check-garden', ['OUT', H, ...parts])),
   script('body', 110, 'check-body', ['OUT', H]),
   script('blade', 110, 'check-blade', ['OUT', H]),
   ...[['shovel', 'finds'], ['resin', 'torch', 'marker', 'bell'], ['chime', 'cage', 'whistle'], ['save', 'back'], ['touch', 'pages']]
