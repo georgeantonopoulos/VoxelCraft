@@ -76,7 +76,7 @@ interface UseItemPickupArgs {
 /** A look this near a loose thing still means it (m). */
 const NEAR_IT = 0.05;
 /** What a small old thing cannot be taken up through. */
-const BEFORE_IT = new Set(['terrain', 'standing_stone', 'log', 'flora_tree', 'fallen_tree']);
+const BEFORE_IT = new Set(['terrain', 'standing_stone', 'geode', 'log', 'flora_tree', 'fallen_tree']);
 const standing = (position: THREE.Vector3, quaternion = new THREE.Quaternion()): Lying => ({ position, quaternion, scale: new THREE.Vector3(1, 1, 1) });
 
 type Physics = ReturnType<typeof useRapier>;

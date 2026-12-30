@@ -32,6 +32,8 @@ const saved = new SavedList<SavedKiln>(kilnsKey, readKiln, 200);
 export class Kiln {
   /** Seconds since the last clay was put on, while it still dries. */
   fresh = 1e3;
+  /** When it was said what metal would go in (page time). */
+  offered = -1e9;
   constructor(readonly id: string, /** The ground under its middle. */ readonly at: THREE.Vector3, /** The way its mouth looks, about the upright. */ readonly turn: number, readonly state: KilnState) {}
 }
 
@@ -142,6 +144,10 @@ class Kilns {
     }
     const bars = hand === ItemType.BAG && m.sand > 0 ? 0 : barsFrom(s, m.copper, m.tinstone);
     if (bars > 0) {
+      const what = `${bars * KILN.bar.copper} copper and ${amountOf('tinstone', bars * KILN.bar.tinstone)}`;
+      // Whoever only looked in keeps their copper: it goes in at the second click.
+      if (performance.now() - kiln.offered > OFFERED) { kiln.offered = performance.now(); note(`${this.tells(s, false)}. ${what} would melt into ${bars === 1 ? 'a bar' : `${bars} bars`} of bronze: {use} once more to lay them in`); return; }
+      kiln.offered = -1e9;
       m.spend('copper', bars * KILN.bar.copper);
       m.spend('tinstone', bars * KILN.bar.tinstone);
       charge(s, bars);
@@ -163,13 +169,15 @@ class Kilns {
   }
 
   /** What one sees looking in. */
-  tells(s: KilnState): string {
+  tells(s: KilnState, wants = true): string {
     if (s.ore > 0) return s.fuel <= 0 ? 'The fire has gone down to embers. Feed it, or the metal does not melt' : hot(s) ? 'Copper and tin run together. Wait a little' : 'The metal lies in the heat. It is not white hot yet';
     if (s.sand > 0 && s.fuel <= 0) return 'The fire has gone down to embers. Feed it, or the sand does not melt';
+    if (s.sand > 0 && barsFrom({ ...s, sand: 0 }, useMaterialsStore.getState().copper, useMaterialsStore.getState().tinstone) > 0) return 'There is sand in it. The metal has to wait';
     if (s.sand > 0) return hot(s) ? 'The sand glows and runs together. Wait a little' : 'The sand lies in the heat. It is not white hot yet';
     const burns = s.fuel <= 0 ? 'Embers under the ash. Sticks or a log wake the fire' : 'It burns well';
-    const { copper, tinstone } = useMaterialsStore.getState(), { bar } = KILN;
-    return s.sand === 0 && (tinstone > 0 || copper >= bar.copper) ? `${burns}. ${tinstone ? `Bronze takes ${bar.copper} copper to a tinstone: ${bar.copper - copper} more` : 'Copper stays soft without tin. Look for black, heavy stones in a brook'}` : `${burns}${s.fuel > 0 ? '. Take the bag in hand to put sand in' : ''}`;
+    if (!wants) return burns;
+    const { copper, tinstone } = useMaterialsStore.getState(), { bar } = KILN, sand = s.fuel > 0 ? '. Take the bag in hand to put sand in' : '';
+    return s.sand === 0 && (tinstone > 0 || copper >= bar.copper) ? `${burns}. ${tinstone ? `Bronze takes ${bar.copper} copper to a tinstone: ${bar.copper - copper} more` : 'Copper stays soft without tin. Look for black, heavy stones where water runs'}${sand}` : `${burns}${sand}`;
   }
 
   private fed(kiln: Kiln, seconds: number): void {
@@ -236,5 +244,7 @@ class Kilns {
   }
 }
 
+/** So long an offer to lay the metal in stands (ms). */
+const OFFERED = 9000;
 export const kilns = new Kilns();
 if (typeof window !== 'undefined') (window as unknown as { __kilns?: Kilns }).__kilns = kilns;

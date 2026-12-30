@@ -57,8 +57,10 @@ if (wants('melt')) {
   await run(`const k = __kilns.byId('k-hot'), s = k.state; s.sand = 0; s.melt = 0; s.heat = 0.5; s.fuel = 30; __materials.setState({ copper: 3, tinstone: 0, bronze: 0, sand: 2 }); t.give('stone:1'); await t.wait(200); t.lookAt(k.at.x, k.at.y + 0.6, k.at.z); await t.wait(300);`);
   await select('stone');
   await click();
-  check('copper alone does not go in, and the kiln says what it lacks', (await pouch()).copper === 3 && /black, heavy stones in a brook/.test(await said()), await said());
+  check('copper alone does not go in, and the kiln says what it lacks', (await pouch()).copper === 3 && /black, heavy stones where water runs/.test(await said()), await said());
   await run(`__materials.setState({ copper: 7, tinstone: 3 });`);
+  await click();
+  check('it first says what would go in, and takes nothing', (await pouch()).copper === 7 && /once more/.test(await said()), await said());
   await click();
   check('copper and tinstone go in, as much as fits', await run(`return __kilns.byId('k-hot').state.ore === 2;`) && (await pouch()).copper === 1 && (await pouch()).tinstone === 1, await said());
   await shot('ore');

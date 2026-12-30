@@ -41,7 +41,7 @@ export const tellOnce = (id: string, text: string): void => {
 
 const nameOf = (m: Making): string => (isMade(m.gives) ? MADE[m.gives].name.toLowerCase() : m.gives === 'hinges' ? 'pair of hinges' : m.gives);
 /** By a fire with copper: what to do with it. */
-export const COPPER_WORDS = (): string => `${touch() ? 'Tap Craft' : 'Press C'} beside a burning fire: copper and a stone make hinges, a blade or a bell`;
+export const COPPER_WORDS = (): string => `${touch() ? 'Tap Craft' : 'Press C'} beside a burning fire: copper and a stone make hinges, a blade or a bell; a bar of bronze makes the hardest blade`;
 
 /** A find goes into the pouch: what it is, and what it makes possible. */
 export const gain = (kind: MaterialId, n = 1): void => {

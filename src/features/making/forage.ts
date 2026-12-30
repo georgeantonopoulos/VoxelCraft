@@ -133,7 +133,7 @@ export const placesIn = (cx: number, cz: number, land: ForageLand, times: (key: 
     const by = beds[Math.floor(hash01(cx, salt, cz, 9331) * beds.length)];
     lay('tinstone', key, by.x, by.z, n);
   } else if (hash01(cx, 1, cz, 9333) < T.tinByRiver) {
-    const key = `tin:${cx},${cz}:0`, n = times(key);
+    const key = `tin:${cx},${cz}:river`, n = times(key);
     for (let k = 0; k < 28; k++) {
       const x = (cx + hash01(cx * 31 + k, n, cz, 9334)) * CHUNK, z = (cz + hash01(cx, n, cz * 31 + k, 9335)) * CHUNK, h = land.height(x, z) - WATER_LEVEL;
       if (h < T.tinShore[0] || h > T.tinShore[1] || !wet(x, z) || land.sea(x, z) > 0.2) continue;

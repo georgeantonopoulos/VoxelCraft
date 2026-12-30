@@ -18,6 +18,8 @@ export interface Materials extends Record<ForageKind, number> {
   glass: number;
   /** Bars of it: copper and tinstone, melted together. */
   bronze: number;
+  /** Broken out of geodes. */
+  crystal: number;
   /** Caught, and not yet over the fire. */
   fish: number;
   /** Nuggets ever dug up in this world: the first is news. */
@@ -34,7 +36,7 @@ interface MaterialsState extends Materials {
 }
 
 /** Every name in the pouch: what is saved, and what a new world begins without. */
-export const MATERIAL_IDS: readonly MaterialId[] = ['copper', 'hinges', 'fibre', 'sand', 'earth', 'glass', 'bronze', 'fish', 'mined', ...FORAGE_KINDS];
+export const MATERIAL_IDS: readonly MaterialId[] = ['copper', 'hinges', 'fibre', 'sand', 'earth', 'glass', 'bronze', 'crystal', 'fish', 'mined', ...FORAGE_KINDS];
 const EMPTY = Object.fromEntries(MATERIAL_IDS.map((k) => [k, 0])) as unknown as Materials;
 /** What of the store belongs in a save. */
 export const savedMaterials = (s: Materials): Materials => Object.fromEntries(MATERIAL_IDS.map((k) => [k, s[k]])) as unknown as Materials;

@@ -16,6 +16,7 @@ import { ruleOf } from '@features/building/logic/pieces';
 
 import { intoBag, outOfBag, poured } from '@features/kiln/bag';
 import { blowTo, strength } from '@features/kiln/kiln';
+import { geodes } from '@features/caves/geodes';
 import { kilns } from '@features/kiln/kilns';
 import { bleed } from '@features/making/resin';
 import { useEffect, useRef } from 'react';
@@ -559,6 +560,18 @@ export function useTerrainInteraction(
             emitParticle({ pos: at, dir: direction.clone().multiplyScalar(-1), kind: 'debris', fx: 'stone', color: '#8a867c' });
             playSound('rock_hit', { pitch: 0.85 });
             window.dispatchEvent(new CustomEvent('tool-impact', { detail: { action, ok: false } }));
+            return;
+          }
+
+          // --- A GEODE --- rings hollow, and only bronze opens it.
+          if (userData.type === 'geode' && reached <= STRIKE_REACH && reached < (terrainHit?.timeOfImpact ?? Infinity)) {
+            const geode = geodes.byId(userData.id), raw = ray.pointAt(reached), at = new THREE.Vector3(raw.x, raw.y, raw.z);
+            if (!geode) return;
+            const { inventorySlots, selectedSlotIndex, customTools } = useInventoryStore.getState(), held = inventorySlots[selectedSlotIndex];
+            const tool = getToolCapabilities(typeof held === 'string' && held.startsWith('tool_') ? customTools[held as string] : (held as ItemType));
+            const ok = geodes.strike(geode, at, direction.clone().multiplyScalar(-1), !!tool.opens);
+            if (!ok) emitSpark(at);
+            window.dispatchEvent(new CustomEvent('tool-impact', { detail: { action, ok } }));
             return;
           }
 

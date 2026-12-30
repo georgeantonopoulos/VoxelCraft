@@ -1,3 +1,5 @@
+import { crystalShape } from '@features/caves/geodeShape';
+import { geodeMaterial } from '@features/caves/geodeLook';
 import React from 'react';
 import * as THREE from 'three';
 import { litMaterial } from '@core/render/materials';
@@ -40,4 +42,9 @@ const cake = new THREE.LatheGeometry([[0, -0.021], [0.022, -0.02], [0.041, -0.01
 }
 const BronzeBar: React.FC = () => <mesh geometry={cake} material={golden} />;
 
-export const POUCH_THINGS: Record<'copper' | 'hinges' | 'fibre' | 'sand' | 'earth' | 'glass' | 'bronze' | 'fish', React.FC> = { copper: Copper, hinges: HingePair, fibre: Fibre, sand: SandHeap, earth: EarthHeap, glass: GlassLumps, bronze: BronzeBar, fish: () => <FishMesh /> };
+/** Three points on one root. */
+const cluster = crystalShape([{ at: [0, -0.04, 0], lean: [0.08, 1, 0.1], long: 0.1, wide: 0.017 }, { at: [0.012, -0.038, 0.004], lean: [0.75, 1, 0.2], long: 0.072, wide: 0.013 }, { at: [-0.012, -0.038, 0.006], lean: [-0.7, 1, 0.35], long: 0.06, wide: 0.012 }]);
+cluster.setAttribute('aState', new THREE.Float32BufferAttribute(Array.from({ length: cluster.attributes.position.count }, () => [0.3, 0, 1, 1]).flat(), 4));
+const Crystals: React.FC = () => <mesh geometry={cluster} material={geodeMaterial()} />;
+
+export const POUCH_THINGS: Record<'copper' | 'hinges' | 'fibre' | 'sand' | 'earth' | 'glass' | 'bronze' | 'crystal' | 'fish', React.FC> = { copper: Copper, hinges: HingePair, fibre: Fibre, sand: SandHeap, earth: EarthHeap, glass: GlassLumps, bronze: BronzeBar, crystal: Crystals, fish: () => <FishMesh /> };

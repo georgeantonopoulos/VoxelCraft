@@ -463,7 +463,7 @@ export const InteractionHandler: React.FC<InteractionHandlerProps> = () => {
         if (fire && selectedItem === ItemType.BAG) { kilns.begin(fire.id, fire.ground, camera.position); return; }
         // Poured from here, the earth would land behind it.
         if (selectedItem === ItemType.BAG && (aimedHearth('kiln', 5) || aimedHearth(ItemType.FIRE, 5))) { window.dispatchEvent(new CustomEvent('vc-hud-note', { detail: { text: 'A step closer' } })); return; }
-        if (fire && (!selectedItem || selectedItem === ItemType.STONE) && useMaterialsStore.getState().copper > 1) { window.dispatchEvent(new CustomEvent('vc-hud-note', { detail: { text: COPPER_WORDS() } })); return; }
+        if (fire && (!selectedItem || selectedItem === ItemType.STONE) && (useMaterialsStore.getState().copper > 1 || useMaterialsStore.getState().bronze > 0)) { window.dispatchEvent(new CustomEvent('vc-hud-note', { detail: { text: COPPER_WORDS() } })); return; }
         // A stick is laid across the ring: it catches, and the fire burns higher for a while.
         if (fire && selectedItem === ItemType.STICK) {
           const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(Math.cos(fire.side + 0.9), 0.06, Math.sin(fire.side + 0.9)).normalize());

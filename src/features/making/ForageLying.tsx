@@ -68,13 +68,13 @@ const seat = (p: ForagePlace, groundAt: GroundAt): Lying | null => {
 
 /** Where a brook leaves what is too heavy for it: in a hand's breadth of water along both its edges, never in the pools. */
 const shallowsIn = (cx: number, cz: number): { x: number; z: number }[] => brooks.all.flatMap((b) => {
-  const out: { x: number; z: number }[] = [], { calm, ledges } = bedOfBrook(b), p = b.points, n = p.length / STRIDE;
+  const out: { x: number; z: number }[] = [], { calm, ledges, stones } = bedOfBrook(b), p = b.points, n = p.length / STRIDE;
   for (let i = 3; i < n - 3; i++) {
     const o = i * STRIDE, half = p[o + 2], dx = p[o + STRIDE] - p[o], dz = p[o + STRIDE + 1] - p[o + 1], long = Math.hypot(dx, dz);
     if (half < 0.4 || long < 0.1 || calm[i] > 0.5 || ledges.some((l) => i >= l.from - 2 && i <= l.lip + 3)) continue;
     for (const side of [-0.85, 0.85]) {
       const x = p[o] - (dz / long) * half * side, z = p[o + 1] + (dx / long) * half * side;
-      if (Math.floor(x / CHUNK_SIZE_XZ) === cx && Math.floor(z / CHUNK_SIZE_XZ) === cz) out.push({ x, z });
+      if (Math.floor(x / CHUNK_SIZE_XZ) === cx && Math.floor(z / CHUNK_SIZE_XZ) === cz && !stones.some((c) => Math.hypot(c.x - x, c.z - z) < c.r + 0.1)) out.push({ x, z });
     }
   }
   return out;
@@ -125,6 +125,12 @@ export const ForageLying: React.FC<{ seed: number; worldType: string }> = ({ see
         trees: chunk.treePositions, height: TerrainService.getHeightAt,
         birds: (x, z) => suitsAnimal('bird', x, z), deer: (x, z) => suitsAnimal('deer', x, z), sea: (x, z) => beachAt(x, z).sea, shallows: shallowsIn(cx, cz),
       }, (k) => taken.times(k)).filter((p) => !taken.bare(p.key, now));
+      // What somebody can see stays where it is, whatever has been learnt about the brook since.
+      if (had) places.forEach((p, i) => {
+        const was = had.places.find((o) => o.key === p.key);
+        if (!was || (was.x === p.x && was.z === p.z)) return;
+        if (w.out.has(p.key) && Math.hypot(was.x - px, was.z - pz) < DRAWN) places[i] = was; else { w.out.delete(p.key); w.seats.delete(p.key); }
+      });
       for (const p of places) if (!had || w.out.has(p.key) || Math.hypot(p.x - px, p.z - pz) > UNSEEN) w.out.add(p.key);
       w.chunks.set(key, { trees: chunk.treePositions, brooks: brooks.version, version: taken.kept.version, at: now, places });
     }

@@ -1,3 +1,4 @@
+import { floorAt, geodes } from '@features/caves/geodes';
 import { RiverCurrent } from '@features/terrain/logic/waterFlow';
 import { standing } from '@features/creatures/wildlife/trout';
 import type { Group, WildlifeWorld } from '@features/creatures/wildlife/wildlifeSim';
@@ -710,6 +711,34 @@ export const SCENARIOS: Record<string, Scenario> = {
         }
       };
       (window as unknown as { __roost: typeof go }).__roost = go;
+      await go();
+    },
+  },
+  geode: {
+    description: 'Before the nearest geode in a deep cave, a bronze pick and a torch in the pack (__geodes.all, `await __atGeode(n, metres)` goes to the n-th).',
+    give: ['torch:3'],
+    time: 14,
+    setup: async (t) => {
+      const p = t.player();
+      for (let i = 0; i < 80 && !geodes.all.length; i++) await t.wait(250);
+      const go = async (n = 0, away = 1.9): Promise<void> => {
+        const g = [...geodes.all].sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z))[n];
+        if (!g) throw new Error('no geode near the start');
+        // Where the halves will open to, if there is room.
+        for (const r of [away, away * 0.75]) for (let k = 0; k < 16; k++) {
+          const a = g.turn + Math.PI / 2 + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * 0.39, x = g.x + Math.cos(a) * r, z = g.z - Math.sin(a) * r, y = floorAt(x, g.y + 0.3, z, 2);
+          if (y === null || terrainRuntime.isSolidAtWorld(x, y + 1.7, z) !== false) continue;
+          t.fly(true);
+          t.teleport(x, y + 1.0, z);
+          await t.settle();
+          t.fly(false);
+          await t.wait(500);
+          t.lookAt(g.x, g.y + g.size * 0.7, g.z);
+          return;
+        }
+        throw new Error('no room beside the geode');
+      };
+      (window as unknown as { __atGeode: typeof go }).__atGeode = go;
       await go();
     },
   },

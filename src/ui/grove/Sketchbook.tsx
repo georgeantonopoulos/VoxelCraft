@@ -290,7 +290,7 @@ PAGES.push({
   notes: [
     <><em>Melt</em>: right click a closed kiln with copper and tinstone in your pouch, and both go in. Keep the fire fed.</>,
     <>Once they have run together, right click takes the bronze out.</>,
-    <>No edge is harder: trees fall in two or three blows, and rock gives way deeper.</>,
+    <>No edge is harder: trees fall in two or three blows, and rock gives way deeper. A bronze pick also opens the round, hollow stones that lie in deep caves.</>,
   ],
 });
 

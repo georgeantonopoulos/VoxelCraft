@@ -63,6 +63,8 @@ const PICTURES: Record<string, { item?: ItemType | CustomTool; find?: ForageKind
   hanging: { item: ItemType.HANGING, roll: 0, yaw: 0.25, pitch: 0.05 },
   antlers: { item: ItemType.ANTLERS, roll: 0, yaw: 0.35, pitch: 0.1 },
   nestbox: { item: ItemType.NESTBOX, roll: 0, yaw: 0.55, pitch: 0.12 },
+  suncatcher: { item: ItemType.SUNCATCHER, roll: 0, yaw: 0.35, pitch: 0.1 },
+  crystal: { pouch: 'crystal', roll: 0.1, yaw: 0.4, pitch: 0.25 },
   bell: { item: ItemType.BELL, roll: 0, yaw: 0.5, pitch: 0.12 },
   berries: { item: ItemType.BERRIES, roll: 0, yaw: 0.5, pitch: 0.85 },
   skewer: { item: ItemType.SKEWER, roll: -0.7, yaw: 0.4 },

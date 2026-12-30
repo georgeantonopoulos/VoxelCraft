@@ -140,6 +140,9 @@ describe('kilns in the world', () => {
     kilns.begin('fire', at, eye);
     for (let i = 0; i < 2; i++) kilns.use(kilns.all[0], ItemType.BAG);
     kilns.use(kilns.all[0], null);
+    // The first click only says what would go in.
+    expect([kilns.all[0].state.ore, ...metal()]).toEqual([0, 7, 2, 0]);
+    kilns.use(kilns.all[0], null);
     expect([kilns.all[0].state.ore, ...metal()]).toEqual([2, 1, 0, 0]);
     release(); release = kilns.bind(1, 'DEFAULT');
     expect(kilns.all[0].state.ore).toBe(2);
@@ -149,6 +152,7 @@ describe('kilns in the world', () => {
     kilns.use(kilns.all[0], null);
     expect([kilns.all[0].state.bronze, ...metal()]).toEqual([0, 1, 0, 2]);
     useMaterialsStore.setState({ copper: 3, tinstone: 1 });
+    kilns.use(kilns.all[0], null);
     kilns.use(kilns.all[0], null);
     expect(metal()).toEqual([0, 0, 2]);
     kilns.breakDown(kilns.all[0]);

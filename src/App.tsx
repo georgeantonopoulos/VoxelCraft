@@ -58,6 +58,7 @@ import { AdaptiveResolution } from '@features/environment/components/AdaptiveRes
 import { EnvironmentProbe } from '@features/environment/components/EnvironmentProbe';
 import { AmbienceDirector } from '@features/environment/components/AmbienceDirector';
 import { CaveLife } from '@features/caves/CaveLife';
+import { Geodes } from '@features/caves/GeodeLayer';
 import { WildlifeManager } from '@features/creatures/wildlife/WildlifeManager';
 import { PointLightPool } from '@core/graphics/PointLightPool';
 import { DebugHandles } from '@core/utils/DebugHandles';
@@ -731,7 +732,7 @@ const App: React.FC = () => {
               {!gameStarted && <CinematicCamera spawnPos={spawnPos} />}
               <AmbientLife enabled={gameStarted} />
               {gameStarted && terrainLoaded && worldType && <WildlifeManager enabled seed={worldSeed} worldType={worldType} />}
-              {gameStarted && terrainLoaded && worldType && <CaveLife seed={worldSeed} worldType={worldType} />}
+              {gameStarted && terrainLoaded && worldType && <><CaveLife seed={worldSeed} worldType={worldType} /><Geodes seed={worldSeed} worldType={worldType} /></>}
               {gameStarted && terrainLoaded && worldType && <FieldNotes seed={worldSeed} worldType={worldType} />}
               {gameStarted && (
                 <Suspense fallback={null}>

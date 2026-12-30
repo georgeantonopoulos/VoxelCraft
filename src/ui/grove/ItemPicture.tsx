@@ -38,6 +38,7 @@ import glasslamp from '@assets/items/glasslamp.webp';
 import hanging from '@assets/items/hanging.webp';
 import antlers from '@assets/items/antlers.webp';
 import bell from '@assets/items/bell.webp';
+import suncatcher from '@assets/items/suncatcher.webp';
 import nestbox from '@assets/items/nestbox.webp';
 import resin from '@assets/items/resin.webp';
 import feather from '@assets/items/feather.webp';
@@ -91,7 +92,7 @@ const pictureOf = (tool: CustomTool): string => {
 };
 
 /** What is made of finds, and the finds themselves (they show in the sketchbook, not in the hotbar). */
-export const MADE_PICTURES: Record<MadeItem | ForageKind, string> = { blade, bronzeblade, tinstone, pitch, marker, chime, whistle, lantern, shovel, ladder, bag, glasslamp, hanging, antlers, nestbox, bell, berries, skewer, roast, rod, conch, acorn, pinecone, seedpod, gumnut, daisy, buttercup, poppy, cornflower, knapweed, bluebell, anemone, resin, feather, shell, antler, mushroom };
+export const MADE_PICTURES: Record<MadeItem | ForageKind, string> = { blade, bronzeblade, suncatcher, tinstone, pitch, marker, chime, whistle, lantern, shovel, ladder, bag, glasslamp, hanging, antlers, nestbox, bell, berries, skewer, roast, rod, conch, acorn, pinecone, seedpod, gumnut, daisy, buttercup, poppy, cornflower, knapweed, bluebell, anemone, resin, feather, shell, antler, mushroom };
 
 const PLAIN: Partial<Record<string, string>> = {
   ...MADE_PICTURES,
