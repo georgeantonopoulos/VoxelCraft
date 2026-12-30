@@ -63,7 +63,7 @@ const Wood: React.FC = () => <>{LOGS.map((l, i) => <mesh key={i} geometry={looks
 
 const FLAMES = [{ at: [0.02, 0.12, 0.0], w: 0.50, h: 0.60 }, { at: [-0.17, 0.10, 0.06], w: 0.34, h: 0.40 }, { at: [0.19, 0.10, 0.05], w: 0.34, h: 0.44 }, { at: [0.05, 0.16, 0.13], w: 0.28, h: 0.30 }] as const;
 
-const PUFFS = 96, LIFE = 26;
+const PUFFS = 150, LIFE = 48;
 const hash = (n: number) => { const x = Math.sin(n * 91.3458) * 47453.5453; return x - Math.floor(x); };
 const SMOKE_VERT = /* glsl */ `
   attribute vec3 aSeed; // phase, two rolls
@@ -76,16 +76,17 @@ const SMOKE_VERT = /* glsl */ `
   void main() {
     float k = fract(uTime / ${LIFE.toFixed(1)} + aSeed.x), t = k * ${LIFE.toFixed(1)};
     // Up quickly while it is hot, then leaning over and spreading.
-    float up = 9.0 * (1.0 - exp(-t * 0.17)) + t * 0.12;
-    float away = uWay.z * (t * 0.35 + t * t * 0.022);
-    float loose = k * k * 2.2 + 0.05;
+    float up = 24.0 * (1.0 - exp(-t * 0.068)) + t * 0.12; // well over the trees: it is to be seen from afar
+    float away = uWay.z * (t * 0.22 + t * t * 0.0075);
+    float loose = k * k * 3.0 + 0.05;
     vec3 p = position + vec3(uWay.x * away, up, uWay.y * away);
     p.x += (sin(t * 0.55 + aSeed.y * 6.3) + aSeed.y - 0.5) * loose;
     p.z += (cos(t * 0.47 + aSeed.z * 6.3) + aSeed.z - 0.5) * loose;
     vec4 mv = modelViewMatrix * vec4(p, 1.0);
     gl_Position = projectionMatrix * mv;
-    gl_PointSize = (0.46 + 3.6 * pow(k, 0.8)) * uViewScale / max(-mv.z, 0.1);
-    vA = uSmoke * 0.20 * smoothstep(0.0, 0.02, k) * pow(1.0 - k, 1.7);
+    gl_PointSize = (0.46 + 5.4 * pow(k, 0.85)) * uViewScale / max(-mv.z, 0.1);
+    // Seen from afar one looks through more air: what is left of it has to be thicker to show at all.
+    vA = uSmoke * mix(0.20, 0.55, smoothstep(25.0, 90.0, -mv.z)) * smoothstep(0.0, 0.012, k) * pow(1.0 - k, 1.3);
     vRoll = aSeed.y * 6.28 + t * 0.08;
   }
 `;
@@ -130,7 +131,7 @@ const Smoke: React.FC<{ hearth: Hearth }> = ({ hearth }) => {
     const c = Math.cos(hearth.turn), s = Math.sin(hearth.turn), hard = 0.6 + 0.8 * sharedUniforms.uOvercast.value;
     u.uWay.value.set(WIND_WAY.x * c - WIND_WAY.z * s, WIND_WAY.x * s + WIND_WAY.z * c, hard);
     // White in the sun, blue-grey when the day goes.
-    const day = fog.r * 0.3 + fog.g * 0.5 + fog.b * 0.2, sun = THREE.MathUtils.smoothstep(day, 0.12, 0.5), grey = 0.35 + 0.35 * sun, bright = 0.95 + 0.75 * sun, lit = (c: number) => (c + (day - c) * grey) * bright + 0.015;
+    const day = fog.r * 0.3 + fog.g * 0.5 + fog.b * 0.2, sun = THREE.MathUtils.smoothstep(day, 0.12, 0.5), grey = 0.35 + 0.35 * sun, bright = 1.2 + 0.6 * sun, lit = (c: number) => (c + (day - c) * grey) * bright + 0.015;
     u.uLight.value.set(lit(fog.r), lit(fog.g), lit(fog.b));
   });
   return <primitive object={cloud} position={[0, hearth.state.top - 0.1, BODY.back + BODY.deep / 2]} />;
