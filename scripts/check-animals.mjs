@@ -44,6 +44,8 @@ const inPage = () => {
   const t = window.__vcTest, dbg = window.__vcDebug, life = window.__wildlife, SEA = 4.5, CHUNK = 32;
   /** Of each body: how far chest and rump are from its middle, how wide and how high its ribs are (m). The outer third may brush past: only a real overlap counts. */
   const TRUNK = { deer: [0.5, 0.5, 0.1, 0.8], hare: [0.14, 0.1, 0.04, 0.14], boar: [0.45, 0.5, 0.12, 0.5], fox: [0.3, 0.25, 0.04, 0.3], wolf: [0.42, 0.4, 0.07, 0.55], rootling: [0.02, 0.02, 0.08, 0.45], bird: [0.03, 0.03, 0, 0.05] };
+  /** The young wear their mother's body, smaller (`YOUNG` in wildlife/young.ts). */
+  const SMALL = { fawn: 0.55, piglet: 0.45 };
   const LOOSE = new Set(['terrain', 'flora', 'something']);
   const trees = [];
   for (const k of window.__chunkDataManager.getLoadedKeys()) {
@@ -124,7 +126,7 @@ const inPage = () => {
       const feet = here && row && !free ? row.feet.map(([x, fy, z]) => ({ x, y: fy, z, ground: landUnder(x, fy - (air ?? 0), z) })) : [];
       // What it is in: chest, middle and rump, left and right of the spine.
       let inside = here ? '' : '?';
-      const body = TRUNK[kind], sin = Math.sin(a.yaw), cos = Math.cos(a.yaw);
+      const body = TRUNK[kind]?.map((v) => v * (SMALL[a.species] ?? 1)), sin = Math.sin(a.yaw), cos = Math.cos(a.yaw);
       // A bird about to sit, or just off, touches the bough it sits on.
       const perched = kind === 'bird' && (a.sat || (a.spot && Math.hypot(a.spot.x - a.x, a.spot.y - a.y, a.spot.z - a.z) < 0.7) || (state === 'takeoff' && Math.hypot(a.vx, a.vy, a.vz) < 4));
       if (body && !perched && !(a.air < 0)) {

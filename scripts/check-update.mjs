@@ -29,7 +29,7 @@ const enter = async () => {
   await p.waitForTimeout(2500); await p.getByText('Continue').click();
   await p.waitForSelector('[data-ready]', { timeout: 60000 }); await p.waitForTimeout(500);
   await p.locator('[data-ready]').first().click().catch(() => {}); 
-  const step = p.getByText('Step in'); if (await step.count()) await step.first().click();
+  const step = p.getByText('Step in'); if (await step.count()) await step.first().click({ timeout: 4000 }).catch(() => {}); // (the click before may have been enough: then the sign is just going; whether one is in is asked below)
   await p.waitForFunction(() => window.__vcDebug?.player?.(), null, { timeout: 30000 }); await p.waitForTimeout(2500);
 };
 const dig = async (n) => {

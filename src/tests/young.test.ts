@@ -65,6 +65,19 @@ describe('the young', () => {
       expect(g.first?.mother, `${kind}: a grown one says it`).toBeUndefined();
     }
   });
+  it('on the way she stops for one that has fallen behind, head up, and does not stand there as if she walked', () => {
+    const { world } = makeWood(3, 300), rand = mulberry32(5), at = (x: number, z: number, more: Partial<Agent> = {}): Agent => Object.assign(makeAgent(x, world.groundAt(x, z), z, 0, rand), more);
+    const mother = at(0, 0, { species: 'boar' }), child = at(-10.5, 0, { species: 'piglet', mother });
+    const g: Group = { kind: 'boar', state: 'walk', timer: 60, tx: 40, ty: 0, tz: 0, members: [mother, child] };
+    let waits = 0;
+    for (let t = 0; t < 12; t += DT) {
+      updateBoars(g, DT, { x: 300, y: 14, z: 300, speed: 0 }, world, rand);
+      if (g.state !== 'walk' || !mother.waited) continue;
+      waits += DT; expect(mother.acts).toBe('alert'); expect(mother.gaze).toBeTruthy();
+    }
+    expect(waits).toBeGreaterThan(0.5);
+  });
+
   it('split by a river: she still fears whoever comes, and has her child again once nobody looks', () => {
     // A river 8 m wide along z.
     const world: WildlifeWorld = { groundAt: (x) => (Math.abs(x) < 4 ? 2 : 10), waterAt: (x) => (Math.abs(x) < 4 ? 4.5 : null), habitat: () => 1 };

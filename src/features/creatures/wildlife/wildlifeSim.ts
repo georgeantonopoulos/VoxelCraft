@@ -704,7 +704,7 @@ export function updateDeer(g: Group, dt: number, player: PlayerInfo, world: Wild
       if (far < 1) desired = 0;
       else if (s === 'walk') desired = Math.min(desired, 0.3 + far * 0.6);
       const late = s === 'walk' && desired > 0 ? leftBehind(a, g, dt) : null;
-      if (late) { desired = 0; a.gaze = { x: late.x, y: late.y + 0.5, z: late.z }; g.timer += dt; } // she waits, and looks back for it
+      if (late) { desired = 0; a.acts = 'alert'; a.gaze = { x: late.x, y: late.y + 0.5, z: late.z }; g.timer += dt; } // she waits, and looks back for it
     } else if (s === 'graze') {
       // Step a pace every few seconds while grazing.
       if (a.t <= 0) { a.t = 3 + rand() * 5; a.turn = grazes ? freshest(a, 1.2, world, rand) : a.yaw + (rand() - 0.5) * 1.2; }
