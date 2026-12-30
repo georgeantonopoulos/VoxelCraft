@@ -103,7 +103,7 @@ export const BuildPreview: React.FC<{ benches: Bench[] }> = ({ benches }) => {
       const p = placement.current;
       if (!id || !p || !p.valid) {
         e.preventDefault();
-        const wants = id && ruleOf(logs.logs[id]?.kind).wants;
+        const wants = p?.why ?? (id && ruleOf(logs.logs[id]?.kind).wants);
         if (p && wants && !p.onBench) window.dispatchEvent(new CustomEvent('vc-hud-note', { detail: { text: wants } }));
         window.dispatchEvent(new CustomEvent('vc-audio-play', { detail: { soundId: 'wood_hit', options: { pitch: 1.6, volume: 0.25 } } }));
         return;

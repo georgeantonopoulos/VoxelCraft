@@ -60,6 +60,19 @@ await run(`const p = t.player(); t.lookAt(p.x + 1.2, t.groundAt(p.x + 1.2, p.z +
 await right(500);
 await shot('nowhere');
 check('they do not stand in the grass', await run(`return L.getState().logs['${id}'].state === 'carried';`));
+// Too near they would come down on one's head: a word, and nothing else. By the foot one steps onto them, and is free.
+const stand = async (off) => { await run(`const { c, top } = window.__deck; await t.goto(c.x + 0.3, c.z + 1.5 + ${off}); await t.wait(500); t.lookAt(c.x + 0.1, top - 0.03, c.z + 1.49); await t.wait(700);`); await right(700); return run(`return L.getState().logs['${id}'].state;`); };
+for (const off of [0.5, 1.2]) check(`${off} m from the edge they stay in the arms`, await stand(off) === 'carried');
+await shot('too-near');
+for (const off of [1.9, 2.2, 2.5, 2.8]) {
+  const state = await stand(off);
+  if (state !== 'placed') { console.log(`     ${off} m from the edge: ${state}`); continue; }
+  const a = await run(`return t.player();`);
+  await page.keyboard.down('KeyS'); await page.waitForTimeout(700); await page.keyboard.up('KeyS');
+  const b2 = await run(`return t.player();`);
+  check(`set from ${off} m, one can walk off`, Math.hypot(b2.x - a.x, b2.z - a.z) > 1.2, Math.hypot(b2.x - a.x, b2.z - a.z).toFixed(2));
+  await run(`L.getState().pickUp('${id}'); await t.wait(200);`);
+}
 // From the ground: the end of the boards over the beam.
 await run(`const { c, top } = window.__deck; await t.goto(c.x + 0.3, c.z + 4.4); await t.wait(500); t.lookAt(c.x + 0.1, top - 0.03, c.z + 1.49); await t.wait(700);`);
 await shot('ghost');

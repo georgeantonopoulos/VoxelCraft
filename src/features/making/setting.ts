@@ -4,7 +4,7 @@ import type { useRapier } from '@react-three/rapier';
 import { ItemType } from '@/types';
 import { useInventoryStore } from '@/state/InventoryStore';
 import { useLogStore } from '@/state/LogStore';
-import { isBoard } from '@features/building/logic/pieces';
+import { isBoard, isFitted } from '@features/building/logic/pieces';
 import { useWorldStore, type EntityData } from '@/state/WorldStore';
 import { emitGroveEvent } from '@features/grove/groveEvents';
 import { BiomeManager } from '@features/terrain/logic/BiomeManager';
@@ -77,7 +77,7 @@ export const setInPlace = (item: SetItem, world: World, rapier: Rapier, eye: THR
   const point = eye.clone().addScaledVector(look, hit.timeOfImpact), normal = new THREE.Vector3(hit.normal.x, hit.normal.y, hit.normal.z);
   // The logs of a wall are round: their upper curve is still the wall, and what hangs there hangs before their widest line.
   const on = hit.collider.parent()?.userData as { type?: string; id?: string } | undefined, log = on?.type === 'log' ? useLogStore.getState().logs[on.id ?? ''] : undefined;
-  if (MADE[item].use === 'hang' && log && !isBoard(log.kind) && normal.y > -ROUND && normal.y < ('stands' in MADE[item] ? STANDS : ROUND)) {
+  if (MADE[item].use === 'hang' && log && !isBoard(log.kind) && !isFitted(log.kind) && normal.y > -ROUND && normal.y < ('stands' in MADE[item] ? STANDS : ROUND)) {
     const side = Math.hypot(normal.x, normal.z);
     normal.setY(0).divideScalar(side);
     point.addScaledVector(normal, log.radius * (1 - side));

@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import type { LogData } from '@/state/LogStore';
 import type { Placement, SnapInput } from './buildSnap';
 import { furnitureOf, isBoard, isFitted, pieceHalfDepth, STAIRS } from './pieces';
-import { frameOf, isFlatFace, isUpright, lyingQuat, type PieceFrame } from './pieceFrame';
+import { boxOf, overlap, type Box } from './furniture';
+import { UP, frameOf, isFlatFace, isUpright, lyingQuat, type PieceFrame } from './pieceFrame';
 
 /**
  * Stairs lead from the edge of a floor, a sill or a wall top down to the
@@ -58,11 +59,11 @@ const topOver = (wood: readonly Wood[], from: Wood, x: number, z: number): numbe
 };
 
 /** Down from the edge at `x`, `z` along `out`: how far until it meets the ground or a floor. Null: too low, or too far down. */
-const reachOf = (i: SnapInput, wood: readonly Wood[], top: number, x: number, z: number, out: THREE.Vector3): number | null => {
+const reachOf = (groundAt: SnapInput['groundAt'], wood: readonly Wood[], top: number, x: number, z: number, out: THREE.Vector3): number | null => {
   let over = 0;
   for (let s = STAIRS.least * STAIRS.run; s <= STAIRS.most * STAIRS.run; s += 0.05) {
     const px = x + out.x * s, pz = z + out.z * s, y = top - s / STAIRS.run;
-    let floor = i.groundAt(px, pz);
+    let floor = groundAt(px, pz);
     for (const w of wood) if (w.top > floor && w.top < top - STAIRS.least / 2 && covers(w, px, pz)) floor = w.top;
     // Between this step and the last it met the ground.
     if (y <= floor) return y < floor - 0.3 ? null : s - 0.05 * (over > 0 ? (floor - y) / (floor - y + over) : 0);
@@ -71,23 +72,50 @@ const reachOf = (i: SnapInput, wood: readonly Wood[], top: number, x: number, z:
   return null;
 };
 
-/** A point inside a placed piece? A door is left out: it swings. */
-const inside = (l: LogData, p: THREE.Vector3): boolean => {
-  if (l.kind === 'door' || l.onBench) return false;
-  const f = frameOf(l), d = p.clone().sub(f.center), slope = l.rise ? d.dot(f.axis) * (l.rise / l.length) : 0;
-  return Math.abs(d.dot(f.axis)) < l.length / 2 && Math.abs(d.dot(f.width)) < l.radius && Math.abs(d.dot(f.normal) - slope) < (l.rise ? 0.15 : pieceHalfDepth(l));
-};
+/** What has to be free over the flight: from just under its treads to over a walker's head; and on the floor it comes to (m). */
+const HEAD = 1.6, SLICE = 0.2, LANDING = 0.5;
+/** The player's body round the eye (m). */
+const BODY = { radius: 0.42, eye: 1.6, /** So low at its foot the flight lifts nobody off theirs: they step onto it. */ over: 0.6 } as const;
 
-/** Room for the flight and for whoever walks on it? */
-const isFree = (i: SnapInput, at: { x: number; z: number }, top: number, out: THREE.Vector3, run: number): boolean => {
-  const across = new THREE.Vector3(-out.z, 0, out.x), p = new THREE.Vector3();
-  for (let s = 0.08; s < run - 0.3; s += 0.12) for (const side of [-0.95, 0, 0.95]) for (const up of [-0.05, 0.4, 1, 1.5]) {
-    p.set(at.x, top - s / STAIRS.run + up, at.z).addScaledVector(out, s).addScaledVector(across, side * STAIRS.halfWidth);
-    // Along the wall it goes up to, a round log bulges a little further than its top.
-    if (up < 0 && s < 0.25) continue;
-    if (i.placed.some((l) => inside(l, p))) return false;
+interface Flight { x: number; z: number; top: number; out: THREE.Vector3; run: number }
+const heightAt = (f: Flight, s: number): number => f.top - s / STAIRS.run;
+
+/** Room for the flight, for whoever walks on it, and on the floor at its head? A door is left out: it swings. */
+const isFree = (placed: readonly LogData[], f: Flight): boolean => {
+  const middle = new THREE.Vector3(f.x, heightAt(f, f.run / 2), f.z).addScaledVector(f.out, f.run / 2), far = f.run + 2;
+  const boxes = placed.filter((l) => l.kind !== 'door' && !l.onBench).map(boxOf).filter((b) => b.center.distanceTo(middle) < far + Math.hypot(...b.half));
+  if (!boxes.length) return true;
+  const axes: Box['axes'] = [new THREE.Vector3(-f.out.z, 0, f.out.x), UP, f.out], foot = heightAt(f, f.run);
+  const taken = (from: number, to: number, low: number, high: number, wide: number): boolean => {
+    const own: Box = { center: new THREE.Vector3(f.x, (low + high) / 2, f.z).addScaledVector(f.out, (from + to) / 2), axes, half: [wide, (high - low) / 2, (to - from) / 2] };
+    return boxes.some((b) => overlap(own, b));
+  };
+  // Narrower than the stairs: a doorway is.
+  if (taken(-LANDING, -0.05, f.top + 0.3, f.top + HEAD, STAIRS.halfWidth * 0.6)) return false;
+  // In slices without gaps, or a board that stands on edge slips through between two.
+  for (let s = 0.03; s < f.run; s += SLICE) {
+    const to = Math.min(f.run, s + SLICE), y = heightAt(f, to);
+    // What it leans on may reach a little out at its head, and the foot stands on a floor.
+    if (taken(s, to, Math.max(s < 0.25 ? f.top + 0.05 : y - 0.05, foot + 0.12), y + HEAD, STAIRS.halfWidth - 0.03)) return false;
   }
   return true;
+};
+
+/** Would it come down on whoever looks from `eye`? Under its high end and by its foot they may stay. */
+const hits = (f: Flight, eye: THREE.Vector3): boolean => {
+  const dx = eye.x - f.x, dz = eye.z - f.z, s = dx * f.out.x + dz * f.out.z, r = BODY.radius;
+  if (Math.abs(dx * f.out.z - dz * f.out.x) > STAIRS.halfWidth + r || s < -r || s > f.run + r) return false;
+  const lowest = heightAt(f, Math.min(f.run, s + r)) - 0.35, highest = heightAt(f, Math.max(0, s - r));
+  return lowest < eye.y + 0.1 && highest > eye.y - BODY.eye + BODY.over;
+};
+
+/** Stairs of an old save made to measure again where the land under their foot has changed: their head stays. */
+export const refitStairs = (stairs: LogData, placed: readonly LogData[], groundAt: (x: number, z: number) => number): LogData => {
+  const f = frameOf(stairs), rise = stairs.rise ?? STAIRS.own, head = f.center.clone().addScaledVector(f.axis, stairs.length / 2), out = f.axis.clone().negate(), top = f.center.y + rise / 2;
+  const run = reachOf(groundAt, woodIn(placed), top, head.x, head.z, out);
+  if (run === null || Math.abs(run - stairs.length) < 0.06) return stairs;
+  const high = run / STAIRS.run;
+  return { ...stairs, length: run, rise: high, position: [head.x + out.x * run / 2, top - high / 2, head.z + out.z * run / 2] };
 };
 
 export const placeStairs = (i: SnapInput): Placement => {
@@ -119,12 +147,12 @@ export const placeStairs = (i: SnapInput): Placement => {
     const holds = (k: number): boolean => on(edge - 0.02, k + STAIRS.halfWidth * 0.9) && on(edge - 0.02, k - STAIRS.halfWidth * 0.9);
     for (let k = 0; k <= STAIRS.halfWidth; k += 0.03) { const s = [k, -k].find(holds); if (s !== undefined) { side = s; break; } }
     const at = { x: x + out.x * edge - out.z * side, z: z + out.z * edge + out.x * side };
-    const run = reachOf(i, wood, top, at.x, at.z, out);
+    const run = reachOf(i.groundAt, wood, top, at.x, at.z, out);
     if (run === null) continue;
-    const rise = run / STAIRS.run;
+    const rise = run / STAIRS.run, flight: Flight = { ...at, top, out, run }, free = isFree(i.placed, flight), onMe = free && !!i.eye && hits(flight, i.eye);
     const place: Placement = {
       position: new THREE.Vector3(at.x + out.x * run / 2, top - rise / 2, at.z + out.z * run / 2), rotation: lyingQuat(out.clone().negate()),
-      valid: isFree(i, at, top, out, run), size: { length: run, radius: STAIRS.halfWidth, rise },
+      valid: free && !onMe, ...(onMe ? { why: 'Step back: they come down where you stand' } : {}), size: { length: run, radius: STAIRS.halfWidth, rise },
     };
     if (place.valid) return place;
     first ??= place;

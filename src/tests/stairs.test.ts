@@ -4,9 +4,10 @@ import { useLogStore, type LogData } from '@/state/LogStore';
 import { applyCut, cutsFor } from '@features/building/logic/carpentry';
 import { computePlacement, type Placement } from '@features/building/logic/buildSnap';
 import { basisQuat, frameOf, lyingQuat, uprightQuat } from '@features/building/logic/pieceFrame';
-import { STAIRS } from '@features/building/logic/pieces';
+import { isFitted, PIECE_KINDS, STAIRS } from '@features/building/logic/pieces';
 import { stepsOf, walkOf } from '@features/building/logic/stairs';
 import { isHeld, supportedSet } from '@features/building/logic/support';
+import { settleLogs } from '@features/building/logic/settleLogs';
 
 const q4 = (q: THREE.Quaternion): LogData['rotation'] => [q.x, q.y, q.z, q.w];
 const X = new THREE.Vector3(1, 0, 0), Y = new THREE.Vector3(0, 1, 0), Z = new THREE.Vector3(0, 0, 1);
@@ -70,7 +71,7 @@ describe('stairs', () => {
     const wide = (z: number) => z > 0.3 && z < 1.4, d = Array.from({ length: 16 }, (_, k) => -2 + k * 0.272).flatMap((z) => (wide(z)
       ? [piece({ kind: 'plank', radius: 0.135, length: 1.6, position: [-2.2, 2.175, z], rotation: q4(lyingQuat(X)) })]
       : [piece({ kind: 'plank', radius: 0.135, length: 6, position: [0, 2.175, z], rotation: q4(lyingQuat(X)) })]));
-    const short = d.find((l) => l.length < 2 && l.position[2] > 0.7)!, p = aim(d, short, [-1.5, 2.15, short.position[2]], Y.clone().negate(), [0.6, 1.6, 0.85]);
+    const short = d.find((l) => l.length < 2 && l.position[2] > 0.7)!, p = aim(d, short, [-1.5, 2.15, short.position[2]], Y.clone().negate(), [2.2, 1.6, 0.85]);
     expect(p.valid).toBe(true);
     const { foot, head } = endsOf(set(p));
     expect(head.x).toBeCloseTo(-1.4, 1); expect(foot.x).toBeGreaterThan(1.2); expect(foot.y).toBeCloseTo(0, 1);
@@ -81,6 +82,50 @@ describe('stairs', () => {
     expect(aim(high, high[5], [1.4, 3.75, 0], X, [4, 1.6, 0]).valid).toBe(false);
     const d = deck(2.2), wall = [0.2, 0.6, 1, 1.4, 1.8, 2.2].map((y) => piece({ position: [2.4, y, 0], rotation: q4(lyingQuat(Z)) }));
     expect(aim([...d, ...wall], d[5], [1.4, 1.95, 0], X, [2, 1.6, 0]).valid).toBe(false);
+  });
+  it('do not come down on who looks: who stands too near is told to step back', () => {
+    const d = deck(2.2);
+    for (const off of [0.4, 0.8, 1.2]) {
+      const p = aim(d, d[5], [1.4, 1.95, 0], X, [1.5 + off, 1.6, 0]);
+      expect(p.valid, `${off} m from the edge`).toBe(false); expect(p.why).toMatch(/Step back/);
+    }
+    for (const off of [3.4, 4]) expect(aim(d, d[5], [1.4, 1.95, 0], X, [1.5 + off, 1.6, 0]).valid, `${off} m`).toBe(true);
+    // Beside the flight, and on the floor it comes to.
+    expect(aim(d, d[5], [1.4, 1.95, 0], X, [2.4, 1.6, 1.1]).valid).toBe(true);
+    expect(aim(d, d[14], [1.2, 2.2, d[14].position[2]], Y, [0.4, 3.8, d[14].position[2]]).valid).toBe(true);
+  });
+  it('never go through a wall of boards that stand on edge, wherever it is', () => {
+    const d = deck(2.2);
+    for (let x = 1.75; x < 3.9; x += 0.02) {
+      const wall = Array.from({ length: 9 }, (_, k) => piece({ kind: 'plank', radius: 0.18, length: 3, position: [x, 1.5, -1.5 + k * 0.364], rotation: q4(uprightQuat(Z)) }));
+      expect(aim([...d, ...wall], d[5], [1.4, 1.95, 0], X, [5, 1.6, 0]).valid, `wall at ${x.toFixed(2)}`).toBe(false);
+    }
+  });
+  it('do not go out through a closed wall that stands on the edge, but through a doorway', () => {
+    const d = deck(1.2), boards = Array.from({ length: 9 }, (_, k) => piece({ kind: 'plank', radius: 0.16, length: 1.85, position: [1.46, 2.12, -1.3 + k * 0.325], rotation: q4(uprightQuat(Z)) }));
+    const look = (wall: LogData[]) => aim([...d, ...wall], d[12], [1, 1.2, 0], Y, [0, 2.8, 0]);
+    expect(look(boards).valid).toBe(false);
+    const door = piece({ kind: 'door', length: 1.85, radius: 0.46, position: [1.46, 2.12, 0], rotation: q4(uprightQuat(Z)) });
+    expect(look([...boards.filter((b) => Math.abs(b.position[2]) > 0.55), door]).valid).toBe(true);
+  });
+  it('are made to measure again when the land under their foot has changed', () => {
+    const d = deck(1.6), s = set(aim(d, d[5], [1.4, 1.35, 0], X, [5, 1.6, 0]));
+    for (const by of [-0.8, 0.6]) {
+      const ground = (x: number) => (x > 1.8 ? by : 0), again = settleLogs([...d, s], ground).find((l) => l.id === s.id)!;
+      expect(endsOf(again).foot.y).toBeCloseTo(by, 1); expect(endsOf(again).head.x).toBeCloseTo(endsOf(s).head.x, 3); expect(endsOf(again).head.y).toBeCloseTo(1.6, 1);
+      expect(isHeld(again, d, ground)).toBe(true);
+    }
+  });
+  it('and all else that is fitted into a build change nothing for logs, boards and doors', () => {
+    const d = deck(0.8), s = set(aim(d, d[5], [1.4, 0.55, 0], X, [5, 1.6, 0]));
+    const fitted = PIECE_KINDS.filter((k) => isFitted(k)).map((kind) => (kind === 'stairs' ? s : piece({ kind, length: 1, radius: 0.4, position: [1.9, 0.75, 0.3], rotation: q4(uprightQuat(Z)) })));
+    expect(fitted.length).toBeGreaterThan(4);
+    for (const extra of fitted) for (const [kind, mode] of [['log', 'lying'], ['log', 'upright'], ['post', 'upright'], ['plank', 'flat'], ['plank', 'standing'], ['roof', 'pitched'], ['door', 'upright']] as const) for (const [target, at] of [[d[5], [1.3, 0.6, 0.3]], [d[4], [-1.2, 0.73, 0.4]], [d[14], [1.2, 0.8, 0.8]]] as const) {
+      const c = piece({ kind, state: 'carried', length: kind === 'door' ? 1.85 : 3, radius: kind === 'door' ? 0.46 : 0.15 }), point = new THREE.Vector3(...at), eye = new THREE.Vector3(4, 1.6, 0.4);
+      const place = (placed: LogData[]) => computePlacement({ carried: c, mode, point, normal: Y, target, eye, view: point.clone().sub(eye).normalize(), placed, benches: [], groundAt: () => 0 });
+      const a = place(d), b = place([...d, extra]);
+      expect(b.position.distanceTo(a.position), `${kind} ${mode} beside ${extra.kind}`).toBeLessThan(1e-6); expect(Math.abs(b.rotation.dot(a.rotation))).toBeCloseTo(1, 6);
+    }
   });
   it('are held by the floor and the ground, hold nothing, and fall with either', () => {
     const d = deck(2.2), s = set(aim(d, d[5], [1.4, 1.95, 0], X, [4, 1.6, 0])), ground = () => 0;

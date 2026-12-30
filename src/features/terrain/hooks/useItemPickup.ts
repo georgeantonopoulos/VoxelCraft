@@ -35,6 +35,7 @@ import {
 } from '@features/terrain/logic/raycastUtils';
 import { ChunkState, ItemType, CustomTool, MaterialType } from '@/types';
 import { useLogStore, pieceHalfDepth } from '@/state/LogStore';
+import { reachBelow } from '@features/building/logic/pieces';
 import { loadSummary } from '@features/building/buildModeStore';
 import { collapseUnsupportedNear } from '@features/building/collapse';
 import { makeGroundProbe } from '@features/building/groundProbe';
@@ -244,7 +245,7 @@ export function useItemPickup({
         const room = roomToSetDown(world, rapier, origin, flat, {
           width: Math.max(...load.map((l) => l.radius)),
           length: Math.max(...load.map((l) => l.length)) / 2,
-          height: load.reduce((sum, l) => sum + pieceHalfDepth(l) * 2 + 0.03, 0),
+          height: load.reduce((sum, l) => sum + pieceHalfDepth(l) + reachBelow(l) + 0.03, 0),
         });
         if (!room) {
           window.dispatchEvent(new CustomEvent('vc-hud-note', { detail: { text: 'No room to set it down here' } }));
@@ -255,10 +256,10 @@ export function useItemPickup({
         for (const id of [...logs.carried]) {
           const piece = logs.logs[id];
           if (!piece) continue;
-          const half = pieceHalfDepth(piece);
-          logs.updateLog(id, { state: 'loose', position: [at.x, at.y + lift + half, at.z], rotation: [q.x, q.y, q.z, q.w] });
+          const half = pieceHalfDepth(piece), below = reachBelow(piece);
+          logs.updateLog(id, { state: 'loose', position: [at.x, at.y + lift + below, at.z], rotation: [q.x, q.y, q.z, q.w] });
           logs.release(id);
-          lift += half * 2 + 0.03;
+          lift += below + half + 0.03;
         }
         window.dispatchEvent(new CustomEvent('vc-audio-play', { detail: { soundId: 'wood_hit', options: { pitch: 0.6, volume: 0.5 } } }));
         return;

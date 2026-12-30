@@ -134,5 +134,8 @@ export const pieceHalfDepth = (l: { kind?: PieceKind; radius: number; rise?: num
   return furniture ? furniture.height / 2 : thick === null ? l.radius : thick / 2;
 };
 
+/** How far a lying piece reaches below its middle: the side boards of stairs go into the ground. */
+export const reachBelow = (l: Parameters<typeof pieceHalfDepth>[0]): number => pieceHalfDepth(l) + (l.kind === 'stairs' ? 0.23 : 0);
+
 export const loadOf = (l: { kind?: PieceKind; length: number }): number => ruleOf(l.kind).load(l.length);
 export const modesFor = (kind: PieceKind | undefined): PlaceMode[] => [...ruleOf(kind).modes];
