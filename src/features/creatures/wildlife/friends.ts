@@ -20,7 +20,9 @@ import { useGroveStore } from '@state/GroveStore';
 import { useInventoryStore } from '@/state/InventoryStore';
 import { useLogStore } from '@/state/LogStore';
 import { useSettingsStore } from '@/state/SettingsStore';
+import { useCommandStore } from '@/state/CommandStore';
 import { SavedList } from '@state/savedList';
+import { useSitStore } from '@features/rest/sit';
 import { BOND, TRUST, callOut, hearsFriend, farOff, isFriend, isTame, likes, nameFor, shows, stroke, updateBond, whoComes, type Bond, type Company, type Tame } from './bond';
 import { rafts } from '@features/raft/rafts';
 import { mount, RIDE } from '@features/riding/riding';
@@ -48,6 +50,9 @@ const LOOK = 1, SHOWS = [50, 90] as const, DIGS = [120, 220] as const;
 export const useFriendAhead = create<{ word: string | null; /** And the gather button. */ rides: string | null }>(() => ({ word: null, rides: null }));
 
 type Eyes = { x: number; y: number; z: number };
+
+/** On a raft, on a stool or in the air nobody gets onto a stag; asked all the same, one told to stay would follow. */
+const cannotMount = (): boolean => !!rafts.aboard || !!useSitStore.getState().seat || useCommandStore.getState().flying;
 
 const rideable = (g: Group, eye: { x: number; z: number }): boolean => isFriend(g.bond) && g.members[0].species === 'stag' && Math.hypot(g.members[0].x - eye.x, g.members[0].z - eye.z) <= RIDE.reach;
 
@@ -90,7 +95,7 @@ class Friends {
     mount.off = null;
     if (this.rising) {
       const { id } = this.rising, g = groups.find((one) => one.bond?.id === id);
-      if (!g || (this.rising.left -= dt) < 0 || !rideable(g, player) || mount.on || rafts.aboard) this.rising = null;
+      if (!g || (this.rising.left -= dt) < 0 || !rideable(g, player) || mount.on || cannotMount()) this.rising = null;
       else if (!g.members[0].low) this.mountUp(g);
     }
     let offers = 0;
@@ -248,7 +253,7 @@ class Friends {
   /** Q: onto the back of a stag that is a friend, and down again. True when it was meant for that. */
   ride(eye: Eyes, dir: Eyes): boolean {
     if (mount.on) { mount.end('asked'); return true; }
-    if (rafts.aboard) return false;
+    if (cannotMount()) return false;
     const g = this.lookedAt(eye, dir);
     if (!g || !rideable(g, eye)) return false;
     const b = g.bond, [a] = g.members;
@@ -270,7 +275,7 @@ class Friends {
   /** For the word on the touch button. */
   glance(eye: Eyes, dir: Eyes): void {
     const g = this.lookedAt(eye, dir), word = !g || mount.on ? null : likes(g.kind, this.inHand()) ? 'Offer' : isFriend(g.bond) ? 'Stroke' : null;
-    const rides = mount.on ? 'Get off' : g && rideable(g, eye) ? 'Ride' : null, now = useFriendAhead.getState();
+    const rides = mount.on ? 'Get off' : g && !cannotMount() && rideable(g, eye) ? 'Ride' : null, now = useFriendAhead.getState();
     if (now.word !== word || now.rides !== rides) useFriendAhead.setState({ word, rides });
   }
 

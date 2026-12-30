@@ -605,8 +605,9 @@ export const Player = ({ position = [16, 32, 16], yaw = null }: { position?: [nu
       if (climbing > 0) eye.follow(scratchVelocity.sub(walker.at).multiplyScalar(climbing));
       if (mount.on) {
         if (dt > 0) mount.went(Math.hypot(walker.at.x - fromX, walker.at.z - fromZ) / dt / drag, walker.grounded);
-        if (walker.grounded && !inWater && paddling.current < 0.1) Object.assign(mount.dry, { x: walker.at.x, z: walker.at.z, known: true });
         const feet = walker.at.y - feetBelow(), sx = Math.sin(mount.yaw), sz = Math.cos(mount.yaw), under = TerrainService.getHeightAt(walker.at.x, walker.at.z);
+        // On a bridge the rider is dry, but the land under it is not.
+        if (walker.grounded && !inWater && paddling.current < 0.1 && terrainRuntime.waterOverFeet(walker.at.x, under, walker.at.z) < 0.1) Object.assign(mount.dry, { x: walker.at.x, z: walker.at.z, known: true });
         Object.assign(mount.at, { x: walker.at.x + sx * RIDE.ahead, y: feet, z: walker.at.z + sz * RIDE.ahead, yaw: mount.yaw, vx: walker.velocity.x, vy: walker.velocity.y, vz: walker.velocity.z, air: walker.grounded ? 0 : Math.max(0, Math.min(6, feet - under)) });
       }
       ropes.body.copy(walker.at);
