@@ -21,6 +21,8 @@ import { AntlersMesh, BellMesh, Bough, CageMesh, ChimeMesh, HangingMesh, LitLamp
 import { flickerAt } from '@features/interaction/components/Campfire';
 import { HOOK, LAMP_LIGHT, WALL_ROOM, isSet, type SetItem, MADE } from './makings';
 import { noFireflies, stillHeld } from './setting';
+import { NestBoxMesh } from './NestBoxMesh';
+import { NEST_AT } from './nestBox';
 import { stirAt } from './wind';
 
 /** What is made of finds and set or hung in the world. */
@@ -187,6 +189,7 @@ const SET: Record<SetItem, React.FC<{ thing: EntityData; full: boolean }>> = {
   [ItemType.GLASSLAMP]: Lamp,
   [ItemType.HANGING]: ({ thing }) => <Slung thing={thing}><HangingMesh /></Slung>,
   [ItemType.ANTLERS]: ({ thing }) => <group position={thing.position} quaternion={thing.rotation}><group position={[0, ANTLERS_UP, 0]}><AntlersMesh /></group></group>,
+  [ItemType.NESTBOX]: ({ thing }) => <group position={thing.position} quaternion={thing.rotation}><group position={[0, NEST_AT.up, NEST_AT.out]}><NestBoxMesh /></group></group>,
   [ItemType.BELL]: ({ thing }) => <Slung thing={thing}><BellMesh id={thing.id} /></Slung>,
 };
 

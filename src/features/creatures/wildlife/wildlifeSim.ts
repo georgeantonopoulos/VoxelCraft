@@ -61,7 +61,9 @@ export interface WildlifeWorld {
   /** 0..1: how much stands over the ground at (x, z). */
   wooded?(x: number, z: number): number;
   /** Something is heard: a wolf that howls for so many seconds, another pack far away that answers, a deer that barks, a boar that huffs, a small bird's thin note. */
-  voice?(what: 'howl' | 'answer' | 'bark' | 'huff' | 'seep', from: Agent, seconds: number): void;
+  voice?(what: 'howl' | 'answer' | 'bark' | 'huff' | 'seep' | 'cheep', from: Agent, seconds: number): void;
+  /** A small bird sings from its branch. */
+  sings?(from: Agent): void;
   /** An open flower to feed on near (x, z), of the same kind as `like` if it can be. */
   flower?(x: number, z: number, reach: number, rand: Rand, like?: string): { x: number; z: number; kind: string; head(): { x: number; y: number; z: number }; stands(): boolean } | null;
   /** How thick weed stands under water at a place, 0..1. */
@@ -174,6 +176,8 @@ export interface Group {
   pack?: PackMind;
   /** One that knows the player, or is about to: it lives by `bond.ts`. */
   bond?: Bond;
+  /** A pair that lives in a nest box, and which: `nesting.ts` moves it, not the rules of its kind. */
+  nest?: string;
   /** Has just taken fright (read and cleared by `spreadAlarm`). */
   alarm?: boolean;
   /** A whistle was heard from here; they are coming to look, for so many seconds more (`called.ts`). */
@@ -362,6 +366,26 @@ function clearOfBoughs(a: Agent, dt: number): void {
   }
 }
 
+/** What the air does with a bird that has made up its mind (vx, vy, vz): on by a step, round what stands there (not when it is `free` to go close), turned and leaning the way it flies. `up`: it has just taken off. */
+export function flown(a: Agent, dt: number, world: WildlifeWorld, up: boolean, free = false): void {
+  if (world.solids && !free) dodge(a, dt, world);
+  a.x += a.vx * dt; a.y += a.vy * dt; a.z += a.vz * dt;
+  if (world.solids && !free) clearOfBoughs(a, dt);
+  // (The ground height is remembered over a metre or so: near its own spot that would hold it off a slope.)
+  if (!a.spot || Math.hypot(a.spot.x - a.x, a.spot.z - a.z) > 1.5) {
+    const under = world.groundAt(a.x, a.z);
+    if (a.y < under) a.y = Math.min(under, a.y + 7 * dt);
+  }
+  const flat = Math.hypot(a.vx, a.vz), before = a.yaw;
+  if (flat > 0.3) { const by = wrapAngle(Math.atan2(a.vx, a.vz) - a.yaw); a.yaw += Math.sign(by) * Math.min(Math.abs(by) * Math.min(1, dt * 6), 9 * dt); }
+  const bank = Math.max(-0.9, Math.min(0.9, -wrapAngle(a.yaw - before) / Math.max(dt, 1e-3) * 0.55));
+  a.roll = (a.roll ?? 0) + (bank - (a.roll ?? 0)) * Math.min(1, dt * 5);
+  a.pitch += (Math.atan2(a.vy, flat + 0.5) * 0.6 - a.pitch) * Math.min(1, dt * 8);
+  // How hard it beats its wings: hard to climb, hardly to come down.
+  const beats = a.vy > 0.5 || up ? 1 : a.vy < -0.8 ? 0.1 : 0.55;
+  a.amp += (beats - a.amp) * Math.min(1, dt * 4);
+}
+
 export function updateBirds(g: Group, dt: number, player: PlayerInfo, world: WildlifeWorld, rand: Rand): void {
   const T = TUNING.bird;
   g.timer -= dt;
@@ -483,22 +507,7 @@ export function updateBirds(g: Group, dt: number, player: PlayerInfo, world: Wil
       const low = ground(a, world) + 2.5 - a.y;
       if (low > 0) a.vy = Math.max(a.vy, Math.min(4, 1 + low * 2));
     }
-    if (world.solids) dodge(a, dt, world);
-    a.x += a.vx * dt; a.y += a.vy * dt; a.z += a.vz * dt;
-    if (world.solids) clearOfBoughs(a, dt);
-    // (The ground height is remembered over a metre or so: near its own spot that would hold it off a slope.)
-    if (!a.spot || Math.hypot(a.spot.x - a.x, a.spot.z - a.z) > 1.5) {
-      const under = world.groundAt(a.x, a.z);
-      if (a.y < under) a.y = Math.min(under, a.y + 7 * dt);
-    }
-    const flat = Math.hypot(a.vx, a.vz), before = a.yaw;
-    if (flat > 0.3) { const by = wrapAngle(Math.atan2(a.vx, a.vz) - a.yaw); a.yaw += Math.sign(by) * Math.min(Math.abs(by) * Math.min(1, dt * 6), 9 * dt); }
-    const bank = Math.max(-0.9, Math.min(0.9, -wrapAngle(a.yaw - before) / Math.max(dt, 1e-3) * 0.55));
-    a.roll = (a.roll ?? 0) + (bank - (a.roll ?? 0)) * Math.min(1, dt * 5);
-    a.pitch += (Math.atan2(a.vy, flat + 0.5) * 0.6 - a.pitch) * Math.min(1, dt * 8);
-    // How hard it beats its wings: hard to climb, hardly to come down.
-    const beats = a.vy > 0.5 || g.state === 'takeoff' ? 1 : a.vy < -0.8 ? 0.1 : 0.55;
-    a.amp += (beats - a.amp) * Math.min(1, dt * 4);
+    flown(a, dt, world, g.state === 'takeoff');
     a.head = 0;
   }
 }

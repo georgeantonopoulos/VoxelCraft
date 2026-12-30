@@ -72,6 +72,7 @@ export const useCreatureBodies = () => {
       settled.set(a, now);
       return now;
     };
+    const turn = new THREE.Euler();
     /** Who stands nearest to it, whatever it is. */
     const nearestTo = (a: Agent, groups: Drawn[]): typeof other => {
       other.distance = 1e9;
@@ -111,7 +112,15 @@ export const useCreatureBodies = () => {
       for (const { body } of ready.values()) body.end();
     };
 
-    return { root, draw, start };
+    /** Where the tip of a bird's beak was drawn this frame, in the world. */
+    const beakOf = (a: Agent, out: THREE.Vector3): THREE.Vector3 | null => {
+      const pose = poses.get(a), head = pose?.place('head'), beak = pose?.place('beak.T'), species = a.species ? ready.get(a.species)?.species : undefined;
+      if (!head || !beak || !species) return null;
+      const [x, y, z] = beak.map((n, i) => n + (n - head[i]) * 0.35), size = species.size[0] + (species.size[1] - species.size[0]) * a.seed;
+      return out.set(x, y, z).multiplyScalar(size).applyEuler(turn.set(-a.pitch, a.yaw, 0, 'YXZ')).add(a as unknown as THREE.Vector3);
+    };
+
+    return { root, draw, start, beakOf };
   }, []);
   useEffect(() => bodies.start(), [bodies]);
   return bodies;

@@ -17,6 +17,7 @@ import { BerriesMesh, RoastMesh, RodMesh, SkewerMesh } from '@features/food/food
 import { cordMaterial, cordOf, winding } from './cord';
 import { rolledShape } from '@features/rope/ladderShapes';
 import { HOOK, type ForageKind, type MadeItem } from './makings';
+import { NestBoxMesh } from './NestBoxMesh';
 import { WIND_WAY, stirAt } from './wind';
 
 /** What is made of finds, each about its own middle: in the hand, thrown, hung up and in its picture alike. */
@@ -316,6 +317,7 @@ export const MADE_MESHES: Record<MadeItem, React.FC> = {
   // In the hand they would hide the way.
   [ItemType.HANGING]: () => <HangingMesh scale={0.62} />,
   [ItemType.ANTLERS]: () => <AntlersMesh scale={0.6} />,
+  [ItemType.NESTBOX]: () => <NestBoxMesh scale={0.75} />,
   [ItemType.BELL]: () => <BellMesh />,
   [ItemType.BERRIES]: () => <BerriesMesh />,
   [ItemType.SKEWER]: () => <SkewerMesh />,

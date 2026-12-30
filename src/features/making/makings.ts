@@ -51,6 +51,8 @@ interface Made {
   hot?: boolean;
   /** It grows and is not made: what is said when it is first taken up. */
   found?: string;
+  /** It is cut on the workbench, not laid together on the stump: what is said once it is in the hand. */
+  sawn?: string;
 }
 
 /** What can be made that is carried by number. */
@@ -66,6 +68,7 @@ export const MADE = {
   [ItemType.GLASSLAMP]: { name: 'Glass lamp', color: '#ffd79a', use: 'hang', heldLike: ItemType.STONE, weight: 0.4, water: 0.8, body: [0.07, 0.11, 0.07], stands: true },
   [ItemType.HANGING]: { name: 'Knotted hanging', color: '#c9b288', use: 'hang', heldLike: ItemType.STONE, weight: 0.3, water: 0.8, body: [0.2, 0.1, 0.05], flat: true },
   [ItemType.ANTLERS]: { name: 'Antlers', color: '#c7ab82', use: 'hang', heldLike: ItemType.STONE, weight: 0.6, water: 1.3, body: [0.2, 0.18, 0.07], flat: true },
+  [ItemType.NESTBOX]: { name: 'Nest box', color: '#a98a62', use: 'hang', heldLike: ItemType.STONE, weight: 0.5, water: 0.6, body: [0.09, 0.14, 0.09], flat: true, sawn: '{use} hangs it on a trunk or a wall, higher than a fox can reach. Then keep a few steps away' },
   [ItemType.BELL]: { name: 'Copper bell', color: '#c9764a', use: 'hang', heldLike: ItemType.STONE, weight: 0.5, water: 3, body: [0.06, 0.08, 0.045] },
   [ItemType.BERRIES]: { name: 'Blackberries', color: '#4a2a4c', use: 'eat', heldLike: ItemType.STONE, weight: 0.15, water: 0.95, body: [0.05, 0.03, 0.05], feeds: 0.2, found: 'A handful of blackberries. {use} eats them, or plants a bush where the earth is bare' },
   [ItemType.SKEWER]: { name: 'Mushroom skewer', color: '#b9803f', use: 'eat', heldLike: ItemType.STICK, weight: 0.25, water: 0.7, body: [0.05, 0.28, 0.05], feeds: 0.45, hot: true },
@@ -98,6 +101,8 @@ export const foodOf = (item: unknown): { feeds: number; hot: boolean } | null =>
 };
 /** What is said of a thing that grows, when it is first taken up. */
 export const foundLine = (item: MadeItem): string | undefined => (MADE[item] as Made).found;
+
+export const sawnLine = (item: MadeItem): string | undefined => (MADE[item] as Made).sawn;
 
 /** Those that stand or hang in the world once used; each is an entity of the `WorldStore`, saved with the torches. */
 type SetUse = 'stand' | 'hang' | 'burn';

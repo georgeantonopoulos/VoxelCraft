@@ -1,3 +1,6 @@
+import { nests, stageOf, type NestNews } from './nesting';
+import { Carried, drawCarried } from './Carried';
+import { nestBoxes, nestClock, setNest } from '@features/making/nestBox';
 import { flameInHand, flames } from '@features/making/fires';
 import { tellOnce } from '@features/making/atHand';
 import { WIND_WAY } from '@features/making/wind';
@@ -216,13 +219,21 @@ const fireNear: NonNullable<WildlifeWorld['fire']> = (x, z, reach) => {
   return best;
 };
 
+/** What is said of a nest, each once. */
+const NEST_WORDS: Record<NestNews['kind'], string> = {
+  found: 'Two birds have found the nest box. Keep a few steps away and watch',
+  moved: 'They have moved in. Now they carry grass to build with',
+  hatched: 'The eggs have hatched. Listen: they are fed all day long',
+  leaving: 'The young look out. Today they leave the nest',
+  flown: 'The nest is empty. Clean the box out with {take}, and another pair will come',
+};
 /** Answers still on their way. */
 const answers = new Set<ReturnType<typeof setTimeout>>();
 
 /** A howl is heard from where the wolf stands; an answer from far away, a while later. */
 const heard: NonNullable<WildlifeWorld['voice']> = (what, from, seconds) => {
   const howl = (x: number, y: number, z: number, seed: number, lasts: number) => window.dispatchEvent(new CustomEvent('vc-audio-howl', { detail: { x, y, z, seed, seconds: lasts, away: Math.hypot(x - playerState.x, z - playerState.z) } }));
-  if (what === 'bark' || what === 'huff' || what === 'seep') { window.dispatchEvent(new CustomEvent('vc-audio-animal', { detail: { what, x: from.x, y: from.y, z: from.z, seed: from.seed } })); return; }
+  if (what === 'bark' || what === 'huff' || what === 'seep' || what === 'cheep') { window.dispatchEvent(new CustomEvent('vc-audio-animal', { detail: { what, x: from.x, y: from.y, z: from.z, seed: from.seed } })); return; }
   if (what === 'howl') { howl(from.x, from.y, from.z, from.seed, seconds); return; }
   const way = Math.random() * Math.PI * 2, far = 190 + Math.random() * 60;
   for (let i = 0; i < 3; i++) {
@@ -334,6 +345,10 @@ export const WildlifeManager: React.FC<{ enabled: boolean; seed: number; worldTy
     };
     w.pollinated = (f, rand) => { meadowFlowers.setSeed(f, rand); };
     w.perches = findPerches; w.plantSeed = (type, x, z) => { youngTrees.sow(type, x, z, 'bird'); }; w.cover = findCover; w.food = foodAt; w.graze = grazeAt; w.wooded = (x, z) => woodShade.at(x, z); w.eaten = (x, z) => swardWear.at(x, z).eaten; w.conditions = { daylight: 1, rain: 0 }; w.fire = fireNear; w.voice = heard; w.wind = WIND_WAY;
+    w.sings = (a) => {
+      const away = Math.hypot(a.x - playerState.x, a.z - playerState.z), side = Math.sin(Math.atan2(a.x - playerState.x, -(a.z - playerState.z)) + playerState.rotation);
+      if (away < 45) window.dispatchEvent(new CustomEvent('vc-audio-bird', { detail: { pan: side * 0.85, night: false, after: 0, loudness: 0.35 + 0.6 / (1 + away / 12) } }));
+    };
     // The rootling walks right beside the player: stand it on the real terrain
     // collider (digs included). The 1 m analytic grid sat it up to half a metre
     // into slopes. A hit far above the creature is a roof overhead: ignore it.
@@ -370,12 +385,14 @@ export const WildlifeManager: React.FC<{ enabled: boolean; seed: number; worldTy
   const glowLight = useRef<VirtualPointLight>(null);
 
   const bodies = useCreatureBodies();
+  const carriedMeshes = useRef<THREE.Group>(null);
+  useEffect(() => () => nests.clear(), [seed, worldType]);
 
   // What the field notes can see: every animal out now.
   useEffect(() => {
     wildlifeInSight.all = () => {
       const r = rootling.current, out: Seen[] = r.active ? [{ page: 'rootling', state: r.mode, agent: r.agent }] : [];
-      for (const g of groups.current) for (const agent of g.members) out.push({ page: g.kind, state: agent.acts ?? g.state, agent });
+      for (const g of groups.current) for (const agent of g.members) out.push({ page: g.kind, state: agent.acts ?? g.state, agent, nest: nests.stage(g.nest) });
       return out;
     };
     return () => { wildlifeInSight.all = () => []; };
@@ -383,7 +400,7 @@ export const WildlifeManager: React.FC<{ enabled: boolean; seed: number; worldTy
 
   // The whistle: who hears it, comes or answers.
   useEffect(() => {
-    const wild = () => groups.current.filter((g) => !g.bond);
+    const wild = () => groups.current.filter((g) => !g.bond && !g.nest);
     const blown = () => {
       const daylight = world.conditions?.daylight ?? 1, near = { x: playerState.x, z: playerState.z };
       friends.call(near);
@@ -429,6 +446,8 @@ export const WildlifeManager: React.FC<{ enabled: boolean; seed: number; worldTy
           return { kind, state: (state as Group['state'] | undefined) ?? (kind === 'bird' ? 'ground' : KINDS[kind].begins), timer: 1e9, tx: x, ty: a.y, tz: z, members: [a] };
         });
       },
+      /** The nest boxes: how far each nest is, and minutes that go by at once. */
+      nests: { all: () => nestBoxes().map((b) => ({ ...b, stage: b.began === undefined ? null : stageOf(b.began, Date.now() + nestClock.ahead) })), pass: (minutes: number) => { nestClock.ahead += minutes * 60000; }, birds: () => groups.current.filter((g) => g.nest).flatMap((g) => g.members.map((a) => ({ x: a.x, y: a.y, z: a.z, does: a.acts, sat: !!a.sat }))) },
       /** Nobody minds the player any more, so that one can look at them from close by. */
       unseen: (on: boolean) => { unseen.current = on; },
       /** Let the held creatures live on from where they stand. */
@@ -464,7 +483,7 @@ export const WildlifeManager: React.FC<{ enabled: boolean; seed: number; worldTy
       const facing = state.camera.getWorldDirection(scratchFacing);
       // Despawn far groups (and birds at night: they roost out of sight).
       groups.current = groups.current.filter((g) => {
-        if (g.bond) return true; // `friends` sees to them
+        if (g.bond || g.nest) return true; // `friends` and `nests` see to them
         const a = g.members[0];
         const away = Math.hypot(a.x - player.x, a.z - player.z), k = KINDS[g.kind];
         if (g.kind === 'butterfly' && away > 12 && k.groups(life, daylight, rain) === 0) return false; // gone to shelter
@@ -472,8 +491,8 @@ export const WildlifeManager: React.FC<{ enabled: boolean; seed: number; worldTy
         const roost = g.kind === 'bird' && daylight < 0.15 && Math.hypot(a.x - player.x, a.z - player.z) > 40;
         return !far && !roost;
       });
-      const count = (k: Group['kind']) => groups.current.filter((g) => g.kind === k && !g.bond).length;
-      const members = (k: Group['kind']) => groups.current.filter((g) => g.kind === k && !g.bond).reduce((n, g) => n + g.members.length, 0);
+      const count = (k: Group['kind']) => groups.current.filter((g) => g.kind === k && !g.bond && !g.nest).length;
+      const members = (k: Group['kind']) => groups.current.filter((g) => g.kind === k && !g.bond && !g.nest).reduce((n, g) => n + g.members.length, 0);
       const healed = healedLand.haven(player.x, player.z, 30);
       for (const [kind, k] of KIND_LIST) {
         const about = awake(kind, world), usual = k.groups(life, daylight, rain) + (AWAKE[kind] && k.gathers && about > 0.75 ? 1 : 0); // more of them are out at their hours
@@ -550,10 +569,16 @@ export const WildlifeManager: React.FC<{ enabled: boolean; seed: number; worldTy
       const eye = state.camera.position, looks = state.camera.getWorldDirection(scratchFacing);
       groups.current = friends.live(groups.current, dt, player, world, rand, (x, z) => { const dx = x - eye.x, dz = z - eye.z, d = Math.hypot(dx, dz); return d > 90 || (dx * looks.x + dz * looks.z) / Math.max(0.1, d * Math.hypot(looks.x, looks.z)) < 0.25; });
       friends.glance(eye, looks);
+      const homes = nestBoxes(), nesting = nests.step(homes, dt, Date.now() + nestClock.ahead, unseen.current ? { ...player, x: player.x + 25 } : player, world, rand);
+      groups.current = [...groups.current.filter((g) => !g.nest), ...nesting.groups, ...nesting.free];
+      for (const n of nesting.news) {
+        if (n.kind === 'moved') setNest(n.box.id, n.box.began);
+        if (Math.hypot(n.box.x - player.x, n.box.z - player.z) < 30) tellOnce(`nest-${n.kind}`, NEST_WORDS[n.kind]);
+      }
       // The one that has been pulled out is no longer in the river.
       if (fishing.caught) { for (const g of groups.current) g.members = g.members.filter((a) => a !== fishing.caught); groups.current = groups.current.filter((g) => g.members.length > 0); fishing.caught = null; }
       if (risen.current) { risen.current = false; tellOnce('trout', 'A trout came up there. With a rod, cast beside its ring, not on top of it'); }
-      for (const g of groups.current) if (!g.bond) KINDS[g.kind].live(g, dt, threatTo(g, groups.current, unseen.current ? { ...player, x: player.x + 5000 } : player), world, rand);
+      for (const g of groups.current) if (!g.bond && !g.nest) KINDS[g.kind].live(g, dt, threatTo(g, groups.current, unseen.current ? { ...player, x: player.x + 5000 } : player), world, rand);
     }
     for (const g of groups.current) {
       const h = HOOVES[g.kind];
@@ -582,6 +607,7 @@ export const WildlifeManager: React.FC<{ enabled: boolean; seed: number; worldTy
 
     const r = rootling.current;
     bodies.draw(r.active ? [...groups.current, { state: r.mode, members: [r.agent] }] : groups.current, dt, world);
+    drawCarried(nests.carried, carriedMeshes.current, bodies.beakOf);
     // Its light falls ahead of it, not on itself; by day it is barely there.
     if (glowAnchor.current) glowAnchor.current.position.set(r.agent.x + Math.sin(r.agent.yaw) * 0.75, r.agent.y + 0.75 + (r.agent.air ?? 0), r.agent.z + Math.cos(r.agent.yaw) * 0.75);
     if (glowLight.current) glowLight.current.intensity = r.active ? 0.08 + 0.24 * (1 - daylight) : 0;
@@ -591,6 +617,7 @@ export const WildlifeManager: React.FC<{ enabled: boolean; seed: number; worldTy
   return (
     <>
       <primitive object={bodies.root} />
+      <Carried ref={carriedMeshes} />
       <group ref={glowAnchor}>
         {/* Constant light count (pooled): dimmed to 0 when no rootling is out. */}
         <PooledPointLight ref={glowLight} color="#8ff7ff" intensity={0} distance={7} decay={2} />

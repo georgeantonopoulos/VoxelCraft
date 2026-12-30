@@ -1,3 +1,4 @@
+import type { Stage } from '@features/creatures/wildlife/nesting';
 import type { Agent } from '@features/creatures/wildlife/wildlifeSim';
 import { SavedList } from '@state/savedList';
 import type { Print } from '@features/terrain/logic/tracks';
@@ -10,7 +11,7 @@ import { WATER_LEVEL } from '@/constants';
  */
 
 /** What the watcher sees of one animal. */
-export interface Sight { state: string; agent: Agent }
+export interface Sight { /** In a nest box: how far they are there. */ nest?: Stage; state: string; agent: Agent }
 
 export interface Deed {
   id: string;
@@ -117,6 +118,7 @@ export const ANIMAL_PAGES = {
     deeds: [
       { id: 'branch', seen: 'Rests high on a branch, all through rain and night.', hint: 'Find where it sits.', when: ({ agent: a }) => !!a.sat && !!a.spot?.high },
       { id: 'ground', seen: 'Comes down to the ground to feed.', hint: 'See it on the ground.', when: ({ agent: a }) => !!a.sat && a.spot?.high === false },
+      { id: 'nest', seen: 'Moved into the box I hung, and brought up its young there.', hint: 'It would live in a box with a round hole, high on a trunk.', when: (s) => s.nest === 'feed' || s.nest === 'leave' },
       { id: 'seed', seen: 'Carries tree seeds away. Some of them grow.', hint: 'It takes something with it from the trees.', when: ({ agent: a }) => !a.sat && a.seedOf !== undefined },
     ],
   },

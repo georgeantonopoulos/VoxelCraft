@@ -13,7 +13,7 @@ import { weightOf } from '@features/interaction/logic/pickup';
 import { COUNT_KEYS, getItemMetadata } from '@features/interaction/logic/ItemRegistry';
 import { TreeType } from '@features/terrain/logic/VegetationConfig';
 import { FORAGE_TUNING, placesIn, type ForageLand } from '@features/making/forage';
-import { FORAGE, FORAGE_KINDS, MADE, MADE_ITEMS, MAKINGS, isSet, madeKey, missing, oneOf, type AtHand, foundLine } from '@features/making/makings';
+import { FORAGE, FORAGE_KINDS, MADE, MADE_ITEMS, MAKINGS, isSet, madeKey, missing, oneOf, type AtHand, foundLine, sawnLine } from '@features/making/makings';
 import { placeOn, setThingAhead } from '@features/making/setting';
 import { Wounds, WOUND } from '@features/making/resin';
 import { pull } from '@features/making/wind';
@@ -40,7 +40,7 @@ describe('the table of finds and makings', () => {
       expect(AGAINST_WATER).toHaveProperty(item);
       expect(weightOf(item)).toBe(MADE[item].weight);
       // What grows is found, everything else is made in one way, and says what to do next.
-      const found = foundLine(item), ways = MAKINGS.filter((m) => m.gives === item);
+      const found = foundLine(item) ?? sawnLine(item), ways = MAKINGS.filter((m) => m.gives === item);
       expect(ways, item).toHaveLength(found ? 0 : 1);
       expect(found ?? ways[0].next, `${item} does not say what to do next`).toContain('{use}');
       expect(existsSync(new URL(`../assets/items/${item}.webp`, import.meta.url)), `picture of ${item}: node scripts/hyperreal/item-pictures.mjs ${item}`).toBe(true);

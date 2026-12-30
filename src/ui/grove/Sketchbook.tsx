@@ -321,6 +321,7 @@ PAGES.push({
   notes: [
     <>Lay them together on the stump with <K>C</K>, then <K>right click</K> a wall to hang them. A lamp or a chime hangs there too.</>,
     <><em>Shelf</em>: carry a plank to the workbench and cut it there. Aim at the side of a wall or a post to hang it.</>,
+    <><em>Nest box</em>: sawn from a plank on the workbench. High on a trunk or an outside wall, a pair of birds brings up its young in it.</>,
     <>What you set down on a shelf or a table stays there. Take the wood away and it falls.</>,
   ],
 });

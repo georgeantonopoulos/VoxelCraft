@@ -20,7 +20,7 @@ export const atHand = (also: readonly ItemType[] = []): AtHand => {
 const touch = (): boolean => useSettingsStore.getState().inputMode === 'touch';
 /** `{use}` in a line is the player's own button for it. */
 export const inWords = (text: string): string => {
-  const said = text.replace('{use}', touch() ? 'Use' : text.startsWith('{use}') || text.includes('. {use}') ? 'Right click' : 'right click');
+  const said = text.replace('{use}', touch() ? 'Use' : text.startsWith('{use}') || text.includes('. {use}') ? 'Right click' : 'right click').replace('{take}', touch() ? 'Gather' : 'Q');
   return said[0].toUpperCase() + said.slice(1);
 };
 

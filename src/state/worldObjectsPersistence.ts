@@ -14,7 +14,7 @@ import { physicsItemBodies } from './physicsItemBodies';
  */
 const PREFIX = 'vc-objects-v1-';
 
-interface SavedEntity { id: string; type: ItemType.TORCH | ItemType.FLORA | SetItem; p: [number, number, number]; q?: [number, number, number, number]; held?: EntityData['held'] }
+interface SavedEntity { id: string; type: ItemType.TORCH | ItemType.FLORA | SetItem; p: [number, number, number]; q?: [number, number, number, number]; held?: EntityData['held']; nest?: number }
 /** `gen`: the land they stand on (see resettle.ts). */
 export interface SavedWorldObjects { gen?: number; items: ActivePhysicsItem[]; entities: SavedEntity[] }
 
@@ -44,7 +44,7 @@ const snapshot = (): SavedWorldObjects => {
   for (const e of useWorldStore.getState().entities.values()) {
     if (e.type === ItemType.TORCH || isSet(e.type)) {
       const q = e.rotation;
-      entities.push({ id: e.id, type: e.type, p: [e.position.x, e.position.y, e.position.z], q: q ? [q.x, q.y, q.z, q.w] : undefined, held: e.held });
+      entities.push({ id: e.id, type: e.type, p: [e.position.x, e.position.y, e.position.z], q: q ? [q.x, q.y, q.z, q.w] : undefined, held: e.held, nest: e.nest });
     } else if (e.type === ItemType.FLORA) {
       // Planted flora is a physics body: save where it settled.
       let p: [number, number, number] = [e.position.x, e.position.y, e.position.z];
@@ -86,7 +86,7 @@ export const bindWorldObjects = (type: string, seed: number): (() => void) => {
       for (const e of saved.entities ?? []) {
         if (world.entities.has(e.id)) continue;
         if (e.type === ItemType.TORCH || isSet(e.type)) {
-          world.addEntity({ id: e.id, type: e.type, position: new Vector3(...e.p), rotation: e.q ? new Quaternion(...e.q) : undefined, held: e.held });
+          world.addEntity({ id: e.id, type: e.type, position: new Vector3(...e.p), rotation: e.q ? new Quaternion(...e.q) : undefined, held: e.held, nest: typeof e.nest === 'number' ? e.nest : undefined });
         } else if (e.type === ItemType.FLORA) {
           world.addEntity({ id: e.id, type: ItemType.FLORA, position: new Vector3(e.p[0], e.p[1] + 0.2, e.p[2]), bodyRef: { current: null } });
         }

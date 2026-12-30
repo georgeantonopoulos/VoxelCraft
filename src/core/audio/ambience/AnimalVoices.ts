@@ -108,7 +108,7 @@ export function playHowl(v: AnimalVoice, h: Howl): void {
 }
 
 /** A short call near by: a deer's bark, a boar's huff, the thin note of a small bird that has seen you; and what is only said to friends: a deer's mew, a boar's low grunt, a dog's whine. */
-export interface Cry { what: 'bark' | 'huff' | 'seep' | 'mew' | 'grunt' | 'whine'; x: number; y: number; z: number; /** The animal's own: 0..1, high or low. */ seed: number }
+export interface Cry { what: 'bark' | 'huff' | 'seep' | 'cheep' | 'mew' | 'grunt' | 'whine'; x: number; y: number; z: number; /** The animal's own: 0..1, high or low. */ seed: number }
 
 /** Each as it is made: `tone` from one pitch to another (Hz) with its wave, `breath` through a band (Hz), how long (s) and how loud. */
 const CRIES = {
@@ -117,6 +117,8 @@ const CRIES = {
   // Hardly a voice: air pushed hard through a wide snout.
   huff: { wave: 'sawtooth', from: 105, to: 66, tone: 0.3, band: 430, breath: 1.5, q: 0.7, rough: 31, rise: 0.03, lasts: 0.36, loud: 0.1, near: 7, ring: 0.5 },
   seep: { wave: 'sine', from: 7650, to: 7350, tone: 0.1, band: 7500, breath: 0, q: 6, rough: 0, rise: 0.05, lasts: 0.3, loud: 1.2, near: 8, ring: 0.6 },
+  /** The young in the nest, all at once, for whoever brings something. */
+  cheep: { wave: 'sine', from: 5900, to: 4300, tone: 0.1, band: 5000, breath: 0, q: 6, rough: 0, rise: 0.012, lasts: 0.085, loud: 0.8, near: 4, ring: 0.3 },
   mew: { wave: 'triangle', from: 640, to: 455, tone: 0.5, band: 1100, breath: 0.12, q: 1.2, rough: 0, rise: 0.06, lasts: 0.42, loud: 0.07, near: 4, ring: 0.4 },
   grunt: { wave: 'sawtooth', from: 92, to: 74, tone: 0.32, band: 380, breath: 0.5, q: 0.8, rough: 24, rise: 0.04, lasts: 0.3, loud: 0.07, near: 4, ring: 0.3 },
   whine: { wave: 'triangle', from: 1180, to: 760, tone: 0.42, band: 1900, breath: 0.1, q: 1.4, rough: 0, rise: 0.09, lasts: 0.5, loud: 0.045, near: 4, ring: 0.4 },
@@ -129,7 +131,7 @@ export function playCry(v: AnimalVoice, h: Cry): void {
   env.gain.setValueAtTime(1, t + c.lasts * 0.35); env.gain.exponentialRampToValueAtTime(0.001, end);
   level.gain.value = c.loud;
   from.panningModel = 'HRTF'; from.distanceModel = 'inverse'; from.refDistance = c.near; from.rolloffFactor = 1; from.maxDistance = 200;
-  from.positionX.value = h.x; from.positionY.value = h.y + (h.what === 'seep' ? 0.1 : 0.9); from.positionZ.value = h.z;
+  from.positionX.value = h.x; from.positionY.value = h.y + (c.wave === 'sine' ? 0.1 : 0.9); from.positionZ.value = h.z;
   ring.gain.value = c.ring;
   env.connect(level).connect(from).connect(v.out);
   from.connect(ring).connect(v.reverb);
@@ -137,7 +139,7 @@ export function playCry(v: AnimalVoice, h: Cry): void {
   voice.type = c.wave;
   voice.frequency.setValueAtTime(c.from * own * 0.9, t); voice.frequency.linearRampToValueAtTime(c.from * own, t + c.rise * 1.5); voice.frequency.exponentialRampToValueAtTime(c.to * own, end);
   tone.gain.value = c.tone;
-  if (h.what === 'seep') voice.connect(tone).connect(env);
+  if (c.wave === 'sine') voice.connect(tone).connect(env);
   else { const mouth = ctx.createBiquadFilter(); mouth.type = 'lowpass'; mouth.frequency.value = c.band * 2; mouth.Q.value = 0.8; voice.connect(mouth).connect(tone).connect(env); }
   if (c.rough) { // a throat that rattles: the loudness shakes too fast to be heard as a beat
     const shake = ctx.createOscillator(), by = ctx.createGain();

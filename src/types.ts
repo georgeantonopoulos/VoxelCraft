@@ -205,6 +205,8 @@ export enum ItemType {
   HANGING = 'hanging',
   /** A pair of shed antlers, for a wall. */
   ANTLERS = 'antlers',
+  /** Sawn from a plank; a pair of birds moves in. */
+  NESTBOX = 'nestbox',
   /** Beaten out of copper in the fire: rung by hand. */
   BELL = 'bell',
   // To eat, and to come by it (features/food).
