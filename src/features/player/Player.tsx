@@ -545,7 +545,16 @@ export const Player = ({ position = [16, 32, 16], yaw = null }: { position?: [nu
       if (wasAboard && !isFlying) { walk.kick = { x: scratchForward.x * 3.6, y: 6.5, z: scratchForward.z * 3.6 }; walk.lift = undefined; }
       const { climber } = ropes;
       if (mount.on && (isFlying || climber.line || ladders.climber.on || useSitStore.getState().seat || isAsleep())) mount.end('asked');
-      if (mount.on && inWater && paddling.current > RIDE.wades + 0.25) mount.end('water');
+      if (mount.on && inWater && paddling.current > RIDE.wades + 0.25) {
+        if (mount.fresh && terrainRuntime.waterOverFeet(mount.at.x, mount.at.y, mount.at.z) < RIDE.wades) {
+          // It stands on the bank, they swim before it: up to it, or the water would have them off again at once.
+          scratchVelocity.copy(walker.at);
+          walker.place(mount.at.x - Math.sin(mount.yaw) * RIDE.ahead, mount.at.y + feetBelow() + 0.05, mount.at.z - Math.cos(mount.yaw) * RIDE.ahead);
+          eye.follow(scratchVelocity.sub(walker.at));
+          paddling.current = 0;
+        } else mount.end('water');
+      }
+      mount.fresh = false;
       if (mount.on) {
         if (inWater) walk.lift = undefined; // it stands on the bed
         // As far as it sees: rock, trunks, walls at the height of its chest, beams at the rider's, and water too deep for it.

@@ -73,9 +73,12 @@ export class Mount {
   /** Set for one frame: down again, and why. */
   off: 'asked' | 'water' | 'gone' | null = null;
 
+  /** Somebody has only just asked to get up: from deep water they climb to where it stands (Player). */
+  fresh = false;
+
   get on(): boolean { return this.id !== null; }
 
-  begin(id: string, yaw: number): void { this.id = id; this.yaw = yaw; this.speed = 0; this.asked = this.swerve = 0; this.off = null; this.at.yaw = yaw; }
+  begin(id: string, yaw: number): void { this.id = id; this.fresh = true; this.yaw = yaw; this.speed = 0; this.asked = this.swerve = 0; this.off = null; this.at.yaw = yaw; }
   /** What came of it: it is no faster than its body got on, and a row of leaps does not add up. */
   went(speed: number, grounded: boolean): void { this.speed = Math.min(this.speed, RIDE.gallop + RIDE.on, grounded ? speed + 1.5 : Infinity); }
   end(why: NonNullable<Mount['off']>): void { if (!this.id) return; this.id = null; this.speed = 0; this.off = why; }
