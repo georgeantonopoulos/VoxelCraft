@@ -140,6 +140,8 @@ export interface Agent extends Doings {
   home?: { x: number; z: number }; hide?: { x: number; z: number }; rose?: number; aside?: number; took?: number; lured?: boolean; cut?: number;
   /** Feeding out in the open at an hour when they come out for it (`hours.ts`). */
   out?: boolean;
+  /** How often it has been all round its round. */
+  laps?: number;
   /** Meals it has had from somebody's hand, since it was last seen. */
   taken?: number;
   groundY: number; groundX: number; groundZ: number;
@@ -643,7 +645,7 @@ export function updateDeer(g: Group, dt: number, player: PlayerInfo, world: Wild
     g.leaving = false;
     // On the way to healed land they only stop for a mouthful.
     const passing = came && needs.aim === 'haven' && !world.haven?.(cx, cz, 0);
-    g.timer = passing ? 2 + rand() * 4 : g.state === 'drink' ? 14 + rand() * 10 : 10 + rand() * 18;
+    g.timer = passing ? 2 + rand() * 4 : came && needs.aim === 'round' && W.round && rand() < W.round.often ? within(W.round.stops, rand) : g.state === 'drink' ? 14 + rand() * 10 : 10 + rand() * 18;
   } else if ((g.state === 'drink' || g.state === 'rest') && g.timer <= 0) {
     if (g.state === 'rest' && wantsCover(world, g.kind)) g.timer = 8 + rand() * 12;
     else { g.state = 'graze'; g.timer = 1 + rand() * 4; }
@@ -664,7 +666,7 @@ export function updateDeer(g: Group, dt: number, player: PlayerInfo, world: Wild
   const grown = grownOf(g); // (nobody makes way for a child)
   for (let i = 0; i < m.length; i++) {
     const a = m[i];
-    a.t -= dt; a.out = out;
+    a.t -= dt; a.out = out; a.laps = needs.round?.laps;
     a.lag = Math.max(0, (a.lag ?? 0) - dt); a.wait = Math.max(0, (a.wait ?? 0) - dt);
     stampOn(a, dt);
     if (a.lag > 0 && (state === 'flee' || state === 'alert')) {
@@ -724,7 +726,7 @@ export function updateDeer(g: Group, dt: number, player: PlayerInfo, world: Wild
       // Individual offset around the herd goal keeps them spread out.
       const out = m.length > 1 && !leads || s === 'flee' && m.length > 1 ? 3 : 0, by = mother ?? a, near = mother ? 1.2 : 0, ox = Math.cos(by.seed * 40) * out + near * Math.cos(a.seed * 90), oz = Math.sin(by.seed * 40) * out + near * Math.sin(a.seed * 90);
       dirX = g.tx + ox - a.x; dirZ = g.tz + oz - a.z;
-      desired = s === 'flee' ? (g.pace ?? T.run) * (0.9 + by.seed * 0.2) : T.walk;
+      desired = s === 'flee' ? (g.pace ?? T.run) * (0.9 + by.seed * 0.2) : needs.aim === 'round' && W.round && !g.leaving && (g.hunger ?? 0) < 0.45 ? W.round.pace : T.walk;
       far = Math.hypot(dirX, dirZ);
       if (far < 1) desired = 0;
       else if (s === 'walk') desired = Math.min(desired, 0.3 + far * 0.6);

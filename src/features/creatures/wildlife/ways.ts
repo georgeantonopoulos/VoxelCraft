@@ -25,6 +25,9 @@ export interface Small {
   after?: 'lying' | 'wet';
 }
 
+/** So many places, so near and so far from the middle (m); its pace between them when it is fed (m/s; hungry, it walks and listens), and the short stops at some of them: how long (s), and how often. */
+export interface Rounds { places: number; wide: Span; pace: number; stops: Span; often: number }
+
 export interface Ways {
   /** Feeding, it looks up now and then: seconds with the head down and up, alone also; nobody looks up while more than this share are looking. */
   watch?: { down: Span; up: Span; alone: Span; most: number; /** Whoever stands at the edge looks up so much sooner. */ edge?: number };
@@ -34,6 +37,8 @@ export interface Ways {
   looksBack?: { looks: Span; pace: number; times: number; jumpy: number };
   /** Where it runs to. */
   runsTo?: 'cover' | 'open' | 'edge';
+  /** It has a round it goes, always the same (`round.ts`). */
+  round?: Rounds;
   /** One leads: it looks the way it will go for so long, the next sets off so much later, and they keep so far apart. */
   follows?: { looks: Span; later: Span; apart: Span };
   /** It lies down: after so many seconds of feeding, for so many; this share of them; and lets one come nearer then (share of the usual distance). `byDay`: the chance that it is met lying, by day. */
@@ -66,6 +71,7 @@ export const WAYS: Record<GroupKind, Ways> = {
     every: EVERY, small: { scratch: { often: 1, lasts: [2, 2.4] }, shake: SHAKE, wash: { often: 2, lasts: [5, 5] } },
   },
   fox: {
+    round: { places: 6, wide: [14, 30], pace: 2.4, stops: [1.2, 2.4], often: 0.5 },
     runsTo: 'edge', lies: { after: [90, 150], lasts: [60, 120], share: 1, wary: 0.7 },
     every: EVERY, small: { scratch: { often: 2, lasts: [3.6, 4.4] }, shake: SHAKE, stretch: { often: 0, lasts: [2.6, 2.6], after: 'lying' } },
   },

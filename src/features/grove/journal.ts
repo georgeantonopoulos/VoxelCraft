@@ -92,6 +92,7 @@ export const ANIMAL_PAGES = {
     deeds: [
       { id: 'stalk', seen: 'Creeps up on a hare, belly to the ground.', hint: 'Watch it when hares are about.', when: inState('stalk') },
       { id: 'hunt', seen: 'Runs after hares and never seems to catch one.', hint: 'See how the hunt ends.', when: inState('hunt') },
+      { id: 'round', seen: 'Trots the same way round, again and again. Where it has passed, it will pass.', hint: 'Follow it from far off, and see where it goes next.', when: (s) => s.state === 'walk' && (s.agent.laps ?? 0) > 0 },
       { id: 'pounce', seen: 'Listens for mice, then leaps and comes down nose first.', hint: 'It eats smaller things as well.', when: (s) => s.state === 'pounce' && (s.agent.air ?? 0) > 0.15 },
       hand('Took a roast fish from your fingers, very carefully.', 'It smells a roast fish from far off.'),
       track('Small neat paws, one before the other, as if along a string.', 'fox'),
