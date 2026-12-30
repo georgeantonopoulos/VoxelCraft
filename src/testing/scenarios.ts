@@ -29,6 +29,8 @@ import { usePhysicsItemStore } from '@/state/PhysicsItemStore';
 import { ItemType } from '@/types';
 import { useWorldStore } from '@/state/WorldStore';
 import { newKiln } from '@features/kiln/kiln';
+import { chimneyFor, newHearth } from '@features/hearth/hearth';
+import { Hearth, hearthsBuilt, useHearths } from '@features/hearth/hearths';
 import { Kiln, kilns, useKilns } from '@features/kiln/kilns';
 import { HOOK, type ForageKind } from '@features/making/makings';
 import { lyingQuat, uprightQuat } from '@features/building/logic/pieceFrame';
@@ -848,6 +850,43 @@ export const SCENARIOS: Record<string, Scenario> = {
         new Kiln('k-hot', at(0, -2.9), 0.15, { built: 3, fuel: 400, heat: 1, sand: 4, melt: 0.3, glass: 0, ore: 0, bronze: 0 }),
       ] });
       await t.wait(1200);
+    },
+  },
+  home: {
+    description: 'The log cabin with a finished hearth in it, its chimney up through the roof, seen from inside; `__home` is the hearth. Go out of the door (south) to see its smoke.',
+    time: 17.8,
+    give: ['stone:16', 'stick:8'],
+    spawn: () => SCENARIOS.hut.spawn!(),
+    setup: async (t) => {
+      const center = clearOfTrees(t.player());
+      await buildLogHut(t, center);
+      const y = t.groundAt(center.x, center.z), at = new THREE.Vector3(center.x, y, center.z - 0.45);
+      const home = new Hearth('h-home', at, 0, { ...newHearth(), built: 3, fuel: 1200, top: chimneyFor(3.1)!, roof: 3.1 });
+      useHearths.setState({ list: [home] });
+      (window as unknown as { __home: Hearth }).__home = home;
+      // Instead of it a plain campfire, a step from the wall, for whoever wants to lay the stones.
+      (window as unknown as { __homeFire: () => void }).__homeFire = () => { useHearths.setState({ list: [] }); usePhysicsItemStore.getState().spawnItem(ItemType.FIRE, [center.x + 0.1, y + 0.05, center.z - 0.35], [0, 0, 0]); };
+      useCommandStore.setState({ flying: false });
+      // Down from the roof: a walk ends on whatever is highest there.
+      t.teleport(center.x + 0.35, y + 1.2, center.z + 0.95);
+      await t.wait(600);
+      t.lookAt(at.x, y + 0.7, at.z);
+      await t.wait(1500);
+    },
+  },
+  hearth: {
+    description: 'A finished hearth that burns, straight ahead in the open; the two rounds before it on either side. Stones, sticks and a pickaxe in the pack. `__hearths`.',
+    time: 18.2,
+    give: ['stone:16', 'stick:8', 'pickaxe'],
+    spawn: () => searchOut(400, 6, (x, z) => (BiomeManager.getBiomeAt(x, z) === 'THE_GROVE' || BiomeManager.getBiomeAt(x, z) === 'PLAINS') && TerrainService.getHeightAt(x, z) > WATER_LEVEL + 2
+      && DIRS.every((a) => Math.abs(TerrainService.getHeightAt(x + Math.cos(a) * 4, z + Math.sin(a) * 4) - TerrainService.getHeightAt(x, z)) < 0.4) && sees(x, z, x, z - 5) ? { x, z, yaw: 0, pitch: -0.05 } : null),
+    setup: async (t) => {
+      const p = t.player(), at = (dx: number, dz: number) => new THREE.Vector3(p.x + dx, t.groundAt(p.x + dx, p.z + dz), p.z + dz);
+      if (!hearthsBuilt.all.length) useHearths.setState({ list: [
+        new Hearth('h-one', at(-2.5, -4), 0.35, newHearth()), new Hearth('h-two', at(2.5, -4), -0.35, { ...newHearth(), built: 2 }),
+        new Hearth('h-done', at(0, -4), 0, { ...newHearth(), built: 3, fuel: 900 }),
+      ] });
+      await t.wait(1500);
     },
   },
   fire: {

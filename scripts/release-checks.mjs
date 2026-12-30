@@ -60,6 +60,7 @@ const CHECKS = [
   script('nestbox', 260, 'check-nestbox', ['OUT', H]),
   script('hangings', 45, 'check-hangings', ['OUT', H]),
   script('heart', 150, 'check-heart', ['OUT', H]),
+  ...['lay', 'home'].map((p) => script(`hearth-${p}`, 80, 'check-hearth', ['OUT', H, p])),
   ...['bag', 'kiln', 'lamp'].map((p) => script(`kiln-${p}`, 60, 'check-kiln', ['OUT', H, p])),
   ...['all', 'ladder', 'tools', 'touch'].map((p) => script(`stump-${p}`, 50, 'check-stump', ['OUT', H, p])),
   script('late', 60, 'check-late', ['OUT', H]),

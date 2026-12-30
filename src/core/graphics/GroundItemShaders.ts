@@ -367,6 +367,12 @@ export const STANDING_STONE_SHADER = {
       attribute float aDeep; // 1: down in the split, where no daylight comes
       varying vec2 vSplit;   // that, and 1 out in the open, 0 hanging from the roof of a cave
     #endif
+    #ifdef HEARTH // laid field stones (features/hearth)
+      attribute vec4 aLaid;   // which stone (below 0: the clay between), soot, how far inside the mouth, how deep in a joint
+      attribute vec4 aHearth; // how it burns, the height over which it stands in the open
+      varying vec4 vLaid;
+      varying vec2 vHome;     // how it burns, 1 out under the sky
+    #endif
     ${SURFACE_VARYINGS}
     ${LAY_GLSL}
     void main() {
@@ -387,6 +393,13 @@ export const STANDING_STONE_SHADER = {
           vOwn = vOwn.xzy; vCut = vCut.xzy;
           vUpIt = aWash.x; vWash = aWash.y;
         #endif
+        #ifdef HEARTH
+          vSeed = fract(aLaid.x * 7.31 + 0.13) * 60.0;
+          vOwn = vOwn.xzy; vCut = vCut.xzy;
+          vLaid = aLaid;
+          vHome = vec2(aHearth.x, smoothstep(-0.15, 0.1, vUpIt - aHearth.y));
+          vWinter *= vHome.y;
+        #endif
         csm_Position = position;
         csm_Normal = normal;
     }
@@ -398,6 +411,11 @@ export const STANDING_STONE_SHADER = {
     #ifdef WASHED
       varying float vWash;
     #endif
+    #ifdef HEARTH
+      varying vec4 vLaid;
+      varying vec2 vHome;
+      uniform float uTime;
+    #endif
     varying float vUpIt;
     varying float vWinter;
     ${SNOW_ON_GLSL}
@@ -407,7 +425,11 @@ export const STANDING_STONE_SHADER = {
     float grain(vec3 p) { return texture(uNoiseTexture, p).r; }
     void main() {
         vec3 geo = normalize(vFacing);
-        float open = 1.0, deep = 0.0; // what grows needs the sky
+        float open = 1.0, deep = 0.0, rain = uRain; // what grows needs the sky
+        #ifdef HEARTH
+          open = vHome.y * 0.55 * (1.0 - vLaid.y) * (1.0 - vLaid.z);
+          rain *= vHome.y;
+        #endif
         #ifdef SPLIT
           open = 0.6 * vSplit.y * (1.0 - smoothstep(0.15, 0.55, vSplit.x));
           deep = vSplit.x;
@@ -443,6 +465,16 @@ export const STANDING_STONE_SHADER = {
         float run = smoothstep(0.52, 0.72, grain(vec3(vOwn.x * 1.9, vOwn.y * 0.11, vOwn.z * 1.9) + off.xzy));
         col *= 1.0 - run * 0.3 * (1.0 - abs(geo.y));
 
+        #ifdef HEARTH
+          // No two stones are of one colour: grey, warm brown, now and then a rusty or a pale one.
+          float hue = fract(vLaid.x * 13.7), pale0 = fract(vLaid.x * 5.3);
+          col = mix(col * 1.15, vec3(dot(col, vec3(0.33))), 0.35);
+          col *= mix(vec3(0.86, 0.92, 1.0), vec3(1.22, 1.0, 0.74), smoothstep(0.25, 0.9, hue)) * mix(0.62, 1.38, pale0);
+          col = mix(col, col * vec3(1.35, 0.82, 0.55), smoothstep(0.9, 0.93, hue) * 0.7);
+          float clay = step(vLaid.x, -0.5);
+          col = mix(col, vec3(0.060, 0.043, 0.028) * mix(0.6, 1.3, fine), clay);
+        #endif
+
         // Lichen: pale crusts with a torn edge, yellow-green maps, orange on the crown and the sunny edges.
         // Colonies of every size: the three grains are added at strengths that change over the stone,
         // so here it is one great patch and there a scatter of specks. The rim of a colony is paler than its middle.
@@ -473,7 +505,15 @@ export const STANDING_STONE_SHADER = {
         float soil = 1.0 - smoothstep(0.02, 0.16, vUpIt + (fine - 0.5) * 0.12);
         col = mix(col, vec3(0.055, 0.043, 0.029), soil * 0.8);
 
-        col *= mix(1.0, 0.55, uRain * 0.8) * mix(1.0, 0.16, deep);
+        #ifdef HEARTH
+          // Baked red behind the fire, black where its smoke goes, ash along the ledges.
+          float in0 = vLaid.z, soot = clamp(max(vLaid.y, in0 * mix(0.55, 1.0, smoothstep(0.0, 0.5, vUpIt + (mid - 0.5) * 0.5))) * 1.25 + (broad - 0.5) * 0.7 * step(0.02, vLaid.y + in0), 0.0, 1.0);
+          col = mix(col, col * vec3(1.3, 0.78, 0.55), in0 * 0.6);
+          col = mix(col, vec3(0.012, 0.010, 0.009), soot * 0.95);
+          col = mix(col, vec3(0.105, 0.098, 0.090) * mix(0.5, 1.3, fine), in0 * smoothstep(0.55, 0.85, geo.y) * smoothstep(0.35, 0.6, mid) * 0.8);
+          deep = max(deep, vLaid.w * (1.0 - in0 * 0.6));
+        #endif
+        col *= mix(1.0, 0.55, rain * 0.8) * mix(1.0, 0.16, deep);
         // Snow on its crown and ledges, driven into the lee of its beds by the wind, and heaped about its foot.
         float snow = 0.0;
         if (vWinter > 0.01 && open > 0.3) {
@@ -484,9 +524,15 @@ export const STANDING_STONE_SHADER = {
         col = mix(col, SNOW_ON_THINGS, snow);
         csm_DiffuseColor = vec4(col, 1.0);
         csm_AO = clamp(max(cleft * 0.4 + soil * 0.35, deep * 0.8) * (1.0 - snow), 0.0, 1.0);
-        csm_Roughness = clamp(mix(mix(mix(rough, 0.95, max(moss, pale)), 0.34, uRain * 0.6), 0.85, snow), 0.3, 1.0);
+        csm_Roughness = clamp(mix(mix(mix(rough, 0.95, max(moss, pale)), 0.34, rain * 0.6), 0.85, snow), 0.3, 1.0);
         #ifdef WASHED
           csm_Roughness = mix(csm_Roughness, 0.24, vWash * (1.0 - moss) * (1.0 - snow));
+        #endif
+        #ifdef HEARTH
+          // The fire lights its own walls, most low down, and never holds still.
+          float flicker = 0.80 + 0.12 * sin(uTime * 7.3 + vAt.x) + 0.07 * sin(uTime * 13.1 + 1.3) + 0.05 * sin(uTime * 23.7 + vAt.y * 3.0);
+          csm_Emissive = vec3(0.046, 0.0095, 0.0012) * in0 * in0 * vHome.x * flicker * mix(1.0, 0.10, smoothstep(0.02, 0.62, vUpIt + (broad - 0.5) * 0.3)) * mix(0.25, 1.4, mid) * (1.0 - vLaid.w * 0.8);
+          csm_AO = clamp(max(csm_AO, vLaid.w * 0.9), 0.0, 0.95);
         #endif
         vec3 N = normalize(geo + lean * uRelief * (1.0 - moss * 0.6) * (1.0 - snow * 0.85));
         csm_FragNormal = normalize((viewMatrix * vec4(N, 0.0)).xyz);

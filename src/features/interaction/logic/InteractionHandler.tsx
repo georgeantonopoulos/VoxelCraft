@@ -6,6 +6,9 @@ import { plantInHand } from '@features/garden/gardening';
 import { eatInHand } from '@features/food/eating';
 import { fishing } from '@features/food/fishingHand';
 import { kilns } from '@features/kiln/kilns';
+import { hearthsBuilt } from '@features/hearth/hearths';
+import { burning } from '@features/hearth/hearth';
+import { roomIn } from '@features/hearth/room';
 import { alight } from '@features/kiln/kiln';
 import { rafts } from '@features/raft/rafts';
 import { toDrawnWood } from '@features/flora/logic/drawnWood';
@@ -213,6 +216,7 @@ export const InteractionHandler: React.FC<InteractionHandlerProps> = () => {
     };
     const aimedFire = () => aimedHearth(ItemType.FIRE);
     const aimedKiln = () => kilns.byId(aimedHearth('kiln')?.id ?? '');
+    const aimedStoneHearth = () => hearthsBuilt.byId(aimedHearth('hearth')?.id ?? '');
 
     /** A flint in the hand comes down on long grass or bark: fibre for a rope. */
     const cutFibre = () => {
@@ -248,7 +252,8 @@ export const InteractionHandler: React.FC<InteractionHandlerProps> = () => {
       if (useLogStore.getState().carriedId) {
         if (e.button !== 2) return;
         const kiln = aimedKiln();
-        if (!kiln || !kilns.burnCarried(kiln)) window.dispatchEvent(new CustomEvent('vc-log-place-request'));
+        const hearth = kiln ? undefined : aimedStoneHearth();
+        if (!(kiln && kilns.burnCarried(kiln)) && !(hearth && hearthsBuilt.burnCarried(hearth))) window.dispatchEvent(new CustomEvent('vc-log-place-request'));
         return;
       }
 
@@ -443,7 +448,8 @@ export const InteractionHandler: React.FC<InteractionHandlerProps> = () => {
           const ray = new rapier.Ray(origin, direction);
           const hit = world.castRay(ray, 3.0, true, undefined, undefined, undefined, undefined, (collider: any) => {
             const { type, id } = collider.parent()?.userData ?? {}, kiln = type === 'kiln' ? kilns.byId(id) : undefined;
-            return type === ItemType.FIRE || (!!kiln && alight(kiln.state));
+            const hearth = type === 'hearth' ? hearthsBuilt.byId(id) : undefined;
+            return type === ItemType.FIRE || (!!kiln && alight(kiln.state)) || (!!hearth && burning(hearth.state));
           });
 
           if (hit || aimedFire()) {
@@ -463,11 +469,14 @@ export const InteractionHandler: React.FC<InteractionHandlerProps> = () => {
         if (selectedItem !== ItemType.ROD && friends.touch(camera.position, look)) return;
         const kiln = aimedKiln();
         if (kiln) { kilns.use(kiln, selectedItem); return; }
+        const hearth = aimedStoneHearth();
+        if (hearth) { hearthsBuilt.use(hearth, selectedItem, roomIn(world, rapier)); return; }
         const fire = aimedFire();
+        if (fire && selectedItem === ItemType.STONE) { hearthsBuilt.begin(fire.id, fire.ground, camera.position, roomIn(world, rapier)); return; }
         if (fire && selectedItem === ItemType.BAG) { kilns.begin(fire.id, fire.ground, camera.position); return; }
         // Poured from here, the earth would land behind it.
         if (selectedItem === ItemType.BAG && (aimedHearth('kiln', 5) || aimedHearth(ItemType.FIRE, 5))) { window.dispatchEvent(new CustomEvent('vc-hud-note', { detail: { text: 'A step closer' } })); return; }
-        if (fire && (!selectedItem || selectedItem === ItemType.STONE) && (useMaterialsStore.getState().copper > 1 || useMaterialsStore.getState().bronze > 0)) { window.dispatchEvent(new CustomEvent('vc-hud-note', { detail: { text: COPPER_WORDS() } })); return; }
+        if (fire && !selectedItem && (useMaterialsStore.getState().copper > 1 || useMaterialsStore.getState().bronze > 0)) { window.dispatchEvent(new CustomEvent('vc-hud-note', { detail: { text: COPPER_WORDS() } })); return; }
         // A stick is laid across the ring: it catches, and the fire burns higher for a while.
         if (fire && selectedItem === ItemType.STICK) {
           const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(Math.cos(fire.side + 0.9), 0.06, Math.sin(fire.side + 0.9)).normalize());

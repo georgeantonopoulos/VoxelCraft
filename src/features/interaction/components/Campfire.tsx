@@ -15,6 +15,7 @@ import { sharedUniforms } from '@core/graphics/SharedUniforms';
 import { ItemType } from '@/types';
 import { useInventoryStore } from '@/state/InventoryStore';
 import { useMaterialsStore } from '@/state/MaterialsStore';
+import { HEARTH } from '@features/hearth/hearth';
 import { COPPER_WORDS, tellOnce } from '@features/making/atHand';
 
 /**
@@ -284,6 +285,8 @@ export const Campfire: React.FC<{ id?: string; intensity?: number; color?: strin
     if (id && (looked.current += delta) > 0.5) {
       looked.current = 0;
       if (useMaterialsStore.getState().copper > 1 && here.current && here.current.getWorldPosition(scratch).distanceTo(state.camera.position) < 3.4) tellOnce('copper-by-fire', COPPER_WORDS());
+      // And with stones enough for the first round: what can stand round it.
+      if (useInventoryStore.getState().getItemCount(ItemType.STONE) >= HEARTH.stones && here.current && here.current.getWorldPosition(scratch).distanceTo(state.camera.position) < 3) tellOnce('hearth-round-fire', 'With stones in hand, {use} the fire: a hearth with a chimney can stand round it');
       // And with a stick in the hand: that it burns.
       const { inventorySlots, selectedSlotIndex } = useInventoryStore.getState();
       if (inventorySlots[selectedSlotIndex] === ItemType.STICK && here.current && here.current.getWorldPosition(scratch).distanceTo(state.camera.position) < 3) tellOnce('feed-fire', '{use} lays the stick on the fire');

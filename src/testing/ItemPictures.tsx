@@ -8,6 +8,7 @@ import { ForageMesh } from '@features/making/MadeMeshes';
 import type { ForageKind } from '@features/making/makings';
 import { RaftSmall } from '@features/raft/RaftLayer';
 import { KilnSmall } from '@features/kiln/KilnLayer';
+import { HearthSmall } from '@features/hearth/HearthLayer';
 import { POUCH_THINGS } from './PouchPictures';
 
 /**
@@ -86,6 +87,7 @@ const PICTURES: Record<string, { item?: ItemType | CustomTool; find?: ForageKind
   mushroom: { find: 'mushroom', roll: 0.12, yaw: 0.4, pitch: 0.25 },
   fish: { pouch: 'fish', roll: 0.35, yaw: 0.25, pitch: 0.1 },
   kiln: { see: KilnSmall, roll: 0, yaw: -0.45, pitch: 0.28 },
+  hearth: { see: HearthSmall, roll: 0, yaw: -0.45, pitch: 0.12 },
   raft: { see: RaftSmall, roll: 0, yaw: 0.75, pitch: 0.6 },
   fibre: { pouch: 'fibre', roll: -0.55, yaw: 0.3 },
   staff: { item: tool({ side_right: ItemType.STICK }), roll: -0.75, yaw: 0.3 },

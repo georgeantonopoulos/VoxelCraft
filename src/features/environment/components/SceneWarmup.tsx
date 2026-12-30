@@ -31,6 +31,7 @@ import type { Picture } from '@core/render/picture';
 import { SpotsSample } from '@features/making/SunSpots';
 import { GeodeSample } from '@features/caves/GeodeLayer';
 import { KilnSample } from '@features/kiln/KilnLayer';
+import { HearthSample } from '@features/hearth/HearthLayer';
 import { RopeSample } from '@features/rope/RopeLayer';
 import { ItemType } from '@/types';
 
@@ -87,6 +88,7 @@ const Prototypes: React.FC = React.memo(() => (
     <WindowMesh height={0.8} halfWidth={0.45} />
     <RopeSample />
     <KilnSample />
+    <HearthSample />
     <GeodeSample />
     <SpotsSample />
     <UniversalTool item={ItemType.ROPE} />

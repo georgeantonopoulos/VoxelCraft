@@ -18,11 +18,13 @@ import ropeImg from '@assets/items/rope.webp';
 import hookImg from '@assets/items/hook.webp';
 import raftImg from '@assets/items/raft.webp';
 import kilnImg from '@assets/items/kiln.webp';
+import hearthImg from '@assets/items/hearth.webp';
 import copperImg from '@assets/items/copper.webp';
 import bronzeImg from '@assets/items/bronze.webp';
 import glassImg from '@assets/items/glass.webp';
 import { ROPE } from '@features/rope/rope';
 import { KILN } from '@features/kiln/kiln';
+import { HEARTH } from '@features/hearth/hearth';
 
 /**
  * The Keeper's building sketches: an old, worn sheaf of ink drawings on how
@@ -278,6 +280,19 @@ PAGES.push({
 });
 
 PAGES.push({
+  title: 'A hearth of your own',
+  picture: (
+    <div className="mt-2 flex items-center gap-5 font-display text-[16px] italic leading-snug">
+      <img src={hearthImg} alt="" className="h-[270px] w-[200px] object-contain" draggable={false} />
+      <span>Field stones round a fire, {HEARTH.rounds} rounds of {HEARTH.stones}. The first are the walls, the next carry a shelf over the mouth, and with the last the chimney goes up. Under a roof it finds its own way through.</span>
+    </div>
+  ),
+  notes: [
+    <><em>Build</em>: light a campfire where the hearth is to be, a step off the wall. Stones in hand, right click the fire, and once more for every round.</>,
+    <><em>Feed</em>: a stick in hand or a log in your arms, right click. Burnt down it only sleeps: wood wakes the embers.</>,
+    <>It warms you and cooks like any fire, no rain puts it out, and its smoke shows the way home from far off.</>,
+  ],
+}, {
   title: 'Copper into bronze',
   picture: (
     <Rows of={[

@@ -9,6 +9,7 @@ import { ropesKey } from '@features/rope/ropes';
 import { laddersKey } from '@features/rope/ladders';
 import { raftsKey } from '@features/raft/raft';
 import { kilnsKey } from '@features/kiln/kiln';
+import { hearthsKey } from '@features/hearth/hearth';
 import { youngKey } from '@features/flora/trees/youngTrees';
 import { sownKey } from '@features/flora/flowers/sownFlowers';
 
@@ -44,7 +45,7 @@ export function spotsOf(type: string, seed: number, read: (key: string) => unkno
     ...list(read(ropesKey(seed, type))).flatMap((r) => { const h = r as { at?: unknown; foot?: unknown }; return [...spot(h.at), ...spot(h.foot)]; }),
     ...list(read(laddersKey(seed, type))).flatMap((l) => spot((l as { peg?: unknown }).peg)),
     ...list(read(raftsKey(seed, type))).flatMap((r) => spot((r as { p?: unknown }).p)),
-    ...list(read(kilnsKey(seed, type))).flatMap((k) => spot((k as { p?: unknown }).p)),
+    ...[kilnsKey, hearthsKey].flatMap((key) => list(read(key(seed, type)))).flatMap((k) => spot((k as { p?: unknown }).p)),
     ...list(read(youngKey(seed, type))).flatMap((t) => ofPoint(t as Spot)),
     ...list(read(sownKey(seed, type))).flatMap((s) => ((s as { hand?: unknown }).hand ? ofPoint(s as Spot) : [])),
     ...ofPoint(read(placeKey(type, seed)) as Spot | null),

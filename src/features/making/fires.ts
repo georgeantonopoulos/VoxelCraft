@@ -6,6 +6,8 @@ import { useWorldStore } from '@state/WorldStore';
 import { ItemType } from '@/types';
 import { alight } from '@features/kiln/kiln';
 import { kilns } from '@features/kiln/kilns';
+import { burning } from '@features/hearth/hearth';
+import { hearthsBuilt } from '@features/hearth/hearths';
 import { hasFlame } from './makings';
 
 /** Everything that burns, for all who ask: wolves and bats, glow-worms, the map. Something new that burns is added here. */
@@ -15,10 +17,11 @@ export const flameInHand = (): boolean => { const { inventorySlots, selectedSlot
 
 const lying = (type: ItemType) => usePhysicsItemStore.getState().items.filter((it) => it.type === type).map(liesAt);
 
-/** Those that stay where they are made: campfires and kilns, cold ones too if `cold`. */
+/** Those that stay where they are made: campfires, kilns and hearths, cold ones too if `cold`. */
 export const hearths = (cold = false): Flame[] => [
   ...lying(ItemType.FIRE).map(({ x, y, z }) => ({ x, y: y + 0.3, z })),
   ...kilns.all.filter((k) => cold || alight(k.state)).map(({ at }) => ({ x: at.x, y: at.y + 0.5, z: at.z })),
+  ...hearthsBuilt.all.filter((h) => cold || burning(h.state)).map(({ at }) => ({ x: at.x, y: at.y + 0.5, z: at.z })),
 ];
 
 export const flames = (): Flame[] => {
