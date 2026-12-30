@@ -36,7 +36,8 @@ if (ok(!!m?.name, `a stag is a friend: ${m?.name}`)) {
   // The way with the most open ground.
   const [dx, dz] = await run(`const p = t.player(); let best = [1, 0], far = -1; for (let i = 0; i < 32; i++) { const w = i / 32 * 6.283, x = Math.sin(w), z = Math.cos(w); let d = 0; while (d < 70 && Math.abs(t.groundAt(p.x + x * (d + 1), p.z + z * (d + 1)) - t.groundAt(p.x + x * d, p.z + z * d)) < 0.7 && t.groundAt(p.x + x * d, p.z + z * d) > 6) d++; if (d > far) { far = d; best = [x, z]; } } return best;`);
   await ahead(dx, dz); await wait(400); await shot('1-seat');
-  await page.keyboard.down('KeyW'); await wait(2500); await shot('2-trot'); const trot = (await stag()).v; const held = await run(`const p = t.player(), k = window.__mount; return JSON.stringify({ x: p.x, y: p.y, z: p.z, speed: k?.speed, clear: k?.clear, swerve: k?.swerve, yaw: k?.yaw, to: ${Math.atan2(dx, dz)} });`);
+  // (Its best over a while: before a trunk or a boulder it slows down, as it should.)
+  await page.keyboard.down('KeyW'); let trot = 0; for (let i = 0; i < 12; i++) { await wait(200); trot = Math.max(trot, (await stag()).v); } await shot('2-trot'); const held = await run(`const p = t.player(), k = window.__mount; return JSON.stringify({ x: p.x, y: p.y, z: p.z, speed: k?.speed, clear: k?.clear, swerve: k?.swerve, yaw: k?.yaw, to: ${Math.atan2(dx, dz)} });`);
   await page.keyboard.down('ShiftLeft'); let most = 0, high = 0;
   for (let i = 0; i < 6; i++) { await wait(300); most = Math.max(most, (await stag()).v); }
   await shot('3-gallop');
@@ -87,12 +88,26 @@ if (ok(!!m?.name, `a stag is a friend: ${m?.name}`)) {
   await page.keyboard.down('KeyS'); await wait(900); await page.keyboard.up('KeyS'); await look(); await shot('6-down');
   // Up again, and set down over deep water: the rider swims, the stag is ashore and not on the bed.
   if (sea) {
-    for (let i = 0; i < 60 && m?.mood !== 'ridden'; i++) { await look(0.9); await page.keyboard.press('KeyQ'); await wait(500); m = await stag(); if (m.mood !== 'ridden' && m.d > 2.4) { await page.keyboard.down('KeyW'); await wait(300); await page.keyboard.up('KeyW'); } }
-    ok(m?.mood === 'ridden', 'and lets one up again'); await wait(600);
+    const tries = [];
+    for (let i = 0; i < 60 && m?.mood !== 'ridden'; i++) { await look(0.9); tries.push(await run(`const p = t.player(), g = __wildlife.groups.find((g) => g.bond), m = g.members[0], f = (v) => +v.toFixed(1); return { d: f(Math.hypot(m.x - p.x, m.z - p.z)), up: f(m.y - p.y), eye: f(p.y), deep: f(4.5 - t.groundAt(p.x, p.z)), its: f(4.5 - t.groundAt(m.x, m.z)), mood: g.bond.mood, low: m.low, v: f(Math.hypot(m.vx, m.vz)) };`)); await page.keyboard.press('KeyQ'); await wait(500); m = await stag(); if (m.mood !== 'ridden' && m.d > 2.4) { await page.keyboard.down('KeyW'); await wait(300); await page.keyboard.up('KeyW'); } }
+    if (!ok(m?.mood === 'ridden', 'and lets one up again')) { await shot('6b-not-up'); for (const w of tries.filter((_, i) => i % 6 === 0)) console.log('     ', JSON.stringify(w)); } await wait(600);
     const far = await run(`for (let d = 0; d < 80; d += 0.5) { const x = ${sea.x} + ${sea.dx} * d, z = ${sea.z} + ${sea.dz} * d; if (t.groundAt(x, z) < 1.8) return { x, z }; } return null;`);
     await run(`t.teleport(${far.x}, 5, ${far.z}); await t.wait(1500);`); m = await stag();
     const bed = await run(`return 4.5 - t.groundAt(${m.x}, ${m.z});`); ok(m.mood !== 'ridden' && bed < 0.3, `left over deep water, it stands ashore (${bed.toFixed(1)} m of water)`);
+    // Got down from on a bridge over deep water: the stag is on the bank, not on the bed below. The bridge begins on dry land, so it has a bank to go back to.
+    await run(`await t.goto(${sea.x}, ${sea.z}); await t.wait(1500); const a = Math.atan2(${sea.dx}, ${sea.dz}) + Math.PI / 2, s = Math.SQRT1_2, q = [s * Math.cos(a), 0, -s * Math.sin(a), s], logs = [];
+      for (let i = -5; i <= 5; i++) logs.push({ id: 'deck-' + i, kind: 'log', state: 'placed', length: 5, radius: 0.22, bark: '#5b4a38', position: [${far.x} + ${sea.dx} * i * 0.42, 5.4, ${far.z} + ${sea.dz} * i * 0.42], rotation: q });
+      __logStore.getState().addLogs(logs); const g = __wildlife.groups.find((g) => g.bond), p = t.player(), m = g.members[0]; m.x = p.x + 1.6; m.z = p.z; m.y = t.groundAt(m.x, m.z); m.going = undefined; g.bond.mood = 'along'; await t.wait(800);`);
+    m = await stag(); for (let i = 0; i < 40 && m?.mood !== 'ridden'; i++) { await look(0.9); await page.keyboard.press('KeyQ'); await wait(500); m = await stag(); if (m.mood !== 'ridden' && m.d > 2.4) { await page.keyboard.down('KeyW'); await wait(300); await page.keyboard.up('KeyW'); } }
+    await wait(700); await run(`t.teleport(${far.x}, 7, ${far.z}); await t.wait(1500);`);
+    const deck = await run('return t.player().y'), up = (await stag())?.mood === 'ridden'; await shot('7-bridge');
+    await page.keyboard.press('KeyQ'); await wait(400); m = await stag();
+    const under = await run(`return 4.5 - t.groundAt(${m.x}, ${m.z});`); ok(up && deck > 5.5 && m.mood !== 'ridden' && under < 0.3, `got down from on a bridge, it stands on the bank (${under.toFixed(1)} m of water; ridden ${up}, deck ${deck.toFixed(1)})`);
   }
+  // In the air Q is not for riding: one that was told to stay goes on staying.
+  await run(`t.fly(true); const g = __wildlife.groups.find((g) => g.bond), m = g.members[0]; g.bond.follows = false; t.teleport(m.x + 1.5, m.y + 1.2, m.z); await t.frames(10);`);
+  await look(0.9); await page.keyboard.press('KeyQ'); await wait(400);
+  const stays = await run('const b = __wildlife.groups.find((g) => g.bond).bond; return { follows: b.follows, mood: b.mood };'); ok(!stays.follows && stays.mood !== 'ridden', `in the air Q leaves it staying (${JSON.stringify(stays)})`);
 }
 await browser.close();
 console.log(`failed ${failed}, errors ${errors}`);
