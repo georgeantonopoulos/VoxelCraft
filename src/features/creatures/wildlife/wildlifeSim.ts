@@ -25,6 +25,7 @@ import type { Lure } from './trout';
 import type { Doings } from '../body/doings';
 import type { Bond } from './bond';
 import type { PackMind } from './pack';
+import type { OwlMind } from './owl';
 import { WAYS, cry, keepWatch, looksRound, lookUp, lying, onTrail, potter, rubs, runTo, setOff, settle, stampOn, takeNotice, warn, within } from './ways';
 import { CALLED, enough, hearing, towards } from './called';
 import { gaveUp, isFree, move, moverOf, MOVERS, openWay, wayFrom, type Going, type Solid } from './going';
@@ -44,6 +45,8 @@ export interface WildlifeWorld {
   brook?(x: number, z: number, reach: number): { x: number; z: number } | null;
   /** Up to `n` places on branches of a tree near (x, z), if there is one with room. */
   perches?(x: number, z: number, n: number, rand: Rand): { x: number; y: number; z: number; tree?: number }[];
+  /** The same for one that wants a stout bough near the trunk; `yaw`: the way it looks when it sits across it. */
+  roosts?(x: number, z: number, n: number, rand: Rand): { x: number; y: number; z: number; yaw: number }[];
   /** A seed of this kind of tree falls here. */
   plantSeed?: (type: number, x: number, z: number) => void;
   /** 0..1: how suitable the biome at (x, z) is for a species. */
@@ -60,8 +63,8 @@ export interface WildlifeWorld {
   fire?(x: number, z: number, reach: number): { x: number; z: number } | null;
   /** 0..1: how much stands over the ground at (x, z). */
   wooded?(x: number, z: number): number;
-  /** Something is heard: a wolf that howls for so many seconds, another pack far away that answers, a deer that barks, a boar that huffs, a small bird's thin note. */
-  voice?(what: 'howl' | 'answer' | 'bark' | 'huff' | 'seep' | 'cheep', from: Agent, seconds: number): void;
+  /** Something is heard: a wolf that howls for so many seconds, another pack far away that answers, a deer that barks, a boar that huffs, a small bird's thin note or its scolding, an owl. */
+  voice?(what: 'howl' | 'answer' | 'bark' | 'huff' | 'seep' | 'cheep' | 'chink' | 'hoot' | 'kewick', from: Agent, seconds: number): void;
   /** A small bird sings from its branch. */
   sings?(from: Agent): void;
   /** An open flower to feed on near (x, z), of the same kind as `like` if it can be. */
@@ -154,7 +157,7 @@ export interface Agent extends Doings {
 export type FlockState = 'fly' | 'landing' | 'ground' | 'takeoff';
 export type HerdState = 'graze' | 'walk' | 'alert' | 'flee' | 'charge' | 'drink' | 'rest' | 'stalk' | 'hunt' | 'pounce' | 'howl' | 'shadow' | 'lurk' | 'strike' | 'lie' | 'lookBack' | 'press' | 'box' | 'stand';
 
-export type GroupKind = 'bird' | 'deer' | 'fish' | 'hare' | 'boar' | 'butterfly' | 'fox' | 'wolf' | 'pike' | 'trout';
+export type GroupKind = 'bird' | 'deer' | 'fish' | 'hare' | 'boar' | 'butterfly' | 'fox' | 'wolf' | 'pike' | 'trout' | 'owl';
 const IN_WATER: ReadonlySet<GroupKind> = new Set(['fish', 'pike', 'trout']);
 /** Lives under water. */
 export const swims = (kind: GroupKind): boolean => IN_WATER.has(kind);
@@ -174,6 +177,8 @@ export interface Group {
   leave?: number;
   /** Wolves: what the pack has in mind. */
   pack?: PackMind;
+  /** Owls: what it has in mind (`owl.ts`). */
+  owl?: OwlMind;
   /** One that knows the player, or is about to: it lives by `bond.ts`. */
   bond?: Bond;
   /** A pair that lives in a nest box, and which: `nesting.ts` moves it, not the rules of its kind. */

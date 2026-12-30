@@ -950,6 +950,30 @@ export const SCENARIOS: Record<string, Scenario> = {
       t.lookAt(mid.x, t.groundAt(mid.x, mid.z), mid.z);
     },
   },
+  owl: {
+    description: 'At the edge of a wood at dusk, a tawny owl on a bough before you, living (`__owl(metres)` puts it on one that far off; `__wildlife.unseen(true)` and it minds nobody; `--time 11` and it sleeps).',
+    time: 18.6,
+    setup: async (t) => {
+      const life = (window as unknown as { __wildlife?: { hold: Hold; release: () => void; roosts: (x: number, z: number, n?: number) => { x: number; y: number; z: number; yaw: number }[]; groups: Group[] } }).__wildlife;
+      if (!life) throw new Error('no wildlife in this scene');
+      const put = (metres = 11) => {
+        const { at } = frameAt(t), p = at(metres, 0), me = t.player();
+        const seats = [0, 6, 12].flatMap((d) => [-8, 0, 8].flatMap((s) => { const q = at(metres + d, s); return life.roosts(q.x, q.z, 10); }));
+        const [seat] = seats.filter((s) => s.y - TerrainService.getHeightAt(s.x, s.z) > 2.6 && Math.hypot(s.x - me.x, s.z - me.z) > 6).sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) + a.y - Math.hypot(b.x - p.x, b.z - p.z) - b.y);
+        if (!seat) throw new Error('no bough here');
+        life.hold([{ kind: 'owl', x: seat.x, z: seat.z, yaw: seat.yaw, state: 'ground', pose: { species: 'owl', y: seat.y, sat: true, spot: { ...seat, high: true } } }]);
+        life.release();
+        const g = life.groups.find((o) => o.kind === 'owl')!;
+        Object.assign(g, { timer: 30, sure: 1 });
+        t.lookAt(seat.x, seat.y + 0.2, seat.z);
+        return seat;
+      };
+      (window as unknown as { __owl: typeof put }).__owl = put;
+      await t.wait(1200); // its file
+      put();
+      await t.wait(1500);
+    },
+  },
   wolves: {
     description: 'Snow country at dusk, a pack of wolves some way off (`__wildlife.summary()`; `__pack(metres)` puts them down again, `state` as wished).',
     world: WorldType.FROZEN,

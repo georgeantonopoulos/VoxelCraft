@@ -50,7 +50,7 @@ Fixed: no land animal is killed, no gore, no text or bars about any of this, eve
 ## Small songbirds
 
 - **Feeding.** On the ground in loose flocks outside the breeding season, in trees for caterpillars within it [21]. Birds at the edge of a flock turn their heads more often than those in the middle [22]. *Have: hop, peck. Missing: looking up between pecks, and the edge.*
-- **Alarm.** A thin high note for a hawk, a loud "chink" for a dog [21]; they gather and scold a sitting owl until it goes [23]. *Have: they rise one after another, others hear of it. Missing: a call before it, scolding.*
+- **Alarm.** A thin high note for a hawk, a loud "chink" for a dog [21]; they gather and scold a sitting owl until it goes [23]. *Have: the scolding (`owl.ts`); they rise one after another, others hear of it. Missing: a call before it, scolding.*
 
 ## Trout
 
@@ -80,7 +80,7 @@ By how much a player sees of it for the work. "Data" is the least that has to be
 14. [had] **Small habits.** A table for each kind; something of it every 15 to 40 s to an animal at ease: scratch the ear with a hind foot (deer, fox, hare, 2 s), shake (all, 0.8 s, always after rain or water), lick a neighbour's neck (hinds within 2 m, 4 to 8 s), wash the face with both paws (hare, 5 s), rub on a trunk (boar, 5 s), yawn and stretch (fox, wolf, after lying), wolves nose to nose with the lower one low (3 s). *Data:* `Agent.habit { what, t }`, the table, bone turns on top of the clip (as `attend` does).
 15. [had, but for the north-east] **The fox has a round.** Trots at 2.4 m/s along edges (cover between 0.2 and 0.6) in legs of 20 to 40 m, stops for 1 to 2 s at half of the ends to sniff and mark, passes the same six points again. Two of three leaps after mice miss: it noses about for 2 s and looks up. Leaps to the north-east (within 30 degrees) hit. *Data:* `Group.round` (six points from the seed).
 
-Later, for more work: wallows and turned earth under oaks, wolves that play, birds that scold an owl.
+Later, for more work: wallows and turned earth under oaks, wolves that play.
 
 **Not found in a source that could be opened:** how long one look of a deer lasts in seconds, at how many metres roe or boar run from a walker, how a fox's day is divided, how far trout flee. The figures in 1, 3, 7, 11 and 12 are therefore for the eye, and are to be tuned by it.
 

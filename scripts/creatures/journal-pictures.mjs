@@ -20,6 +20,7 @@ const ANIMALS = {
   fox: { who: 'fox', ahead: 4, turn: 2.0, wide: 1.45, up: 0.32 },
   wolf: { who: 'wolf', ahead: 5, turn: 2.0, wide: 2.1, up: 0.58 },
   bird: { who: 'bird', ahead: 2.5, turn: 2.1, wide: 0.34, up: 0.07, state: 'ground' },
+  owl: { who: 'owl', ahead: 2.5, turn: 2.6, wide: 0.62, up: 0.24, state: 'ground', pose: { sat: true } },
   butterfly: { who: 'butterfly', ahead: 2, turn: 2.6, wide: 0.2, up: 0.02, lift: 0.75, state: 'fly', pose: { sat: true } },
   rootling: { who: 'rootling', ahead: 4, turn: 2.8, wide: 1.4, up: 0.45, state: 'wait' },
 };

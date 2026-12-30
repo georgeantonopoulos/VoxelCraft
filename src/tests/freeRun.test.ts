@@ -41,6 +41,7 @@ describe('left to themselves for six days', () => {
     expect(share('deer', 'walk')).toBeLessThan(0.35);
     expect(share('wolf', 'walk'), 'wolves cover ground').toBeGreaterThan(0.3);
     expect(share('pike', 'lurk'), 'a pike waits').toBeGreaterThan(0.5);
+    expect(share('owl', 'ground'), 'an owl sits most of the time').toBeGreaterThan(0.6);
     expect(share('bird', 'ground'), 'birds sit more than they fly').toBeGreaterThan(share('bird', 'fly'));
   });
 });

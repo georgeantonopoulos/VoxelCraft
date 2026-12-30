@@ -22,6 +22,8 @@ export interface CreatureLook {
   hair?: number;
   /** 0..1: how many of the long hairs have dark tips. */
   grizzle?: number;
+  /** How much its eyes throw back in the dark, 1 if not said: great eyes need less. */
+  eyeshine?: number;
   /** Wet, scaly shine. */
   scales?: boolean;
 }
@@ -153,13 +155,13 @@ const FRAGMENT = /* glsl */ `
       colour.rgb *= mix(vec3(1.0), vec3(0.42, 0.47, 0.34), sward);
       csm_AO = clamp(1.0 - vLayer.z * mix(1.0, 0.55 + 0.45 * layer, furry) * (1.0 - 0.75 * sward), 0.0, 1.0);
       csm_Roughness = mix(0.62, 0.7, furry) - 0.25 * uRain * furry;
-      if (vCoat.z > 0.5 && vCoat.z < 1.5) { csm_Roughness = 0.04; colour.rgb = vec3(0.012, 0.007, 0.004); csm_AO = 0.0; }
+      if (vCoat.z > 0.5 && vCoat.z < 1.5) { csm_Roughness = 0.04; colour.rgb = vec3(0.012, 0.007, 0.004); csm_AO = 0.72; }
       if (vCoat.z > 1.5) csm_Roughness = 0.55;
       if (vCoat.z > 2.5) { csm_Roughness = 0.08; csm_AO = 0.0; }
       if (uEyeshine > 0.0 && (vCoat.z > 2.5 || (vCoat.z > 0.5 && vCoat.z < 1.5)) && vCoat.z < 3.5) {
         // In the dark an eye that looks at the light sends it straight back.
         vec3 to = normalize((viewMatrix * vec4(cameraPosition - vAt, 0.0)).xyz);
-        csm_Emissive = vec3(0.62, 0.95, 0.55) * uEyeshine * pow(clamp(dot(n, to), 0.0, 1.0), 5.0);
+        csm_Emissive = vec3(0.62, 0.95, 0.55) * EYESHINE * uEyeshine * pow(clamp(dot(n, to), 0.0, 1.0), 5.0);
       }
       if (vCoat.z > 3.5) csm_Emissive = colour.rgb * colour.rgb * 1.15;
       #ifdef STAG_FACE
@@ -216,6 +218,7 @@ export class CreatureBody {
       this.faces = new THREE.InstancedBufferAttribute(new Float32Array(this.ones.array.length), 4);
       g.setAttribute('aFace', this.faces.setUsage(THREE.DynamicDrawUsage));
     }
+    defines.EYESHINE = (look.eyeshine ?? 1).toFixed(2);
     if (coat) defines.COAT = '1'; else defines.CUTOUT = '1';
     const form = {
       baseMaterial: THREE.MeshStandardMaterial,

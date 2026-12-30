@@ -23,7 +23,7 @@ export const CREDITS: readonly CreditGroup[] = [
       { what: 'Boar', who: 'Teh_Bucket', covers: ['boar'] },
       { what: 'Fox and wolves', who: 'NewDLC', covers: ['fox', 'wolf'] },
       { what: 'Birds', who: 'pistachio', covers: ['bird'] },
-      { what: 'The forest guide', who: 'made for the game', covers: ['rootling'] },
+      { what: 'The forest guide and the owl', who: 'made for the game', covers: ['rootling', 'owl'] },
     ],
   },
   {

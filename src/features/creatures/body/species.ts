@@ -15,6 +15,8 @@ import hareFile from '@assets/creatures/hare.bin?url';
 import hareColours from '@assets/creatures/hare.webp?url';
 import birdFile from '@assets/creatures/bird.bin?url';
 import birdColours from '@assets/creatures/bird.webp?url';
+import owlFile from '@assets/creatures/owl.bin?url';
+import owlColours from '@assets/creatures/owl.webp?url';
 import boarFile from '@assets/creatures/boar.bin?url';
 import boarColours from '@assets/creatures/boar.webp?url';
 import pigletColours from '@assets/creatures/piglet.webp?url';
@@ -160,6 +162,25 @@ const butterfly = (colours: string): Species => ({
   },
 });
 
+/** Its eyes cannot turn in their sockets: the whole head does, a long way round. `head` is how far shut its eyes are. */
+const gazes = new WeakMap<Agent, { turn: number; tilt: number; lids: number }>();
+const owlFace = (pose: Pose, { agent, dt, time, watch }: Moment): void => {
+  const g = gazes.get(agent) ?? { turn: 0, tilt: 0, lids: agent.head }; gazes.set(agent, g);
+  const sees = agent.sat && agent.head < 0.7 && watch.distance < 30, slow = Math.floor(time / 5.3 + agent.seed * 9);
+  // It looks at who is near, else now here, now there; asleep its head sinks between its shoulders.
+  const wander = agent.sat && agent.head < 0.7 ? 2.2 * (((slow * 0.618) % 1) - 0.5) * 1.3 : 0;
+  const want = !agent.sat ? 0 : sees ? clamp(watch.angle, -2.6, 2.6) : wander, k = 1 - Math.exp(-dt * 5);
+  g.turn += (want - g.turn) * k;
+  g.tilt += ((sees ? 0.22 * Math.sin(slow * 2.4) : 0) - g.tilt) * k;
+  g.lids += ((agent.sat ? agent.head : 0) - g.lids) * (1 - Math.exp(-dt * 3));
+  pose.turn('head', 0, 1, 0, g.turn);
+  pose.turn('head', Math.sin(g.turn), 0, Math.cos(g.turn), g.tilt);
+  if (g.lids > 0.01) pose.turn('head', Math.cos(g.turn), 0, -Math.sin(g.turn), 0.2 * g.lids);
+  // The lid stands folded up behind the brow and comes down over the eye. (An axis across the head, wherever that looks.)
+  const blink = agent.head < 0.7 && (time * 0.23 + agent.seed * 7) % 1 < 0.035 ? 1 : 0, shut = Math.max(g.lids, blink);
+  for (const s of ['lid.L', 'lid.R']) pose.turn(s, Math.cos(g.turn), 0, -Math.sin(g.turn), -(1 - shut) * 2.5);
+};
+
 export const SPECIES = {
   doe: { file: doeFile, colours: doeColours, capacity: 24, size: [0.86, 1.0], look: {}, frame: DEER_FRAME, move: deer(DOE) },
   stag: { file: stagFile, colours: stagColours, capacity: 12, size: [0.94, 1.08], look: { hair: 0.0019, stagFace: true }, frame: DEER_FRAME, move: stag },
@@ -270,6 +291,17 @@ export const SPECIES = {
       // Small birds fly in bursts: a run of wing beats, then a short glide.
       else if (agent.amp < 0.3 || (agent.amp < 0.8 && Math.sin(time * 2.6 + nap) > 0.35)) pose.play('glide', dt, { fade: 0.12, start: agent.seed });
       else pose.play('fly', dt, { fade: 0.1, rate: 0.95 + 0.45 * agent.amp, start: agent.seed });
+    },
+  },
+  owl: {
+    file: owlFile, colours: owlColours, capacity: 2, size: [1.08, 1.2], lives: 'air', look: { hair: 0.0021, roughness: 0.8, eyeshine: 0.04 },
+    move: (pose, m) => {
+      const { state, dt, agent, speed } = m;
+      if (agent.sat) pose.play(agent.habit?.what === 'stretch' ? 'stretch' : 'perch', dt, { fade: 0.22 });
+      else if (state === 'landing' && speed < 3) pose.play('land', dt, { fade: 0.2 });
+      else if (agent.amp < 0.45) pose.play('glide', dt, { fade: 0.3, start: agent.seed });
+      else pose.play('fly', dt, { fade: 0.22, rate: 0.7 + 0.4 * agent.amp });
+      owlFace(pose, m);
     },
   },
   fish: {
