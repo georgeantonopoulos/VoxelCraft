@@ -27,6 +27,7 @@ import { ImpactFX } from '@features/interaction/components/ImpactFX';
 import { WeatherDirector } from '@features/environment/components/WeatherDirector';
 import { RainFX } from '@features/environment/components/RainFX';
 import { SnowFX } from '@features/environment/components/SnowFX';
+import { DriftingSeeds } from '@features/environment/components/DriftingSeeds';
 import { DousingDirector } from '@features/environment/components/DousingDirector';
 import { Spray } from '@features/water/Spray';
 import { FireFeeding } from '@features/air/FireFeeding';
@@ -779,6 +780,7 @@ const App: React.FC = () => {
               <FireFeeding />
               {gameStarted && <RainFX />}
               {gameStarted && <SnowFX />}
+              {gameStarted && <DriftingSeeds />}
               {gameStarted && <DousingDirector />}
               {gameStarted && worldType && <><ForageLying seed={worldSeed} worldType={worldType} /><FishingLine /></>}
               {/* From the moment the world is entered: what it finds then was there before. */}

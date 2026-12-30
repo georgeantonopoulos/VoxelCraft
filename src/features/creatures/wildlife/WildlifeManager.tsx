@@ -1,4 +1,6 @@
 import { flameInHand, flames } from '@features/making/fires';
+import { tellOnce } from '@features/making/atHand';
+import { WIND_WAY } from '@features/making/wind';
 import { answerCall, hearBell, hearConch } from './called';
 import { GIFT } from '@features/grove/gifts';
 import { FLOWERS } from '@features/flora/flowers/flowerKinds';
@@ -19,6 +21,7 @@ import { stirs } from '@features/water/stirs';
 import { emitImpact } from '@features/interaction/components/ImpactFX';
 import { sharedUniforms } from '@core/graphics/SharedUniforms';
 import { gifted, useGroveStore } from '@state/GroveStore';
+import { useSettingsStore } from '@state/SettingsStore';
 import { PooledPointLight, VirtualPointLight } from '@core/graphics/PointLightPool';
 import { frameProfiler } from '@core/utils/FrameProfiler';
 import { useCreatureBodies } from '../body/useCreatureBodies';
@@ -30,7 +33,7 @@ import { dryWay, NEEDS, spreadAlarm } from './needs';
 import { friends } from './friends';
 import { threatTo, updateFox } from './hunting';
 import { updatePack } from './pack';
-import { freeSpot, moverOf } from './going';
+import { freeSpot, gapTo, moverOf, type Solid } from './going';
 import { depthOver, forget, groundUnder, keepUp, solidsNear, waterOver } from './inTheWay';
 import { updatePike } from './pike';
 import { woodShade } from '@features/terrain/logic/woodShade';
@@ -248,6 +251,19 @@ const findPerches: NonNullable<WildlifeWorld['perches']> = (x, z, n, rand) => {
 };
 
 /** The land as the animals ask it: ground, water and what stands on it come from `inTheWay.ts`. */
+const between: Solid[] = [];
+/** Whether one sees it: near enough, about where one looks, and neither a trunk nor a rise of the ground before it. */
+const inView = (a: Agent, camera: THREE.Camera, world: WildlifeWorld): boolean => {
+  const { x, y, z } = camera.position, dx = a.x - x, dz = a.z - z, far = Math.hypot(dx, dz), looks = camera.getWorldDirection(scratchFacing);
+  if (far > 42 || far < 1 || dx * looks.x + dz * looks.z < 0.9 * far * Math.hypot(looks.x, looks.z)) return false;
+  for (let k = 0.2; k < 0.95; k += 0.15) if (world.groundAt(x + dx * k, z + dz * k) > y + (a.y + 1 - y) * k) return false;
+  for (const s of world.solids?.(x + dx / 2, z + dz / 2, far / 2, between) ?? []) {
+    const k = ((s.ax - x) * dx + (s.az - z) * dz) / (far * far);
+    if (k > 0 && k < 1 && s.top > a.y + 1 && gapTo(s, x + dx * k, z + dz * k) < 0.1) return false;
+  }
+  return true;
+};
+
 function createWorld(): WildlifeWorld {
   return {
     groundAt: groundUnder,
@@ -295,7 +311,7 @@ export const WildlifeManager: React.FC<{ enabled: boolean; seed: number; worldTy
     };
     w.weed = (x, z) => meadowFlowers.weedAt(x, z);
     w.pollinated = (f, rand) => { meadowFlowers.setSeed(f, rand); };
-    w.perches = findPerches; w.plantSeed = (type, x, z) => { youngTrees.sow(type, x, z, 'bird'); }; w.cover = findCover; w.food = foodAt; w.graze = grazeAt; w.wooded = (x, z) => woodShade.at(x, z); w.eaten = (x, z) => swardWear.at(x, z).eaten; w.conditions = { daylight: 1, rain: 0 }; w.fire = fireNear; w.voice = heard;
+    w.perches = findPerches; w.plantSeed = (type, x, z) => { youngTrees.sow(type, x, z, 'bird'); }; w.cover = findCover; w.food = foodAt; w.graze = grazeAt; w.wooded = (x, z) => woodShade.at(x, z); w.eaten = (x, z) => swardWear.at(x, z).eaten; w.conditions = { daylight: 1, rain: 0 }; w.fire = fireNear; w.voice = heard; w.wind = WIND_WAY;
     // The rootling walks right beside the player: stand it on the real terrain
     // collider (digs included). The 1 m analytic grid sat it up to half a metre
     // into slopes. A hit far above the creature is a roof overhead: ignore it.
@@ -409,7 +425,7 @@ export const WildlifeManager: React.FC<{ enabled: boolean; seed: number; worldTy
     const inst = lp && dt > 0 ? Math.min(40, Math.hypot(playerState.x - lp.x, playerState.z - lp.z) / dt) : 0;
     const playerSpeed = lp ? lp.speed + (inst - lp.speed) * Math.min(1, dt * 5) : 0;
     lastPlayer.current = { x: playerState.x, z: playerState.z, speed: playerSpeed };
-    const player = { x: playerState.x, y: playerState.y, z: playerState.z, speed: playerSpeed, softly: (gifted('softStep') ? GIFT.softStep : 1) * friends.calms };
+    const player = { x: playerState.x, y: playerState.y, z: playerState.z, speed: playerSpeed, softly: (gifted('softStep') ? GIFT.softStep : 1) * friends.calms, low: playerState.low, masked: friends.calms < 1 };
     const daylight = THREE.MathUtils.smoothstep(sharedUniforms.uSunDir.value.y, -0.1, 0.15);
     const rain = Math.max(sharedUniforms.uRain.value, sharedUniforms.uSnowfall.value); // snow drives them under trees too
     if (world.conditions) { world.conditions.daylight = daylight; world.conditions.rain = rain; }
@@ -516,6 +532,9 @@ export const WildlifeManager: React.FC<{ enabled: boolean; seed: number; worldTy
     }
     for (const g of groups.current) for (let i = 0; i < g.members.length; i++) partWater(`${g.kind}${groups.current.indexOf(g)}.${i}`, g.members[i], g.kind === 'fish' || g.kind === 'pike', player);
     spreadAlarm(groups.current, rand);
+    // Found out by the nose, in plain sight: how it goes, said once.
+    const found = groups.current.find((g) => g.smells);
+    if (found && inView(found.members[0], state.camera, world)) tellOnce('scent', useSettingsStore.getState().inputMode === 'touch' ? 'The wind took your scent to it. Walk into the wind to get close' : 'The wind took your scent to it. Walk into the wind, crouched with Z, to get close');
     if (!held.current && updateRootling(rootling.current, dt, player, world)) {
       const grove = useGroveStore.getState();
       grove.record('creaturesGuided');

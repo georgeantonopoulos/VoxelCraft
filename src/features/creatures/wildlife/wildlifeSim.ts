@@ -27,6 +27,7 @@ import type { PackMind } from './pack';
 import { WAYS, cry, keepWatch, looksRound, lookUp, lying, onTrail, potter, rubs, runTo, setOff, settle, stampOn, takeNotice, warn, within } from './ways';
 import { CALLED, enough, hearing, towards } from './called';
 import { gaveUp, isFree, move, moverOf, MOVERS, openWay, wayFrom, type Going, type Solid } from './going';
+import { senses } from './scent';
 import { NEEDS, dryWay, newNeeds, nextPlace, seekWater, wantsCover, wariness, type Needs } from './needs';
 
 export interface WildlifeWorld {
@@ -68,6 +69,8 @@ export interface WildlifeWorld {
   haven?(x: number, z: number, within: number): { x: number; z: number; reach: number } | null;
   /** Daylight 0..1 and rain 0..1, now. */
   conditions?: { daylight: number; rain: number };
+  /** The way the wind goes, one metre long. */
+  wind?: { readonly x: number; readonly z: number };
   /** Metres of sea or river over the ground here; 0 or less where it is dry. */
   depthAt?(x: number, z: number): number;
   /** Everything solid within `reach` of (x, z), put into `out` (emptied first), which is also the answer. */
@@ -118,6 +121,8 @@ export interface Agent extends Doings {
   lies?: boolean; low?: number;
   /** Small habits (`ways.ts`): seconds until the next and how long this one lasts, kept still by another's, the trunk it means to rub against, wet, just got up. */
   small?: number; lasts?: number; holds?: number; trunk?: { x: number; z: number; yaw: number; left: number }; soaked?: boolean; rested?: boolean;
+  /** Its nose is up: it smells somebody. */
+  nosing?: boolean;
   /** Meals it has had from somebody's hand, since it was last seen. */
   taken?: number;
   groundY: number; groundX: number; groundZ: number;
@@ -177,6 +182,8 @@ export interface Group {
   sure?: number;
   /** Birds: someone else's fright reached them. */
   startled?: boolean;
+  /** They have the scent of somebody and have not seen them yet. */
+  smells?: boolean;
 }
 
 export interface RootlingState {
@@ -189,7 +196,7 @@ export interface RootlingState {
   lost?: number;
 }
 
-export interface PlayerInfo { x: number; y: number; z: number; /** Horizontal speed (m/s), if known. */ speed?: number; /** An animal, not the player. */ beast?: boolean; /** It creeps up on something, or runs after it. */ hunts?: boolean; /** Share of the usual distance at which animals mind them while they walk quietly (default 1). */ softly?: number; }
+export interface PlayerInfo { x: number; y: number; z: number; /** Horizontal speed (m/s), if known. */ speed?: number; /** An animal, not the player. */ beast?: boolean; /** It creeps up on something, or runs after it. */ hunts?: boolean; /** Share of the usual distance at which animals mind them while they walk quietly (default 1). */ softly?: number; /** They go crouched. */ low?: boolean; /** Something about them smells stronger than they do. */ masked?: boolean; }
 
 type Rand = () => number;
 
@@ -531,7 +538,7 @@ export function updateDeer(g: Group, dt: number, player: PlayerInfo, world: Wild
   hearing(g, dt);
   const low = m.some((a) => (a.low ?? 0) > 0.5) ? W.lies?.wary ?? 1 : 1;
   const curious = g.called && (player.speed ?? 0) <= CALLED.quiet ? CALLED.trust : 1;
-  const wary = wariness(cx, cz, player, world) * curious, alertDist = T.alertDist * wary * low, fleeDist = T.fleeDist * wary * low;
+  const sharp = senses(cx, cz, player, world), wary = wariness(cx, cz, player, world) * curious * sharp, alertDist = T.alertDist * wary * low, fleeDist = T.fleeDist * wary * low;
   needs.thirst = g.state === 'drink' ? Math.max(0, needs.thirst - dt / 12) : Math.min(1, needs.thirst + dt / NEEDS.thirstEvery);
 
   if (g.state === 'graze' && needs.thirst > NEEDS.thirsty) seekWater(needs, cx, cz, world, rand);
@@ -568,6 +575,8 @@ export function updateDeer(g: Group, dt: number, player: PlayerInfo, world: Wild
     } else if (g.timer <= 0) { g.state = 'graze'; g.timer = 8 + rand() * 10; g.jumpy = W.looksBack.jumpy; g.speaks = false; }
   } else if (pd < alertDist && g.state !== 'alert' && !(g.state === 'walk' && g.leaving)) {
     lookUp(g, player, 4 + rand() * 4, rand);
+    // Further off than they would have seen them: it came on the wind.
+    g.smells = sharp > 1 && !g.called;
   } else if (g.state === 'alert' && g.timer <= 0 && g.called) {
     // By the place of the one that leads, as `there` goes: by the middle of the herd they had come and not come, sixteen times a second.
     const { x, z } = leads ? lead : { x: cx, z: cz }, to = towards(g, x, z);
@@ -614,6 +623,7 @@ export function updateDeer(g: Group, dt: number, player: PlayerInfo, world: Wild
   if (state === 'graze' || state === 'lie') keepWatch(g, dt, world.wooded?.(cx, cz) ?? 0, rand);
   // They keep their eyes on it as it moves.
   if ((state === 'alert' || state === 'lookBack' || state === 'flee') && pd < T.calmDist * 1.3 && (g.source = g.source ?? { x: 0, y: 0, z: 0 }) && (state !== 'alert' || pd < T.alertDist * 1.4)) { g.source.x = player.x; g.source.y = player.y; g.source.z = player.z; }
+  if (state !== 'alert' || sharp <= 1) g.smells = false;
   if (state === 'alert') warn(g, pd > fleeDist && pd < alertDist && !player.beast && (player.speed ?? 0) > 0.3, dt, world, rand);
   else if (state === 'flee' && !player.beast) cry(g, dt, world, rand);
   if (state === 'lookBack') g.back = (g.back ?? 0) + dt;
@@ -641,6 +651,9 @@ export function updateDeer(g: Group, dt: number, player: PlayerInfo, world: Wild
     else if (s === 'lie' && !a.lies) s = 'graze';
     a.acts = s === state ? undefined : s;
     a.gaze = (state !== 'walk' || i > 0) && (s === 'alert' || s === 'lookBack') ? g.source : undefined;
+    // Nose up into the wind, each working it at its own beat.
+    a.nosing = !!g.smells && s === 'alert';
+    if (a.nosing && g.source) a.gaze = { x: g.source.x, y: g.source.y + pd * (0.3 + 0.07 * Math.sin(g.timer * 5 + a.seed * 20)), z: g.source.z };
     const busy = potter(a, g, eases && s !== 'walk' && !g.called && pd > alertDist, dt, world, rand);
     const down = lying(a, (state === 'lie' || state === 'rest') && !!a.lies && a.wait === 0 || state === 'graze' && !!a.low && a.wait > 0, dt, state === 'flee');
     if (a.lies && !down && !eases) a.lies = false;
@@ -764,7 +777,7 @@ export function updateBoars(g: Group, dt: number, player: PlayerInfo, world: Wil
       return;
     }
     takeFlight(g, player, rand, world);
-  } else if (g.state !== 'flee' && reach < T.fleeDist * wariness(first.x, first.z, player, world)) {
+  } else if (g.state !== 'flee' && reach < T.fleeDist * wariness(first.x, first.z, player, world) * senses(first.x, first.z, player, world)) {
     // Too close: it makes up its mind once, to charge or to run.
     if (reach > T.stopShort + 1 && rand() < T.bluff) { g.state = 'charge'; g.timer = 2.4; for (const a of g.members) Object.assign(a, { habit: undefined, trunk: undefined, acts: undefined, lag: 0 }); world.voice?.('huff', first, 0.35); chargeOn(g, dt, player, world, reach); return; }
     takeFlight(g, player, rand, world);
@@ -851,7 +864,7 @@ export function updateHares(g: Group, dt: number, player: PlayerInfo, world: Wil
   const [first] = g.members;
   const pd = Math.min(...g.members.map((a) => Math.hypot(player.x - a.x, player.z - a.z)));
   // A walker gets close, for they trust to not being seen; someone running does not get so near, and a hunter is no walker.
-  const pace = player.speed ?? 0, hurry = Math.min(1, pace / 7), wary = wariness(first.x, first.z, player, world);
+  const pace = player.speed ?? 0, hurry = Math.min(1, pace / 7), wary = wariness(first.x, first.z, player, world) * senses(first.x, first.z, player, world);
   const bolts = player.beast ? T.fleeDist * (0.7 + 0.9 * hurry) : pace > T.runner ? T.fleeDist : (g.nerve ??= within(T.nerve, rand)) * wary;
   if (g.fed === undefined) {
     g.fed = rand() * W.lies!.after[1];
@@ -886,7 +899,7 @@ export function updateHares(g: Group, dt: number, player: PlayerInfo, world: Wil
   } else if (!player.beast && pd < T.alertDist * wary && g.state !== 'press' && !g.leaving) {
     takeNotice(g, player, rand); goes('press', 25);
   } else if (g.state === 'press') {
-    if (pd > T.alertDist * 1.25 || player.beast) goes('graze', 0);
+    if (pd > T.alertDist * Math.max(1, wary) * 1.25 || player.beast) goes('graze', 0); // (as far as its nose reaches, or it would lie down again at once)
     // Somebody who only stands there: it slips away in the end.
     else if (g.timer <= 0 && pace < 0.5) { slipOff(g, player, world, rand, T.slips); g.leaving = true; }
   } else if (player.beast && (g.state === 'stand' || g.state === 'walk')) {

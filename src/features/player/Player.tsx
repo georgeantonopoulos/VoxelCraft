@@ -42,7 +42,7 @@ import { useEnvironmentStore } from '@/state/EnvironmentStore';
 import { LuminaExitFinder } from '@features/terrain/logic/LuminaExitFinder';
 import { frameProfiler } from '@core/utils/FrameProfiler';
 import { tracks } from '@features/terrain/logic/tracks';
-import { updatePlayerState, markStanding, notifyListeners } from '@core/player/PlayerState';
+import { playerState, updatePlayerState, markStanding, notifyListeners } from '@core/player/PlayerState';
 
 const FLY_SPEED = 24; // Increased for faster testing
 const SWIM_SPEED = 4.0;
@@ -424,6 +424,7 @@ export const Player = ({ position = [16, 32, 16], yaw = null }: { position?: [nu
 
     // Update singleton every frame (no allocations, no subscriptions triggered)
     updatePlayerState(pos.x, pos.y, pos.z, rotation);
+    playerState.low = isCrouching.current;
     if (spawnSettled && walker.grounded && !isFlying) markStanding();
     notifyListeners(); // Throttled internally to 10Hz
 

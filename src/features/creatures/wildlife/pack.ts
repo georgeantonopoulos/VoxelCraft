@@ -2,6 +2,7 @@ import { gaveUp, isFree, move, MOVERS, openWay } from './going';
 import { after } from './hunting';
 import { lying, onTrail, potter, settle } from './ways';
 import { wariness } from './needs';
+import { senses } from './scent';
 import { takeFlight, updateDeer, type Agent, type Group, type PlayerInfo, type WildlifeWorld } from './wildlifeSim';
 
 /**
@@ -131,7 +132,7 @@ export function updatePack(g: Group, dt: number, player: PlayerInfo, world: Wild
   g.hunger = Math.min(1, (g.hunger ?? rand()) + dt / WOLF.hungerEvery);
   mind.song -= dt; mind.leave -= dt; mind.bored -= dt; mind.shy -= dt;
   const dark = (world.conditions?.daylight ?? 1) < WOLF.dusk;
-  const near = Math.min(...m.map((a) => away(a, player))), wary = wariness(lead.x, lead.z, player, world);
+  const near = Math.min(...m.map((a) => away(a, player))), wary = wariness(lead.x, lead.z, player, world) * senses(lead.x, lead.z, player, world);
   const fire = world.fire?.(lead.x, lead.z, WOLF.fire) ?? null;
 
   const setOff = (from: { x: number; z: number }, d: number): void => { const to = wayOff(lead, from, d, world); g.tx = to.x; g.tz = to.z; };
@@ -157,7 +158,7 @@ export function updatePack(g: Group, dt: number, player: PlayerInfo, world: Wild
     g.timer -= dt;
     if (g.timer <= 0) {
       if (dark && mind.bored <= 0 && near < WOLF.calmDist) { g.state = 'shadow'; g.timer = between(WOLF.company, rand); mind.moving = false; }
-      else if (near < WOLF.alertDist * 1.15) {
+      else if (near < WOLF.alertDist * Math.max(1, wary) * 1.15) {
         g.state = 'walk'; g.timer = 30; setOff(player, 34);
       } else { g.state = 'graze'; g.timer = 3; }
     }
