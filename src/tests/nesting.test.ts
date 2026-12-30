@@ -1,11 +1,14 @@
 import * as THREE from 'three';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ItemType } from '@/types';
 import { useWorldStore } from '@/state/WorldStore';
 import { NEST, Nests, stageOf, type NestBox, type NestNews } from '@features/creatures/wildlife/nesting';
 import type { PlayerInfo, WildlifeWorld } from '@features/creatures/wildlife/wildlifeSim';
-import { LEFT, NEST_AT, NESTBOX, badPlace, boxOf, nestIn } from '@features/making/nestBox';
+import { LEFT, NEST_AT, NESTBOX, badPlace, boxOf, nestBoxes, nestIn, noPair } from '@features/making/nestBox';
 import { placeOn } from '@features/making/setting';
+import { BiomeManager } from '@features/terrain/logic/BiomeManager';
+import { healedLand } from '@features/terrain/logic/healedLand';
+import { TerrainService } from '@features/terrain/logic/terrainService';
 import { HOOK } from '@features/making/makings';
 import { applyCut, cutsFor, missingFor } from '@features/building/logic/carpentry';
 import { ANIMAL_PAGES } from '@features/grove/journal';
@@ -40,8 +43,8 @@ describe('a pair in a nest box', () => {
       expect(m.boxes[0].began).toBeGreaterThan(1e12);
     }
   });
-  it('comes only by day, when it is dry, to land birds live in, and not to somebody who stands before the box', () => {
-    for (const [player, more] of [[undefined, { conditions: { daylight: 0, rain: 0 } }], [undefined, { conditions: { daylight: 1, rain: 1 } }], [undefined, { habitat: () => 0 }], [{ x: 0, y: 1.6, z: 3, speed: 0 }, {}]] as const) {
+  it('comes only by day, when it is dry, and not to somebody who stands before the box', () => {
+    for (const [player, more] of [[undefined, { conditions: { daylight: 0, rain: 0 } }], [undefined, { conditions: { daylight: 1, rain: 1 } }], [{ x: 0, y: 1.6, z: 3, speed: 0 }, {}]] as const) {
       const m = live(home(), player as PlayerInfo | undefined, 7, more as Partial<WildlifeWorld>);
       m.run(100); expect(m.news).toEqual([]);
     }
@@ -123,6 +126,24 @@ describe('the nest box', () => {
   it('has its peg in front of it, below the hole', () => {
     const b = boxOf({ id: 'x', type: ItemType.NESTBOX, position: new THREE.Vector3(5, 2, 5), rotation: new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 2), held: 'side' });
     expect(b.x).toBeGreaterThan(5.15); expect(b.z).toBeCloseTo(5); expect(b.ox).toBeCloseTo(1); expect(b.y).toBeLessThan(2 + HOOK + NESTBOX.hole.y);
+  });
+  it('stays lived in when another is hung beside it, which nobody takes', () => {
+    const at = new THREE.Vector3(8, TerrainService.getHeightAt(8, 8) + 2, 8), box = (id: string, x: number, nest?: number) => ({ id, type: ItemType.NESTBOX as const, position: at.clone().setX(at.x + x), nest });
+    vi.spyOn(BiomeManager, 'getBiomeAt').mockReturnValue('THE_GROVE');
+    vi.spyOn(TerrainService, 'getHeightAt').mockReturnValue(at.y - 2);
+    const put = (...all: ReturnType<typeof box>[]) => { useWorldStore.setState({ entities: new Map(all.map((e) => [e.id, e])) }); return nestBoxes().map((b) => b.id); };
+    expect(noPair(at)).toBeNull();
+    expect(put(box('a', 0), box('b', 8))).toEqual(['a']); expect(noPair(at.clone().setX(at.x + 4))).toMatch(/Another box/);
+    expect(put(box('a', 0), box('b', 8, 1e12))).toEqual(['b']);
+    expect(put(box('a', 0), box('b', 13))).toEqual(['a', 'b']);
+    // Land that heals is looked at again.
+    vi.spyOn(BiomeManager, 'getBiomeAt').mockReturnValue('DESERT');
+    expect(put(box('a', 0))).toEqual([]);
+    const heals = vi.spyOn(healedLand, 'at').mockReturnValue(1);
+    expect(nestBoxes(Date.now() + 16000)).toHaveLength(1);
+    heals.mockRestore(); vi.spyOn(BiomeManager, 'getBiomeAt').mockReturnValue('THE_GROVE');
+    vi.spyOn(TerrainService, 'getHeightAt').mockReturnValue(-3); expect(noPair(at)).not.toBeNull();
+    vi.restoreAllMocks();
   });
   it('knows whether somebody lives in it', () => {
     const e = { id: 'x', type: ItemType.NESTBOX, position: new THREE.Vector3() } as const;

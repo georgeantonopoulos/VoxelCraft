@@ -7,6 +7,7 @@ import { fishing } from '@features/food/fishingHand';
 import { kilns } from '@features/kiln/kilns';
 import { alight } from '@features/kiln/kiln';
 import { rafts } from '@features/raft/rafts';
+import { toDrawnWood } from '@features/flora/logic/drawnWood';
 import { setInPlace } from '@features/making/setting';
 import { HAND, bellAhead, ringBell } from '@features/making/bell';
 import { blowConch } from '@features/visitors/visits';
@@ -492,7 +493,7 @@ export const InteractionHandler: React.FC<InteractionHandlerProps> = () => {
         // BUILD with pickaxe or digging tools
         // Only now: a kiln, a raft or a door looked at has had the click, and the torch stays in the hand.
         if (selectedItem === ItemType.TORCH || selectedItem === ItemType.FLORA) { window.dispatchEvent(new CustomEvent('vc-set-light')); return; }
-        if (isSet(selectedItem)) { setInPlace(selectedItem, world, rapier, camera.position.clone(), look); return; }
+        if (isSet(selectedItem)) { setInPlace(selectedItem, world, rapier, camera.position.clone(), look, toDrawnWood); return; }
         if (selectedItem === ItemType.WHISTLE) { blowWhistle(); return; }
         if (selectedItem === ItemType.CONCH) { blowConch(camera.position, look); return; }
         if (plantInHand(selectedItem as ItemType, world, rapier, camera.position, look)) return;

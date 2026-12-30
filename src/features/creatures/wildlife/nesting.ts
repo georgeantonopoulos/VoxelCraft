@@ -75,13 +75,12 @@ export class Nests {
       if (pair) { pair.box = box; continue; }
       if (far > NEST.near) continue;
       if (box.began === undefined) {
-        // Not while somebody stands before it, and only where small birds live.
+        // Not while somebody stands before it. (`nestBoxes` knows where small birds live.)
         if (!day || !dry || far < NEST.shy[0]) continue;
         const left = (this.waits.get(box.id) ?? between(NEST.found, rand)) - dt;
         this.waits.set(box.id, left);
         if (left > 0) continue;
         this.waits.set(box.id, 30);
-        if (!((world.habitat?.('bird', box.x, box.z) ?? 1) > 0)) continue;
         this.pairs.set(box.id, this.comes(box, world, rand));
         this.waits.delete(box.id);
         news.push({ kind: 'found', box });
@@ -266,7 +265,7 @@ export class Nests {
     const { box } = p, { a } = b, front = Math.atan2(box.ox, box.oz);
     const near = b.does === 'peg' || b.does === 'home';
     let spot: Agent['spot'];
-    for (let k = 0; k < 10 && !spot; k++) {
+    for (let k = 0; k < 20 && !spot; k++) {
       const way = front + (rand() - 0.5) * 2, far = 6 + rand() * 12, x = box.x + Math.sin(way) * far, z = box.z + Math.cos(way) * far;
       if (wait || b.young || p.stage !== 'build' && rand() < 0.5) {
         const seat = world.perches?.(x, z, 1, rand)[0];

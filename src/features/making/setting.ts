@@ -10,8 +10,7 @@ import { emitGroveEvent } from '@features/grove/groveEvents';
 import { BiomeManager } from '@features/terrain/logic/BiomeManager';
 import { healedLand } from '@features/terrain/logic/healedLand';
 import { TerrainService } from '@features/terrain/logic/terrainService';
-import { toDrawnWood } from '@features/flora/logic/drawnWood';
-import { badPlace, noPair } from './nestBox';
+import { type Clear, badPlace, noPair } from './nestBox';
 import { CAGE_FOOT, FLAT_ROOM, HOOK, MADE, WALL_ROOM, type SetItem } from './makings';
 
 type Rapier = ReturnType<typeof useRapier>['rapier'];
@@ -72,8 +71,8 @@ export const woodAhead = (world: World, rapier: Rapier, eye: THREE.Vector3, look
 
 const typeOf = (c: { parent: () => { userData?: unknown } | null }): string => (c.parent()?.userData as { type?: string } | undefined)?.type ?? '';
 
-/** The thing in the hand is set where the player looks. A word is given where it cannot be. */
-export const setInPlace = (item: SetItem, world: World, rapier: Rapier, eye: THREE.Vector3, look: THREE.Vector3): boolean => {
+/** The thing in the hand is set where the player looks (`wood`: how far it is to a bough as it is drawn). A word is given where it cannot be. */
+export const setInPlace = (item: SetItem, world: World, rapier: Rapier, eye: THREE.Vector3, look: THREE.Vector3, wood?: Clear): boolean => {
   const say = (text: string) => window.dispatchEvent(new CustomEvent('vc-hud-note', { detail: { text } }));
   const hit = world.castRayAndGetNormal(new rapier.Ray(eye, look), REACH, true, undefined, undefined, undefined, undefined, (c) => FIXED.has(typeOf(c)));
   if (!hit) { say(MADE[item].use === 'hang' ? 'Hang it from a beam, a wall or a trunk within reach' : 'Look at the ground within reach'); return false; }
@@ -94,7 +93,7 @@ export const setInPlace = (item: SetItem, world: World, rapier: Rapier, eye: THR
   const place = placeOn(item, point, normal, look);
   if (typeof place === 'string') { say(place); return false; }
   if (item === ItemType.NESTBOX) {
-    const bad = badPlace(place.position, place.rotation, (from, way, reach) => world.castRay(new rapier.Ray(from, way), reach, true, undefined, undefined, undefined, undefined, (c) => FIXED.has(typeOf(c)))?.timeOfImpact ?? reach, toDrawnWood);
+    const bad = badPlace(place.position, place.rotation, (from, way, reach) => world.castRay(new rapier.Ray(from, way), reach, true, undefined, undefined, undefined, undefined, (c) => FIXED.has(typeOf(c)))?.timeOfImpact ?? reach, wood);
     if (bad) { say(bad); return false; }
   }
   const pack = useInventoryStore.getState();
