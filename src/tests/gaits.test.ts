@@ -184,7 +184,7 @@ describe('what the simulation may ask of a body', () => {
     expect(high).toBeGreaterThan(0.2);
   });
   it('every habit moves every walker without tearing it, and leaves nothing behind', () => {
-    for (const name of WALKERS) for (const what of ['scratch', 'shake', 'groom', 'wash', 'rub', 'stretch'] as const) {
+    for (const name of WALKERS) for (const what of ['scratch', 'shake', 'groom', 'wash', 'rub', 'stretch', 'box'] as const) {
       const w = lead(name, 5, (a, t) => { (a as Told).habit = t > 1 && t < 3 ? { what, t: t - 1 } : undefined; (a as Told).watch = 3; }, () => {});
       expect([w.shake, w.roll, w.bow, w.rear].every((v) => Math.abs(v) < 0.01), `${name} ${what}`).toBe(true);
       expect(w.paws.every((p) => p.share < 0.01)).toBe(true);

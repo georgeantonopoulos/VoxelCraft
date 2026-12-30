@@ -68,6 +68,7 @@ export const ANIMAL_PAGES = {
     about: 'Sits, nibbles, moves on in a few hops.',
     deeds: [
       { id: 'eat', seen: 'Crops the grass short where it feeds.', hint: 'Keep still and let it feed.', when: eats },
+      { id: 'box', seen: 'Two stand up and drum at each other with their forepaws, then one runs and the other after it.', hint: 'Watch them from far off when the sun is low.', when: inState('box') },
       { id: 'still', seen: 'Freezes first and hopes you have not seen it.', hint: 'Let it notice you.', when: inState('press', 'alert') },
       { id: 'flee', seen: 'Runs in a zigzag, so nothing can follow.', hint: 'What does it do when it is found out?', when: inState('flee') },
       hand('Stood up on its hind legs for the berries you held out.', 'It likes berries, and somebody who keeps still.'),

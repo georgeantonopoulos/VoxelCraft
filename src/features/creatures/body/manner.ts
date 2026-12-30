@@ -176,6 +176,16 @@ export class Manner {
           pose.turn(parts.head, 1, 0, 0, (0.45 + 0.2 * Math.sin(t * 9)) * e);
           break;
         }
+        case 'box': { // upright, head back out of reach, and both forepaws drumming at the other's
+          fore = e;
+          for (const i of [1, 3]) if (legs[i]) {
+            const p = paws[i], hits = Math.max(0, Math.sin(t * 27 + (i === 1 ? 0 : Math.PI) + seed * 3)) ** 1.5;
+            p.on = pose.bone(parts.head); p.share = e; p.heel = 0.5; p.x = legs[i]!.side * 0.1 * h; p.y = (-0.26 + 0.24 * hits) * h; p.z = (0.26 + 0.36 * hits) * h;
+          }
+          walker.sway = 0.05 * h * Math.sin(t * 5.3 + seed * 9) * e; walker.roll = 0.07 * Math.sin(t * 6.7 + seed * 5) * e;
+          pose.turn(parts.head, 1, 0, 0, (-0.22 + 0.08 * Math.sin(t * 13)) * e);
+          break;
+        }
         case 'rub': // leans on what stands beside it and works along it
           // Shoulder and rump take turns against the bark, and it goes up and down along it.
           walker.roll = -side * (0.13 + 0.04 * Math.sin(t * 4.4)) * e; walker.swing = 0.17 * e * Math.sin(t * 4.4); walker.sway = side * (0.13 + 0.05 * Math.sin(t * 4.4 + 0.9)) * h * e; walker.bow = 0.1 * e * (1 + Math.sin(t * 4.4 + 1.6));

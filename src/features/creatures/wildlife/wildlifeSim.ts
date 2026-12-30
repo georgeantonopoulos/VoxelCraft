@@ -28,6 +28,7 @@ import type { PackMind } from './pack';
 import { WAYS, cry, keepWatch, looksRound, lookUp, lying, onTrail, potter, rubs, runTo, setOff, settle, stampOn, takeNotice, warn, within } from './ways';
 import { CALLED, enough, hearing, towards } from './called';
 import { gaveUp, isFree, move, moverOf, MOVERS, openWay, wayFrom, type Going, type Solid } from './going';
+import { boxes, updateBout, type Bout } from './boxing';
 import { endLeg } from './round';
 import { senses } from './scent';
 import { findsHer, grownOf, strays, inTheirSteps, mindsTheWay, leftBehind, motherOf, moverOfYoung, whimOf } from './young';
@@ -149,7 +150,7 @@ export interface Agent extends Doings {
 }
 
 export type FlockState = 'fly' | 'landing' | 'ground' | 'takeoff';
-export type HerdState = 'graze' | 'walk' | 'alert' | 'flee' | 'charge' | 'drink' | 'rest' | 'stalk' | 'hunt' | 'pounce' | 'howl' | 'shadow' | 'lurk' | 'strike' | 'lie' | 'lookBack' | 'press' | 'stand';
+export type HerdState = 'graze' | 'walk' | 'alert' | 'flee' | 'charge' | 'drink' | 'rest' | 'stalk' | 'hunt' | 'pounce' | 'howl' | 'shadow' | 'lurk' | 'strike' | 'lie' | 'lookBack' | 'press' | 'box' | 'stand';
 
 export type GroupKind = 'bird' | 'deer' | 'fish' | 'hare' | 'boar' | 'butterfly' | 'fox' | 'wolf' | 'pike' | 'trout';
 const IN_WATER: ReadonlySet<GroupKind> = new Set(['fish', 'pike', 'trout']);
@@ -201,6 +202,8 @@ export interface Group {
   hides?: boolean;
   /** Hares: how near they let somebody come (m); foxes: seconds they have been looked at. */
   nerve?: number; seen?: number;
+  /** Hares: the two that box, and seconds until they feel like it again (`boxing.ts`). */
+  bout?: Bout; boxes?: number;
   /** Hares: seconds until they mind a fox again that they have looked at, and that does nothing. */
   heeds?: number;
   /** Seconds until they think again about which way to run. */
@@ -970,6 +973,8 @@ export function updateHares(g: Group, dt: number, player: PlayerInfo, world: Wil
   if ((state === 'lookBack' || state === 'stand' || state === 'press') && (g.source ??= { x: 0, y: 0, z: 0 })) { g.source.x = player.x; g.source.y = player.y; g.source.z = player.z; }
   if (state === 'lookBack') g.back = (g.back ?? 0) + dt;
 
+  updateBout(g, state === 'graze' && pd > T.alertDist * wary && !g.jumpy, dt, world, rand);
+
   for (const a of g.members) {
     a.t -= dt;
     a.lag = Math.max(0, (a.lag ?? 0) - dt); a.wait = Math.max(0, (a.wait ?? 0) - dt);
@@ -979,6 +984,14 @@ export function updateHares(g: Group, dt: number, player: PlayerInfo, world: Wil
       continue;
     }
     a.acts = undefined;
+    const bout = boxes(a, g, dt);
+    if (bout) {
+      a.acts = 'box'; a.gaze = undefined; a.head = 0; a.watch = Math.max(1, a.watch ?? 1); a.led = true; a.pitch = 0;
+      lying(a, false, dt, false, 0.5);
+      a.stand = bout.stand ? 1 : undefined;
+      move(a, MOVERS.hare, { way: bout.way, far: bout.far, speed: bout.speed, face: bout.face, quick: true, still: bout.stand }, dt, world);
+      continue;
+    }
     a.gaze = state === 'lookBack' || state === 'stand' || state === 'alert' ? g.source : undefined;
     const busy = potter(a, g, (state === 'graze' || state === 'lie') && pd > T.alertDist * wary && Math.hypot(a.vx, a.vz) < 0.1, dt, world, rand);
     const down = lying(a, state === 'press' || state === 'lie' && a.wait === 0 || state === 'graze' && !!a.low && a.wait > 0, dt, state === 'flee', 0.5);
