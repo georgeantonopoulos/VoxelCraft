@@ -746,7 +746,9 @@ export function updateDeer(g: Group, dt: number, player: PlayerInfo, world: Wild
       if (d2 < 2.5 && d2 > 1e-4) { dirX += (dx / d2) * 1.5; dirZ += (dz / d2) * 1.5; }
     }
     const heading = Math.hypot(dirX, dirZ) > 1e-3 ? Math.atan2(dirX, dirZ) : a.yaw;
-    move(a, a.mother ? moverOfYoung(g.kind) : body, { way: heading, far, speed: desired, quick: s === 'flee' || !!whim?.quick, face, settles: s === 'walk', still: down || busy, mates: a.mother ? (a.suck !== undefined ? undefined : m) : grown, shun }, dt, world);
+    // (While she walks on, near enough is not there yet: a child stopped at every bend and ran after her again.)
+    const settles = s === 'walk' && !(mother && Math.hypot(mother.vx, mother.vz) > 0.25);
+    move(a, a.mother ? moverOfYoung(g.kind) : body, { way: heading, far, speed: desired, quick: s === 'flee' || !!whim?.quick, face, settles, still: down || busy, mates: a.mother ? (a.suck !== undefined ? undefined : m) : grown, shun }, dt, world);
     const ns = Math.hypot(a.vx, a.vz);
     // Gait: phase advances with distance; amplitude from speed.
     a.phase += ns * dt * (ns > 4 ? 2.4 : 5.5);
