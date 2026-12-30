@@ -97,8 +97,10 @@ export function updateTrout(g: Group, dt: number, player: PlayerInfo, world: Wil
 
     // Somebody on the bank, a pike, or a feather on its head.
     const splash = lure?.state === 'falls' && Math.hypot(lure.x - a.x, lure.z - a.z) < TROUT.splash;
-    if (a.acts !== 'flee' && (near < shy && Math.abs(player.y - a.y) < 5 && !(lure?.by === a && lure.state === 'under') || splash)) {
-      a.acts = 'flee'; a.t = between(TROUT.hides, rand); a.rose = undefined; a.lured = undefined;
+    // (Found where it hides, it is off again.)
+    const hid = a.acts === 'flee' && Math.hypot(a.hide!.x - a.x, a.hide!.z - a.z) < 1;
+    if ((a.acts !== 'flee' || hid) && (near < shy * (hid ? 0.6 : 1) && Math.abs(player.y - a.y) < 5 && !(lure?.by === a && lure.state === 'under') || splash)) {
+      a.acts = 'flee'; a.t = between(TROUT.hides, rand); a.cut = 0; a.rose = undefined; a.lured = undefined;
       const to = cover(a, splash ? lure! : player, world); a.hide = to;
       if (lure?.by === a) lure.by = undefined;
     }
@@ -121,7 +123,7 @@ export function updateTrout(g: Group, dt: number, player: PlayerInfo, world: Wil
       const way = under ? a.yaw : up, x = lure.x - Math.sin(way) * back, z = lure.z - Math.cos(way) * back;
       if (far > 0.8) turnTo(a, lure.x, lure.z, dt * 4); else if (!under) turnTo(a, a.x + Math.sin(up), a.z + Math.cos(up), dt * 3);
       else a.yaw += Math.sin(a.phase * 1.7) * dt * 5;
-      swim(a, x, under ? surface - 0.34 : far > 1.4 ? stands + 0.2 : surface - 0.42, z, under ? 2.4 : TROUT.cruise * 1.3, under ? 5 : 1.9, dt, world);
+      swim(a, x, under ? surface - 0.34 : far > 1.4 ? stands + 0.2 : surface - 0.42, z, under ? 3.4 : TROUT.cruise * 1.3, under ? 5 : 1.9, dt, world);
       gaits(a, dt); continue;
     }
     if (a.lured) { a.lured = undefined; a.t = between(TROUT.bites, rand); a.wait = Math.max(a.wait, 5); }
@@ -129,7 +131,7 @@ export function updateTrout(g: Group, dt: number, player: PlayerInfo, world: Wil
     let { x, z } = a.home, y = stands;
     if (a.rose !== undefined) {
       // Up, a sip, a ring, and down again. It lets the current carry it back a little meanwhile.
-      const was = a.rose; a.rose += dt / TROUT.rise;
+      const was = a.rose; a.rose += dt / (TROUT.rise * Math.max(1, (surface - stands) / 1.3)); // from the deep it takes longer
       const u = a.rose, lift = Math.sin(Math.min(1, u) * Math.PI);
       y = stands + (surface + 0.12 - stands) * Math.min(1, lift * 1.25);
       x += Math.sin(up) * (0.3 - 0.5 * u); z += Math.cos(up) * (0.3 - 0.5 * u);
@@ -138,6 +140,9 @@ export function updateTrout(g: Group, dt: number, player: PlayerInfo, world: Wil
       swim(a, x, y, z, 1.6, 4.5, dt, world);
     } else {
       const far = Math.hypot(x - a.x, z - a.z);
+      // Driven round a bend, or its place filled in: with land between, it settles where it has come to.
+      a.cut = far > 1.2 && Math.hypot(a.vx, a.vz) < 0.15 ? (a.cut ?? 0) + dt : 0;
+      if (a.cut > 2) { a.home = placeNear(a.x, a.z, 9, world, rand, others.filter((o) => o !== a)) ?? { x: a.x, z: a.z }; a.cut = 0; }
       if (far < 0.7) {
         if (a.wait <= 0 && light > 0.02) { a.rose = 0; a.wait = between(keen ? TROUT.keen : TROUT.rises, rand); }
         else if (a.t <= 0) { a.t = between(TROUT.bites, rand); a.aside = between(TROUT.slip, rand) * (rand() < 0.5 ? -1 : 1); a.took = 0; }

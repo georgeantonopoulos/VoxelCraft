@@ -52,6 +52,34 @@ describe('the trout', () => {
       expect(a.acts).toBeUndefined(); expect(a.home).toEqual(home); expect(Math.hypot(a.x - home.x, a.z - home.z)).toBeLessThan(0.9);
     }
   });
+  it('found where it hides, it is off again', () => {
+    for (let seed = 1; seed <= 12; seed++) {
+      const world = river(), { g, rand } = one(seed, world), [a] = g.members; run(g, 3, far, world, rand);
+      run(g, 5, { x: a.x + 2, y: SURFACE + 1.5, z: a.z, speed: 1.5 }, world, rand);
+      const hid = { x: a.x, z: a.z }; run(g, 2.5, { x: a.x + 0.8, y: SURFACE, z: a.z + 0.5, speed: 1.5 }, world, rand);
+      expect(Math.hypot(a.x - hid.x, a.z - hid.z)).toBeGreaterThan(2);
+    }
+  });
+  it('driven round a bend it takes a new place, and does not stand against the bank for good', () => {
+    // A river that runs in a ring: the straight way home is over land.
+    const R = 13, off = (x: number, z: number) => Math.abs(Math.hypot(x, z) - R) / 5;
+    const bend = river({
+      groundAt: (x: number, z: number) => SURFACE - 2.6 * Math.max(-0.4, 1 - off(x, z) ** 2), waterAt: (x: number, z: number) => (off(x, z) < 1 ? SURFACE : null), weed: () => 0,
+      current: (x: number, z: number) => { const r = Math.hypot(x, z) || 1, v = 0.8 * Math.max(0, 1 - off(x, z) ** 2); return { x: -z / r * v, z: x / r * v }; },
+    } as Partial<WildlifeWorld>);
+    let moved = 0;
+    for (let seed = 1; seed <= 30; seed++) {
+      const rand = mulberry32(seed), g: Group = { kind: 'trout', state: 'swim', timer: 0, tx: 0, ty: 0, tz: 0, members: [] };
+      let p = null; while (!p) p = placeNear(R, 0, 6, bend, rand);
+      g.members.push(makeAgent(p.x, bend.groundAt(p.x, p.z) + 0.4, p.z, 0, rand)); const [a] = g.members, home = { ...p };
+      run(g, 2, { ...far, z: 60 }, bend, rand);
+      const w = Math.atan2(p.x, p.z) + 2 + rand(); a.x = Math.sin(w) * R; a.z = Math.cos(w) * R; // a third of the way round
+      run(g, 60, { ...far, z: 60 }, bend, rand);
+      expect(Math.hypot(a.x - a.home!.x, a.z - a.home!.z), `seed ${seed}`).toBeLessThan(0.9);
+      if (Math.hypot(a.home!.x - home.x, a.home!.z - home.z) > 1) moved++;
+    }
+    expect(moved).toBeGreaterThan(20);
+  });
   it('comes to a feather beside it, is frightened by one on its head, and only one of two is after it', () => {
     let lure: Lure | null = null; const world = river({ lure: () => lure });
     for (let seed = 1; seed <= 12; seed++) {

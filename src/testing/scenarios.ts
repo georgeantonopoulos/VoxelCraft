@@ -526,8 +526,8 @@ export const SCENARIOS: Record<string, Scenario> = {
         return life.groups.filter((g) => g.kind === 'trout').flatMap((g) => g.members).map((m) => ({ x: m.x, y: m.y, z: m.z, yaw: m.yaw, home: m.home, acts: m.acts, rose: m.rose, lured: m.lured, wait: m.wait, v: Math.hypot(m.vx, m.vz) }));
       };
       (window as unknown as { __trout: typeof put }).__trout = put;
-      const [a] = put(7);
-      if (a) t.lookAt(a.x, WATER_LEVEL, a.z);
+      // As near as there is water for them.
+      for (const metres of [7, 10, 13, 16, 19]) { const [a] = put(metres); if (standing(a.x, a.z, world) > 0) { t.lookAt(a.x, WATER_LEVEL, a.z); break; } }
     },
   },
   heart: {

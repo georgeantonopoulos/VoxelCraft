@@ -501,6 +501,9 @@ export const WildlifeManager: React.FC<{ enabled: boolean; seed: number; worldTy
           if (kind === 'trout') {
             const place = placeNear(x, z, 8, world, rand, groups.current.filter((o) => o.kind === 'trout').flatMap((o) => o.members).concat(g.members), false);
             if (!place) break;
+            // Never suddenly there in clear water before one's eyes.
+            const px = place.x - player.x, pz = place.z - player.z;
+            if (Math.hypot(px, pz) < 24 && Math.cos(Math.atan2(px, pz) - Math.atan2(facing.x, facing.z)) > 0.45) break;
             mx = place.x; mz = place.z;
           }
           const a = makeAgent(mx, k.height(world.groundAt(mx, mz), rand), mz, groups.current.length, rand);

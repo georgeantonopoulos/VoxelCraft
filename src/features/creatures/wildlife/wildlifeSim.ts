@@ -136,7 +136,7 @@ export interface Agent extends Doings {
   /** Its nose is up: it smells somebody. */
   nosing?: boolean;
   /** Trout: the place it keeps, and where it hides; how far through a rise (0..1); how far aside it goes for a bite, and how far through that; it is after a feather on a line. */
-  home?: { x: number; z: number }; hide?: { x: number; z: number }; rose?: number; aside?: number; took?: number; lured?: boolean;
+  home?: { x: number; z: number }; hide?: { x: number; z: number }; rose?: number; aside?: number; took?: number; lured?: boolean; cut?: number;
   /** Meals it has had from somebody's hand, since it was last seen. */
   taken?: number;
   groundY: number; groundX: number; groundZ: number;
