@@ -23,7 +23,7 @@ export interface Doings {
   /** A small habit and the seconds into it; it ends when the field goes. */
   habit?: { what: Habit; t: number };
 }
-export type Habit = 'scratch' | 'shake' | 'groom' | 'wash' | 'rub' | 'stretch' | 'greet';
+export type Habit = 'scratch' | 'shake' | 'groom' | 'wash' | 'rub' | 'stretch' | 'greet' | 'suck';
 
 export const STAMP = { strikes: 0.42, lasts: 0.6 };
 

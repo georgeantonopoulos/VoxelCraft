@@ -1,3 +1,5 @@
+import { YOUNG } from '@features/creatures/wildlife/young';
+import type { Agent } from '@features/creatures/wildlife/wildlifeSim';
 import { bedOfBrook } from '@features/terrain/logic/brookBed';
 import { findBrooks, STRIDE } from '@features/terrain/logic/brooks';
 import { mouthsNear } from '@features/terrain/logic/caveMouths';
@@ -263,11 +265,25 @@ const placeAnimals = (t: VcTestApi, cast: Cast[]): void => {
   if (!life) throw new Error('no wildlife in this scene');
   life.hold(cast.map(({ who, speed = 0, ahead, right = 0, turn = 1.9, state = 'alert', pose = {} }) => {
     const p = at(ahead, right);
-    const kind = who === 'doe' || who === 'stag' ? 'deer' : who.replace(/^butterfly.*/, 'butterfly');
+    const kind = who === 'doe' || who === 'stag' || who === 'fawn' ? 'deer' : who === 'piglet' ? 'boar' : who.replace(/^butterfly.*/, 'butterfly');
     const yaw = Math.atan2(fwd.x, fwd.z) + turn;
     return { kind, x: p.x, z: p.z, yaw, state, pose: { amp: 0, head: 0, species: who, vx: Math.sin(yaw) * speed, vz: Math.cos(yaw) * speed, ...pose } };
   }));
   cast.forEach((c, i) => { if (c.up !== undefined) life.groups[i].members[0].y = t.player().y + c.up; });
+};
+
+/** A mother and her young, living on from there. Whoever stands nearer than they like has them run. */
+const placeFamily = (t: VcTestApi, kind: 'deer' | 'boar', metres: number, count: number, right: number): void => {
+  const { at, fwd } = frameAt(t), yaw = Math.atan2(fwd.x, fwd.z) - Math.PI / 2, Y = YOUNG[kind]!;
+  const life = (window as unknown as { __wildlife?: { hold: Hold; release: () => void; groups: { members: Partial<Agent>[]; timer: number; tires?: number }[] } }).__wildlife;
+  if (!life) throw new Error('no wildlife in this scene');
+  life.hold(Array.from({ length: count + 1 }, (_, i) => { const p = i ? at(metres - 0.8 + (i % 2) * 0.5, right - 0.8 + i * 0.55) : at(metres, right); return { kind, x: p.x, z: p.z, yaw, state: 'graze', pose: { species: i ? Y.species : Y.of, seed: (i * 0.37 + 0.2) % 1 } }; }));
+  const [g] = life.groups;
+  g.members = life.groups.flatMap((o) => o.members);
+  for (const a of g.members.slice(1)) a.mother = g.members[0] as Agent;
+  life.groups.length = 1;
+  life.release();
+  Object.assign(g, { timer: 300, tires: 999 });
 };
 
 /** A pack across the view, on its way from left to right, and living on from there. */
@@ -325,6 +341,17 @@ export const SCENARIOS: Record<string, Scenario> = {
       await t.wait(1200); // their files
       placeAnimals(t, [{ who: 'stag', ahead: 5.5, right: -1.2, turn: 1.8 }, { who: 'doe', ahead: 6.5, right: 2, turn: -2.1, state: 'graze' }, { who: 'doe', ahead: 9, right: 0.6, turn: 1.2 }, { who: 'hare', ahead: 2.6, right: 0.9, turn: 2.2 }]);
       await t.wait(800);
+    },
+  },
+  family: {
+    description: 'Open ground, a doe with her fawn 26 m off, living (`__family(\'boar\', metres, count)` for a sow and piglets).',
+    spawn: () => SCENARIOS.animals.spawn!() as SpawnSpot | null,
+    setup: async (t) => {
+      const put = (kind: 'deer' | 'boar' = 'deer', metres = 26, count = YOUNG[kind]!.litter[1], right = 0) => placeFamily(t, kind, metres, count, right);
+      (window as unknown as { __family: typeof put }).__family = put;
+      await t.wait(1200); // their files
+      put();
+      await t.wait(1500);
     },
   },
   friends: {

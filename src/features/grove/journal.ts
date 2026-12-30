@@ -39,6 +39,8 @@ export interface JournalPage {
 }
 
 const eats = (s: Sight) => s.state === 'graze' && s.agent.head > 0.6;
+const sucks = (s: Sight) => s.agent.habit?.what === 'suck';
+const plays = (s: Sight) => !!s.agent.play && !s.agent.play.wait;
 /** What its tracks tell. */
 const track = (seen: string, ...prints: Print[]): Deed => ({ id: 'track', seen, hint: 'Look for its tracks in snow or sand.', when: () => false, prints });
 /** What one learns only from an animal that comes to the hand. */
@@ -54,6 +56,8 @@ export const ANIMAL_PAGES = {
       { id: 'rest', seen: 'Stands under the trees at night and in the rain.', hint: 'Where does it go when it rains?', when: inState('rest') },
       { id: 'nose', seen: 'Lifts its nose: the wind has told it about you before its eyes could.', hint: 'Stand where the wind blows from you to it.', when: (s) => !!s.agent.nosing },
       { id: 'flee', seen: 'Bolts when you come too near, and takes the others along.', hint: 'Come too close, once.', when: inState('flee') },
+      { id: 'fawn', seen: 'A fawn drinks from its mother, tail going, and she looks round at it.', hint: 'Stay far off and watch a doe that has a spotted fawn with her.', when: sucks },
+      { id: 'play', seen: 'Fawns race round their mothers for no reason at all.', hint: 'The young ones never stand still for long.', when: plays },
       hand('Ate berries from your hand, once you stood still for long enough.', 'Hold out berries and keep very still.'),
       track('Two narrow slots side by side, set down lightly, left and right.', 'hoof'),
     ],
@@ -76,6 +80,7 @@ export const ANIMAL_PAGES = {
       { id: 'root', seen: 'Digs for roots and acorns with its snout.', hint: 'Watch it at its meal.', when: eats },
       { id: 'drink', seen: 'Comes down to the water with the others.', hint: 'It gets thirsty too.', when: inState('drink') },
       { id: 'charge', seen: 'Rushes at those who come too near, to scare them off.', hint: 'It has a warning for those who come too near.', when: inState('charge') },
+      { id: 'young', seen: 'The young have stripes. They all want to drink at once.', hint: 'Look for the small striped ones, and stay far off.', when: sucks },
       hand('Took berries from your hand, grunting all the while.', 'Even a boar can be won over with berries.'),
       track('Broad, blunt hooves, with two small claws pressed in behind them.', 'boar'),
     ],

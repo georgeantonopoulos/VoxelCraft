@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { CALLED } from '@features/creatures/wildlife/called';
 import { SCENT, scentAt, senses } from '@features/creatures/wildlife/scent';
 import { TUNING, makeAgent, updateDeer, type Group, type PlayerInfo, type WildlifeWorld } from '@features/creatures/wildlife/wildlifeSim';
 
@@ -39,6 +40,15 @@ describe('the wind carries your scent', () => {
   it('into the wind and low one comes nearest of all; low with the wind does not help', () => {
     expect(nearest(50, 0, { low: true }).away).toBeLessThan(TUNING.deer.fleeDist);
     expect(nearest(-50, 0, { low: true }).away).toBeGreaterThan(TUNING.deer.alertDist * 1.3);
+  });
+
+  it('who has come to the whistle does not run from the scent it came through', () => {
+    for (let seed = 1; seed <= 4; seed++) {
+      const rand = seeded(seed), g: Group = { kind: 'deer', state: 'graze', timer: 4, tx: 40, ty: 10, tz: 0, needs: { thirst: 0, aim: 'eat' }, fed: 0, tires: 999, members: [makeAgent(40, 10, 0, 0, rand)], called: { x: 0, z: 0, left: CALLED.comes } };
+      let changes = 0, was: string = g.state;
+      for (let t = 0; t < 80; t += 1 / 30) { updateDeer(g, 1 / 30, at(0, 0, { speed: 0 }), world, rand); if (g.state !== was) { changes++; was = g.state; } expect(g.state).not.toBe('flee'); }
+      expect(changes).toBeLessThan(14);
+    }
   });
 
   it('nobody who runs is overlooked, animals do not mind each other\'s, food in the hand covers it, and without wind all is as it was', () => {

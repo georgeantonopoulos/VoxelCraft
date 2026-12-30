@@ -1,15 +1,19 @@
 import { roomFor } from '@features/creatures/body/creatureBody';
-import { SPECIES } from '@features/creatures/body/species';
+import { SPECIES, type Species } from '@features/creatures/body/species';
+import { madeYoung } from '@features/creatures/body/young';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { readCreature } from '@features/creatures/body/creatureFile';
 import { Pose, writeBones } from '@features/creatures/body/pose';
 import { makeAgent, TUNING, updateBoars, updateButterflies, updateHares, type Group, type WildlifeWorld } from '@features/creatures/wildlife/wildlifeSim';
 
-const load = (name: string) => {
+const read = (name: string) => {
   const b = readFileSync(new URL(`../assets/creatures/${name}.bin`, import.meta.url));
   return readCreature(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer);
 };
+/** As the game does it: the young have their mother's file, made young. */
+const OF: Record<string, string> = { fawn: 'doe', piglet: 'boar' };
+const load = (name: string) => { const { young } = SPECIES[name as keyof typeof SPECIES] as Species ?? {}; return young ? madeYoung(read(OF[name]), young) : read(name); };
 const CLIPS: Record<string, string[]> = {
   doe: ['idle', 'look', 'graze', 'run', 'stand', 'walk', 'trot'], stag: ['idle', 'look', 'graze', 'run', 'stand', 'walk', 'trot'],
   hare: ['idle', 'look', 'run', 'hop'], boar: ['stand', 'walk', 'trot', 'run'], butterfly: ['fly', 'open', 'shut'], bird: ['fly', 'glide', 'land', 'stand', 'look', 'peck', 'hop'], fish: ['swim'],
@@ -49,6 +53,18 @@ describe('creature bodies', () => {
       }
       expect(pose.now.every(Number.isFinite), name).toBe(true);
       if (name === 'fox' || name === 'wolf' || name === 'rootling') expect(turned).toBeGreaterThan(0);
+    }
+  });
+
+  it('the young are not small copies: a bigger head on a shorter trunk, and their soles on the ground', () => {
+    for (const [young, old, head, from, to] of [['fawn', 'doe', 'Head', 'Hip', 'Neck'], ['piglet', 'boar', 'head', 'body', 'head']] as const) {
+      const a = load(young), b = load(old), low = (f: typeof a) => Array.from(f.arrays.position.data).reduce((n, v, i) => (i % 3 === 1 ? Math.min(n, v) : n), Infinity);
+      const at = (f: typeof a, bone: string) => f.bones.find((x) => x.name === bone)!.rest, long = (f: typeof a) => Math.hypot(...[0, 1, 2].map((k) => at(f, from)[k] - at(f, to)[k]));
+      const skull = (f: typeof a) => { const j = f.bones.findIndex((x) => x.name === head), { position: P, joint: J, weight: W } = f.arrays, strong = Array.from(W.data).reduce((n, w) => Math.max(n, w), 0); let r = 0; for (let v = 0; v < P.data.length / 3; v++) if ([0, 1, 2, 3].some((k) => J.data[v * 4 + k] === j && W.data[v * 4 + k] > 0.6 * strong)) r = Math.max(r, Math.hypot(...[0, 1, 2].map((k) => P.data[v * 3 + k] - f.bones[j].rest[k]))); return r; };
+      expect(low(a), young).toBeCloseTo(low(b), 3);
+      expect(long(a) / long(b), young).toBeLessThan(0.92);
+      expect(skull(a) / skull(b) / (long(a) / long(b)), young).toBeGreaterThan(1.08);
+      expect(a.arrays.position.data.every(Number.isFinite)).toBe(true);
     }
   });
 

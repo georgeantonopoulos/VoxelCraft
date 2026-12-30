@@ -1,3 +1,4 @@
+import { WATER_LEVEL } from '@/constants';
 import React, { useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
@@ -56,7 +57,7 @@ const VERT = /* glsl */ `
        * (1.0 - smoothstep(${(HIGH * 0.38).toFixed(2)}, ${(HIGH * 0.5).toFixed(2)}, abs(at.y))) * sqrt(min(1.0, real / wide));
     vQ = position.xy * 2.0;
     vOwn = own;
-    if (vA < 0.004) csm_Position = csm_PositionLast = vec3(0.0, -9999.0, 0.0);
+    if (vA < 0.004 || csm_Position.y < ${(WATER_LEVEL + 0.05).toFixed(2)}) csm_Position = csm_PositionLast = vec3(0.0, -9999.0, 0.0);
   }
 `;
 

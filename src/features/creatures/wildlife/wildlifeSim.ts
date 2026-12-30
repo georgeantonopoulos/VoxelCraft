@@ -28,6 +28,7 @@ import { WAYS, cry, keepWatch, looksRound, lookUp, lying, onTrail, potter, rubs,
 import { CALLED, enough, hearing, towards } from './called';
 import { gaveUp, isFree, move, moverOf, MOVERS, openWay, wayFrom, type Going, type Solid } from './going';
 import { senses } from './scent';
+import { strays, inTheirSteps, mindsTheWay, leftBehind, motherOf, moverOfYoung, whimOf } from './young';
 import { NEEDS, dryWay, newNeeds, nextPlace, seekWater, wantsCover, wariness, type Needs } from './needs';
 
 export interface WildlifeWorld {
@@ -121,6 +122,8 @@ export interface Agent extends Doings {
   lies?: boolean; low?: number;
   /** Small habits (`ways.ts`): seconds until the next and how long this one lasts, kept still by another's, the trunk it means to rub against, wet, just got up. */
   small?: number; lasts?: number; holds?: number; trunk?: { x: number; z: number; yaw: number; left: number }; soaked?: boolean; rested?: boolean;
+  /** Young (`young.ts`): its mother; seconds until it is hungry and until it has to play; what is left of a meal, and on which side of her; its game; on its way back to her. */
+  mother?: Agent; waited?: number; nearest?: number; hungry?: number; playful?: number; suck?: number; flank?: number; play?: { left: number; side: number; wait: number; leap: number }; strayed?: boolean;
   /** Its nose is up: it smells somebody. */
   nosing?: boolean;
   /** Meals it has had from somebody's hand, since it was last seen. */
@@ -538,7 +541,8 @@ export function updateDeer(g: Group, dt: number, player: PlayerInfo, world: Wild
   hearing(g, dt);
   const low = m.some((a) => (a.low ?? 0) > 0.5) ? W.lies?.wary ?? 1 : 1;
   const curious = g.called && (player.speed ?? 0) <= CALLED.quiet ? CALLED.trust : 1;
-  const sharp = senses(cx, cz, player, world), wary = wariness(cx, cz, player, world) * curious * sharp, alertDist = T.alertDist * wary * low, fleeDist = T.fleeDist * wary * low;
+  // (Who has come to a whistle has looked at them, and minds the scent of them no more.)
+  const sharp = senses(cx, cz, g.called || (g.tired ?? 0) > 0 ? { ...player, masked: true } : player, world), wary = wariness(cx, cz, player, world) * curious * sharp, alertDist = T.alertDist * wary * low, fleeDist = T.fleeDist * wary * low;
   needs.thirst = g.state === 'drink' ? Math.max(0, needs.thirst - dt / 12) : Math.min(1, needs.thirst + dt / NEEDS.thirstEvery);
 
   if (g.state === 'graze' && needs.thirst > NEEDS.thirsty) seekWater(needs, cx, cz, world, rand);
@@ -627,9 +631,10 @@ export function updateDeer(g: Group, dt: number, player: PlayerInfo, world: Wild
   if (state === 'alert') warn(g, pd > fleeDist && pd < alertDist && !player.beast && (player.speed ?? 0) > 0.3, dt, world, rand);
   else if (state === 'flee' && !player.beast) cry(g, dt, world, rand);
   if (state === 'lookBack') g.back = (g.back ?? 0) + dt;
-  if (leads && state === 'walk' && g.trail && Math.hypot(lead.x - g.trail[0].x, lead.z - g.trail[0].z) > 0.6) { g.trail.unshift({ x: lead.x, z: lead.z }); g.trail.length = Math.min(g.trail.length, 40); }
+  if (leads && state === 'walk' && g.trail && Math.hypot(lead.x - g.trail[0].x, lead.z - g.trail[0].z) > 0.6) { g.trail.unshift({ x: lead.x, z: lead.z }); g.trail.length = Math.min(g.trail.length, 90); }
 
   const body = moverOf(g.kind), shun = [player, g.spared];
+  const grown = m.some((a) => a.mother) ? m.filter((a) => !a.mother) : m; // (nobody makes way for a child)
   for (let i = 0; i < m.length; i++) {
     const a = m[i];
     a.t -= dt;
@@ -639,7 +644,7 @@ export function updateDeer(g: Group, dt: number, player: PlayerInfo, world: Wild
       // It does not know yet: it goes on with what it was at.
       a.acts ??= g.was; // (what *it* was at: the others may have set off while it still stood)
       if (a.habit) a.habit.t += dt;
-      move(a, body, { way: a.yaw, speed: Math.hypot(a.vx, a.vz), mates: m, shun, still: !!a.low }, dt, world);
+      move(a, a.mother ? moverOfYoung(g.kind) : body, { way: a.yaw, speed: Math.hypot(a.vx, a.vz), mates: a.mother ? m : grown, shun, still: !!a.low }, dt, world);
       continue;
     }
     // What this one does: mostly what they all do.
@@ -647,21 +652,27 @@ export function updateDeer(g: Group, dt: number, player: PlayerInfo, world: Wild
     if (a.apart && (a.apart = Math.max(0, a.apart - dt)) > 0 && (s === 'walk' || s === 'drink')) s = 'graze'; // cut off: it feeds where it is
     else if (s === 'walk' && leads && a.wait > 0) s = i && !g.leaving ? 'graze' : 'alert'; // (the first looks where to; nobody feeds on under the eyes of somebody they are leaving)
     else if (s === 'flee' && g.pace && a.wait > 0) s = 'lookBack';
-    else if (s === 'graze' && !a.apart && leads && i > 0 && Math.hypot(lead.x - a.x, lead.z - a.z) > (a.acts === 'walk' ? 5 : 8)) s = 'walk';
-    else if (s === 'lie' && !a.lies) s = 'graze';
+    else if (s === 'graze' && !a.apart && leads && i > 0 && !a.mother && Math.hypot(lead.x - a.x, lead.z - a.z) > (a.acts === 'walk' ? 5 : 8)) s = 'walk';
+    else if (s === 'lie' && !a.lies || s === 'drink' && a.mother) s = 'graze'; // (it has milk: it keeps by her while she drinks)
     a.acts = s === state ? undefined : s;
     a.gaze = (state !== 'walk' || i > 0) && (s === 'alert' || s === 'lookBack') ? g.source : undefined;
     // Nose up into the wind, each working it at its own beat.
     a.nosing = !!g.smells && s === 'alert';
     if (a.nosing && g.source) a.gaze = { x: g.source.x, y: g.source.y + pd * (0.3 + 0.07 * Math.sin(g.timer * 5 + a.seed * 20)), z: g.source.z };
-    const busy = potter(a, g, eases && s !== 'walk' && !g.called && pd > alertDist, dt, world, rand);
-    const down = lying(a, (state === 'lie' || state === 'rest') && !!a.lies && a.wait === 0 || state === 'graze' && !!a.low && a.wait > 0, dt, state === 'flee');
+    const mother = a.mother && motherOf(a, g), whim = mother ? whimOf(a, g, (eases || state === 'drink') && s !== 'walk' && !g.called && pd > alertDist, dt, world, rand) : null;
+    if (whim) { a.led = true; if (whim.speed > 0 || whim.busy) a.head = Math.max(0, a.head - dt * 4); }
+    const child = grown !== m && !mother && (a.holds ?? 0) > 0 ? m.find((b) => b.mother === a && b.habit?.what === 'suck') : undefined;
+    if (child) a.gaze = Math.sin(g.timer * 0.9 + a.seed * 9) > 0 ? { x: child.x, y: child.y + 0.5, z: child.z } : undefined; // she looks round at it
+    const busy = whim ? !!whim.busy : potter(a, g, eases && s !== 'walk' && !g.called && pd > alertDist, dt, world, rand);
+    const down = lying(a, (state === 'lie' || state === 'rest') && !!a.lies && a.wait === 0 && !(mother && strays(a, mother, g)) || state === 'graze' && !!a.low && a.wait > 0, dt, state === 'flee');
     if (a.lies && !down && !eases) a.lies = false;
     if (down && !eases) a.acts = 'lie'; // not up yet
 
     let desired = 0, atWater = false;
     let dirX = 0, dirZ = 0, far = Infinity, face = false;
-    if (down || busy) {
+    if (whim && !down) {
+      dirX = whim.x; dirZ = whim.z; desired = whim.speed; far = whim.far; face = !!whim.face;
+    } else if (down || busy) {
       // Lies, gets up, or is busy with itself.
     } else if (a.trunk) {
       dirX = a.trunk.x - a.x; dirZ = a.trunk.z - a.z; far = Math.hypot(dirX, dirZ);
@@ -670,9 +681,11 @@ export function updateDeer(g: Group, dt: number, player: PlayerInfo, world: Wild
       if (a.trunk && (a.trunk.left -= dt) < 0) a.trunk = undefined;
     } else if (s === 'walk' && leads && i > 0) {
       // Behind the first, each where the one before has walked; when that one stops, to where it feeds.
-      const to = state === 'walk' ? onTrail(lead, g.trail ?? [], a.behind ?? 2) : lead;
+      const to = mother && inTheirSteps(a, mother, g) || (state === 'walk' ? onTrail(lead, g.trail ?? [], a.behind ?? 2) : lead);
       dirX = to.x - a.x; dirZ = to.z - a.z; far = Math.hypot(dirX, dirZ);
-      if (far > 0.5) desired = Math.min(T.walk * 1.35, 0.3 + far * 0.6);
+      if (mother) mindsTheWay(a, mother, dt);
+      if (far > 0.5) desired = Math.min(T.walk * (mother ? 3 : 1.35), 0.3 + far * 0.6); // (short legs: a child that has fallen behind runs)
+      else if (mother && Math.hypot(mother.vx, mother.vz) > 0.25) desired = Math.hypot(mother.vx, mother.vz) * 0.9; // (at her heels: with her, not in fits and starts)
       else if (state === 'walk') a.acts = 'graze'; // where it should be: it takes a bite until the one before it goes on
       if (state === 'walk' && (a.going?.rests ?? 0) > 0.3) a.acts = 'graze'; // near enough, with the one before it still standing in between: the same
     } else if (state === 'walk' && s === 'alert' && i === 0) {
@@ -680,12 +693,14 @@ export function updateDeer(g: Group, dt: number, player: PlayerInfo, world: Wild
       a.gaze = { x: g.tx, y: world.groundAt(g.tx, g.tz) + 1.2, z: g.tz };
     } else if (s === 'flee' || s === 'walk') {
       // Individual offset around the herd goal keeps them spread out.
-      const out = m.length > 1 && !leads || s === 'flee' && m.length > 1 ? 3 : 0, ox = Math.cos(a.seed * 40) * out, oz = Math.sin(a.seed * 40) * out;
+      const out = m.length > 1 && !leads || s === 'flee' && m.length > 1 ? 3 : 0, by = mother ?? a, near = mother ? 1.2 : 0, ox = Math.cos(by.seed * 40) * out + near * Math.cos(a.seed * 90), oz = Math.sin(by.seed * 40) * out + near * Math.sin(a.seed * 90);
       dirX = g.tx + ox - a.x; dirZ = g.tz + oz - a.z;
-      desired = s === 'flee' ? (g.pace ?? T.run) * (0.9 + a.seed * 0.2) : T.walk;
+      desired = s === 'flee' ? (g.pace ?? T.run) * (0.9 + by.seed * 0.2) : T.walk;
       far = Math.hypot(dirX, dirZ);
       if (far < 1) desired = 0;
       else if (s === 'walk') desired = Math.min(desired, 0.3 + far * 0.6);
+      const late = s === 'walk' && desired > 0 ? leftBehind(a, g, dt) : null;
+      if (late) { desired = 0; a.gaze = { x: late.x, y: late.y + 0.5, z: late.z }; g.timer += dt; } // she waits, and looks back for it
     } else if (s === 'graze') {
       // Step a pace every few seconds while grazing.
       if (a.t <= 0) { a.t = 3 + rand() * 5; a.turn = grazes ? freshest(a, 1.2, world, rand) : a.yaw + (rand() - 0.5) * 1.2; }
@@ -696,7 +711,7 @@ export function updateDeer(g: Group, dt: number, player: PlayerInfo, world: Wild
       // Down to the water's edge, each a little apart, and no further.
       // First its own place along the bank, then down to the water, facing it.
       const wx = needs.water.x - g.tx, wz = needs.water.z - g.tz, wl = Math.hypot(wx, wz) + 1e-3, fx = wx / wl, fz = wz / wl;
-      const aside = (i - (m.length - 1) / 2) * 2.3 - ((a.z - g.tz) * fx - (a.x - g.tx) * fz), side = Math.sign(aside);
+      const aside = (i - (grown.length - 1) / 2) * 2.3 - ((a.z - g.tz) * fx - (a.x - g.tx) * fz), side = Math.sign(aside);
       const wetAt = (x: number, z: number) => world.waterAt(x, z) !== null || !!world.brook?.(x, z, 0);
       // A brook can be stepped over: each goes to what is nearest to itself, from the side it stands on.
       const brook = world.waterAt(needs.water.x, needs.water.z) === null ? world.brook?.(a.x, a.z, 16) ?? null : null;
@@ -721,20 +736,20 @@ export function updateDeer(g: Group, dt: number, player: PlayerInfo, world: Wild
       face = Math.abs(wrapAngle(Math.atan2(dirX, dirZ) - a.yaw)) > 1.7;
     }
     // Separation from herd mates.
-    if (desired > 0) for (const b of m) {
+    if (desired > 0 && !a.mother) for (const b of grown) {
       if (b === a) continue;
       const dx = a.x - b.x, dz = a.z - b.z, d2 = dx * dx + dz * dz;
       if (d2 < 2.5 && d2 > 1e-4) { dirX += (dx / d2) * 1.5; dirZ += (dz / d2) * 1.5; }
     }
     const heading = Math.hypot(dirX, dirZ) > 1e-3 ? Math.atan2(dirX, dirZ) : a.yaw;
-    move(a, body, { way: heading, far, speed: desired, quick: s === 'flee', face, settles: s === 'walk', still: down || busy, mates: m, shun }, dt, world);
+    move(a, a.mother ? moverOfYoung(g.kind) : body, { way: heading, far, speed: desired, quick: s === 'flee' || !!whim?.quick, face, settles: s === 'walk', still: down || busy, mates: a.mother ? (a.suck !== undefined ? undefined : m) : grown, shun }, dt, world);
     const ns = Math.hypot(a.vx, a.vz);
     // Gait: phase advances with distance; amplitude from speed.
     a.phase += ns * dt * (ns > 4 ? 2.4 : 5.5);
     a.amp += (Math.min(1, ns / 2.5) - a.amp) * Math.min(1, dt * 5);
-    const wantHead = (s === 'graze' && (a.watch ?? 0) >= 0 && !down && !busy && !a.trunk || atWater) && ns < 0.2 ? 1 : 0;
+    const wantHead = (s === 'graze' && (a.watch ?? 0) >= 0 && !down && !busy && !whim && !a.trunk || atWater) && ns < 0.2 ? 1 : 0;
     a.head += (wantHead - a.head) * Math.min(1, dt * (wantHead ? 1.2 : 5));
-    if (s === 'graze' && a.head > 0.7) world.graze?.(g.kind, a.x + Math.sin(a.yaw), a.z + Math.cos(a.yaw), dt);
+    if (s === 'graze' && a.head > 0.7 && !a.mother) world.graze?.(g.kind, a.x + Math.sin(a.yaw), a.z + Math.cos(a.yaw), dt);
     a.pitch = 0;
   }
   // No way there for half of them: somewhere else, then.
@@ -742,7 +757,7 @@ export function updateDeer(g: Group, dt: number, player: PlayerInfo, world: Wild
   const lost = lostOnTheWay(g, dt);
   // One that cannot get to the others stays on its own side a while, longer each time, instead of walking up and down the bank.
   if (leads) for (const a of m) if (a.tried && Math.hypot(lead.x - a.x, lead.z - a.z) < 8) { a.tried = undefined; a.apart = 0; }
-  if (leads) for (const a of m) if (a !== lead && g.lost!.who.get(a) === 0 && (g.state === 'walk' || g.state === 'graze' || g.state === 'drink') && !dryWay(a.x, a.z, lead.x, lead.z, world)) { a.tried = (a.tried ?? 0) + 1; a.apart = Math.min(4, a.tried) * (25 + rand() * 20); }
+  if (leads) for (const a of m) if (a !== lead && !a.mother && g.lost!.who.get(a) === 0 && (g.state === 'walk' || g.state === 'graze' || g.state === 'drink') && !dryWay(a.x, a.z, lead.x, lead.z, world)) { a.tried = (a.tried ?? 0) + 1; a.apart = Math.min(4, a.tried) * (25 + rand() * 20); }
   if (lost * 2 >= m.length || leads && g.state === 'walk' && g.lost?.who.has(lead)) {
     g.lost = undefined;
     if (g.state === 'walk') g.timer = 0;

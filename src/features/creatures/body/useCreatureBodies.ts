@@ -6,6 +6,7 @@ import type { Agent, WildlifeWorld } from '../wildlife/wildlifeSim';
 import { CreatureBody, loadCreatureFile } from './creatureBody';
 import { Pose } from './pose';
 import { Walker } from './walker';
+import { madeYoung } from './young';
 import { SPECIES, type Species, type SpeciesName } from './species';
 
 /** Beyond this land has no body for the physics; the height map there may be half a metre off, which feet show. */
@@ -38,7 +39,7 @@ export const useCreatureBodies = () => {
       for (const [name, species] of Object.entries(SPECIES) as [SpeciesName, Species][]) {
         Promise.all([loadCreatureFile(species.file), loadColours(species.colours)]).then(([file, colours]) => {
           if (gone) { colours.dispose(); return; }
-          const body = new CreatureBody(file, colours, species.capacity, sharedUniforms, species.look);
+          const body = new CreatureBody(species.young ? madeYoung(file, species.young) : file, colours, species.capacity, sharedUniforms, species.look);
           body.mesh.name = `creature-${name}`;
           ready.set(name, { species, body });
           root.add(body.mesh);

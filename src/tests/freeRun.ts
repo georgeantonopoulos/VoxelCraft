@@ -5,6 +5,7 @@ import { updatePack } from '@features/creatures/wildlife/pack';
 import { updatePike } from '@features/creatures/wildlife/pike';
 import { makeAgent, updateBirds, updateBoars, updateButterflies, updateDeer, updateFish, updateHares, type Agent, type Group, type GroupKind, type PlayerInfo, type WildlifeWorld } from '@features/creatures/wildlife/wildlifeSim';
 import { ANIMAL_PAGES } from '@features/grove/journal';
+import { YOUNG } from '@features/creatures/wildlife/young';
 import { isFree } from '@features/creatures/wildlife/going';
 import { makeWood } from './goingWood';
 import { mulberry32 } from './random';
@@ -48,6 +49,8 @@ export const freeRun = (seeds: number, minutes = 20): Record<string, Kept> => {
         if (tries < 500 && (swims(kind) ? world.waterAt(x, z) === null : !isFree(world, x, z, 0.8)) || g.members.some((b) => Math.hypot(b.x - x, b.z - z) < 1)) continue;
         g.members.push(makeAgent(x, swims(kind) ? 3.5 : world.groundAt(x, z), z, 0, rand));
       }
+      const Y = YOUNG[kind], [mother] = g.members;
+      if (Y) for (let i = 0; i < Y.litter[1]; i++) g.members.push(Object.assign(makeAgent(mother.x + 0.6 + i * 0.3, mother.y, mother.z + 0.6, 0, rand), { species: Y.species, mother }));
       [g.tx, g.tz] = [g.members[0].x, g.members[0].z];
       groups.push(g);
     }

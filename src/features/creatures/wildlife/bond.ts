@@ -11,6 +11,7 @@
  * Pure, like the rest of the behaviour. One animal is taken out of its herd into a
  * `Group` of its own that has a `bond`; `updateBond` then lives in place of its kind's rules.
  */
+import { hasFamily } from './young';
 import { ItemType } from '@/types';
 import type { Ridden } from '@features/riding/riding';
 import type { Agent, Group, GroupKind, PlayerInfo, WildlifeWorld } from './wildlifeSim';
@@ -146,6 +147,7 @@ export const whoComes = (groups: readonly Group[], c: Company, world: WildlifeWo
     const T = TRUST[g.kind];
     for (const a of g.members) {
       const d = apart(a, c.player);
+      if (hasFamily(a, g)) continue;
       if (d < T.notices && d < near && Math.abs(a.y - c.player.y) < 7) { near = d; best = { g, a }; }
     }
   }

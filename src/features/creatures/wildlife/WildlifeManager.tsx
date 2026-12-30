@@ -33,6 +33,7 @@ import { dryWay, NEEDS, spreadAlarm } from './needs';
 import { friends } from './friends';
 import { threatTo, updateFox } from './hunting';
 import { updatePack } from './pack';
+import { moverOfYoung, YOUNG } from './young';
 import { freeSpot, gapTo, moverOf, type Solid } from './going';
 import { depthOver, forget, groundUnder, keepUp, solidsNear, waterOver } from './inTheWay';
 import { updatePike } from './pike';
@@ -339,7 +340,7 @@ export const WildlifeManager: React.FC<{ enabled: boolean; seed: number; worldTy
   const rand = useMemo(() => mulberry32(0xa11ce), []);
   /** Test mode: only these creatures, standing where they were put. */
   const held = useRef(false);
-  const spawnTimer = useRef(0);
+  const spawnTimer = useRef(0), hinted = useRef(false), unseen = useRef(false);
   const rootling = useRef<RootlingState>({
     active: false, agent: makeAgent(0, 0, 0, 0, rand), mode: 'wait', targetX: 0, targetZ: 0, timer: 0,
   });
@@ -407,6 +408,8 @@ export const WildlifeManager: React.FC<{ enabled: boolean; seed: number; worldTy
           return { kind, state: (state as Group['state'] | undefined) ?? (kind === 'bird' ? 'ground' : KINDS[kind].begins), timer: 1e9, tx: x, ty: a.y, tz: z, members: [a] };
         });
       },
+      /** Nobody minds the player any more, so that one can look at them from close by. */
+      unseen: (on: boolean) => { unseen.current = on; },
       /** Let the held creatures live on from where they stand. */
       release: () => { held.current = false; for (const g of groups.current) g.timer = 1; },
     };
@@ -479,6 +482,11 @@ export const WildlifeManager: React.FC<{ enabled: boolean; seed: number; worldTy
           a.species = k.body(i, rand);
           g.members.push(a);
         }
+        const Y = YOUNG[kind], [mother] = g.members;
+        if (Y && mother?.species === Y.of && rand() < Y.chance) for (let i = Y.litter[0] + Math.floor(rand() * (Y.litter[1] - Y.litter[0] + 1)); i > 0; i--) {
+          const spot = freeSpot(world, mother.x + (rand() - 0.5) * 3, mother.z + (rand() - 0.5) * 3, moverOfYoung(kind).room, 2);
+          if (spot && dryWay(mother.x, mother.z, spot.x, spot.z, world)) g.members.push(Object.assign(makeAgent(spot.x, world.groundAt(spot.x, spot.z), spot.z, 0, rand), { species: Y.species, mother, yaw: mother.yaw }));
+        }
         if (g.members.length) groups.current.push(g);
       }
 
@@ -513,7 +521,7 @@ export const WildlifeManager: React.FC<{ enabled: boolean; seed: number; worldTy
       const eye = state.camera.position, looks = state.camera.getWorldDirection(scratchFacing);
       groups.current = friends.live(groups.current, dt, player, world, rand, (x, z) => { const dx = x - eye.x, dz = z - eye.z, d = Math.hypot(dx, dz); return d > 90 || (dx * looks.x + dz * looks.z) / Math.max(0.1, d * Math.hypot(looks.x, looks.z)) < 0.25; });
       friends.glance(eye, looks);
-      for (const g of groups.current) if (!g.bond) KINDS[g.kind].live(g, dt, threatTo(g, groups.current, player), world, rand);
+      for (const g of groups.current) if (!g.bond) KINDS[g.kind].live(g, dt, threatTo(g, groups.current, unseen.current ? { ...player, x: player.x + 5000 } : player), world, rand);
     }
     for (const g of groups.current) {
       const h = HOOVES[g.kind];
@@ -524,7 +532,7 @@ export const WildlifeManager: React.FC<{ enabled: boolean; seed: number; worldTy
         else if (a.low === 1 && h.bed) for (const by of [-0.35, 0.35]) swardWear.tread(a.x + Math.sin(a.yaw) * by, a.z + Math.cos(a.yaw) * by, Math.sin(a.yaw), Math.cos(a.yaw), h.bed, dt * 0.5, 0.92);
       }
       const gait = (GAITS as Partial<Record<GroupKind, (typeof GAITS)[keyof typeof GAITS]>>)[g.kind];
-      if (gait) for (const a of g.members) if (!a.air || g.kind === 'hare') {
+      if (gait) for (const a of g.members) if (!a.mother && (!a.air || g.kind === 'hare')) { // (the young are too light to leave a print)
         let f = feet.get(a);
         if (!f) feet.set(a, f = new Feet(gait));
         f.walk(tracks, a.x, a.y, a.z, Math.hypot(a.vx, a.vz));
@@ -533,8 +541,7 @@ export const WildlifeManager: React.FC<{ enabled: boolean; seed: number; worldTy
     for (const g of groups.current) for (let i = 0; i < g.members.length; i++) partWater(`${g.kind}${groups.current.indexOf(g)}.${i}`, g.members[i], g.kind === 'fish' || g.kind === 'pike', player);
     spreadAlarm(groups.current, rand);
     // Found out by the nose, in plain sight: how it goes, said once.
-    const found = groups.current.find((g) => g.smells);
-    if (found && inView(found.members[0], state.camera, world)) tellOnce('scent', useSettingsStore.getState().inputMode === 'touch' ? 'The wind took your scent to it. Walk into the wind to get close' : 'The wind took your scent to it. Walk into the wind, crouched with Z, to get close');
+    if (!hinted.current && (hinted.current = groups.current.some((g) => g.smells && inView(g.members[0], state.camera, world)))) tellOnce('scent', useSettingsStore.getState().inputMode === 'touch' ? 'The wind took your scent to it. Walk into the wind to get close' : 'The wind took your scent to it. Walk into the wind, crouched with Z, to get close');
     if (!held.current && updateRootling(rootling.current, dt, player, world)) {
       const grove = useGroveStore.getState();
       grove.record('creaturesGuided');

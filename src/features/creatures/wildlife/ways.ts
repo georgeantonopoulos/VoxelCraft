@@ -1,6 +1,7 @@
 import type { Habit } from '../body/doings';
 import { STAMP } from '../body/doings';
 import { gapTo, isFree, openWay, type Solid } from './going';
+import { followsHer, motherOf } from './young';
 import type { Agent, Group, GroupKind, WildlifeWorld } from './wildlifeSim';
 
 /**
@@ -158,6 +159,7 @@ export const setOff = (g: Group, rand: Rand): void => {
     at += within(i ? f.later : f.looks, rand); back += i ? within(f.apart, rand) : 0;
     a.wait = at; a.behind = back;
   });
+  followsHer(g);
   g.trail = [{ x: g.members[0].x, z: g.members[0].z }];
 };
 
@@ -175,6 +177,7 @@ export const settle = (g: Group, rand: Rand): void => {
     a.wait = 1 + rand() * 9;
     a.turn = n === 1 ? a.yaw : Math.atan2(a.x - cx, a.z - cz);
   }
+  for (const a of m) { const by = motherOf(a, g); if (by) { a.lies = by.lies; a.wait = (by.wait ?? 0) + 1 + rand() * 3; } } // when she does
 };
 /** Lies down or gets up, in the time its body takes (`body/walker.ts`). True while its legs are not under it. */
 export const lying = (a: Agent, want: boolean, dt: number, hurry = false, takes = 3.2): boolean => {

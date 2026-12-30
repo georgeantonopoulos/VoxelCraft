@@ -158,6 +158,14 @@ export class Manner {
           if (parts.tail) pose.turn(parts.tail[0], 0, 1, 0, 0.4 * Math.sin(t * 13) * e);
           break;
         }
+        case 'suck': { // neck low and forward, up under its mother; a nudge now and then, and the tail never still
+          const nudge = Math.max(0, Math.sin(t * 4.1 + seed * 9)) ** 6;
+          walker.bow = 0.1 * e; walker.sway = 0.02 * h * Math.sin(t * 2.3) * e;
+          for (const j of parts.neck) pose.turn(j, 1, 0, 0, ((0.62 - 0.2 * nudge) * e) / parts.neck.length);
+          pose.turn(parts.head, 1, 0, 0, (-0.5 - 0.22 * nudge + 0.05 * Math.sin(t * 9)) * e);
+          if (parts.tail) { pose.turn(parts.tail[0], 1, 0, 0, 0.7 * e); pose.turn(parts.tail[0], 0, 1, 0, 0.55 * Math.sin(t * 21) * e); }
+          break;
+        }
         case 'wash': { // sits up and draws both paws down over its face
           fore = 0.75 * e;
           const down = (1 - Math.cos(t * 9)) / 2;

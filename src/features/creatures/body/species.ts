@@ -5,8 +5,10 @@ import type { Doings } from './doings';
 import type { LegBones } from './legs';
 import type { Pose } from './pose';
 import type { Frame, Walker } from './walker';
+import type { Growth } from './young';
 import doeFile from '@assets/creatures/doe.bin?url';
 import doeColours from '@assets/creatures/doe.webp?url';
+import fawnColours from '@assets/creatures/fawn.webp?url';
 import stagFile from '@assets/creatures/stag.bin?url';
 import stagColours from '@assets/creatures/stag.webp?url';
 import hareFile from '@assets/creatures/hare.bin?url';
@@ -15,6 +17,7 @@ import birdFile from '@assets/creatures/bird.bin?url';
 import birdColours from '@assets/creatures/bird.webp?url';
 import boarFile from '@assets/creatures/boar.bin?url';
 import boarColours from '@assets/creatures/boar.webp?url';
+import pigletColours from '@assets/creatures/piglet.webp?url';
 import foxFile from '@assets/creatures/fox.bin?url';
 import foxColours from '@assets/creatures/fox.webp?url';
 import wolfFile from '@assets/creatures/wolf.bin?url';
@@ -51,6 +54,8 @@ export interface Moment {
 export interface Species {
   file: string;
   colours: string;
+  /** Its body is made from the grown one's in `file` (`young.ts`). */
+  young?: Growth;
   capacity: number;
   /** Smallest and largest size. */
   size: [number, number];
@@ -81,7 +86,7 @@ const DEER: Parts = {
   neck: ['Backbone.002', 'Neck'], head: 'Head', ears: ['Head_L.001', 'Head_R.001'], tail: ['Tail'], chest: 'Loin', breath: [0.3, 1.5], deep: 0.012,
   notices: [14, 42], scratches: true, chews: true, earsBack: 0.55,
 };
-const DOE: Parts = { ...DEER, jaw: 'Jaw' };
+const DOE: Parts = { ...DEER, jaw: 'Jaw' }, FAWN: Parts = { ...DOE, chews: false, breath: [0.5, 2.2], notices: [18, 42] };
 
 const deer = (parts: Parts): Species['move'] => (pose, m) => {
   const { agent, speed, dt, time, state } = m, watch = agent.watch, lies = (m.walker?.lying ?? 0) > 0.02 || !!agent.down || !!agent.habit || agent.stamp !== undefined || state === 'rest';
@@ -113,6 +118,25 @@ const stag: Species['move'] = (pose, m) => {
 
 const HARE: Parts = { neck: ['Neck'], head: 'Head', ears: ['Ear_L', 'Ear_R'], chest: 'Spine.001', breath: [0.9, 4], deep: 0.014, notices: [0, 0], streams: true, scratches: true };
 const BOAR: Parts = { neck: ['body.002'], head: 'head', ears: ['Ear_L', 'Ear_R'], tail: ['tail.001', 'tail.002'], chest: 'body.001', breath: [0.35, 1.7], deep: 0.014, notices: [8, 24], earsBack: 0.4, rests: { head: 0.24 } };
+const BOAR_FRAME: Frame = {
+  legs: sided((s) => [hind(`body_${s}.001`, `body_${s}.003`, `body_${s}.002`, `body_${s}.hoof`), fore(`body.001_${s}.001`, `body.001_${s}.003`, `body.001_${s}.002`, `body.001_${s}.hoof`)]),
+  gait: 'boar', reach: 0.8, spine: ['body.001'], chest: 'body.001', lies: 'cattle',
+};
+const boar: Species['move'] = (pose, m) => {
+  const { speed, dt, agent, time, state } = m, feeds = mannerOf(agent).feeds(m);
+  pose.play('stand', dt, { fade: 0.35 });
+  // Tail straight up in flight; at peace it flicks.
+  mannerOf(agent).live(pose, m, BOAR, state === 'flee' || state === 'charge' ? 2.2 : 0, 0.12 * clamp(speed - 3, 0, 1));
+  // Rooting: snout in the soil, pushing and sniffing.
+  const s = time + agent.seed * 40, push = Math.sin(s * 2.1) * Math.sin(s * 0.53);
+  pose.turn('body.002', 1, 0, 0, feeds * (0.3 + 0.05 * push));
+  pose.turn('head', 1, 0, 0, feeds * (0.42 + 0.1 * push + 0.02 * Math.sin(s * 19)));
+  pose.turn('head', 0, 1, 0, feeds * 0.22 * Math.sin(s * 1.3));
+  // Carried low as it is, its head shows in the grass only when it lifts it.
+  const over = mannerOf(agent).over(m);
+  pose.turn('body.002', 1, 0, 0, -0.36 * over);
+  pose.turn('head', 1, 0, 0, -0.2 * over);
+};
 const DOG: Parts = {
   neck: ['b_Neck'], head: 'b_Head', ears: ['Ear_L', 'Ear_R'], tail: ['b_Tail01', 'b_Tail02', 'b_Tail03'], jaw: 'b_Jaw', chest: 'b_Spine03', breath: [0.4, 3], deep: 0.013,
   notices: [12, 34], scratches: true, pants: true, earsBack: 0.5, rests: { head: 0.55, tail: 1.25 },
@@ -137,6 +161,10 @@ const butterfly = (colours: string): Species => ({
 export const SPECIES = {
   doe: { file: doeFile, colours: doeColours, capacity: 24, size: [0.86, 1.0], look: {}, frame: DEER_FRAME, move: deer(DOE) },
   stag: { file: stagFile, colours: stagColours, capacity: 12, size: [0.94, 1.08], look: { hair: 0.0019, stagFace: true }, frame: DEER_FRAME, move: stag },
+  fawn: {
+    file: doeFile, colours: fawnColours, capacity: 6, size: [0.5, 0.58], look: { hair: 0.0026 }, frame: DEER_FRAME, move: deer(FAWN),
+    young: { hair: 0.75, bones: [['Hip', 0.86], ['Backbone', 0.86], ['Loin', 0.84], ['Tail', 0.95], ['Backleg', 0.98], ['Stifle', 0.98], ['Frontleg', 0.98], ['Elbow', 0.98], ['Backbone.002', 0.82], ['Neck', 0.88], ['Head', 1.08], ['Head_', 1.2], ['Jaw', 1.0]] },
+  },
   hare: {
     file: hareFile, colours: hareColours, capacity: 24, size: [0.9, 1.1], look: { hair: 0.0011 },
     frame: {
@@ -153,26 +181,10 @@ export const SPECIES = {
   },
   boar: {
     file: boarFile, colours: boarColours, capacity: 14, size: [0.82, 1.12], look: { hair: 0.0032 },
-    frame: {
-      legs: sided((s) => [hind(`body_${s}.001`, `body_${s}.003`, `body_${s}.002`, `body_${s}.hoof`), fore(`body.001_${s}.001`, `body.001_${s}.003`, `body.001_${s}.002`, `body.001_${s}.hoof`)]),
-      gait: 'boar', reach: 0.8, spine: ['body.001'], chest: 'body.001', lies: 'cattle',
-    },
-    move: (pose, m) => {
-      const { speed, dt, agent, time, state } = m, feeds = mannerOf(agent).feeds(m);
-      pose.play('stand', dt, { fade: 0.35 });
-      // Tail straight up in flight; at peace it flicks.
-      mannerOf(agent).live(pose, m, BOAR, state === 'flee' || state === 'charge' ? 2.2 : 0, 0.12 * clamp(speed - 3, 0, 1));
-      // Rooting: snout in the soil, pushing and sniffing.
-      const s = time + agent.seed * 40, push = Math.sin(s * 2.1) * Math.sin(s * 0.53);
-      pose.turn('body.002', 1, 0, 0, feeds * (0.3 + 0.05 * push));
-      pose.turn('head', 1, 0, 0, feeds * (0.42 + 0.1 * push + 0.02 * Math.sin(s * 19)));
-      pose.turn('head', 0, 1, 0, feeds * 0.22 * Math.sin(s * 1.3));
-      // Carried low as it is, its head shows in the grass only when it lifts it.
-      const over = mannerOf(agent).over(m);
-      pose.turn('body.002', 1, 0, 0, -0.36 * over);
-      pose.turn('head', 1, 0, 0, -0.2 * over);
-    },
+    frame: BOAR_FRAME, move: boar,
   },
+  piglet: { file: boarFile, colours: pigletColours, capacity: 12, size: [0.4, 0.46], look: { hair: 0.0048 }, frame: BOAR_FRAME, move: boar,
+    young: { hair: 0.4, bones: [['body', 0.88], ['body_', 0.95], ['body.001_', 0.95], ['head', 0.98], ['nose', 0.72], ['Ear', 0.9], ['tail', 0.9]] } },
   fox: {
     file: foxFile, colours: foxColours, capacity: 10, size: [0.92, 1.08], look: { hair: 0.0013 }, frame: DOG_FRAME,
     move: (pose, m) => {

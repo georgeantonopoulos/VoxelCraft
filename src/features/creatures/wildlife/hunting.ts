@@ -1,4 +1,5 @@
 import { gaveUp, isLeaping, isRounding, leap, move, MOVERS, openWay } from './going';
+import { senses } from './scent';
 import { lying } from './ways';
 import { updateDeer, type Agent, type Group, type GroupKind, type PlayerInfo, type WildlifeWorld } from './wildlifeSim';
 
@@ -51,7 +52,8 @@ export function updateFox(g: Group, dt: number, player: PlayerInfo, world: Wildl
   const [fox] = g.members;
   g.hunger = Math.min(1, (g.hunger ?? rand()) + dt / FOX.hungerEvery);
   g.leave = Math.max(0, (g.leave ?? 0) - dt);
-  const away = Math.hypot(player.x - fox.x, player.z - fox.z);
+  // How far off somebody is, as far as it can tell: one who comes low against the wind is further than they are.
+  const away = Math.hypot(player.x - fox.x, player.z - fox.z) / Math.min(1, senses(fox.x, fox.z, player, world));
 
   // Busy, it neither scratches nor lies.
   if (g.state === 'pounce' || g.state === 'stalk' || g.state === 'hunt') { fox.habit = undefined; fox.trunk = undefined; fox.acts = undefined; fox.gaze = undefined; if (lying(fox, false, dt, true) && fox.low! > 0.3) { move(fox, MOVERS.fox, { way: fox.yaw, speed: 0 }, dt, world); return; } }
