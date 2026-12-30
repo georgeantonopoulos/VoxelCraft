@@ -119,8 +119,15 @@ export const stoneUniforms = ({ color, seed = 0, instanced = false, zoom = 1, mo
 /** For SHARD_SHADER. */
 export const flintUniforms = (color: string, seed: number): Uniforms => ({ ...skinUniforms('flint', color, 1), uSeed: { value: seed } });
 
+/** Two metals: what lies in the dents, the open face, the ground edge. Bronze is golden as long as it is new. */
+const METALS = {
+  copper: [[0.34, 0.125, 0.06], [0.86, 0.36, 0.19], [1.0, 0.52, 0.31]],
+  bronze: [[0.17, 0.085, 0.026], [0.60, 0.335, 0.095], [0.92, 0.60, 0.23]],
+} as const;
 /** For COPPER_SHADER. */
-export const copperUniforms = (zoom = 1, ground = 1e3): Uniforms => ({ uNoiseTexture: { value: getNoiseTexture() }, uHot: { value: 0 }, uZoom: { value: zoom }, uGround: { value: ground } });
+export const copperUniforms = (zoom = 1, ground = 1e3, metal: keyof typeof METALS = 'copper'): Uniforms => ({
+  ...Object.fromEntries((['uDeep', 'uFace', 'uKeen'] as const).map((k, i) => [k, { value: new THREE.Vector3(...METALS[metal][i]) }])),
+  uNoiseTexture: { value: getNoiseTexture() }, uHot: { value: 0 }, uZoom: { value: zoom }, uGround: { value: ground } });
 
 /** For CORD_SHADER: `twists` turns of its strands over the whole length. */
 export const cordUniforms = (color: string, twists: number): Uniforms => ({

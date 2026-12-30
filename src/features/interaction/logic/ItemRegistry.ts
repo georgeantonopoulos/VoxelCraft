@@ -8,7 +8,7 @@ import pickaxeImg from '@/assets/images/pickaxe_icon.png';
 import axeImg from '@/assets/images/axe_icon.png';
 
 /** Everything that is carried by number, by its name in the inventory: declared here, and nowhere else. */
-const GATHERED = ['inventoryCount', 'torchCount', 'stickCount', 'stoneCount', 'shardCount', 'ropeCount', 'bladeCount'] as const;
+const GATHERED = ['inventoryCount', 'torchCount', 'stickCount', 'stoneCount', 'shardCount', 'ropeCount'] as const;
 export type CountKey = typeof GATHERED[number] | MadeKey;
 export const COUNT_KEYS: readonly CountKey[] = [...GATHERED, ...MADE_ITEMS.map(madeKey)];
 
@@ -53,12 +53,6 @@ export const ITEM_REGISTRY: Record<ItemType, ItemMetadata> = {
         color: '#b59a68',
         isStackable: true,
         stateKey: 'ropeCount',
-    },
-    [ItemType.BLADE]: {
-        name: 'Copper blade',
-        color: '#c9764a',
-        isStackable: true,
-        stateKey: 'bladeCount',
     },
     [ItemType.PICKAXE]: {
         name: 'Pickaxe',

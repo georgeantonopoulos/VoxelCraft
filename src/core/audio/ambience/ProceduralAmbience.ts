@@ -817,7 +817,7 @@ export class ProceduralAmbience {
     } else if (what === 'shard') {
       touch(t + 0.03, 0.09, 'bandpass', 4300, 34, 0.3);
       touch(t + 0.055, 0.07, 'bandpass', 6100, 34, 0.16);
-    } else if (what === 'blade') {
+    } else if (what === 'blade' || what === 'bronzeblade') {
       // Copper: lower than flint, and it rings on.
       touch(t + 0.03, 0.08, 'bandpass', 2150, 46, 0.5);
       touch(t + 0.035, 0.05, 'bandpass', 3480, 46, 0.34);

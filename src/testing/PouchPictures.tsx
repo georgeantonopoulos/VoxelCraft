@@ -6,6 +6,7 @@ import { copperUniforms } from '@core/graphics/scans';
 import { nuggetGeometry } from '@features/building/logic/nuggetGeometry';
 import { HingePair } from '@features/making/HingePair';
 import { FishMesh } from '@features/food/foodMeshes';
+import { fbm3 } from '@core/math/shapeNoise';
 import { limb } from '@features/making/forageShapes';
 import { EarthHeap, GlassLumps, SandHeap } from '@features/kiln/glassware';
 
@@ -29,4 +30,14 @@ const Fibre: React.FC = () => (
   </>
 );
 
-export const POUCH_THINGS: Record<'copper' | 'hinges' | 'fibre' | 'sand' | 'earth' | 'glass' | 'fish', React.FC> = { copper: Copper, hinges: HingePair, fibre: Fibre, sand: SandHeap, earth: EarthHeap, glass: GlassLumps, fish: () => <FishMesh /> };
+/** As it comes out of the pan: a round cake, flat on top. */
+const golden = litMaterial({ baseMaterial: THREE.MeshStandardMaterial, vertexShader: COPPER_SHADER.vertex, fragmentShader: COPPER_SHADER.fragment, uniforms: copperUniforms(1.5, 1e3, 'bronze') });
+const cake = new THREE.LatheGeometry([[0, -0.021], [0.022, -0.02], [0.041, -0.012], [0.052, 0.002], [0.0535, 0.009], [0.050, 0.013], [0.044, 0.0115], [0.02, 0.0095], [0, 0.009]].map(([r, y]) => new THREE.Vector2(r, y)), 64);
+{
+  const p = cake.attributes.position;
+  for (let i = 0; i < p.count; i++) { const a = Math.atan2(p.getZ(i), p.getX(i)), k = 1 + 0.045 * Math.sin(3 * a + 1) + 0.025 * Math.sin(7 * a); p.setXYZ(i, p.getX(i) * k * 1.15, p.getY(i) + 0.002 * Math.sin(2 * a) + (fbm3(p.getX(i) * 40, 1, p.getZ(i) * 40, 3, 3) - 0.5) * 0.006, p.getZ(i) * k); }
+  cake.computeVertexNormals();
+}
+const BronzeBar: React.FC = () => <mesh geometry={cake} material={golden} />;
+
+export const POUCH_THINGS: Record<'copper' | 'hinges' | 'fibre' | 'sand' | 'earth' | 'glass' | 'bronze' | 'fish', React.FC> = { copper: Copper, hinges: HingePair, fibre: Fibre, sand: SandHeap, earth: EarthHeap, glass: GlassLumps, bronze: BronzeBar, fish: () => <FishMesh /> };

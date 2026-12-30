@@ -7,7 +7,7 @@ import { resettle } from '@/state/resettle';
 import { useInventoryStore } from '@/state/InventoryStore';
 import { useMaterialsStore } from '@/state/MaterialsStore';
 import { getToolCapabilities } from '@features/interaction/logic/ToolCapabilities';
-import { KILN, alight, blowTo, burn, burnsFor, closed, feed, fill, hot, kilnsKey, newKiln, pourOf, raise, roomForWood, scoopOf, strength, type KilnState } from '@features/kiln/kiln';
+import { KILN, alight, barsFrom, blowTo, charge, burn, burnsFor, closed, feed, fill, hot, kilnsKey, newKiln, pourOf, raise, roomForWood, scoopOf, strength, type KilnState } from '@features/kiln/kiln';
 import { clayAt } from '@features/kiln/kilnShape';
 import { kilns, readKiln } from '@features/kiln/kilns';
 import { intoBag, outOfBag, poured } from '@features/kiln/bag';
@@ -39,6 +39,19 @@ describe('a kiln', () => {
     expect(pass(k, 120)).toEqual(['hot', 'glass']);
     expect([k.sand, k.glass]).toEqual([0, KILN.sand]);
     expect(fill(k, 3)).toBe(0); // The glass is in the way.
+  });
+  it('melts copper and tinstone into bronze, never together with sand', () => {
+    const k = shut();
+    expect(barsFrom(k, 2, 5)).toBe(0);
+    expect(barsFrom(k, 9, 0)).toBe(0);
+    expect(barsFrom(k, 99, 99)).toBe(KILN.bars);
+    charge(k, 2); feed(k, 200);
+    expect(fill(k, 4)).toBe(0);
+    expect(pass(k, 120)).toEqual(['hot', 'bronze']);
+    expect([k.ore, k.bronze, k.glass]).toEqual([0, 2, 0]);
+    expect(barsFrom(k, 99, 99)).toBe(0); // What is ready is in the way.
+    expect(barsFrom(shut({ sand: 1 }), 99, 99)).toBe(0);
+    expect(barsFrom(shut({ glass: 1 }), 99, 99)).toBe(0);
   });
   it('is worth its wood: two sticks are enough for the first glass', () => {
     const k = shut({ sand: 4 });
@@ -121,6 +134,26 @@ describe('kilns in the world', () => {
     kilns.breakDown(kilns.all[0]);
     expect([kilns.all.length, pouch().sand]).toEqual([0, 4]);
   });
+  it('take copper and tinstone, keep them over a reload, and give bronze or what went in', () => {
+    const metal = () => { const { copper, tinstone, bronze } = pouch(); return [copper, tinstone, bronze]; };
+    holds('earth', 6); useMaterialsStore.setState({ copper: 7, tinstone: 2, bronze: 0 });
+    kilns.begin('fire', at, eye);
+    for (let i = 0; i < 2; i++) kilns.use(kilns.all[0], ItemType.BAG);
+    kilns.use(kilns.all[0], null);
+    expect([kilns.all[0].state.ore, ...metal()]).toEqual([2, 1, 0, 0]);
+    release(); release = kilns.bind(1, 'DEFAULT');
+    expect(kilns.all[0].state.ore).toBe(2);
+    useInventoryStore.getState().addItem(ItemType.STICK, 2);
+    kilns.use(kilns.all[0], ItemType.STICK); kilns.use(kilns.all[0], ItemType.STICK);
+    for (let i = 0; i < 100; i++) kilns.step(1);
+    kilns.use(kilns.all[0], null);
+    expect([kilns.all[0].state.bronze, ...metal()]).toEqual([0, 1, 0, 2]);
+    useMaterialsStore.setState({ copper: 3, tinstone: 1 });
+    kilns.use(kilns.all[0], null);
+    expect(metal()).toEqual([0, 0, 2]);
+    kilns.breakDown(kilns.all[0]);
+    expect(metal()).toEqual([3, 1, 2]);
+  });
   it('wall nobody in', () => {
     holds('earth', 6);
     Object.assign(playerState, { x: at.x + 0.5, y: at.y + 0.9, z: at.z });
@@ -138,6 +171,7 @@ describe('kilns in the world', () => {
   });
   it('are not read from rubbish', () => {
     expect(readKiln({ id: 'a', p: [1, NaN, 2] })).toBeNull();
+    expect(readKiln({ id: 'a', p: [1, 2, 3], ore: 99, bronze: -1 })).toMatchObject({ ore: KILN.bars, bronze: 0 });
     expect(readKiln({ id: 'a', p: [1, 2, 3], built: 99, fuel: -4, sand: 1e9 })).toMatchObject({ built: 3, fuel: 0, sand: 4 });
   });
 });

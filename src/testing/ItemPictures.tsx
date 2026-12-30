@@ -14,7 +14,7 @@ import { POUCH_THINGS } from './PouchPictures';
  * ?debug=items&item=<name>: one item on nothing, posed for the hotbar.
  * scripts/hyperreal/item-pictures.mjs photographs them into src/assets/items.
  */
-const S = ItemType.SHARD, C = ItemType.BLADE;
+const S = ItemType.SHARD, C = ItemType.BLADE, Z = ItemType.BRONZE;
 const tool = (attachments: CustomTool['attachments']): CustomTool => ({ id: 'tool_picture', baseType: ItemType.STICK, attachments });
 
 /** What it is, and how it lies in its place: turned in the picture, then towards the eye. */
@@ -36,6 +36,12 @@ const PICTURES: Record<string, { item?: ItemType | CustomTool; find?: ForageKind
   copperaxe: { item: tool({ side_left: C, tip_center: C }), roll: -0.7, yaw: Math.PI + 0.25 },
   copperpick: { item: tool({ side_left: C, side_right: C }), roll: -0.7, yaw: 0.25 },
   copperspear: { item: tool({ tip_center: C }), roll: -0.78, yaw: 0.3 },
+  bronzeblade: { item: Z, roll: -0.65, yaw: 0.35, pitch: 0.2 },
+  bronzeaxe: { item: tool({ side_left: Z, tip_center: Z }), roll: -0.7, yaw: Math.PI + 0.25 },
+  bronzepick: { item: tool({ side_left: Z, side_right: Z }), roll: -0.7, yaw: 0.25 },
+  bronzespear: { item: tool({ tip_center: Z }), roll: -0.78, yaw: 0.3 },
+  bronze: { pouch: 'bronze', roll: 0.25, yaw: 0.6, pitch: 0.55 },
+  tinstone: { find: 'tinstone', roll: 0.2, yaw: 0.5, pitch: 0.6 },
   pitch: { item: ItemType.PITCH, roll: -0.7 },
   marker: { item: ItemType.MARKER, roll: -0.35, yaw: 1.7 },
   chime: { item: ItemType.CHIME, roll: 0, yaw: 0.35, pitch: 0.1 },

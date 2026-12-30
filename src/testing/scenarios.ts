@@ -816,7 +816,7 @@ export const SCENARIOS: Record<string, Scenario> = {
       const { all } = kilns;
       if (!all.length) useKilns.setState({ list: [
         new Kiln('k-one', at(-2.1, -3.4), 0.5, { ...newKiln(), built: 1 }), new Kiln('k-two', at(2.2, -3.6), -0.5, { ...newKiln(), built: 2, heat: 0.3 }),
-        new Kiln('k-hot', at(0, -2.9), 0.15, { built: 3, fuel: 400, heat: 1, sand: 4, melt: 0.3, glass: 0 }),
+        new Kiln('k-hot', at(0, -2.9), 0.15, { built: 3, fuel: 400, heat: 1, sand: 4, melt: 0.3, glass: 0, ore: 0, bronze: 0 }),
       ] });
       await t.wait(1200);
     },

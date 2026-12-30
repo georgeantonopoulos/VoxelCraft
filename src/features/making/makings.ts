@@ -23,12 +23,13 @@ export const FORAGE = {
   shell: { name: 'Shell', color: '#9fb3b8', first: 'A mussel shell, left by the water. It rings when it knocks on another' },
   antler: { name: 'Antler', color: '#c7ab82', first: 'A stag has shed this antler. It is hard enough to carve' },
   mushroom: { name: 'Mushroom', color: '#a86a3a', first: 'A penny bun, from the foot of a tree. Good, once it has seen a fire' },
+  tinstone: { name: 'Tinstone', color: '#3a3331', first: 'Tinstone, black and far too heavy for its size. In a kiln it turns copper into bronze' },
 } as const satisfies Record<string, { name: string; color: string; first: string }>;
 export type ForageKind = keyof typeof FORAGE;
 export const FORAGE_KINDS = Object.keys(FORAGE) as ForageKind[];
 
-/** How a made thing is used: set on the ground, hung from something, burnt like a torch, let down from an edge, or used in the hand (blown, dug with, poured out, eaten, fished with, planted). */
-export type MadeUse = 'stand' | 'hang' | 'burn' | 'blow' | 'dig' | 'let' | 'pour' | 'eat' | 'fish' | 'plant';
+/** How a made thing is used: set on the ground, hung from something, burnt like a torch, let down from an edge, or used in the hand (blown, dug with, poured out, eaten, fished with, planted), or tied to a stick. */
+export type MadeUse = 'stand' | 'hang' | 'burn' | 'blow' | 'dig' | 'let' | 'pour' | 'eat' | 'fish' | 'plant' | 'tie';
 
 interface Made {
   name: string;
@@ -57,6 +58,8 @@ interface Made {
 
 /** What can be made that is carried by number. */
 export const MADE = {
+  [ItemType.BLADE]: { name: 'Copper blade', color: '#c9764a', use: 'tie', heldLike: ItemType.SHARD, weight: 0.45, water: 8.9, body: [0.045, 0.1, 0.008] },
+  [ItemType.BRONZE]: { name: 'Bronze blade', color: '#c79a4e', use: 'tie', heldLike: ItemType.SHARD, weight: 0.45, water: 8.8, body: [0.05, 0.1, 0.01] },
   [ItemType.PITCH]: { name: 'Pitch torch', color: '#ffcf8f', use: 'burn', heldLike: ItemType.STICK, weight: 0.4, water: 0.6, body: [0.05, 0.3, 0.05] },
   [ItemType.MARKER]: { name: 'Way marker', color: '#c9b79a', use: 'stand', heldLike: ItemType.STICK, weight: 0.35, water: 0.6, body: [0.05, 0.45, 0.05] },
   [ItemType.CHIME]: { name: 'Shell chime', color: '#a9bcc0', use: 'hang', heldLike: ItemType.STONE, weight: 0.3, water: 0.9, body: [0.13, 0.12, 0.05] },
@@ -167,6 +170,8 @@ export const MAKINGS: readonly Making[] = [
     does: 'A door hangs on them', next: 'The hinges are in your pouch. A long log on the bench makes the door' },
   { gives: ItemType.BLADE, of: { copper: 3 }, beaten: true,
     does: 'Cuts twice as well as a flint', next: 'Tie it to a stick where a flint would go: trees fall in half the blows' },
+  { gives: ItemType.BRONZE, of: { bronze: 1 }, beaten: true,
+    does: 'The hardest edge. It opens crystal rock', next: 'Tie it to a stick where a flint would go. A pick with bronze opens rock that rings hollow' },
   { gives: ItemType.BELL, of: { copper: 4 }, beaten: true,
     does: 'Keeps wolves away, and may call a rootling', next: '{use} hangs it from a beam, a wall or a trunk. Once more rings it' },
   { gives: ItemType.ROD, of: { feather: 1 }, from: [{ item: ItemType.STICK, n: 1 }, { item: ItemType.ROPE, n: 1 }],
@@ -180,7 +185,7 @@ export const MAKINGS: readonly Making[] = [
 /** What is in the pouch and the pack, as far as making goes. */
 export interface AtHand { pouch: (id: MaterialId) => number; pack: (item: ItemType) => number; edge: boolean; /** One burns close by. */ fire: boolean }
 
-const PLURAL: Partial<Record<MaterialId, string>> = { fibre: 'fibre', resin: 'resin', feather: 'feathers', shell: 'shells', antler: 'antlers', copper: 'copper', hinges: 'hinges', sand: 'sand', earth: 'earth', glass: 'glass', fish: 'fish', mushroom: 'mushrooms' };
+const PLURAL: Partial<Record<MaterialId, string>> = { fibre: 'fibre', resin: 'resin', feather: 'feathers', shell: 'shells', antler: 'antlers', copper: 'copper', hinges: 'hinges', sand: 'sand', earth: 'earth', glass: 'glass', fish: 'fish', mushroom: 'mushrooms', tinstone: 'tinstones', bronze: 'bronze' };
 export const amountOf = (id: MaterialId, n: number): string => `${n} ${n === 1 ? id : PLURAL[id] ?? id}`;
 
 /** "a stick", "2 ropes". */

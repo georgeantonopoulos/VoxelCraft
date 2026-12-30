@@ -186,6 +186,8 @@ export enum ItemType {
   ROPE = 'rope',
   /** A blade beaten out of copper: does what a flint does, twice over. */
   BLADE = 'blade',
+  /** Copper and tin, melted together in the kiln and beaten out: the hardest edge there is, and the only one that opens crystal rock. */
+  BRONZE = 'bronzeblade',
   // Made on the stump of what lies about (features/making/makings.ts).
   /** A torch coated with resin: rain does not put it out. */
   PITCH = 'pitch',

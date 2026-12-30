@@ -605,8 +605,8 @@ export const FirstPersonTools: React.FC = () => {
                         })
                     : (shownTool
                         ? (RIGHT_HAND_HELD_ITEM_POSES[shownTool.baseType] ?? RIGHT_HAND_HELD_ITEM_POSES.stick)
-                        // A rope in its coil is held like a stone, a blade like a flint.
-                        : isMade(shownRight) && (MADE[shownRight].use === 'hang' || isFlowerItem(shownRight)) ? HANGING_POSE : shownRight === ItemType.CONCH ? CONCH_POSE : shownRight === ItemType.BERRIES || isSeed(shownRight) ? HANDFUL_POSE : RIGHT_HAND_HELD_ITEM_POSES[isMade(shownRight) ? MADE[shownRight].heldLike : shownRight === ItemType.ROPE ? ItemType.STONE : shownRight === ItemType.BLADE ? ItemType.SHARD : shownRight as ItemType]))
+                        // A rope in its coil is held like a stone.
+                        : isMade(shownRight) && (MADE[shownRight].use === 'hang' || isFlowerItem(shownRight)) ? HANGING_POSE : shownRight === ItemType.CONCH ? CONCH_POSE : shownRight === ItemType.BERRIES || isSeed(shownRight) ? HANDFUL_POSE : RIGHT_HAND_HELD_ITEM_POSES[isMade(shownRight) ? MADE[shownRight].heldLike : shownRight === ItemType.ROPE ? ItemType.STONE : shownRight as ItemType]))
                 : null;
             if (pose) {
                 const animOffsetY = positionY - (debugPos.current.y + swayY);

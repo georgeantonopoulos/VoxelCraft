@@ -17,6 +17,7 @@ import { BerriesMesh, RoastMesh, RodMesh, SkewerMesh } from '@features/food/food
 import { cordMaterial, cordOf, winding } from './cord';
 import { rolledShape } from '@features/rope/ladderShapes';
 import { HOOK, type ForageKind, type MadeItem } from './makings';
+import { BladeMesh } from './BladeMesh';
 import { NestBoxMesh } from './NestBoxMesh';
 import { WIND_WAY, stirAt } from './wind';
 
@@ -305,6 +306,8 @@ export const BellMesh: React.FC<{ id?: string }> = ({ id = HAND }) => {
 
 /** One mesh for every made thing: a new one will not compile without its entry here. */
 export const MADE_MESHES: Record<MadeItem, React.FC> = {
+  [ItemType.BLADE]: () => <BladeMesh />,
+  [ItemType.BRONZE]: () => <BladeMesh bronze />,
   [ItemType.PITCH]: () => <group position={[0, -0.35, 0]}><TorchModel length={0.6} pitch /></group>,
   [ItemType.MARKER]: () => <MarkerMesh />,
   [ItemType.CHIME]: ChimeMesh,

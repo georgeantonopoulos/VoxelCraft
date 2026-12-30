@@ -199,7 +199,7 @@ export const RopeLayer: React.FC<{ seed: number; worldType: string }> = ({ seed,
       tellInTurn( idle === 'lying' ? `${byTouch() ? 'Pull' : 'Right click'} pulls the rope tight` : byTouch() ? 'Push forward to climb. Jump lets go' : 'Walk forward to climb. A jump lets go');
     }
     const inv = useInventoryStore.getState(), item = inv.inventorySlots[inv.selectedSlotIndex];
-    if (isEdge(item) && longGrass(ropes.body.x, ropes.body.y - 0.95, ropes.body.z)) tellOfRope('fibre', `${item === ItemType.BLADE ? 'A blade' : 'A flint'} cuts long grass and bark into fibre. It binds tools together, and ${ROPE.fibre} handfuls twist into a rope`);
+    if (isEdge(item) && longGrass(ropes.body.x, ropes.body.y - 0.95, ropes.body.z)) tellOfRope('fibre', `${item === ItemType.SHARD ? 'A flint' : 'A blade'} cuts long grass and bark into fibre. It binds tools together, and ${ROPE.fibre} handfuls twist into a rope`);
     else if (item && isHook(inv.customTools[item])) tellOfRope('throw', `${byTouch() ? 'Throw' : 'Right click'} sends the hook up. Aim just over the edge you want to climb`);
   });
 

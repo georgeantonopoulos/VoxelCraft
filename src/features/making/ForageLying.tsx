@@ -16,6 +16,8 @@ import { useSettingsStore } from '@state/SettingsStore';
 import { tellOnce } from './atHand';
 import { wounds } from './resin';
 import { ItemType } from '@/types';
+import { STRIDE, brooks } from '@features/terrain/logic/brooks';
+import { bedOfBrook } from '@features/terrain/logic/brookBed';
 import { beachAt } from '@features/terrain/logic/beaches';
 import { placesIn, taken, type ForagePlace, type LyingKind } from './forage';
 import { FORAGE, MADE, isMade, oneOf } from './makings';
@@ -24,9 +26,9 @@ import { SeedMesh } from '@features/garden/plantMeshes';
 import { ConchMesh, ForageMesh } from './MadeMeshes';
 
 /** Drawn a little larger than life, or nobody would ever see them. */
-const SIZE: Record<LyingKind, number> = { resin: 1, feather: 1.45, shell: 1.5, antler: 1.2, mushroom: 1.3, [ItemType.CONCH]: 1.4, [ItemType.ACORN]: 1.35, [ItemType.CONE]: 1.3, [ItemType.POD]: 1.3, [ItemType.GUMNUT]: 1.4 };
+const SIZE: Record<LyingKind, number> = { resin: 1, feather: 1.45, shell: 1.5, antler: 1.2, mushroom: 1.3, tinstone: 1.9, [ItemType.CONCH]: 1.4, [ItemType.ACORN]: 1.35, [ItemType.CONE]: 1.3, [ItemType.POD]: 1.3, [ItemType.GUMNUT]: 1.4 };
 /** Lifted off the ground: on its back a shell rocks on its curve. */
-const LIFT: Record<LyingKind, number> = { resin: 0.01, feather: 0.012, shell: 0.0, antler: 0.0, mushroom: 0.0, [ItemType.CONCH]: 0.09, [ItemType.ACORN]: 0.012, [ItemType.CONE]: 0.01, [ItemType.POD]: 0.012, [ItemType.GUMNUT]: 0.012 };
+const LIFT: Record<LyingKind, number> = { resin: 0.01, feather: 0.012, shell: 0.0, antler: 0.0, mushroom: 0.0, tinstone: 0.0, [ItemType.CONCH]: 0.09, [ItemType.ACORN]: 0.012, [ItemType.CONE]: 0.01, [ItemType.POD]: 0.012, [ItemType.GUMNUT]: 0.012 };
 /** On its side, the mouth half in the sand. */
 const ON_ITS_SIDE = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0, 1.42)).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), 0.5));
 const nameOf = (k: LyingKind): string => (isMade(k) ? MADE[k] : FORAGE[k]).name.toLowerCase();
@@ -64,13 +66,27 @@ const seat = (p: ForagePlace, groundAt: GroundAt): Lying | null => {
   return at;
 };
 
+/** Where a brook leaves what is too heavy for it: in a hand's breadth of water along both its edges, never in the pools. */
+const shallowsIn = (cx: number, cz: number): { x: number; z: number }[] => brooks.all.flatMap((b) => {
+  const out: { x: number; z: number }[] = [], { calm, ledges } = bedOfBrook(b), p = b.points, n = p.length / STRIDE;
+  for (let i = 3; i < n - 3; i++) {
+    const o = i * STRIDE, half = p[o + 2], dx = p[o + STRIDE] - p[o], dz = p[o + STRIDE + 1] - p[o + 1], long = Math.hypot(dx, dz);
+    if (half < 0.4 || long < 0.1 || calm[i] > 0.5 || ledges.some((l) => i >= l.from - 2 && i <= l.lip + 3)) continue;
+    for (const side of [-0.85, 0.85]) {
+      const x = p[o] - (dz / long) * half * side, z = p[o + 1] + (dx / long) * half * side;
+      if (Math.floor(x / CHUNK_SIZE_XZ) === cx && Math.floor(z / CHUNK_SIZE_XZ) === cz) out.push({ x, z });
+    }
+  }
+  return out;
+});
+
 /** Feathers, shells and antlers on the ground near the player. */
 export const ForageLying: React.FC<{ seed: number; worldType: string }> = ({ seed, worldType }) => {
   const { world, rapier } = useRapier();
   useEffect(() => wounds.kept.bind(seed, worldType), [seed, worldType]);
   const [shown, setShown] = useState<Lies[]>([]);
   const dir = useMemo(() => new THREE.Vector3(), []);
-  const work = useRef({ wait: 0, drawn: '', laid: [] as ForagePlace[], chunks: new Map<string, { trees: Float32Array | undefined; version: number; at: number; places: ForagePlace[] }>(), seats: new Map<string, Lying>(), out: new Set<string>() });
+  const work = useRef({ wait: 0, drawn: '', laid: [] as ForagePlace[], chunks: new Map<string, { trees: Float32Array | undefined; brooks: number; version: number; at: number; places: ForagePlace[] }>(), seats: new Map<string, Lying>(), out: new Set<string>() });
 
   useEffect(() => taken.kept.bind(seed, worldType), [seed, worldType]);
   useEffect(() => {
@@ -101,16 +117,16 @@ export const ForageLying: React.FC<{ seed: number; worldType: string }> = ({ see
       const cx = ccx + i, cz = ccz + j, key = `${cx},${cz}`, had = w.chunks.get(key), chunk = chunkDataManager.getChunk(key);
       if (!chunk) continue;
       here.add(key);
-      const stale = !had || had.trees !== chunk.treePositions || had.version !== taken.kept.version || now - had.at > 60000;
+      const stale = !had || had.trees !== chunk.treePositions || had.version !== taken.kept.version || had.brooks !== brooks.version || now - had.at > 60000;
       if (!stale || looked || !standsSolid(key)) continue;
       // One chunk at a look: the ground is asked a few hundred times for each.
       looked = true;
       const places = placesIn(cx, cz, {
         trees: chunk.treePositions, height: TerrainService.getHeightAt,
-        birds: (x, z) => suitsAnimal('bird', x, z), deer: (x, z) => suitsAnimal('deer', x, z), sea: (x, z) => beachAt(x, z).sea,
+        birds: (x, z) => suitsAnimal('bird', x, z), deer: (x, z) => suitsAnimal('deer', x, z), sea: (x, z) => beachAt(x, z).sea, shallows: shallowsIn(cx, cz),
       }, (k) => taken.times(k)).filter((p) => !taken.bare(p.key, now));
       for (const p of places) if (!had || w.out.has(p.key) || Math.hypot(p.x - px, p.z - pz) > UNSEEN) w.out.add(p.key);
-      w.chunks.set(key, { trees: chunk.treePositions, version: taken.kept.version, at: now, places });
+      w.chunks.set(key, { trees: chunk.treePositions, brooks: brooks.version, version: taken.kept.version, at: now, places });
     }
     for (const key of w.chunks.keys()) if (!here.has(key)) { for (const p of w.chunks.get(key)!.places) { w.out.delete(p.key); w.seats.delete(p.key); } w.chunks.delete(key); }
 

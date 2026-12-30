@@ -4,6 +4,7 @@ import { useMaterialsStore, type MaterialId } from '@/state/MaterialsStore';
 import { useSettingsStore } from '@state/SettingsStore';
 import { tellInTurn } from '@features/grove/FieldNotes';
 import { playerState } from '@core/player/PlayerState';
+import { EDGE_ITEMS } from '@features/crafting/CraftingData';
 import { hearths } from './fires';
 import { FORAGE, MADE, MAKINGS, isMade, missing, oneOf, type AtHand, type Making } from './makings';
 
@@ -14,7 +15,7 @@ const fireNear = (): boolean => hearths().some((f) => Math.hypot(f.x - playerSta
 /** Pouch and pack as they are now, with what else lies ready (`also`: tied on at the stump, not yet bound). */
 export const atHand = (also: readonly ItemType[] = []): AtHand => {
   const pouch = useMaterialsStore.getState(), pack = useInventoryStore.getState();
-  return { pouch: (id) => pouch[id], pack: (item) => pack.getItemCount(item) + also.filter((i) => i === item).length, edge: pack.shardCount + pack.bladeCount > 0, fire: fireNear() };
+  return { pouch: (id) => pouch[id], pack: (item) => pack.getItemCount(item) + also.filter((i) => i === item).length, edge: EDGE_ITEMS.some((e) => pack.getItemCount(e) > 0), fire: fireNear() };
 };
 
 const touch = (): boolean => useSettingsStore.getState().inputMode === 'touch';

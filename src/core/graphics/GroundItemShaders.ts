@@ -694,6 +694,20 @@ export const FORAGE_SHADER = {
                 col = mix(col, vec3(0.085, 0.080, 0.125), smoothstep(0.80, 0.97, t + (mid - 0.5) * 0.08) * 0.85);
                 rough = 0.24;
             }
+        } else if (uKind > 11.5) {
+            // Tinstone from a brook: black glass inside, brown where light gets a little way in, its faces scratched dull by the gravel. A crust of quartz still on it.
+            float crust = smoothstep(0.60, 0.66, broad * 0.6 + mid * 0.25 + smoothstep(0.55, 1.0, vPart.x) * 0.5 - 0.19);
+            float worn = smoothstep(0.54, 0.72, mid * 0.6 + fine * 0.4);
+            float zone = smoothstep(0.35, 0.65, grain(vOwn * vec3(9.0, 34.0, 9.0)));
+            col = mix(vec3(0.006, 0.005, 0.005), vec3(0.026, 0.014, 0.009), zone * 0.8);
+            col = mix(col, vec3(0.075, 0.068, 0.062), worn * 0.5);
+            col = mix(col, mix(vec3(0.36, 0.34, 0.31), vec3(0.62, 0.60, 0.56), fine), crust);
+            rough = mix(mix(0.13, 0.5, worn), 0.62, crust);
+            lean = (vec3(grain(vOwn * 70.0), grain(vOwn * 70.0 + 0.4), grain(vOwn * 70.0 + 0.8)) - 0.5) * mix(0.16, 0.8, crust);
+            // Its faces flash as one walks by.
+            float face = grain(floor(geo * 3.0) * 0.37 + 0.1), flash = pow(max(0.0, 1.0 - abs(fract(dot(eye, vec3(1.7, 0.9, 1.3)) * 2.2 + face * 3.0) - 0.5) * 9.0), 3.0);
+            glow = vec3(0.85, 0.80, 0.72) * flash * (1.0 - crust) * (1.0 - worn) * 0.55 * smoothstep(-0.05, 0.3, uSunDir.y);
+            lean += geo.yzx * (smoothstep(0.4, 0.6, fract(vOwn.y * 210.0 + broad * 5.0)) - 0.5) * 0.10 * (1.0 - crust);
         } else if (uKind > 10.5) {
             // What falls from trees (features/garden/seedShapes.ts): the whole of y is the part, the rest how far round it.
             float t = vPart.x, part = floor(vPart.y + 0.01), turn = clamp(vPart.y - part, 0.0, 0.4) * 2.5;
@@ -1042,6 +1056,9 @@ export const COPPER_SHADER = {
   `,
   fragment: /* glsl */ `
     uniform highp sampler3D uNoiseTexture;
+    uniform vec3 uDeep;
+    uniform vec3 uFace;
+    uniform vec3 uKeen;
     uniform float uHot;
     uniform float uZoom;
     uniform float uGround;
@@ -1070,8 +1087,8 @@ export const COPPER_SHADER = {
       float curve = vAt.y + 5.0 * vAt.x * vAt.x;
       float ground = smoothstep(uGround, uGround + 0.012, curve + (fine - 0.5) * 0.008);
       float lines = texture(uNoiseTexture, vec3(vAt.x * 60.0, vAt.y * 4.0, 0.4)).r;
-      vec3 metal = mix(vec3(0.34, 0.125, 0.06), vec3(0.86, 0.36, 0.19), clean);
-      metal = mix(metal, vec3(1.0, 0.52, 0.31) * mix(0.75, 1.02, lines), ground);
+      vec3 metal = mix(uDeep, uFace, clean);
+      metal = mix(metal, uKeen * mix(0.75, 1.02, lines), ground);
       // Heat leaves a dark skin on it.
       csm_DiffuseColor = vec4(mix(metal, vec3(0.05, 0.03, 0.025), uHot * 0.7), 1.0);
       csm_Roughness = mix(mix(mix(0.55, 0.33, clean), 0.22 + 0.16 * lines, ground), 0.75, uHot);
