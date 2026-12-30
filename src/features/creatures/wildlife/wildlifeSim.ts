@@ -30,7 +30,8 @@ import { CALLED, enough, hearing, towards } from './called';
 import { gaveUp, isFree, move, moverOf, MOVERS, openWay, wayFrom, type Going, type Solid } from './going';
 import { senses } from './scent';
 import { findsHer, grownOf, strays, inTheirSteps, mindsTheWay, leftBehind, motherOf, moverOfYoung, whimOf } from './young';
-import { NEEDS, dryWay, newNeeds, nextPlace, seekWater, wantsCover, wariness, type Needs } from './needs';
+import { awake, feedsFor, liesFor, steppedOut } from './hours';
+import { NEEDS, dryWay, newNeeds, nextPlace, parched, seekWater, wantsCover, wariness, type Needs } from './needs';
 
 export interface WildlifeWorld {
   /** Ground height (m) at a column. */
@@ -75,8 +76,8 @@ export interface WildlifeWorld {
   cover?(x: number, z: number, reach: number): { x: number; z: number } | null;
   /** Land healed by a woken hollow whose edge is within `within` metres of (x, z), if any. */
   haven?(x: number, z: number, within: number): { x: number; z: number; reach: number } | null;
-  /** Daylight 0..1 and rain 0..1, now. */
-  conditions?: { daylight: number; rain: number };
+  /** Daylight 0..1 and rain 0..1, now; how high the sun stands (-1..1), and whether it is still climbing. */
+  conditions?: { daylight: number; rain: number; sun?: number; rising?: boolean };
   /** The way the wind goes, one metre long. */
   wind?: { readonly x: number; readonly z: number };
   /** Metres of sea or river over the ground here; 0 or less where it is dry. */
@@ -137,6 +138,8 @@ export interface Agent extends Doings {
   nosing?: boolean;
   /** Trout: the place it keeps, and where it hides; how far through a rise (0..1); how far aside it goes for a bite, and how far through that; it is after a feather on a line. */
   home?: { x: number; z: number }; hide?: { x: number; z: number }; rose?: number; aside?: number; took?: number; lured?: boolean; cut?: number;
+  /** Feeding out in the open at an hour when they come out for it (`hours.ts`). */
+  out?: boolean;
   /** Meals it has had from somebody's hand, since it was last seen. */
   taken?: number;
   groundY: number; groundX: number; groundZ: number;
@@ -616,9 +619,9 @@ export function updateDeer(g: Group, dt: number, player: PlayerInfo, world: Wild
       g.tx = cx + Math.sin(way) * far; g.tz = cz + Math.cos(way) * far;
       g.leaving = true; g.timer = 8 + far / T.walk * 1.4; setOff(g, rand);
     }
-  } else if (g.state === 'graze' && W.lies && g.fed! > g.tires! && needs.thirst < 0.9 && !wantsCover(world, g.kind) && !g.jumpy && (g.hunger ?? 0) < 0.45) { // (nobody sleeps hungry)
-    g.state = 'lie'; g.timer = 10 + within(W.lies.lasts, rand); g.fed = 0; g.tires = undefined; settle(g, rand);
-  } else if (g.state === 'lie' && (g.timer <= 0 || needs.thirst > 0.95 || wantsCover(world, g.kind))) {
+  } else if (g.state === 'graze' && W.lies && g.fed! > g.tires! * feedsFor(g.kind, world) && !parched(needs) && !wantsCover(world, g.kind) && !g.jumpy && ((g.hunger ?? 0) < 0.45 || awake(g.kind, world) < 0.4)) { // (nobody sleeps hungry, but at their hour of rest)
+    g.state = 'lie'; g.timer = 10 + within(W.lies.lasts, rand) * liesFor(g.kind, world); g.fed = 0; g.tires = undefined; settle(g, rand);
+  } else if (g.state === 'lie' && (g.timer <= 0 || parched(needs, 0.95) || wantsCover(world, g.kind))) {
     g.state = 'graze'; g.timer = 8 + rand() * 8;
     for (const a of m) a.wait = rand() * 3; // they get up one by one
   } else if (g.state === 'graze' && g.timer <= 0) {
@@ -641,6 +644,7 @@ export function updateDeer(g: Group, dt: number, player: PlayerInfo, world: Wild
     else { g.state = 'graze'; g.timer = 1 + rand() * 4; }
   }
 
+  const out = g.state === 'graze' && steppedOut(g.kind, world.wooded?.(cx, cz) ?? 1, world);
   const state = g.state, eases = state === 'graze' || state === 'lie' || state === 'rest';
   if (state === 'graze' || state === 'lie') keepWatch(g, dt, world.wooded?.(cx, cz) ?? 0, rand);
   // They keep their eyes on it as it moves.
@@ -655,7 +659,7 @@ export function updateDeer(g: Group, dt: number, player: PlayerInfo, world: Wild
   const grown = grownOf(g); // (nobody makes way for a child)
   for (let i = 0; i < m.length; i++) {
     const a = m[i];
-    a.t -= dt;
+    a.t -= dt; a.out = out;
     a.lag = Math.max(0, (a.lag ?? 0) - dt); a.wait = Math.max(0, (a.wait ?? 0) - dt);
     stampOn(a, dt);
     if (a.lag > 0 && (state === 'flee' || state === 'alert')) {
@@ -949,7 +953,7 @@ export function updateHares(g: Group, dt: number, player: PlayerInfo, world: Wil
   } else if (g.state === 'walk' || g.state === 'stand') {
     if (g.state === 'stand' || g.timer <= 0 || Math.hypot(g.tx - first.x, g.tz - first.z) < 2) { goes('graze', 0); g.leaving = false; for (const a of g.members) a.t = 0; }
   } else if (g.state === 'alert' && g.timer <= 0) goes('graze', 0);
-  else if (g.state === 'graze' && g.fed > g.tires && !g.jumpy) { goes('lie', within(W.lies!.lasts, rand)); g.fed = 0; g.tires = undefined; settle(g, rand); }
+  else if (g.state === 'graze' && g.fed > g.tires * feedsFor('hare', world) && !g.jumpy) { goes('lie', within(W.lies!.lasts, rand) * liesFor('hare', world)); g.fed = 0; g.tires = undefined; settle(g, rand); }
   else if (g.state === 'lie' && g.timer <= 0) { goes('graze', 0); for (const a of g.members) { a.wait = rand() * 3; a.t = 0; } }
 
   const { state } = g;

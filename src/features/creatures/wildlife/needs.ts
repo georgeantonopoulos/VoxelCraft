@@ -1,4 +1,5 @@
 import { isFree } from './going';
+import { bedtime, hourly } from './hours';
 import { lookUp } from './ways';
 import type { Group, GroupKind, PlayerInfo, WildlifeWorld } from './wildlifeSim';
 
@@ -87,10 +88,13 @@ export const seekWater = (needs: Needs, x: number, z: number, world: WildlifeWor
   s.bank = bankAt(s.x, s.z, s.r, s.turn, world);
 };
 
-/** Should they stay under the trees now? (To wolves the night is the day.) */
+/** Too thirsty to lie down. Where they have looked all round and there is no water, thirst keeps nobody on its feet. */
+export const parched = (needs: Needs, from = 0.9): boolean => needs.thirst > from && !(needs.search && !needs.search.bank && needs.search.r >= NEEDS.waterReach);
+
+/** Should they stay under the trees now? (To some the night is the day: `hours.ts`.) */
 export const wantsCover = (world: WildlifeWorld, kind?: GroupKind): boolean => {
   const c = world.conditions;
-  return !!c && (c.rain > NEEDS.rain || (c.daylight < NEEDS.dusk && kind !== 'wolf'));
+  return !!c && (c.rain > NEEDS.rain || (bedtime(kind, world) ?? c.daylight < NEEDS.dusk));
 };
 
 /** A walk there on dry land, up and down no cliff. (What stands in the way is gone round.) */
@@ -131,7 +135,7 @@ export const nextPlace = (kind: GroupKind, needs: Needs, x: number, z: number, b
   for (let i = 0; i < 6; i++) {
     const a = rand() * Math.PI * 2, r = 10 + rand() * 18, p = { x: x + Math.cos(a) * r, z: z + Math.sin(a) * r };
     if (!isFree(world, p.x, p.z)) continue;
-    const good = world.habitat(kind, p.x, p.z) * (dryWay(x, z, p.x, p.z, world) ? 1 : 0.1) * (world.food?.(kind, p.x, p.z) ?? 1) * (free(p) ? 1 : 0.2) * (inside(p) ? 1 : 0.4) + rand() * 0.15;
+    const good = world.habitat(kind, p.x, p.z) * (dryWay(x, z, p.x, p.z, world) ? 1 : 0.1) * (world.food?.(kind, p.x, p.z) ?? 1) * hourly(kind, world.wooded?.(p.x, p.z) ?? 0.5, world) * (free(p) ? 1 : 0.2) * (inside(p) ? 1 : 0.4) + rand() * 0.15;
     if (good > most) { most = good; best = { ...p, aim: 'eat' }; }
   }
   return best;

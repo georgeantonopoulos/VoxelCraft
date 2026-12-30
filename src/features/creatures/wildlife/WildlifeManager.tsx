@@ -37,6 +37,7 @@ import { moverOfYoung, YOUNG } from './young';
 import { freeSpot, gapTo, moverOf, type Solid } from './going';
 import { depthOver, forget, groundUnder, keepUp, solidsNear, waterOver } from './inTheWay';
 import { updatePike } from './pike';
+import { AWAKE, awake } from './hours';
 import { placeNear, updateTrout } from './trout';
 import { fishing } from '@features/food/fishingHand';
 import { RiverCurrent } from '@features/terrain/logic/waterFlow';
@@ -451,7 +452,7 @@ export const WildlifeManager: React.FC<{ enabled: boolean; seed: number; worldTy
     const player = { x: playerState.x, y: playerState.y, z: playerState.z, speed: playerSpeed, softly: (gifted('softStep') ? GIFT.softStep : 1) * friends.calms, low: playerState.low, masked: friends.calms < 1 };
     const daylight = THREE.MathUtils.smoothstep(sharedUniforms.uSunDir.value.y, -0.1, 0.15);
     const rain = Math.max(sharedUniforms.uRain.value, sharedUniforms.uSnowfall.value); // snow drives them under trees too
-    if (world.conditions) { world.conditions.daylight = daylight; world.conditions.rain = rain; }
+    if (world.conditions) { world.conditions.daylight = daylight; world.conditions.rain = rain; world.conditions.sun = sharedUniforms.uSunDir.value.y; world.conditions.rising = sharedUniforms.uSunDir.value.x < 0; }
     sharedUniforms.uEyeshine.value = (1 - daylight) ** 2 * (flameInHand() ? 6 : 1.6);
     const vitality = useGroveStore.getState().vitality;
     const life = 0.35 + 0.65 * vitality;
@@ -475,7 +476,7 @@ export const WildlifeManager: React.FC<{ enabled: boolean; seed: number; worldTy
       const members = (k: Group['kind']) => groups.current.filter((g) => g.kind === k && !g.bond).reduce((n, g) => n + g.members.length, 0);
       const healed = healedLand.haven(player.x, player.z, 30);
       for (const [kind, k] of KIND_LIST) {
-        const usual = k.groups(life, daylight, rain);
+        const about = awake(kind, world), usual = k.groups(life, daylight, rain) + (AWAKE[kind] && k.gathers && about > 0.75 ? 1 : 0); // more of them are out at their hours
         if (count(kind) >= usual + (k.gathers && usual > 0 && healed ? 1 : 0)) continue;
         const [nearest, furthest] = k.ring ?? [SPAWN_MIN, SPAWN_MAX];
         const ang = rand() * Math.PI * 2, r = nearest + rand() * (furthest - nearest);

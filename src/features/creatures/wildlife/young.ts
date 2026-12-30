@@ -118,14 +118,18 @@ export const whimOf = (a: Agent, g: Group, calm: boolean, dt: number, world: Wil
   return null;
 };
 
+/** Seconds she waits for a child that does not come. */
+const WAITS = 20;
 /** Which of her young has fallen behind, if she should wait for it: not for ever, or she would starve beside a brook it will not cross. */
 export const leftBehind = (a: Agent, g: Group, dt: number): Agent | null => {
   if (g.members.length < 2) return null;
   let far: Agent | null = null, d = a.waited ? 5 : 9;
-  for (const b of g.members) if (motherOf(b, g) === a && apart(a, b) > d) { d = apart(a, b); far = b; }
+  // (One that stands in its place in the line has come, however long the line is: she waited for it, and it for her.)
+  const come = (b: Agent) => !!a.waited && b.acts === 'graze' && !b.apart && Math.hypot(b.vx, b.vz) < 0.1 && apart(a, b) < 9;
+  for (const b of g.members) if (motherOf(b, g) === a && apart(a, b) > d && !come(b)) { d = apart(a, b); far = b; }
   a.waited = far ? (a.waited ?? 0) + dt : Math.max(0, (a.waited ?? 0) - dt);
-  if (!far && a.waited < 25) a.waited = 0;
-  return far && a.waited < 30 ? far : null;
+  if (!far && a.waited < WAITS - 4) a.waited = 0;
+  return far && a.waited < WAITS ? far : null;
 };
 
 /** On its feet and too far from her to lie down where it is. */

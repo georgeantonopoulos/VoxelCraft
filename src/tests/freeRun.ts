@@ -23,6 +23,8 @@ export interface Kept {
   shares: Record<string, number>; seconds: number;
   /** How often each state was begun, the most changes of one group in a second, and the longest one animal was in a state (s). */
   begun: Record<string, number>; most: number; longest: Record<string, number>;
+  /** Seconds that lay between dawn and dusk with the sun high, and how many of them it lay down. */
+  day: number; dayLain: number; dusk: number; duskLain: number;
   /** Deeds of the field notes that somebody near enough could have seen. */
   deeds: Set<string>;
 }
@@ -61,24 +63,26 @@ export const freeRun = (seeds: number, minutes = 20): Record<string, Kept> => {
     const player: PlayerInfo = { x: 0, y: 14, z: 300, speed: 0 }, was = new Map<Agent, { state: string; since: number }>(), changes = new Map<Group, { state: string; at: number[] }>();
     for (let i = 0; i < minutes * 60 / DT; i++) {
       const t = i * DT, visit = t % 100, whom = groups[Math.floor(t / 100 + seed) % groups.length].members[0];
-      sky.daylight = t % 1200 < 700 ? 1 : 0; sky.rain = t % 600 > 300 && t % 600 < 380 ? 0.6 : 0;
-      // One visit in a hundred seconds: up to them at a walk, a look, a run at them, and gone. A whistle now and then.
+      const hour = t % 1200; sky.sun = 0.8 * (hour < 700 ? Math.sin((hour / 700) * Math.PI) : -Math.sin(((hour - 700) / 500) * Math.PI)); sky.rising = hour < 350 || hour > 950; sky.daylight = Math.min(1, Math.max(0, (sky.sun + 0.1) / 0.25)); sky.rain = t % 600 > 300 && t % 600 < 380 ? 0.6 : 0;
+      // One visit in a hundred seconds: up to them at a walk, every other time as near as they let one, a look, a run at them, and gone. A whistle now and then.
       if (visit < DT) { const way = rand() * 6.3; player.x = whom.x + Math.sin(way) * 45; player.z = whom.z + Math.cos(way) * 45; }
-      const d = Math.hypot(whom.x - player.x, whom.z - player.z), pace = visit < 25 && d > (swims(groups[0].kind) ? 4 : 10) ? 1.5 : visit > 32 && visit < 42 && d > 1 ? 6.8 : 0;
+      const d = Math.hypot(whom.x - player.x, whom.z - player.z), pace = visit < 25 && d > (swims(groups[0].kind) || Math.floor(t / 100) % 2 ? 4 : 10) ? 1.5 : visit > 32 && visit < 42 && d > 1 ? 6.8 : 0;
       if (visit > 45) { player.x = whom.x + (player.x - whom.x) / (d || 1) * 75; player.z = whom.z + (player.z - whom.z) / (d || 1) * 75; player.speed = 0; } // far off
       else { player.speed = pace; if (pace) { player.x += ((whom.x - player.x) / d) * pace * DT; player.z += ((whom.z - player.z) / d) * pace * DT; } player.y = swims(groups[Math.floor(t / 100 + seed) % groups.length].kind) ? 3.5 : world.groundAt(player.x, player.z) + 1; }
       if (Math.abs(t % 700 - 560) < DT / 2) answerCall(groups, { x: groups[0].members[0].x + 40, z: groups[0].members[0].z }, sky.daylight, 1, rand);
       for (const g of groups) LIVE[g.kind](g, DT, threatTo(g, groups, player), world, rand);
       spreadAlarm(groups, rand);
       for (const g of groups) {
-        const k = all[g.kind] ??= { shares: {}, seconds: 0, begun: {}, most: 0, longest: {}, deeds: new Set() }, c = changes.get(g) ?? { state: '', at: [] };
+        const k = all[g.kind] ??= { shares: {}, seconds: 0, begun: {}, most: 0, longest: {}, day: 0, dayLain: 0, dusk: 0, duskLain: 0, deeds: new Set() }, c = changes.get(g) ?? { state: '', at: [] };
         if (c.state !== g.state) { k.begun[g.state] = (k.begun[g.state] ?? 0) + 1; c.state = g.state; c.at = c.at.filter((s) => t - s < 1); c.at.push(t); k.most = Math.max(k.most, c.at.length); changes.set(g, c); }
         for (const a of g.members) {
           if (!Number.isFinite(a.x + a.y + a.z + a.yaw + a.vx)) throw new Error(`${g.kind} is nowhere at ${t}`);
           const state = a.acts ?? g.state;
           k.shares[state] = (k.shares[state] ?? 0) + DT; k.seconds += DT;
-          const w = was.get(a);
-          if (w?.state !== state) was.set(a, { state, since: t }); else k.longest[state] = Math.max(k.longest[state] ?? 0, t - w.since);
+          const lain = state === 'lie' || state === 'rest' ? DT : 0;
+          if (sky.rain === 0 && sky.sun! > 0.5) { k.day += DT; k.dayLain += lain; } else if (sky.rain === 0 && sky.sun! > -0.05 && sky.sun! < 0.2) { k.dusk += DT; k.duskLain += lain; }
+          const w = was.get(a); // (at bay, with water and rock all round, it stands as long as somebody is there)
+          if (w?.state !== state || g.state === 'alert' && (g.sure ?? 0) > 0) was.set(a, { state, since: t }); else k.longest[state] = Math.max(k.longest[state] ?? 0, t - w.since);
           for (const deed of ANIMAL_PAGES[g.kind as keyof typeof ANIMAL_PAGES].deeds) if (!k.deeds.has(deed.id) && deed.when({ state, agent: a })) k.deeds.add(deed.id);
         }
       }

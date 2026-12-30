@@ -54,6 +54,7 @@ export const ANIMAL_PAGES = {
     deeds: [
       { id: 'drink', seen: 'Comes down to the water when it is thirsty.', hint: 'Follow one until it is thirsty.', when: inState('drink') },
       { id: 'rest', seen: 'Stands under the trees at night and in the rain.', hint: 'Where does it go when it rains?', when: inState('rest') },
+      { id: 'dusk', seen: 'Comes out of the wood at dawn and dusk to graze in the open.', hint: 'Where do they stand when the sun is low?', when: (s) => !!s.agent.out },
       { id: 'nose', seen: 'Lifts its nose: the wind has told it about you before its eyes could.', hint: 'Stand where the wind blows from you to it.', when: (s) => !!s.agent.nosing },
       { id: 'flee', seen: 'Bolts when you come too near, and takes the others along.', hint: 'Come too close, once.', when: inState('flee') },
       { id: 'fawn', seen: 'A fawn drinks from its mother, tail going, and she looks round at it.', hint: 'Stay far off and watch a doe that has a spotted fawn with her.', when: sucks },
