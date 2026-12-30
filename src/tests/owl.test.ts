@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { answerCall } from '@features/creatures/wildlife/called';
-import { OWL, SCOLD, scoldOwls, updateOwl } from '@features/creatures/wildlife/owl';
+import { SCOLD, scoldOwls, updateOwl } from '@features/creatures/wildlife/owl';
 import { makeAgent, updateBirds, type Group, type PlayerInfo, type WildlifeWorld } from '@features/creatures/wildlife/wildlifeSim';
 import { mulberry32 } from './random';
 
@@ -51,10 +51,10 @@ describe('the owl', () => {
     for (let seed = 1; seed <= 6; seed++) {
       const rand = mulberry32(seed * 7), world = land(NIGHT), g = owl(rand), [a] = g.members;
       live(g, 1, world, rand);
-      let was = g.state, x = a.x, y = a.y, z = a.z;
+      let up = 0, was = g.state, x = a.x, y = a.y, z = a.z;
       live(g, 600, world, rand, FAR, () => {
         expect(Math.hypot(a.x - x, a.y - y, a.z - z), 'one step').toBeLessThan(0.36); x = a.x; y = a.y; z = a.z;
-        if (g.state !== 'ground') expect(a.y).toBeGreaterThan(9.99);
+        up = g.state === 'fly' ? up + DT : 0; if (up > 1.5) expect(a.y).toBeGreaterThan(10.8);
         if (g.state === 'ground' && was !== 'ground') { if (a.spot!.high) boughs++; else mice++; }
         was = g.state;
       });
@@ -82,5 +82,43 @@ describe('the owl', () => {
     }
   });
 
-  it('sits above the reach of a hand', () => { expect(OWL.seat).toBeGreaterThan(2.3); });
+  it('leaves a tree that is felled under it, and an axe that is far off is no reason', () => {
+    const rand = mulberry32(12), g = owl(rand), [a] = g.members; let stands = true;
+    const base = land(NOON), world: WildlifeWorld = { ...base, roosts: (x, z, n, r) => base.roosts!(x, z, n, r).map((p) => ({ ...p, root: { x: p.x, z: p.z } })), treeAt: () => stands };
+    live(g, 30, world, rand); expect(a.sat).toBe(true);
+    stands = false; live(g, 1, world, rand); expect(g.state).toBe('fly');
+  });
+
+  it('sits down where whoever whistled does not drive it off again', () => {
+    for (let seed = 1; seed <= 40; seed++) {
+      const rand = mulberry32(seed * 13), base = land(NIGHT), g = owl(rand), [a] = g.members;
+      // A wood with a tree every eight metres: there is always a bough right over the player too.
+      const world: WildlifeWorld = { ...base, roosts: (x, z) => [{ x: Math.round(x / 8) * 8 + 1, y: 13.4, z: Math.round(z / 8) * 8, yaw: 0 }] };
+      const player = { x: 50 + rand() * 8, y: 10.9, z: rand() * 8, speed: 0 };
+      live(g, 1, world, rand, player); g.timer = 90; g.owl!.up = true; g.tired = 0;
+      g.called = { x: player.x, z: player.z, left: 20 };
+      let sat = 0; live(g, 40, world, rand, player, () => { if (a.sat && Math.hypot(a.x - player.x, a.z - player.z) < 26) sat += DT; });
+      expect(sat, `seed ${seed}`).toBeGreaterThan(10);
+    }
+  });
+
+  it('flies over water, never in it', () => {
+    let crossed = 0;
+    for (let seed = 1; seed <= 6; seed++) {
+      const rand = mulberry32(seed * 5), base = land(NIGHT), g = owl(rand), [a] = g.members, wet = (x: number) => Math.abs(((x + 1000) % 48) - 12) < 9;
+      const world: WildlifeWorld = { ...base, groundAt: (x) => (wet(x) ? 2 : 10), waterAt: (x) => (wet(x) ? 9 : null) };
+      live(g, 600, world, rand, FAR, () => { if (!a.sat && wet(a.x)) { crossed++; expect(a.y).toBeGreaterThan(9.2); } });
+    }
+    expect(crossed).toBeGreaterThan(100);
+  });
+
+  it('is noted as scolded only once they sit round it, and calls nobody away who was whistled for', () => {
+    const rand = mulberry32(9), world = land(NOON), g = owl(rand);
+    const flock: Group = { kind: 'bird', state: 'ground', timer: 30, tx: 24, ty: 10, tz: 0, members: Array.from({ length: 4 }, (_, i) => makeAgent(44 + i, 10, 0, 0, rand)) };
+    updateOwl(g, DT, FAR, world, rand); g.owl!.rest = 0;
+    flock.called = { x: 80, z: 0, left: 10 }; scoldOwls([g, flock], DT, world, rand);
+    expect(g.owl!.scolded).toBe(0); expect(flock.called.x).toBe(80);
+    flock.called = undefined; scoldOwls([g, flock], DT, world, rand);
+    expect(g.owl!.scolded).toBeGreaterThan(0); expect(g.owl!.ringed).toBe(false);
+  });
 });

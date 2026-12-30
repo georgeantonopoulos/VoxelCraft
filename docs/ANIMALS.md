@@ -50,7 +50,7 @@ Fixed: no land animal is killed, no gore, no text or bars about any of this, eve
 ## Small songbirds
 
 - **Feeding.** On the ground in loose flocks outside the breeding season, in trees for caterpillars within it [21]. Birds at the edge of a flock turn their heads more often than those in the middle [22]. *Have: hop, peck. Missing: looking up between pecks, and the edge.*
-- **Alarm.** A thin high note for a hawk, a loud "chink" for a dog [21]; they gather and scold a sitting owl until it goes [23]. *Have: the scolding (`owl.ts`); they rise one after another, others hear of it. Missing: a call before it, scolding.*
+- **Alarm.** A thin high note for a hawk, a loud "chink" for a dog [21]; they gather and scold a sitting owl until it goes [23]. *Have: the scolding (`owl.ts`); they rise one after another, others hear of it. Missing: a call before it.*
 
 ## Trout
 

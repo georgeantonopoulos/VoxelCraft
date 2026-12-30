@@ -128,7 +128,7 @@ export const ANIMAL_PAGES = {
     deeds: [
       { id: 'asleep', seen: 'Sleeps through the day with its eyes shut.', hint: 'Find it by day, and do not wake it.', when: ({ agent: a }) => !!a.sat && a.head > 0.9 },
       { id: 'scolded', seen: 'Small birds gather round and scold it. It hardly minds.', hint: 'Follow the noise of angry little birds.', when: ({ agent: a, scolded }) => !!a.sat && !!scolded },
-      { id: 'glide', seen: 'Glides low over the grass, and no wing is heard.', hint: 'Be out in the open at dusk.', when: ({ agent: a }) => !a.sat && a.amp < 0.4 },
+      { id: 'glide', seen: 'Glides low over the grass, and no wing is heard.', hint: 'Be out in the open at dusk.', when: ({ agent: a, state }) => state === 'fly' && a.amp < 0.3 },
       { id: 'mouse', seen: 'Drops into the grass on a mouse.', hint: 'Watch one hunt.', when: ({ agent: a }) => !!a.sat && a.spot?.high === false },
     ],
   },

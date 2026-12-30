@@ -6,6 +6,7 @@
  * leave. Pure, like the rest of the behaviour.
  */
 import { awake } from './hours';
+import { isFree } from './going';
 import { wariness } from './needs';
 import { flown, type Agent, type Group, type PlayerInfo, type WildlifeWorld } from './wildlifeSim';
 import { within } from './ways';
@@ -26,6 +27,8 @@ export const OWL = {
   drops: 0.5,
   /** Its seat: at least this high over the ground, and no higher than it must be. */
   seat: 2.6,
+  /** Whistled for, it sits so far from whoever called (m): never where it would leave at once. */
+  visits: [9, 14, 19] as const,
 };
 /** Small birds that scold it: how far they hear of it, how near they sit then (m), how long it goes on, how long until the next time, and how often it moves house afterwards. */
 export const SCOLD = { hears: 48, near: 19, lasts: [22, 40] as const, again: [120, 240] as const, leaves: 0.35 };
@@ -33,6 +36,10 @@ export const SCOLD = { hears: 48, near: 19, lasts: [22, 40] as const, again: [12
 export interface OwlMind {
   /** Seconds they will still scold it, and until they find it again. */
   scolded: number; rest: number;
+  /** They sit round it now. */
+  ringed?: boolean;
+  /** Seconds until it is asked again whether its tree still stands. */
+  feels?: number;
   /** Seconds until it calls. */
   calls: number;
   /** It has stretched since it woke. */
@@ -44,10 +51,12 @@ export interface OwlMind {
 export const sleepsNow = (world: WildlifeWorld): boolean => awake('owl', world) < 0.4;
 
 /** A bough near (x, z): the lowest of a few that is high enough to be left alone on. */
-const boughNear = (x: number, z: number, world: WildlifeWorld, rand: Rand): Agent['spot'] | undefined => {
-  const all = (world.roosts?.(x, z, 8, rand) ?? []).filter((p) => p.y - world.groundAt(p.x, p.z) > OWL.seat).sort((a, b) => a.y - b.y);
-  return all.length ? { x: all[0].x, y: all[0].y, z: all[0].z, high: true, yaw: all[0].yaw } : undefined;
+const boughNear = (x: number, z: number, world: WildlifeWorld, rand: Rand, off?: { x: number; z: number }): Agent['spot'] | undefined => {
+  const all = (world.roosts?.(x, z, 8, rand) ?? []).filter((p) => p.y - world.groundAt(p.x, p.z) > OWL.seat && (!off || Math.hypot(p.x - off.x, p.z - off.z) > OWL.goes + 2.5)).sort((a, b) => a.y - b.y);
+  return all.length ? { x: all[0].x, y: all[0].y, z: all[0].z, high: true, yaw: all[0].yaw, root: all[0].root } : undefined;
 };
+/** What it flies over: the ground, or the water on it. */
+const floor = (x: number, z: number, world: WildlifeWorld): number => Math.max(world.groundAt(x, z), world.waterAt(x, z) ?? -Infinity);
 
 const sits = (a: Agent): void => { a.sat = true; a.vx = a.vy = a.vz = 0; a.pitch = 0; a.roll = 0; a.amp = 0; };
 
@@ -55,7 +64,7 @@ const sits = (a: Agent): void => { a.sat = true; a.vx = a.vy = a.vz = 0; a.pitch
 const goes = (g: Group, a: Agent, world: WildlifeWorld, rand: Rand, from?: { x: number; z: number }): void => {
   const base = from ? Math.atan2(a.x - from.x, a.z - from.z) : rand() * Math.PI * 2;
   a.sat = false; a.spot = undefined; a.habit = undefined; a.head = 0;
-  a.vx = Math.sin(base) * 1.5; a.vz = Math.cos(base) * 1.5; a.vy = 0.4;
+  a.vx = Math.sin(base) * 1.5; a.vz = Math.cos(base) * 1.5; a.vy = 0.4; a.amp = 0.9; // off with beating wings
   let best = -1;
   for (let k = 0; k < 10; k++) {
     const w = base + (rand() - 0.5) * (from ? 1.4 : Math.PI * 2), [near, far] = from ? OWL.far : OWL.field, d = near + rand() * (far - near), x = a.x + Math.sin(w) * d, z = a.z + Math.cos(w) * d;
@@ -84,6 +93,8 @@ export function updateOwl(g: Group, dt: number, player: PlayerInfo, world: Wildl
   g.sure = 1;
 
   if (g.state === 'ground') {
+    // Its tree was felled under it.
+    if (a.spot?.root && (mind.feels = (mind.feels ?? 0) - dt) <= 0) { mind.feels = 0.5; if (world.treeAt?.(a.spot.root.x, a.spot.root.z) === false) { goes(g, a, world, rand, player); return; } }
     const wary = wariness(a.x, a.z, player, world), runs = (player.speed ?? 0) > OWL.runner;
     if (over < (runs ? OWL.runs : OWL.goes) * wary && !player.beast) { goes(g, a, world, rand, player); return; }
     if (a.spot && !a.spot.high) { // on the ground, over what it has caught
@@ -94,7 +105,7 @@ export function updateOwl(g: Group, dt: number, player: PlayerInfo, world: Wildl
     // Across the bough, whichever way it came.
     if (a.spot?.yaw !== undefined) { const by = Math.atan2(Math.sin(a.spot.yaw - a.yaw), Math.cos(a.spot.yaw - a.yaw)); a.yaw += by * Math.min(1, dt * 4); }
     // Asleep with its eyes shut; for somebody under its tree they open, for small birds hardly.
-    a.head = day ? (over < OWL.wakes * wary ? 0 : mind.scolded > 0 ? 0.5 : 1) : 0;
+    a.head = day ? (over < OWL.wakes * wary ? 0 : mind.scolded > 0 && mind.ringed ? 0.5 : 1) : 0;
     if (a.habit) { a.habit.t += dt; if (a.habit.t > 3.2) a.habit = undefined; }
     if (day) {
       mind.up = false; mind.slept = true;
@@ -107,7 +118,9 @@ export function updateOwl(g: Group, dt: number, player: PlayerInfo, world: Wildl
     const rain = world.conditions?.rain ?? 0;
     if (g.called && !g.tired) {
       // Somebody whistled in the dark: it comes to see, and sits near by.
-      const seat = boughNear(g.called.x + (a.x - g.called.x) * 0.2, g.called.z + (a.z - g.called.z) * 0.2, world, rand);
+      const { x, z } = g.called, way = Math.atan2(a.x - x, a.z - z);
+      let seat: Agent['spot'];
+      for (const off of OWL.visits) for (const by of [0, 0.7, -0.7]) seat ??= boughNear(x + Math.sin(way + by) * off, z + Math.cos(way + by) * off, world, rand, player);
       g.called = undefined; g.tired = 90;
       if (seat && Math.hypot(seat.x - a.x, seat.z - a.z) > 6) { goes(g, a, world, rand); mind.calls = 9; lands(g, a, seat); return; }
     }
@@ -124,19 +137,23 @@ export function updateOwl(g: Group, dt: number, player: PlayerInfo, world: Wildl
     }
     tx = s.x; tz = s.z;
     // In low under its seat, and up to it at the last: that is how they lose their speed. On a mouse it drops.
-    ty = s.high ? (flat < OWL.rises ? s.y - Math.max(0, flat - 1.5) * 0.12 : Math.max(world.groundAt(a.x, a.z) + OWL.low, Math.min(a.y, s.y))) : flat < 2.5 ? s.y : s.y + Math.min(OWL.low, (flat - 1) * 0.6);
+    ty = s.high ? (flat < OWL.rises ? s.y - Math.max(0, flat - 1.5) * 0.12 : Math.max(floor(a.x, a.z, world) + OWL.low, Math.min(a.y, s.y))) : flat < 2.5 ? s.y : s.y + Math.min(OWL.low, (flat - 1) * 0.6);
     speed = Math.min(OWL.speed, 0.6 + d * 1.1);
   } else {
     const left = Math.hypot(tx - a.x, tz - a.z);
     if (left < 3.5 || g.timer <= 0) {
       const mouse = !day && !g.hides && world.waterAt(a.x, a.z) === null && (world.wooded?.(a.x, a.z) ?? 0) < 0.35 && away > 9 && rand() < OWL.drops;
       const w = Math.atan2(a.vx, a.vz), x = a.x + Math.sin(w) * 3.5, z = a.z + Math.cos(w) * 3.5;
-      if (mouse && world.waterAt(x, z) === null) { lands(g, a, { x, y: world.surfaceAt?.(x, z, world.groundAt(x, z)) ?? world.groundAt(x, z), z, high: false }); return; }
+      if (mouse && world.waterAt(x, z) === null && isFree(world, x, z)) {
+        // (Over the edge of a floating island there is no ground.)
+        const y = world.surfaceAt ? world.surfaceAt(x, z, world.groundAt(x, z)) : world.groundAt(x, z);
+        if (y !== null) { lands(g, a, { x, y, z, high: false }); return; }
+      }
       const reach = within(OWL.far, rand), seat = boughNear(a.x + Math.sin(w + (rand() - 0.5) * 2) * reach * 0.6, a.z + Math.cos(w + (rand() - 0.5) * 2) * reach * 0.6, world, rand);
       if (seat && Math.hypot(seat.x - player.x, seat.z - player.z) > OWL.runs) { lands(g, a, seat); return; }
       const on = w + (rand() - 0.5) * 2.4; g.tx = a.x + Math.sin(on) * reach; g.tz = a.z + Math.cos(on) * reach; g.timer = 8; tx = g.tx; tz = g.tz; // no tree here: on
     }
-    ty = Math.max(world.groundAt(a.x, a.z), world.groundAt(a.x + a.vx, a.z + a.vz)) + OWL.low + (g.hides ? 1.5 : 0);
+    ty = Math.max(floor(a.x, a.z, world), floor(a.x + a.vx, a.z + a.vz, world)) + OWL.low + (g.hides ? 1.5 : 0);
   }
   // One will, slow to turn: broad wings. Near its seat it goes where it must.
   const dx = tx - a.x, dz = tz - a.z, flat = Math.hypot(dx, dz) + 1e-3, k = Math.min(1, dt * (flat < 4 ? 5 : 1.7));
@@ -153,9 +170,10 @@ export const scoldOwls = (groups: readonly Group[], dt: number, world: WildlifeW
   for (const g of groups) {
     const mind = g.owl;
     if (g.kind !== 'owl' || !mind || g.state !== 'ground' || !sleepsNow(world)) continue;
+    mind.ringed = false;
     const [a] = g.members, wet = (world.conditions?.rain ?? 0) > 0.15;
     let flock: Group | undefined, near = SCOLD.hears;
-    for (const f of groups) if (f.kind === 'bird' && !f.bond && !f.nest) { const [b] = f.members, d = Math.hypot(b.x - a.x, b.z - a.z); if (d < near) { near = d; flock = f; } }
+    for (const f of groups) if (f.kind === 'bird' && !f.bond && !f.nest && (mind.scolded > 0 || !f.called)) /* who was whistled for is on its way */ { const [b] = f.members, d = Math.hypot(b.x - a.x, b.z - a.z); if (d < near) { near = d; flock = f; } }
     if (mind.scolded <= 0) {
       if (mind.rest > 0 || wet || !flock || (flock.state !== 'ground' && flock.state !== 'fly')) continue;
       mind.scolded = within(SCOLD.lasts, rand); mind.rest = mind.scolded + within(SCOLD.again, rand);
@@ -165,6 +183,7 @@ export const scoldOwls = (groups: readonly Group[], dt: number, world: WildlifeW
     if (!flock || near > SCOLD.near) continue;
     // Each on its own, sharp and quick, all facing it.
     for (const b of flock.members) if (b.sat) {
+      mind.ringed = true;
       const by = Math.atan2(a.x - b.x, a.z - b.z);
       if (b.spot?.high) b.spot.yaw = by;
       if (rand() < dt * 0.9) world.voice?.('chink', b, 0.1);

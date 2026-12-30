@@ -250,7 +250,7 @@ const heard: NonNullable<WildlifeWorld['voice']> = (what, from, seconds) => {
 };
 
 /** Up to n places on the boughs of the nearest tree that has any, not all in one spot. */
-const seatsNear = (x: number, z: number, n: number, rand: () => number, stout: boolean): { x: number; y: number; z: number; tree: number; yaw: number }[] => {
+const seatsNear = (x: number, z: number, n: number, rand: () => number, stout: boolean): { x: number; y: number; z: number; tree: number; yaw: number; root: { x: number; z: number } }[] => {
   const cx = Math.floor(x / CHUNK_SIZE_XZ), cz = Math.floor(z / CHUNK_SIZE_XZ);
   const near: { trees: Float32Array; o: number; ox: number; oz: number; d: number }[] = [];
   for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
@@ -268,15 +268,22 @@ const seatsNear = (x: number, z: number, n: number, rand: () => number, stout: b
     const seats = TreeGeometryFactory[stout ? 'roosts' : 'perches'](type, treeVariant(type, tx, tz)), each = stout ? 4 : 3;
     if (!seats?.length) continue;
     const turn = treeRotationY(tx, tz), c = Math.cos(turn) * scale, s = Math.sin(turn) * scale;
-    const found: { x: number; y: number; z: number; tree: number; yaw: number }[] = [];
+    const found: ReturnType<typeof seatsNear> = [];
     for (let k = 0; k < 40 && found.length < n; k++) {
       const q = Math.floor(rand() * (seats.length / each)) * each;
-      const p = { x: ox + tx + c * seats[q] + s * seats[q + 2], y: ty + seats[q + 1] * scale, z: oz + tz - s * seats[q] + c * seats[q + 2], tree: type, yaw: stout ? seats[q + 3] + turn + (rand() < 0.5 ? 1 : -1) * Math.PI / 2 : 0 };
+      const p = { x: ox + tx + c * seats[q] + s * seats[q + 2], y: ty + seats[q + 1] * scale, z: oz + tz - s * seats[q] + c * seats[q + 2], tree: type, root: { x: ox + tx, z: oz + tz }, yaw: stout ? seats[q + 3] + turn + (rand() < 0.5 ? 1 : -1) * Math.PI / 2 : 0 };
       if (p.y - ty > 1.5 && found.every((f) => Math.hypot(f.x - p.x, f.y - p.y, f.z - p.z) > 0.45)) found.push(p);
     }
     if (found.length) return found;
   }
   return [];
+};
+/** Whether a tree still stands with its foot here; land that is not loaded says yes. */
+const treeAt = (x: number, z: number): boolean => {
+  const cx = Math.floor(x / CHUNK_SIZE_XZ), cz = Math.floor(z / CHUNK_SIZE_XZ), trees = chunkDataManager.getChunk(`${cx},${cz}`)?.treePositions;
+  if (!trees) return true;
+  for (let o = 0; o < trees.length; o += 5) if (Math.hypot(cx * CHUNK_SIZE_XZ + trees[o] - x, cz * CHUNK_SIZE_XZ + trees[o + 2] - z) < 0.1) return true;
+  return false;
 };
 const findPerches: NonNullable<WildlifeWorld['perches']> = (x, z, n, rand) => seatsNear(x, z, n, rand, false).map(({ x, y, z, tree }) => ({ x, y, z, tree }));
 
@@ -352,7 +359,7 @@ export const WildlifeManager: React.FC<{ enabled: boolean; seed: number; worldTy
       risen.current = far < 20;
     };
     w.pollinated = (f, rand) => { meadowFlowers.setSeed(f, rand); };
-    w.perches = findPerches; w.roosts = (x, z, n, rand) => seatsNear(x, z, n, rand, true); w.plantSeed = (type, x, z) => { youngTrees.sow(type, x, z, 'bird'); }; w.cover = findCover; w.food = foodAt; w.graze = grazeAt; w.wooded = (x, z) => woodShade.at(x, z); w.eaten = (x, z) => swardWear.at(x, z).eaten; w.conditions = { daylight: 1, rain: 0 }; w.fire = fireNear; w.voice = heard; w.wind = WIND_WAY;
+    w.perches = findPerches; w.roosts = (x, z, n, rand) => seatsNear(x, z, n, rand, true); w.treeAt = treeAt; w.plantSeed = (type, x, z) => { youngTrees.sow(type, x, z, 'bird'); }; w.cover = findCover; w.food = foodAt; w.graze = grazeAt; w.wooded = (x, z) => woodShade.at(x, z); w.eaten = (x, z) => swardWear.at(x, z).eaten; w.conditions = { daylight: 1, rain: 0 }; w.fire = fireNear; w.voice = heard; w.wind = WIND_WAY;
     w.sings = (a) => {
       const away = Math.hypot(a.x - playerState.x, a.z - playerState.z), side = Math.sin(Math.atan2(a.x - playerState.x, -(a.z - playerState.z)) + playerState.rotation);
       if (away < 45) window.dispatchEvent(new CustomEvent('vc-audio-bird', { detail: { pan: side * 0.85, night: false, after: 0, loudness: 0.35 + 0.6 / (1 + away / 12) } }));
@@ -400,7 +407,7 @@ export const WildlifeManager: React.FC<{ enabled: boolean; seed: number; worldTy
   useEffect(() => {
     wildlifeInSight.all = () => {
       const r = rootling.current, out: Seen[] = r.active ? [{ page: 'rootling', state: r.mode, agent: r.agent }] : [];
-      for (const g of groups.current) for (const agent of g.members) out.push({ page: g.kind, state: agent.acts ?? g.state, agent, nest: nests.stage(g.nest), scolded: (g.owl?.scolded ?? 0) > 0 });
+      for (const g of groups.current) for (const agent of g.members) out.push({ page: g.kind, state: agent.acts ?? g.state, agent, nest: nests.stage(g.nest), scolded: !!g.owl?.ringed && g.owl.scolded > 0 });
       return out;
     };
     return () => { wildlifeInSight.all = () => []; };
@@ -512,7 +519,7 @@ export const WildlifeManager: React.FC<{ enabled: boolean; seed: number; worldTy
         const travels = k.travels && world.waterAt(x, z) === null && healedLand.haven(x, z, NEEDS.havenReach) ? 0.35 : 0;
         if (rand() > Math.max(world.habitat(kind, x, z), travels)) continue;
         // What walks comes into view from afar, or from behind; it is never suddenly there.
-        if (k.begins === 'graze' && r < 65 && Math.cos(Math.atan2(x - player.x, z - player.z) - Math.atan2(facing.x, facing.z)) > 0.45) continue;
+        if ((k.begins === 'graze' || kind === 'owl') && r < 65 && Math.cos(Math.atan2(x - player.x, z - player.z) - Math.atan2(facing.x, facing.z)) > 0.45) continue;
         if (kind === 'owl' && !world.roosts?.(x, z, 1, rand).length) continue; // no tree, no owl
         if (kind === 'butterfly' && rand() > 0.15 && meadowFlowers.near(x, z, 5).filter((f) => FLOWERS[f.kind].heads[1] > 0).length < 4) continue; // they go where the flowers are
         const n = k.together[0] + Math.floor(rand() * (k.together[1] - k.together[0] + 1));

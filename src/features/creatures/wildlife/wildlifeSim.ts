@@ -46,7 +46,9 @@ export interface WildlifeWorld {
   /** Up to `n` places on branches of a tree near (x, z), if there is one with room. */
   perches?(x: number, z: number, n: number, rand: Rand): { x: number; y: number; z: number; tree?: number }[];
   /** The same for one that wants a stout bough near the trunk; `yaw`: the way it looks when it sits across it. */
-  roosts?(x: number, z: number, n: number, rand: Rand): { x: number; y: number; z: number; yaw: number }[];
+  roosts?(x: number, z: number, n: number, rand: Rand): { x: number; y: number; z: number; yaw: number; /** The foot of its tree. */ root?: { x: number; z: number } }[];
+  /** Whether a tree still stands with its foot here. */
+  treeAt?(x: number, z: number): boolean;
   /** A seed of this kind of tree falls here. */
   plantSeed?: (type: number, x: number, z: number) => void;
   /** 0..1: how suitable the biome at (x, z) is for a species. */
@@ -110,7 +112,7 @@ export interface Agent extends Doings {
   /** Per-agent timers. */
   t: number;
   /** Birds: where this one will sit, and whether it sits there (`high`: off the ground, on a branch). */
-  spot?: { x: number; y: number; z: number; high: boolean; yaw?: number; tree?: number; flower?: { x: number; z: number; kind: string; head(): { x: number; y: number; z: number }; stands(): boolean } };
+  spot?: { x: number; y: number; z: number; high: boolean; yaw?: number; tree?: number; root?: { x: number; z: number }; flower?: { x: number; z: number; kind: string; head(): { x: number; y: number; z: number }; stands(): boolean } };
   sat?: boolean;
   /** Birds: the kind of tree whose seed it carries. */
   seedOf?: number;

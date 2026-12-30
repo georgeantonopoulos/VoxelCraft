@@ -155,7 +155,7 @@ const FRAGMENT = /* glsl */ `
       colour.rgb *= mix(vec3(1.0), vec3(0.42, 0.47, 0.34), sward);
       csm_AO = clamp(1.0 - vLayer.z * mix(1.0, 0.55 + 0.45 * layer, furry) * (1.0 - 0.75 * sward), 0.0, 1.0);
       csm_Roughness = mix(0.62, 0.7, furry) - 0.25 * uRain * furry;
-      if (vCoat.z > 0.5 && vCoat.z < 1.5) { csm_Roughness = 0.04; colour.rgb = vec3(0.012, 0.007, 0.004); csm_AO = 0.72; }
+      if (vCoat.z > 0.5 && vCoat.z < 1.5) { csm_Roughness = 0.04; colour.rgb = vec3(0.012, 0.007, 0.004); csm_AO = 0.72 * step(EYESHINE, 0.5); }
       if (vCoat.z > 1.5) csm_Roughness = 0.55;
       if (vCoat.z > 2.5) { csm_Roughness = 0.08; csm_AO = 0.0; }
       if (uEyeshine > 0.0 && (vCoat.z > 2.5 || (vCoat.z > 0.5 && vCoat.z < 1.5)) && vCoat.z < 3.5) {
