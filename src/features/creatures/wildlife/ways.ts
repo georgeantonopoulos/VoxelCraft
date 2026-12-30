@@ -1,7 +1,7 @@
 import type { Habit } from '../body/doings';
 import { STAMP } from '../body/doings';
 import { gapTo, isFree, openWay, type Solid } from './going';
-import { followsHer, motherOf } from './young';
+import { followsHer, grownOf, motherOf } from './young';
 import type { Agent, Group, GroupKind, WildlifeWorld } from './wildlifeSim';
 
 /**
@@ -111,7 +111,8 @@ export const takeNotice = (g: Group, from: Spot & { y?: number }, rand: Rand, la
   for (const a of g.members) { const d = apart(a, from) * ((a.watch ?? 0) < 0 ? 0.6 : 1); if (d < near) { near = d; first = a; } }
   for (const a of g.members) a.lag = a === first || !heeds ? late : late + within(heeds.notice, rand) + apart(a, first) / heeds.speed;
   g.source = { x: from.x, y: from.y ?? first.y + 1.6, z: from.z };
-  g.first = first; g.was = g.state;
+  // (It may be a child that saw it: the word is its mother's.)
+  g.first = motherOf(first, g) ?? first; g.was = g.state;
   // Who does not know yet goes on, from this very frame: the news may come after their own turn, and one frame of a raised head is a twitch.
   if (g.kind !== 'bird') for (const a of g.members) if (a.lag) a.acts ??= g.was;
   return first;
@@ -167,7 +168,7 @@ export const setOff = (g: Group, rand: Rand): void => {
 
 /** Who lies down now, each a while after the other, and which way: apart, so that somebody looks everywhere. More than one: never all. */
 export const settle = (g: Group, rand: Rand): void => {
-  const l = WAYS[g.kind].lies, m = g.members, n = m.length;
+  const l = WAYS[g.kind].lies, m = grownOf(g), n = m.length;
   if (!l) return;
   let left = n === 1 || l.share === 1 ? n : Math.min(n - 1, Math.max(1, Math.round(n * l.share)));
   const cx = m.reduce((s, a) => s + a.x, 0) / n, cz = m.reduce((s, a) => s + a.z, 0) / n, by = rand() * n;
@@ -177,7 +178,7 @@ export const settle = (g: Group, rand: Rand): void => {
     a.wait = 1 + rand() * 9;
     a.turn = n === 1 ? a.yaw : Math.atan2(a.x - cx, a.z - cz);
   }
-  for (const a of m) { const by = motherOf(a, g); if (by) { a.lies = by.lies; a.wait = (by.wait ?? 0) + 1 + rand() * 3; } } // when she does
+  for (const a of g.members) { const by = motherOf(a, g); if (by) { a.lies = by.lies; a.turn = by.turn; a.wait = (by.wait ?? 0) + 1 + rand() * 3; } } // when she does
 };
 /** Lies down or gets up, in the time its body takes (`body/walker.ts`). True while its legs are not under it. */
 export const lying = (a: Agent, want: boolean, dt: number, hurry = false, takes = 3.2): boolean => {

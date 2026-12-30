@@ -88,9 +88,10 @@ export const hearConch = (groups: readonly Group[], from: { x: number; z: number
 /** Time passes for a called group; it has come, or given up. */
 export const hearing = (g: Group, dt: number): void => {
   if (g.tired !== undefined && g.tired > 0) g.tired -= dt;
+  if (g.knows !== undefined && g.knows > 0) g.knows -= dt;
   if (g.called && (g.called.left -= dt) <= 0) enough(g);
 };
-export const enough = (g: Group): void => { g.called = undefined; g.tired = CALLED.bored; };
+export const enough = (g: Group): void => { g.called = undefined; g.tired = g.knows = CALLED.bored; };
 
 /** Where a curious herd goes next: straight up to its distance, never past it. */
 export const towards = (g: Group, x: number, z: number): { x: number; z: number } | null => {

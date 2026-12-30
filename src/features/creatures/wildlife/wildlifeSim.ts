@@ -28,7 +28,7 @@ import { WAYS, cry, keepWatch, looksRound, lookUp, lying, onTrail, potter, rubs,
 import { CALLED, enough, hearing, towards } from './called';
 import { gaveUp, isFree, move, moverOf, MOVERS, openWay, wayFrom, type Going, type Solid } from './going';
 import { senses } from './scent';
-import { strays, inTheirSteps, mindsTheWay, leftBehind, motherOf, moverOfYoung, whimOf } from './young';
+import { findsHer, grownOf, strays, inTheirSteps, mindsTheWay, leftBehind, motherOf, moverOfYoung, whimOf } from './young';
 import { NEEDS, dryWay, newNeeds, nextPlace, seekWater, wantsCover, wariness, type Needs } from './needs';
 
 export interface WildlifeWorld {
@@ -123,7 +123,7 @@ export interface Agent extends Doings {
   /** Small habits (`ways.ts`): seconds until the next and how long this one lasts, kept still by another's, the trunk it means to rub against, wet, just got up. */
   small?: number; lasts?: number; holds?: number; trunk?: { x: number; z: number; yaw: number; left: number }; soaked?: boolean; rested?: boolean;
   /** Young (`young.ts`): its mother; seconds until it is hungry and until it has to play; what is left of a meal, and on which side of her; its game; on its way back to her. */
-  mother?: Agent; waited?: number; nearest?: number; hungry?: number; playful?: number; suck?: number; flank?: number; play?: { left: number; side: number; wait: number; leap: number }; strayed?: boolean;
+  mother?: Agent; lostFor?: number; waited?: number; nearest?: number; hungry?: number; playful?: number; suck?: number; flank?: number; play?: { left: number; side: number; wait: number; leap: number }; strayed?: boolean;
   /** Its nose is up: it smells somebody. */
   nosing?: boolean;
   /** Meals it has had from somebody's hand, since it was last seen. */
@@ -159,6 +159,8 @@ export interface Group {
   called?: { x: number; z: number; left: number };
   /** Seconds until they mind the whistle again. */
   tired?: number;
+  /** Seconds they still know who whistled, and do not mind the scent. Gone the moment they run. */
+  knows?: number;
   /** Hunters: what they have just let go. They run past it, not through it. */
   spared?: Agent;
   /** Those who found no way to where they are all going, how long ago, and where that was. */
@@ -484,7 +486,7 @@ export function updateBirds(g: Group, dt: number, player: PlayerInfo, world: Wil
 
 /** The whole herd runs from the player: straight off, or where the land lets them (`not`: a way that has just proved shut). */
 export function takeFlight(g: Group, player: PlayerInfo, rand: Rand, world?: WildlifeWorld, not?: number): void {
-  const n = g.members.length, cx = g.members.reduce((s, a) => s + a.x, 0) / n, cz = g.members.reduce((s, a) => s + a.z, 0) / n;
+  const all = grownOf(g), n = all.length, cx = all.reduce((s, a) => s + a.x, 0) / n, cz = all.reduce((s, a) => s + a.z, 0) / n;
   // Known to one, then to the next; who is running already runs on.
   if (g.state !== 'flee') takeNotice(g, player, rand);
   if (g.state !== 'flee' || g.pace) g.runs = 0;
@@ -533,16 +535,17 @@ export function updateDeer(g: Group, dt: number, player: PlayerInfo, world: Wild
   const m = g.members;
   // The herd is where those are that are together; one cut off counts for itself.
   let cx = 0, cz = 0, n = 0, pd = Infinity;
-  for (const a of m) if (a.tried) pd = Math.min(pd, Math.hypot(player.x - a.x, player.z - a.z)); else { cx += a.x; cz += a.z; n++; }
+  for (const a of m) if (a.tried || a.mother && m.length > 1) pd = Math.min(pd, Math.hypot(player.x - a.x, player.z - a.z)); else { cx += a.x; cz += a.z; n++; }
   cx /= n; cz /= n;
   pd = Math.min(pd, Math.hypot(player.x - cx, player.z - cz));
 
   const needs = g.needs ??= newNeeds(rand), W = WAYS[g.kind], [lead] = m, leads = !!W.follows && m.length > 1;
   hearing(g, dt);
+  findsHer(g, player, dt, world);
   const low = m.some((a) => (a.low ?? 0) > 0.5) ? W.lies?.wary ?? 1 : 1;
   const curious = g.called && (player.speed ?? 0) <= CALLED.quiet ? CALLED.trust : 1;
   // (Who has come to a whistle has looked at them, and minds the scent of them no more.)
-  const sharp = senses(cx, cz, g.called || (g.tired ?? 0) > 0 ? { ...player, masked: true } : player, world), wary = wariness(cx, cz, player, world) * curious * sharp, alertDist = T.alertDist * wary * low, fleeDist = T.fleeDist * wary * low;
+  const sharp = senses(cx, cz, g.called || (g.knows ?? 0) > 0 ? { ...player, masked: true } : player, world), wary = wariness(cx, cz, player, world) * curious * sharp, alertDist = T.alertDist * wary * low, fleeDist = T.fleeDist * wary * low;
   needs.thirst = g.state === 'drink' ? Math.max(0, needs.thirst - dt / 12) : Math.min(1, needs.thirst + dt / NEEDS.thirstEvery);
 
   if (g.state === 'graze' && needs.thirst > NEEDS.thirsty) seekWater(needs, cx, cz, world, rand);
@@ -562,6 +565,7 @@ export function updateDeer(g: Group, dt: number, player: PlayerInfo, world: Wild
   // (On at a trot after the look back, somebody who comes after them makes them run at once.)
   if (g.state === 'flee' && g.pace ? pd < fleeDist || chased : g.state !== 'flee' && (pd < fleeDist || g.state === 'lookBack' && chased) && g.sure === 0) {
     if (g.called) enough(g);
+    g.knows = 0;
     takeFlight(g, player, rand, world);
   } else if (g.state === 'flee') {
     // Far enough from somebody who does not come after them: they stop where one still sees them, wherever they were going.
@@ -634,7 +638,7 @@ export function updateDeer(g: Group, dt: number, player: PlayerInfo, world: Wild
   if (leads && state === 'walk' && g.trail && Math.hypot(lead.x - g.trail[0].x, lead.z - g.trail[0].z) > 0.6) { g.trail.unshift({ x: lead.x, z: lead.z }); g.trail.length = Math.min(g.trail.length, 90); }
 
   const body = moverOf(g.kind), shun = [player, g.spared];
-  const grown = m.some((a) => a.mother) ? m.filter((a) => !a.mother) : m; // (nobody makes way for a child)
+  const grown = grownOf(g); // (nobody makes way for a child)
   for (let i = 0; i < m.length; i++) {
     const a = m[i];
     a.t -= dt;
@@ -664,7 +668,7 @@ export function updateDeer(g: Group, dt: number, player: PlayerInfo, world: Wild
     const child = grown !== m && !mother && (a.holds ?? 0) > 0 ? m.find((b) => b.mother === a && b.habit?.what === 'suck') : undefined;
     if (child) a.gaze = Math.sin(g.timer * 0.9 + a.seed * 9) > 0 ? { x: child.x, y: child.y + 0.5, z: child.z } : undefined; // she looks round at it
     const busy = whim ? !!whim.busy : potter(a, g, eases && s !== 'walk' && !g.called && pd > alertDist, dt, world, rand);
-    const down = lying(a, (state === 'lie' || state === 'rest') && !!a.lies && a.wait === 0 && !(mother && strays(a, mother, g)) || state === 'graze' && !!a.low && a.wait > 0, dt, state === 'flee');
+    const down = lying(a, (state === 'lie' || state === 'rest') && !!a.lies && a.wait === 0 && !(mother && (a.low ?? 0) === 0 && (strays(a, mother, g) || a.air !== undefined || Math.hypot(a.vx, a.vz) > 0.3)) || state === 'graze' && !!a.low && a.wait > 0, dt, state === 'flee');
     if (a.lies && !down && !eases) a.lies = false;
     if (down && !eases) a.acts = 'lie'; // not up yet
 

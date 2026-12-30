@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { makeAgent, updateBoars, updateDeer, type Agent, type Group, type PlayerInfo } from '@features/creatures/wildlife/wildlifeSim';
+import { makeAgent, updateBoars, updateDeer, type Agent, type Group, type PlayerInfo, type WildlifeWorld } from '@features/creatures/wildlife/wildlifeSim';
 import { hasFamily, YOUNG } from '@features/creatures/wildlife/young';
+import { settle } from '@features/creatures/wildlife/ways';
 import { makeWood } from './goingWood';
 import { mulberry32 } from './random';
 
@@ -43,7 +44,7 @@ describe('the young', () => {
   }, 120000);
 
   it('keep by their mother, and never lose her', () => {
-    for (const { kind, f } of all) { expect(f.seen.near / f.seen.seconds, kind).toBeGreaterThan(0.88); expect(f.seen.lost / f.seen.seconds, kind).toBeLessThan(0.04); }
+    for (const { kind, f } of all) { expect(f.seen.walkGap / f.seen.walks, kind).toBeLessThan(6); expect(f.seen.jerk, kind).toBeLessThan(6.5); expect(f.seen.near / f.seen.seconds, kind).toBeGreaterThan(0.88); expect(f.seen.lost / f.seen.seconds, kind).toBeLessThan(0.04); }
   });
   it('drink from her, play and jump', () => {
     for (const kind of ['deer', 'boar']) {
@@ -61,6 +62,28 @@ describe('the young', () => {
       run({ x: m.x + 7, y: m.y, z: m.z, speed: 7 }, 5);
       for (const a of g.members) if (a.mother) { expect(a.suck ?? a.play, kind).toBeUndefined(); expect(hasFamily(a, g)).toBe(true); }
       expect(hasFamily(m, g)).toBe(true);
+      expect(g.first?.mother, `${kind}: a grown one says it`).toBeUndefined();
+    }
+  });
+  it('split by a river: she still fears whoever comes, and has her child again once nobody looks', () => {
+    // A river 8 m wide along z.
+    const world: WildlifeWorld = { groundAt: (x) => (Math.abs(x) < 4 ? 2 : 10), waterAt: (x) => (Math.abs(x) < 4 ? 4.5 : null), habitat: () => 1 };
+    for (let seed = 1; seed <= 12; seed++) {
+      const rand = mulberry32(seed), mother = Object.assign(makeAgent(12, 10, 0, 0, rand), { species: 'doe' }), child = Object.assign(makeAgent(-9, 10, 0, 0, rand), { species: 'fawn', mother });
+      const g: Group = { kind: 'deer', state: 'graze', timer: 3, tx: 12, ty: 10, tz: 0, members: [mother, child] }, p: PlayerInfo = { x: 50, y: 10, z: 0, speed: 0 };
+      let ran = Infinity;
+      for (let t = 0; t < 40 && ran === Infinity; t += DT) { const d = Math.hypot(mother.x - p.x, mother.z - p.z); p.speed = 2; p.x += ((mother.x - p.x) / d) * 2 * DT; p.z += ((mother.z - p.z) / d) * 2 * DT; updateDeer(g, DT, p, world, rand); if (g.state === 'flee') ran = d; }
+      expect(ran, `seed ${seed}`).toBeGreaterThan(9);
+      expect(ran, `seed ${seed}`).toBeLessThan(40);
+      for (let t = 0; t < 120; t += DT) updateDeer(g, DT, { x: 400, y: 10, z: 0, speed: 0 }, world, rand);
+      expect(Math.hypot(mother.x - child.x, mother.z - child.z), `seed ${seed}`).toBeLessThan(14);
+    }
+  });
+  it('a doe alone with her fawn lies down, and it with her', () => {
+    for (let seed = 1; seed <= 20; seed++) {
+      const rand = mulberry32(seed), mother = makeAgent(0, 10, 0, 0, rand), child = Object.assign(makeAgent(1, 10, 1, 0, rand), { mother }), g = { kind: 'deer', state: 'lie', timer: 9, tx: 0, ty: 0, tz: 0, members: [mother, child] } as Group;
+      settle(g, rand);
+      expect([mother.lies, child.lies]).toEqual([true, true]);
     }
   });
 });

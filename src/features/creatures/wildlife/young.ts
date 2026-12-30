@@ -1,4 +1,4 @@
-import { isRounding, leap, moverOf, type Mover } from './going';
+import { freeSpot, isRounding, leap, moverOf, type Mover } from './going';
 import type { Agent, Group, GroupKind, WildlifeWorld } from './wildlifeSim';
 
 /**
@@ -46,6 +46,8 @@ export const moverOfYoung = (kind: GroupKind): Mover => {
 
 /** Its mother, as long as she is in the herd. */
 export const motherOf = (a: Agent, g: Group): Agent | undefined => (a.mother && g.members.includes(a.mother) ? a.mother : undefined);
+/** Those of the herd that decide for the others: all but the young. */
+export const grownOf = (g: Group): Agent[] => (g.members.some((a) => a.mother) ? g.members.filter((a) => !a.mother) : g.members);
 /** Whether somebody here depends on it, or it on somebody: such a one does not go off with a stranger. */
 export const hasFamily = (a: Agent, g: Group): boolean => !!motherOf(a, g) || g.members.some((b) => b.mother === a);
 
@@ -144,6 +146,20 @@ export const inTheirSteps = (a: Agent, m: Agent, g: Group): { x: number; z: numb
   for (let i = 0; i < trail.length; i++) { const e = apart(a, trail[i]); if (e < near - 0.3) { near = e; k = i; } }
   return k < 5 ? null : trail[k - 5];
 };
+
+/** Cut off from her by water for good, a child would starve on the other bank: once nobody is near enough to see, it has found the way. */
+export const findsHer = (g: Group, player: { x: number; z: number }, dt: number, world: WildlifeWorld): void => {
+  for (const a of g.members) {
+    const m = motherOf(a, g);
+    if (!m) continue;
+    a.lostFor = apart(a, m) > 14 ? (a.lostFor ?? 0) + dt : 0;
+    if (a.lostFor < 45 || Math.min(apart(a, player), apart(m, player)) < 50) continue;
+    const to = freeSpot(world, m.x, m.z, moverOfYoung(g.kind).room + 0.8, 3);
+    if (!to) continue;
+    a.x = to.x; a.z = to.z; a.y = world.groundAt(to.x, to.z); a.vx = a.vy = a.vz = 0; a.going = undefined; a.lostFor = 0; a.nearest = undefined; stopAll(a);
+  }
+};
+const stopAll = (a: Agent): void => { a.play = a.suck = a.air = undefined; a.strayed = false; if (a.habit?.what === 'suck') a.habit = undefined; };
 
 /** They set off: at her heels, one after the other. */
 export const followsHer = (g: Group): void => {
