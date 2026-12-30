@@ -162,7 +162,7 @@ const PAGES: Page[] = [
     notes: [
       <>Stand short posts (cut at the bench, or sawn) at the corners: each snaps a wall-log apart, square to the others, and all level themselves.</>,
       <>Lay a notched log on a post: it reaches across to the post opposite. Then the opposite side.</>,
-      <>The other two logs cross them half a log higher, locking the corners. Build the walls up from there.</>,
+      <>The other two logs cross them half a log higher, locking the corners. Build the walls up from there. A long log makes <em>stairs</em> at the bench: aim at the edge of the floor, and they reach down to the ground.</>,
     ],
   },
   {

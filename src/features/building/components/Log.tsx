@@ -6,6 +6,7 @@ import { RigidBody, CylinderCollider, CuboidCollider, ConvexHullCollider, type R
 import { useLogStore, lastPlaced, pieceHalfDepth, type LogData } from '@/state/LogStore';
 import { furnitureOf, GABLE_THICKNESS, ruleOf } from '../logic/pieces';
 import { outlineOf } from '../logic/gable';
+import { stairsHull } from './StairsMesh';
 import { swardWear } from '@features/terrain/logic/swardWear';
 import { frameOf } from '../logic/pieceFrame';
 import { useMaterialsStore, savedMaterials, MATERIALS_PREFIX } from '@/state/MaterialsStore';
@@ -38,6 +39,11 @@ const GableCollider: React.FC<{ log: LogData }> = ({ log }) => {
   return <ConvexHullCollider args={[hull]} />;
 };
 
+const StairsCollider: React.FC<{ log: LogData }> = ({ log: { length, radius, rise } }) => {
+  const hull = useMemo(() => stairsHull(length, radius, rise!), [length, radius, rise]);
+  return <ConvexHullCollider args={[hull]} />;
+};
+
 const PieceCollider: React.FC<{ log: LogData }> = ({ log }) => {
   const { furniture, round } = ruleOf(log.kind);
   if (furniture) {
@@ -54,6 +60,7 @@ const PieceCollider: React.FC<{ log: LogData }> = ({ log }) => {
     );
   }
   if (log.peak) return <GableCollider log={log} />;
+  if (log.rise) return <StairsCollider log={log} />;
   return round ? <CylinderCollider args={[log.length / 2, log.radius]} /> : <CuboidCollider args={[log.radius, log.length / 2, pieceHalfDepth(log)]} />;
 };
 

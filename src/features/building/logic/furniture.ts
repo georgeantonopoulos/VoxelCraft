@@ -54,6 +54,12 @@ const floorAt = (i: Pick<SnapInput, 'groundAt' | 'point'>, floor: readonly Laid[
 export interface Box { center: THREE.Vector3; axes: [THREE.Vector3, THREE.Vector3, THREE.Vector3]; half: [number, number, number] }
 export const boxOf = (l: LogData): Box => {
   const f = l.kind === 'door' ? doorFrame(l) : frameOf(l);
+  if (l.rise) {
+    // Only the flight itself: there is room under it.
+    const up = f.axis.clone().multiplyScalar(l.length).addScaledVector(f.normal, l.rise), half = up.length() / 2;
+    up.normalize();
+    return { center: f.center.clone().addScaledVector(f.normal, -0.12), axes: [f.width, up, new THREE.Vector3().crossVectors(f.width, up)], half: [l.radius, half, 0.1] };
+  }
   return { center: f.center, axes: [f.width, f.axis, f.normal], half: [l.radius, l.length / 2, pieceHalfDepth(l)] };
 };
 

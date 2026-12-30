@@ -52,6 +52,7 @@ const CHECKS = [
   ...['1337:DEFAULT', '4242:DEFAULT', '77:DEFAULT', '1337:FROZEN', '9:LUSH'].map((w) => script(`green-${w.replace(':', '-')}`, 70, 'check-green', [U, 'OUT', w])),
   script('window', 60, 'check-window', ['OUT', H]),
   script('gable', 60, 'check-gable', ['OUT', H]),
+  script('stairs', 70, 'check-stairs', ['OUT', H]),
   script('bed', 70, 'check-bed', ['OUT', H]),
   script('table', 70, 'check-table', ['OUT', H]),
   script('shelf', 45, 'check-shelf', ['OUT', H]),

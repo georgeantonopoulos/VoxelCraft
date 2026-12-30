@@ -188,6 +188,11 @@ const piece = (l: LogData, p?: { x: number; y: number; z: number }, q?: { x: num
     return { ax: c.x - f.axis.x * along, az: c.z - f.axis.z * along, bx: c.x + f.axis.x * along, bz: c.z + f.axis.z * along, r: own.halfWidth, low: c.y - own.height / 2 - 0.3, top: c.y + own.height / 2 };
   }
   const h = l.length / 2;
+  if (l.rise) {
+    // Stairs: as broad as they are, along the whole flight.
+    const a = Math.max(0, h - l.radius);
+    return { ax: c.x - f.axis.x * a, az: c.z - f.axis.z * a, bx: c.x + f.axis.x * a, bz: c.z + f.axis.z * a, r: l.radius, low: c.y - l.rise / 2 - 0.2, top: c.y + l.rise / 2 };
+  }
   if (isBoard(l.kind)) {
     // A board: long and thin from above when it stands on an edge or an end, a strip when it lies.
     const level = isUpright(f) ? f.width : f.axis, reach = isUpright(f) ? l.radius : h, flat = Math.abs(f.normal.y), wide = Math.max(half, l.radius * flat), a = Math.max(0, reach - wide);

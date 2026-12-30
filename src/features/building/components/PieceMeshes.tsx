@@ -11,8 +11,10 @@ import { WorkbenchMesh } from './WorkbenchMesh';
 import { WindowMesh } from './WindowMesh';
 import { GableMesh } from './GableMesh';
 import { GABLE } from '../logic/gable';
+import { STAIRS } from '../logic/pieces';
 import { BedMesh } from './BedMesh';
 import { ShelfMesh } from './ShelfMesh';
+import { StairsMesh } from './StairsMesh';
 import { StoolMesh, TableMesh } from './TableMesh';
 
 /**
@@ -168,7 +170,7 @@ export const DoorMesh: React.FC<{ height: number; halfWidth: number; seed?: numb
   );
 };
 
-type Look = Pick<LogData, 'kind' | 'length' | 'radius' | 'bark' | 'notches' | 'feet' | 'peak'> & Partial<Pick<LogData, 'state' | 'position'>>;
+type Look = Pick<LogData, 'kind' | 'length' | 'radius' | 'bark' | 'notches' | 'feet' | 'peak' | 'rise'> & Partial<Pick<LogData, 'state' | 'position'>>;
 
 /** What each kind looks like, in its own frame (long axis +Y). */
 const PIECE_MESHES: Record<PieceKind, (piece: Look, seed: number, fresh?: boolean) => React.ReactElement> = {
@@ -180,6 +182,7 @@ const PIECE_MESHES: Record<PieceKind, (piece: Look, seed: number, fresh?: boolea
   window: (p, seed) => <WindowMesh height={p.length} halfWidth={p.radius} seed={seed} />,
   gable: (p, seed) => <GableMesh height={p.length} halfWidth={p.radius} peak={p.peak ?? GABLE.peak} seed={seed} />,
   shelf: (p, seed) => <ShelfMesh length={p.length} halfWidth={p.radius} seed={seed} />,
+  stairs: (p, seed) => <StairsMesh run={p.length} halfWidth={p.radius} rise={p.rise ?? STAIRS.own} seed={seed} />,
   bench: (p, seed, fresh) => <WorkbenchMesh bark={p.bark} feet={p.feet} seed={seed} fresh={fresh} />,
   bed: (p, seed) => <BedMesh bark={p.bark} feet={p.feet} seed={seed} />,
   table: (p, seed) => <TableMesh feet={p.feet} seed={seed} />,

@@ -49,6 +49,9 @@ export const STOOL_SIZE: Furniture = { length: 0.42, halfWidth: 0.16, height: 0.
 /** A bed: floor to the top of the straw. */
 export const BED_SIZE: Furniture = { length: 1.9, halfWidth: 0.45, height: 0.48, top: 0.24, legs: fourLegs(1.9, 0.45, [0.05, 0.05], [0.05, 0.05]), head: 0.36 };
 
+/** Stairs: metres outwards for each metre up, height of a step, half the width; the lowest and highest flight, and the one that leaves the bench (m high); the log it takes. */
+export const STAIRS = { run: 1.25, step: 0.19, halfWidth: 0.42, least: 0.35, most: 3, own: 0.95, log: 2.2 } as const;
+
 export interface PieceRule {
   /** What the player calls it. */
   name: string;
@@ -70,6 +73,10 @@ export interface PieceRule {
   upright?: boolean;
   /** Stands level on its own feet and carries no part of a build; always of this size. */
   furniture?: Furniture;
+  /** From the bench straight into the arms: it would only tumble off. */
+  toArms?: boolean;
+  /** Said when there is no place for it where one looks. */
+  wants?: string;
   /** Said once it stands: what one can do with it. */
   hint?: string;
 }
@@ -84,8 +91,9 @@ const RULES = {
   roof: { name: 'roof board', thick: ROOF_THICKNESS, modes: ['pitched', 'flat'], load: board, clings: true, sawn: true },
   door: { name: 'door', thick: DOOR_THICKNESS, modes: ['upright'], load: () => 3, fitted: true, clings: true, upright: true },
   window: { name: 'window', thick: WINDOW_THICKNESS, modes: ['upright'], load: () => 2, fitted: true, clings: true, upright: true },
-  gable: { name: 'gable', thick: GABLE_THICKNESS, modes: ['upright'], load: () => 3, fitted: true, clings: true, upright: true },
-  shelf: { name: 'shelf', thick: SHELF_THICKNESS, modes: ['flat'], load: () => 1, fitted: true, clings: true, hint: 'A shelf. What you set down on it stays there' },
+  gable: { name: 'gable', thick: GABLE_THICKNESS, modes: ['upright'], load: () => 3, fitted: true, clings: true, upright: true, wants: 'A gable goes on the top of a wall with a roof over it' },
+  shelf: { name: 'shelf', thick: SHELF_THICKNESS, modes: ['flat'], load: () => 1, fitted: true, clings: true, toArms: true, hint: 'A shelf. What you set down on it stays there' },
+  stairs: { name: 'flight of stairs', thick: null, modes: ['flat'], load: () => 5, fitted: true, toArms: true, wants: 'Stairs lean on a floor or the top of a wall, up to three metres high. Aim at its edge' },
   bench: { name: 'workbench', thick: null, modes: ['bench'], load: () => 5, furniture: BENCH_SIZE },
   bed: { name: 'bed', thick: null, modes: ['level'], load: () => 6, furniture: BED_SIZE, hint: 'A bed. Lie down on it with a right click once the sun is low' },
   table: { name: 'table', thick: null, modes: ['level'], load: () => 5, furniture: TABLE_SIZE, hint: 'A table. What you set down on it stays there' },
@@ -101,6 +109,7 @@ const RULES = {
  * - window: panes in a frame (length is its height, radius half its width), made to measure where it is set (logic/window.ts);
  * - gable: boards that close the end of a house under its roof (length is its height), made to measure (logic/gable.ts);
  * - shelf: a board on brackets, hung on the side of a wall (logic/shelf.ts);
+ * - stairs: a flight from the edge of a floor to the ground (length is how far it reaches out, `rise` its height), made to measure (logic/stairs.ts);
  * - bench: a workbench made of boards in one go (logic/workbench.ts);
  * - bed: a frame filled with dry grass, to sleep the night in (rest/sleep.ts);
  * - table: boards on four legs, to set things on;
@@ -119,8 +128,9 @@ export const furnitureOf = (kind: PieceKind | undefined): Furniture | undefined 
 export const isFitted = (kind: PieceKind | undefined): boolean => !!ruleOf(kind).fitted;
 
 /** Half the thickness of a flat piece, or the radius of a round or square one. */
-export const pieceHalfDepth = (l: { kind?: PieceKind; radius: number }): number => {
+export const pieceHalfDepth = (l: { kind?: PieceKind; radius: number; rise?: number }): number => {
   const { thick, furniture } = ruleOf(l.kind);
+  if (l.kind === 'stairs') return (l.rise ?? STAIRS.own) / 2;
   return furniture ? furniture.height / 2 : thick === null ? l.radius : thick / 2;
 };
 

@@ -6,6 +6,7 @@ import { GABLE, gableAt, type Peak } from './gable';
 import type { Bench } from './benches';
 import { placeFurniture } from './furniture';
 import { placeShelf } from './shelf';
+import { placeStairs } from './stairs';
 import {
   UP, frameOf, isUpright, isFlatFace, lyingQuat, uprightQuat, basisQuat, yawOf, dirOfYaw, buildYawOf, snapYaw,
   type PieceFrame,
@@ -31,6 +32,7 @@ import {
  *   ridge between that wall and the one opposite;
  * - a door stands in a doorway with its hinge against the nearest wall end;
  * - a shelf hangs on the side of a wall (shelf.ts);
+ * - stairs lead from the edge of a floor down to the ground (stairs.ts);
  * - any piece aimed at a free workbench top lies on it, ready to shape.
  */
 
@@ -64,8 +66,8 @@ export interface Placement {
   onBench?: string;
   /** Doors: which way it swings. */
   swing?: 1 | -1;
-  /** Windows and gables: made to measure (length is the height, radius half the width, `peak` a gable's outline). */
-  size?: { length: number; radius: number; peak?: Peak };
+  /** Windows, gables and stairs: made to measure (length is the height, radius half the width, `peak` a gable's outline; for stairs length is their reach and `rise` their height). */
+  size?: { length: number; radius: number; peak?: Peak; rise?: number };
   /** Benches: how far each leg reaches down. */
   feet?: [number, number, number, number];
   /** Other placed pieces moved to fit (a bench leg driven down to level). */
@@ -152,7 +154,7 @@ const placeOnBench = (i: SnapInput, bench: Bench): Placement => {
   const along = horizontal(f.axis);
   // Round and square pieces lie along the bench; boards lie face up.
   const rot = lyingQuat(along);
-  const lift = isBoard(i.carried.kind) ? pieceHalfDepth(i.carried) : i.carried.radius;
+  const lift = pieceHalfDepth(i.carried);
   const pos = new THREE.Vector3(bench.top[0], bench.top[1] + lift + 0.005, bench.top[2]);
   return { position: pos, rotation: rot, valid: !busy, onBench: bench.id };
 };
@@ -751,6 +753,7 @@ export function computePlacement(all: SnapInput): Placement {
   if (kind === 'window') return placeWindow(i);
   if (kind === 'gable') return placeGable(i);
   if (kind === 'shelf') return placeShelf(all);
+  if (kind === 'stairs') return placeStairs(all);
   if (isBoard(kind)) return placeBoard(i);
   return placeTimber(i);
 }
