@@ -23,21 +23,23 @@ export const ROCK_GLSL = /* glsl */ `
     q += dot(q, q.yxz + 33.33);
     return fract((q.xxy + q.yxx) * q.zyx);
   }
-  // One family of joints: planes about one apart, never evenly. Between which two a point is, how far the nearer one is, on which side.
+  // One family of joints: planes about one apart, never evenly. Between which two a point is, how far the nearer one is, on which side, and half the way between them.
   float jointAt(float i, float row) { return i + 0.72 * blockHash(vec3(i + 40.0, row + 40.0, 7.0)).x; }
-  void joints(float x, float row, out float id, out float near, out float side) {
+  void joints(float x, float row, out float id, out float near, out float side, out float middle) {
     float i = floor(x), a = jointAt(i, row), lo, hi;
     if (x < a) { id = i - 1.0; lo = jointAt(id, row); hi = a; } else { id = i; lo = a; hi = jointAt(i + 1.0, row); }
     side = hi - x < x - lo ? 1.0 : -1.0;
     near = min(hi - x, x - lo);
+    middle = 0.5 * (hi - lo);
   }
   // How far a block stands out: one of four steps, so that many neighbours are level and share one face.
   float standsOut(vec3 id) { return floor(blockHash(id + 23.0).y * 3.99) / 3.0; }
   // What an edge does to the rock beside it. next: how much further out the neighbour stands; far: metres to it along
-  // the face; to: the way to it; over: the neighbour is above.
-  void edgeOf(float next, float far, vec3 to, float over, float size, float open, float amount, inout vec3 bend, inout float shade, inout float worn) {
+  // the face; room: how far it is to the middle of the block, where another edge takes over; to: the way to it;
+  // over: the neighbour is above; open: how much of a crack there is between the two.
+  void edgeOf(float next, float far, float room, vec3 to, float over, float size, float open, inout vec3 bend, inout float shade, inout float worn) {
     // In the corner under one that stands out it is dark, most of all under a ledge.
-    float deep = max(next, 0.0) * mix(0.16, 0.55, over) * size;
+    float deep = min(max(next, 0.0) * mix(0.16, 0.55, over) * size, room);
     if (deep > 0.0) {
       float s = 1.0 - smoothstep(0.0, deep, far);
       shade = max(shade, s * s * mix(0.62, 1.1, over));
@@ -51,26 +53,26 @@ export const ROCK_GLSL = /* glsl */ `
     shade = max(shade, (1.0 - smoothstep(0.004, 0.022, far / size)) * open * (next == 0.0 ? 0.45 : 0.8));
   }
   // One size of blocks: straight joints in three directions, the upright ones set off from bed to bed, each block
-  // at a depth of its own and leaning a little.
-  void broken(vec3 p, vec3 face, vec3 size, float amount, float grime, inout vec3 col, inout vec3 n, inout float ao) {
+  // at a depth of its own and leaning a little. line: how much of the hairlines is wide enough to be drawn.
+  void broken(vec3 p, vec3 face, vec3 size, float amount, float line, float grime, inout vec3 col, inout vec3 n, inout float ao) {
     p.xz = mat2(0.86, 0.51, -0.51, 0.86) * p.xz; // the joints do not run along the grid
     vec3 f = vec3(0.86 * face.x - 0.51 * face.z, face.y, 0.51 * face.x + 0.86 * face.z);
-    vec3 q = p / size, id, near, side;
-    joints(q.y, 3.0, id.y, near.y, side.y);
+    vec3 q = p / size, id, near, side, mid;
+    joints(q.y, 3.0, id.y, near.y, side.y, mid.y);
     float set = blockHash(vec3(id.y + 40.0, 5.0, 11.0)).x * 7.0;
-    joints(q.x + set, id.y, id.x, near.x, side.x);
-    joints(q.z + set * 1.7, id.y + 31.0, id.z, near.z, side.z);
-    float own = standsOut(id), up = id.y + side.y, set2 = blockHash(vec3(up + 40.0, 5.0, 11.0)).x * 7.0, k, l;
+    joints(q.x + set, id.y, id.x, near.x, side.x, mid.x);
+    joints(q.z + set * 1.7, id.y + 31.0, id.z, near.z, side.z, mid.z);
+    float own = standsOut(id), up = id.y + side.y, set2 = blockHash(vec3(up + 40.0, 5.0, 11.0)).x * 7.0, k, l, m;
     vec3 over = vec3(0.0, up, 0.0);
-    joints(q.x + set2, up, over.x, k, l);
-    joints(q.z + set2 * 1.7, up + 31.0, over.z, k, l);
+    joints(q.x + set2, up, over.x, k, l, m);
+    joints(q.z + set2 * 1.7, up + 31.0, over.z, k, l, m);
     // Metres to an edge along the face: one that lies in the face itself would else blot it black.
-    vec3 along = near * size / max(sqrt(max(1.0 - f * f, 0.0)), vec3(0.03));
-    float open = smoothstep(0.40, 0.62, grime), shade = 0.0, worn = 0.0;
+    vec3 lies = size / max(sqrt(max(1.0 - f * f, 0.0)), vec3(0.03)), along = near * lies, room = mid * lies;
+    float open = smoothstep(0.40, 0.62, grime) * line, shade = 0.0, worn = 0.0;
     vec3 bend = vec3(0.0);
-    edgeOf(standsOut(vec3(id.x + side.x, id.yz)) - own, along.x, vec3(side.x, 0.0, 0.0), 0.0, size.y, open, amount, bend, shade, worn);
-    edgeOf(standsOut(vec3(id.xy, id.z + side.z)) - own, along.z, vec3(0.0, 0.0, side.z), 0.0, size.y, open, amount, bend, shade, worn);
-    edgeOf(standsOut(over) - own, along.y, vec3(0.0, side.y, 0.0), step(0.0, side.y), size.y, open, amount, bend, shade, worn);
+    edgeOf(standsOut(vec3(id.x + side.x, id.yz)) - own, along.x, room.x, vec3(side.x, 0.0, 0.0), 0.0, size.y, open, bend, shade, worn);
+    edgeOf(standsOut(vec3(id.xy, id.z + side.z)) - own, along.z, room.z, vec3(0.0, 0.0, side.z), 0.0, size.y, open, bend, shade, worn);
+    edgeOf(standsOut(over) - own, along.y, room.y, vec3(0.0, side.y, 0.0), step(0.0, side.y), size.y, open, bend, shade, worn);
     vec3 r = blockHash(id + 17.0);
     bend += (r - 0.5) * vec3(0.42, 0.26, 0.42);
     bend.xz = mat2(0.86, -0.51, 0.51, 0.86) * bend.xz;

@@ -194,6 +194,8 @@ export const triplanarFragmentShader = `
   // Living rock: the scan is a flat grey face; a cliff is beds laid on beds,
   // split by upright joints, stained where water runs and pale with lichen on top.
   float speckOf(vec3 p) { return texture(uNoiseTexture, p * 19.0).g - 0.5; }
+  // Broad noise in space that neither repeats nor has seams; one flat sheet of it would draw stripes on some faces.
+  float spread3(vec3 p) { return (surfNoise(p.xy + 5.0) + surfNoise(p.yz + 47.0) + surfNoise(p.zx + 83.0)) / 3.0; }
   void beddedRock(vec3 p, vec3 face, float dist, inout vec3 col, inout vec3 n, inout float ao) {
     float y = bedLevel(p);
     float hard = smoothstep(0.40, 0.60, bedAt(p, y));
@@ -217,21 +219,26 @@ export const triplanarFragmentShader = `
       vec3 w1 = wander(p), w2 = wander(p * 6.1 + 2.0);
       float grime = texture(uNoiseTexture, p * 0.21 + 0.6).g;
       vec3 q = bent + w1 * vec3(0.45, 0.13, 0.45) + w2 * vec3(0.10, 0.07, 0.10);
-      broken(q, face, vec3(4.6, 1.5, 4.0), 1.0 - smoothstep(60.0, 110.0, dist), grime, col, n, ao);
+      broken(q, face, vec3(4.6, 1.5, 4.0), 1.0 - smoothstep(60.0, 110.0, dist), 1.0 - smoothstep(20.0, 60.0, dist), grime, col, n, ao);
       if (dist < 32.0) {
         vec3 w3 = wander(p * 21.0 + 5.0);
         float shattered = smoothstep(0.02, 0.14, wander(p * 0.6 + 9.0).y); // most faces are whole
-        if (shattered > 0.01) broken(q + w3 * vec3(0.03, 0.018, 0.03), face, vec3(0.95, 0.31, 0.85), 0.8 * shattered * (1.0 - smoothstep(14.0, 32.0, dist)), grime + 0.1, col, n, ao);
+        if (shattered > 0.01) broken(q + w3 * vec3(0.03, 0.018, 0.03), face, vec3(0.95, 0.31, 0.85), 0.8 * shattered * (1.0 - smoothstep(14.0, 32.0, dist)), 1.0 - smoothstep(6.0, 20.0, dist), grime + 0.1, col, n, ao);
       }
     }
-    // Where water runs down the rock it is black, with a ragged edge.
-    float run = texture(uNoiseTexture, vec3(p.x * 0.33, p.y * 0.022, p.z * 0.33) + 0.17).g + (texture(uNoiseTexture, p * vec3(1.9, 0.5, 1.9)).r - 0.5) * 0.30 + (texture(uNoiseTexture, p * 9.0).b - 0.5) * 0.12;
-    col *= mix(vec3(1.0), vec3(0.34, 0.33, 0.31), smoothstep(0.60, 0.70, run) * upright * day * near * 0.85);
-    // Lichen on what the light reaches: crusts with a crisp edge, pale grey-green, some of them ochre; none in a cave.
-    float where = texture(uNoiseTexture, p * 0.23 + 0.4).r, spot = texture(uNoiseTexture, p * 0.62 + 0.21).g + (texture(uNoiseTexture, p * 3.7 + 0.5).r - 0.5) * 0.42 + (texture(uNoiseTexture, p * 15.0 + 0.1).g - 0.5) * 0.25;
-    float lichen = smoothstep(0.69, 0.75, spot + (where - 0.5) * 0.9 + speckOf(p) * 0.22) * day * near * smoothstep(-0.3, 0.3, n.y);
-    vec3 crust = mix(vec3(0.27, 0.29, 0.22), vec3(0.30, 0.17, 0.05), smoothstep(0.56, 0.62, texture(uNoiseTexture, p * 0.17 + 0.8).b));
-    col = mix(col, crust * (1.0 + 1.9 * speckOf(p)), lichen * 0.68);
+    // Where water runs down the rock it is black, with a ragged edge. What is broad here comes from surfNoise: the noise
+    // map repeats every few metres and has seams, and a crisp edge shows both.
+    float dry = smoothstep(0.1, 1.4, p.y - uWaterLevel);
+    if (dry * day * near > 0.01) {
+      vec2 fall = p.xz + p.y * vec2(0.05, -0.04);
+      float run = surfNoise(fall * 0.8 + 61.0) * 0.6 + surfNoise(fall * 2.1 + 17.0) * 0.4 + (texture(uNoiseTexture, p * vec3(1.9, 0.5, 1.9)).r - 0.5) * 0.30 + (texture(uNoiseTexture, p * 9.0).b - 0.5) * 0.12;
+      col *= mix(vec3(1.0), vec3(0.34, 0.33, 0.31), smoothstep(0.63, 0.73, run) * upright * dry * day * near * 0.85);
+      // Lichen on what the light reaches: crusts with a crisp edge, pale grey-green, some of them ochre; none in a cave.
+      float where = spread3(p * 0.45), spot = spread3(p * 5.5) + (texture(uNoiseTexture, p * 3.7 + 0.5).r - 0.5) * 0.60 + (texture(uNoiseTexture, p * 15.0 + 0.1).g - 0.5) * 0.25;
+      float lichen = smoothstep(0.69, 0.75, spot + (where - 0.5) * 0.7 + speckOf(p) * 0.22) * dry * day * near * smoothstep(-0.3, 0.3, n.y);
+      vec3 crust = mix(vec3(0.27, 0.29, 0.22), vec3(0.30, 0.17, 0.05), smoothstep(0.56, 0.62, spread3(p * 0.6 + 29.0)));
+      col = mix(col, crust * (1.0 + 1.9 * speckOf(p)), lichen * 0.68);
+    }
     ao *= 1.0 - (1.0 - hard) * upright * 0.3;
     // Each hard bed overhangs the soft one below: its lip catches the light.
     float lip = (bedAt(p, y + 0.35) - bedAt(p, y - 0.35)) * upright * near;
