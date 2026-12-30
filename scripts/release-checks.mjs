@@ -63,7 +63,7 @@ const CHECKS = [
   ...['all', 'ladder', 'tools', 'touch'].map((p) => script(`stump-${p}`, 50, 'check-stump', ['OUT', H, p])),
   script('late', 60, 'check-late', ['OUT', H]),
   ...['open', 'catcher'].map((p) => script(`geode-${p}`, 70, 'check-geode', ['OUT', H, p])),
-  ...['make', 'look'].map((p) => script(`glass-${p}`, 60, 'check-glass', ['OUT', H, p])),
+  ...['make', 'look', 'door'].map((p) => script(`glass-${p}`, 60, 'check-glass', ['OUT', H, p])),
   ...['find', 'melt', 'tool'].map((p) => script(`bronze-${p}`, 70, 'check-bronze', ['OUT', H, p])),
   script('taking', 60, 'check-taking', ['OUT', H]),
   script('snow', 60, 'check-snow', ['OUT', H]),

@@ -12,7 +12,7 @@ type V = { x: number; y: number; z: number };
 export const leavesHide = (from: V, to: V): boolean => {
   const dx = to.x - from.x, dy = to.y - from.y, dz = to.z - from.z, d = Math.hypot(dx, dy, dz);
   let thick = 0;
-  for (let s = 2; s < d - 4; s += 1.5) {
+  for (let s = 2; s < Math.min(d - 4, 110 /* no trees are loaded further off */); s += 1.5) {
     const k = s / d, y = from.y + dy * k;
     thick += leavesBetween(from.x + dx * k, y - 0.1, y + 0.1, from.z + dz * k);
     if (thick > 0.7) return true;

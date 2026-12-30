@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * The spyglass, played with real keys and clicks.
- *   node scripts/check-glass.mjs <out dir> <address of the game> [make|look] [seed]
+ *   node scripts/check-glass.mjs <out dir> <address of the game> [make|look|door] [seed]
  */
 import { chromium } from 'playwright-core';
 import { makeByHand } from './stump.mjs';
@@ -33,6 +33,25 @@ if (wants('make')) {
   check('a bar of bronze, two crystals and a stone by a fire make a spyglass', await makeByHand(page, 'spyglass', () => shot('stump')) && await run('const m = __materials.getState(); return m.bronze === 0 && m.crystal === 0;'));
   await page.waitForTimeout(900);
   await shot('in-hand');
+}
+
+if (wants('door')) {
+  // Before a door the button first takes the glass down, and only then opens it. From a cave no land is seen.
+  await go(`test=hut&seed=${seed}&give=spyglass`);
+  const door = `const d = Object.values(__logStore.getState().logs).find((l) => l.kind === 'door');`;
+  const found = await run(`${door} const p = { x: d.position[0], y: d.position[1], z: d.position[2] }, e = __three.camera.position, a = Math.atan2(e.x - p.x, e.z - p.z); t.teleport(p.x + Math.sin(a) * 1.7, e.y + 0.1, p.z + Math.cos(a) * 1.7); await t.wait(700); t.lookAt(p.x, p.y, p.z); await t.wait(300); return { open: !!d.open, away: Math.hypot(p.x - __three.camera.position.x, p.z - __three.camera.position.z) };`);
+  await select('spyglass');
+  await run('__glass.setState({ up: true }); await t.wait(900);');
+  await click('right', 900);
+  check('before a door the click takes the glass down', await run('return !__glass.getState().up;') && await run(`${door} return !!d.open;`) === found.open);
+  await click('right', 900);
+  check('and the next one is for the door', await run(`${door} return !!d.open;`) !== found.open);
+  await go(`test=cave&seed=${seed}&give=spyglass`);
+  await select('spyglass');
+  const squares = await run('return __map.seen.count;');
+  await click('right', 900);
+  for (const yaw of [0, 90, 180, 270]) await run(`t.look(${yaw}, 0); await t.wait(1900);`);
+  check('from a cave no land goes onto the map', await run('return __map.seen.count;') === squares && await run('return __glass.getState().up;'));
 }
 
 if (wants('look')) {
@@ -82,6 +101,12 @@ if (wants('look')) {
   await page.keyboard.down('KeyW'); await page.waitForTimeout(1500); await page.keyboard.up('KeyW');
   const fast = await run('return t.player();'), way = (a, c) => Math.hypot(a.x - c.x, a.z - c.z);
   check('one walks slowly with it at the eye', way(at, slow) < way(from, fast) * 0.7, `${way(at, slow).toFixed(1)} m against ${way(from, fast).toFixed(1)} m`);
+  await run(`__animals([{ who: 'doe', ahead: 2, right: 0, turn: 1.4 }]);`);
+  await click('right', 900);
+  check('it goes up with an animal close by', await fov() < bare / 3);
+  await run(`__animals([]);`);
+  await click('right', 900);
+  check('and comes down', Math.abs(await fov() - bare) < 0.01);
   await click('right', 900);
   await select('stone');
   await page.waitForTimeout(700);

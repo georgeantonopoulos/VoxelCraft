@@ -2,6 +2,8 @@ import { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 import { glass } from '@features/spyglass/spyglass';
 import { leavesHide } from '@features/flora/logic/leavesAt';
+import { columnInfo } from '@features/terrain/logic/terrainShape';
+import { WorldType } from '@features/terrain/logic/BiomeManager';
 import { groundAtlas } from '@features/terrain/logic/groundAtlas';
 import { useFrame, useThree } from '@react-three/fiber';
 import { useRapier } from '@react-three/rapier';
@@ -71,9 +73,10 @@ export const FieldNotes: React.FC<{ seed: number; worldType: string }> = ({ seed
       const d = Math.hypot(x - eye.x, y - eye.y, z - eye.z);
       if (d < 1) return true;
       // Far off the land has no body the ray could meet, and what looks over a rise is hidden by the grass on it.
-      for (let s = 8; d > 30 && s < d - 6; s += 3) {
-        const k = s / d, o = groundAtlas.at(eye.x + (x - eye.x) * k, eye.z + (z - eye.z) * k);
-        if (o >= 0 && groundAtlas.data[o] + 0.5 * groundAtlas.data[o + 1] > eye.y + (y + back - eye.y) * k) return false;
+      for (let s = 8; d > 30 && s < d - 6; s += Math.max(3, s * 0.05)) {
+        const k = s / d, at = { x: eye.x + (x - eye.x) * k, z: eye.z + (z - eye.z) * k }, o = groundAtlas.at(at.x, at.z);
+        const top = o >= 0 ? groundAtlas.data[o] + 0.5 * groundAtlas.data[o + 1] : worldType === WorldType.SKY_ISLANDS ? -Infinity : columnInfo(at.x, at.z).height;
+        if (top > eye.y + (y + back - eye.y) * k) return false;
       }
       if (d > 30 && leavesHide(eye, { x, y: y + back, z })) return false;
       const ray = new rapier.Ray(eye, { x: (x - eye.x) / d, y: (y - eye.y) / d, z: (z - eye.z) / d });

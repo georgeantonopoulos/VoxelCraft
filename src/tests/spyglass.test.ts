@@ -22,6 +22,7 @@ describe('the lens', () => {
     expect(shutAt(0)).toBe(0);
     expect(shutAt(1)).toBe(0);
   });
+  it('does not come down when the clock is turned back', () => { expect(lifted(1, true, -3)).toBe(1); expect(lifted(0, false, -3)).toBe(0); });
   it('makes things stand as much nearer as it says, and gives the plain eye back', () => {
     const size = (fov: number) => 1 / Math.tan((fov * Math.PI) / 360);
     expect(size(lensOf(75, GLASS.power)) / size(75)).toBeCloseTo(GLASS.power);

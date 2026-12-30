@@ -18,6 +18,8 @@ export const GLASS = {
   sees: 640, round: 44, rest: 0.9,
   /** What counts as resting: how far the look may wander (cosine of the angle). */
   still: Math.cos(0.012),
+  /** How far one may walk meanwhile, and how deep under the land one may stand (m): from a cave nothing of it is seen. */
+  steps: 3, under: 7,
 } as const;
 
 export const useGlass = create<{ up: boolean }>(() => ({ up: false }));
@@ -28,7 +30,7 @@ export const useSpyglass = (): void => useGlass.setState((s) => ({ up: !s.up }))
 export const lower = (): void => { if (useGlass.getState().up) useGlass.setState({ up: false }); };
 
 /** How far it is lifted after `dt` more seconds. */
-export const lifted = (raised: number, up: boolean, dt: number): number => Math.min(1, Math.max(0, raised + (up ? dt : -dt) / GLASS.lift));
+export const lifted = (raised: number, up: boolean, dt: number): number => Math.min(1, Math.max(0, raised + (up ? 1 : -1) * Math.max(0, dt) / GLASS.lift));
 /** How dark it is round the eye: shut half way, where the lens changes. */
 export const shutAt = (raised: number): number => Math.max(0, 1 - Math.abs(raised - 0.5) / 0.32);
 export const powerAt = (raised: number): number => (raised >= 0.5 ? GLASS.power : 1);
@@ -40,11 +42,11 @@ type V = { x: number; y: number; z: number };
  * Where a look meets the land: one step per call, for asking the land its
  * height far off is slow. `done` once it met it, or went by over everything.
  */
-export class Sightline {
+export class Sightline<E extends V = V> {
   private t = 12;
   done = false;
   at: { x: number; z: number; far: number } | null = null;
-  constructor(readonly eye: V, readonly dir: V) {}
+  constructor(readonly eye: E, readonly dir: E) {}
   step(height: (x: number, z: number) => number): void {
     if (this.done) return;
     const { eye, dir } = this, x = eye.x + dir.x * this.t, z = eye.z + dir.z * this.t;

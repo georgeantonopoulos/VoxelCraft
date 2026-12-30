@@ -1,4 +1,4 @@
-import { useSpyglass } from '@features/spyglass/spyglass';
+import { lower, useGlass, useSpyglass } from '@features/spyglass/spyglass';
 import { burners } from '@features/air/burners';
 import { physicsItemBodies } from '@state/physicsItemBodies';
 import { foodOf, isSet } from '@features/making/makings';
@@ -251,6 +251,9 @@ export const InteractionHandler: React.FC<InteractionHandlerProps> = () => {
         if (!kiln || !kilns.burnCarried(kiln)) window.dispatchEvent(new CustomEvent('vc-log-place-request'));
         return;
       }
+
+      // With a glass at the eye the button is for taking it down, whatever stands before it.
+      if (e.button === 2 && useGlass.getState().up) { lower(); return; }
 
       // Both hands are on the rope.
       const look = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
