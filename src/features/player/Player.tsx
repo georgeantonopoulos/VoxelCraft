@@ -549,7 +549,7 @@ export const Player = ({ position = [16, 32, 16], yaw = null }: { position?: [nu
         if (mount.fresh && terrainRuntime.waterOverFeet(mount.at.x, mount.at.y, mount.at.z) < RIDE.wades) {
           // It stands on the bank, they swim before it: up to it, or the water would have them off again at once.
           scratchVelocity.copy(walker.at);
-          walker.place(mount.at.x - Math.sin(mount.yaw) * RIDE.ahead, mount.at.y + feetBelow() + 0.05, mount.at.z - Math.cos(mount.yaw) * RIDE.ahead);
+          walker.place(mount.at.x, mount.at.y + feetBelow() + 0.05, mount.at.z); // just where it stood: there is room, and the ground is known
           eye.follow(scratchVelocity.sub(walker.at));
           paddling.current = 0;
         } else mount.end('water');

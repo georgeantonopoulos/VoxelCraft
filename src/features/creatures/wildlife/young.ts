@@ -147,15 +147,18 @@ export const inTheirSteps = (a: Agent, m: Agent, g: Group): { x: number; z: numb
   return k < 5 ? null : trail[k - 5];
 };
 
+/** Nobody sees what walks appear or vanish from here on (m), wherever they look. */
+const UNSEEN = 66;
 /** Cut off from her by water for good, a child would starve on the other bank: once nobody is near enough to see, it has found the way. */
 export const findsHer = (g: Group, player: { x: number; z: number }, dt: number, world: WildlifeWorld): void => {
-  for (const a of g.members) {
+  for (const [i, a] of g.members.entries()) {
     const m = motherOf(a, g);
     if (!m) continue;
     a.lostFor = apart(a, m) > 14 ? (a.lostFor ?? 0) + dt : 0;
-    if (a.lostFor < 45 || Math.min(apart(a, player), apart(m, player)) < 50) continue;
-    const to = freeSpot(world, m.x, m.z, moverOfYoung(g.kind).room + 0.8, 3);
-    if (!to) continue;
+    if (a.lostFor < 45 || Math.min(apart(a, player), apart(m, player)) < UNSEEN) continue;
+    // Beside her, each in a place of its own: animals are nothing solid, so her very own spot would do as well.
+    const by = m.yaw + Math.PI / 2 + i * 1.1, to = freeSpot(world, m.x + Math.sin(by) * 1.9, m.z + Math.cos(by) * 1.9, moverOfYoung(g.kind).room + 0.4, 1.2);
+    if (!to || world.waterAt(to.x, to.z) !== null) continue;
     a.x = to.x; a.z = to.z; a.y = world.groundAt(to.x, to.z); a.vx = a.vy = a.vz = 0; a.going = undefined; a.lostFor = 0; a.nearest = undefined; stopAll(a);
   }
 };

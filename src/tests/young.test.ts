@@ -75,7 +75,12 @@ describe('the young', () => {
       for (let t = 0; t < 40 && ran === Infinity; t += DT) { const d = Math.hypot(mother.x - p.x, mother.z - p.z); p.speed = 2; p.x += ((mother.x - p.x) / d) * 2 * DT; p.z += ((mother.z - p.z) / d) * 2 * DT; updateDeer(g, DT, p, world, rand); if (g.state === 'flee') ran = d; }
       expect(ran, `seed ${seed}`).toBeGreaterThan(9);
       expect(ran, `seed ${seed}`).toBeLessThan(40);
-      for (let t = 0; t < 120; t += DT) updateDeer(g, DT, { x: 400, y: 10, z: 0, speed: 0 }, world, rand);
+      let was = { x: child.x, z: child.z }, put = Infinity;
+      // Within sight nobody is put anywhere.
+      const near = { x: mother.x + 58, y: 10, z: mother.z, speed: 0 };
+      for (let t = 0; t < 80; t += DT) { updateDeer(g, DT, near, world, rand); expect(Math.hypot(child.x - was.x, child.z - was.z), `seed ${seed}`).toBeLessThan(2); was = { x: child.x, z: child.z }; }
+      for (let t = 0; t < 120; t += DT) { updateDeer(g, DT, { x: 400, y: 10, z: 0, speed: 0 }, world, rand); if (Math.hypot(child.x - was.x, child.z - was.z) > 2) put = Math.hypot(child.x - mother.x, child.z - mother.z); was = { x: child.x, z: child.z }; }
+      expect(put, `seed ${seed}: beside her, not in her`).toBeGreaterThan(1);
       expect(Math.hypot(mother.x - child.x, mother.z - child.z), `seed ${seed}`).toBeLessThan(14);
     }
   });
