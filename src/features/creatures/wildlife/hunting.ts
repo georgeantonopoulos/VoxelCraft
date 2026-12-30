@@ -122,7 +122,7 @@ export function updateFox(g: Group, dt: number, player: PlayerInfo, world: Wildl
 }
 
 /** Who is afraid of whom. */
-const FEARS: Partial<Record<GroupKind, readonly GroupKind[]>> = { hare: ['fox', 'wolf'], deer: ['wolf'], fox: ['wolf'], fish: ['pike'] };
+const FEARS: Partial<Record<GroupKind, readonly GroupKind[]>> = { hare: ['fox', 'wolf'], deer: ['wolf'], fox: ['wolf'], fish: ['pike'], trout: ['pike'] };
 
 /** What a herd runs from: whoever is nearest, the player or an animal that hunts it. */
 export const threatTo = (herd: Group, groups: Group[], player: PlayerInfo): PlayerInfo => {

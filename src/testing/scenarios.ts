@@ -1,3 +1,6 @@
+import { RiverCurrent } from '@features/terrain/logic/waterFlow';
+import { standing } from '@features/creatures/wildlife/trout';
+import type { Group, WildlifeWorld } from '@features/creatures/wildlife/wildlifeSim';
 import { YOUNG } from '@features/creatures/wildlife/young';
 import type { Agent } from '@features/creatures/wildlife/wildlifeSim';
 import { bedOfBrook } from '@features/terrain/logic/brookBed';
@@ -499,6 +502,32 @@ export const SCENARIOS: Record<string, Scenario> = {
       };
       (window as unknown as { __pike: typeof put }).__pike = put;
       put();
+    },
+  },
+  trout: {
+    description: 'On a river bank, two trout living in their places before it (`__trout()` = where they are, `__trout(metres)` puts them down again).',
+    spawn: () => shoreSpot(true, (x, z) => !treesNear(x, z, 3).length),
+    setup: async (t) => {
+      const life = (window as unknown as { __wildlife?: { hold: Hold; release: () => void; groups: Group[] } }).__wildlife;
+      if (!life) throw new Error('no wildlife in this scene');
+      const river = new RiverCurrent(), pull = { vx: 0, vz: 0 };
+      const world = { groundAt: (x: number, z: number) => TerrainService.getHeightAt(x, z), waterAt: (x: number, z: number) => (TerrainService.getHeightAt(x, z) < WATER_LEVEL ? WATER_LEVEL : null), current: (x: number, z: number) => { river.at(x, z, pull); return { x: pull.vx, z: pull.vz }; } } as unknown as WildlifeWorld;
+      const put = (metres?: number) => {
+        if (metres !== undefined) {
+          // The best places within a cast, from where one stands.
+          const f = frameAt(t), found: { x: number; z: number; worth: number }[] = [];
+          for (let side = -5; side <= 5; side += 0.5) for (let d = metres - 1.5; d <= metres + 1.5; d += 0.5) { const p = f.at(d, side); found.push({ x: p.x, z: p.z, worth: standing(p.x, p.z, world) }); }
+          found.sort((a, b) => b.worth - a.worth);
+          const a = found[0], b = found.find((o) => Math.hypot(o.x - a.x, o.z - a.z) > 2.5) ?? a;
+          life.hold([a, b].map((p) => { const c = world.current!(p.x, p.z); return { kind: 'trout', x: p.x, z: p.z, yaw: Math.atan2(-c.x, -c.z), state: 'swim', pose: {} }; }));
+          for (const g of life.groups) for (const m of g.members) { m.y = world.groundAt(m.x, m.z) + 0.5; m.home = { x: m.x, z: m.z }; }
+          life.release();
+        }
+        return life.groups.filter((g) => g.kind === 'trout').flatMap((g) => g.members).map((m) => ({ x: m.x, y: m.y, z: m.z, yaw: m.yaw, home: m.home, acts: m.acts, rose: m.rose, lured: m.lured, wait: m.wait, v: Math.hypot(m.vx, m.vz) }));
+      };
+      (window as unknown as { __trout: typeof put }).__trout = put;
+      const [a] = put(7);
+      if (a) t.lookAt(a.x, WATER_LEVEL, a.z);
     },
   },
   heart: {

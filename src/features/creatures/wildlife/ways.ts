@@ -75,7 +75,7 @@ export const WAYS: Record<GroupKind, Ways> = {
   },
   bird: { watch: { down: [0.5, 1.5], up: [0.4, 1], alone: [0.4, 1], most: 1, edge: 0.5 }, alarm: { notice: [0.2, 0.45], speed: 40 } },
   // These have no head to lift: what they do stands in their own rules.
-  butterfly: {}, fish: {}, pike: {},
+  butterfly: {}, fish: {}, pike: {}, trout: {},
 };
 
 export const within = ([a, b]: Span, rand: Rand): number => a + (b - a) * rand();

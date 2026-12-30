@@ -26,7 +26,7 @@ import { PooledPointLight, VirtualPointLight } from '@core/graphics/PointLightPo
 import { frameProfiler } from '@core/utils/FrameProfiler';
 import { useCreatureBodies } from '../body/useCreatureBodies';
 import {
-  Group, GroupKind, PlayerInfo, RootlingState, WildlifeWorld, makeAgent,
+  Group, GroupKind, PlayerInfo, RootlingState, WildlifeWorld, makeAgent, swims,
   updateBirds, updateBoars, updateButterflies, updateDeer, updateFish, updateHares, updateRootling,
 } from './wildlifeSim';
 import { dryWay, NEEDS, spreadAlarm } from './needs';
@@ -37,6 +37,10 @@ import { moverOfYoung, YOUNG } from './young';
 import { freeSpot, gapTo, moverOf, type Solid } from './going';
 import { depthOver, forget, groundUnder, keepUp, solidsNear, waterOver } from './inTheWay';
 import { updatePike } from './pike';
+import { placeNear, updateTrout } from './trout';
+import { fishing } from '@features/food/fishingHand';
+import { RiverCurrent } from '@features/terrain/logic/waterFlow';
+import { addWaterRings } from '@core/graphics/waterRipples';
 import { woodShade } from '@features/terrain/logic/woodShade';
 import { groundAtlas } from '@features/terrain/logic/groundAtlas';
 import type { Agent } from './wildlifeSim';
@@ -148,6 +152,11 @@ const KINDS: Record<GroupKind, Kind> = {
   fish: {
     most: 48, together: [3, 6], groups: () => 3, suits: (_biome, depth) => (depth > 1.5 ? 1 : 0),
     body: () => 'fish', spread: 4, begins: 'swim', height: () => WATER_LEVEL - 1, live: updateFish,
+  },
+  // Each keeps a place of its own in the river: where that is, `placeNear` says.
+  trout: {
+    most: 5, together: [1, 2], groups: () => 3, ring: [16, 55, 90], suits: (_biome, depth) => (depth > 0.9 ? 1 : 0),
+    body: () => 'trout', spread: 0, begins: 'swim', height: (y) => y + 0.45, live: updateTrout,
   },
   pike: {
     most: 2, together: [1, 1], groups: () => 1, suits: (_biome, depth) => (depth > 1.8 ? 0.5 : 0),
@@ -304,6 +313,8 @@ export const WildlifeManager: React.FC<{ enabled: boolean; seed: number; worldTy
     };
     return () => { friends.blocked = () => false; };
   }, [physics, rapier]);
+  /** A trout has just made a ring near by. */
+  const risen = useRef(false);
   const world = useMemo(() => {
     const w = createWorld();
     w.flower = (x, z, reach, rand, like) => {
@@ -311,6 +322,15 @@ export const WildlifeManager: React.FC<{ enabled: boolean; seed: number; worldTy
       return f && { x: f.x, z: f.z, kind: f.kind, head: () => headOf(f, sharedUniforms.uTime.value, sharedUniforms.uRain.value), stands: () => meadowFlowers.stands(f) };
     };
     w.weed = (x, z) => meadowFlowers.weedAt(x, z);
+    const river = new RiverCurrent(), pull = { vx: 0, vz: 0 };
+    w.current = (x, z) => { river.at(x, z, pull); return { x: pull.vx, z: pull.vz }; };
+    w.lure = () => fishing.lure;
+    w.ring = (x, z) => {
+      const far = Math.hypot(x - playerState.x, z - playerState.z);
+      addWaterRings(x, z);
+      if (far < 24) window.dispatchEvent(new CustomEvent('vc-audio-water', { detail: { kind: 'tread', depth: 0.1, loudness: 0.3 * (1 - far / 24) } }));
+      risen.current = far < 20;
+    };
     w.pollinated = (f, rand) => { meadowFlowers.setSeed(f, rand); };
     w.perches = findPerches; w.plantSeed = (type, x, z) => { youngTrees.sow(type, x, z, 'bird'); }; w.cover = findCover; w.food = foodAt; w.graze = grazeAt; w.wooded = (x, z) => woodShade.at(x, z); w.eaten = (x, z) => swardWear.at(x, z).eaten; w.conditions = { daylight: 1, rain: 0 }; w.fire = fireNear; w.voice = heard; w.wind = WIND_WAY;
     // The rootling walks right beside the player: stand it on the real terrain
@@ -478,6 +498,11 @@ export const WildlifeManager: React.FC<{ enabled: boolean; seed: number; worldTy
             if (!spot || !clear(spot) || !dryWay(x, z, spot.x, spot.z, world)) continue;
             mx = spot.x; mz = spot.z;
           }
+          if (kind === 'trout') {
+            const place = placeNear(x, z, 8, world, rand, groups.current.filter((o) => o.kind === 'trout').flatMap((o) => o.members).concat(g.members), false);
+            if (!place) break;
+            mx = place.x; mz = place.z;
+          }
           const a = makeAgent(mx, k.height(world.groundAt(mx, mz), rand), mz, groups.current.length, rand);
           a.species = k.body(i, rand);
           g.members.push(a);
@@ -516,11 +541,14 @@ export const WildlifeManager: React.FC<{ enabled: boolean; seed: number; worldTy
     if (held.current) {
       // Posed animals only keep the speed they were given.
       if (rootling.current.active) { const a = rootling.current.agent; a.x += a.vx * dt; a.z += a.vz * dt; }
-      for (const g of groups.current) for (const a of g.members) { a.x += a.vx * dt; a.z += a.vz * dt; if (g.state !== 'fly' && g.kind !== 'fish' && g.kind !== 'pike' && !a.spot?.high) a.y = world.groundAt(a.x, a.z); }
+      for (const g of groups.current) for (const a of g.members) { a.x += a.vx * dt; a.z += a.vz * dt; if (g.state !== 'fly' && !swims(g.kind) && !a.spot?.high) a.y = world.groundAt(a.x, a.z); }
     } else {
       const eye = state.camera.position, looks = state.camera.getWorldDirection(scratchFacing);
       groups.current = friends.live(groups.current, dt, player, world, rand, (x, z) => { const dx = x - eye.x, dz = z - eye.z, d = Math.hypot(dx, dz); return d > 90 || (dx * looks.x + dz * looks.z) / Math.max(0.1, d * Math.hypot(looks.x, looks.z)) < 0.25; });
       friends.glance(eye, looks);
+      // The one that has been pulled out is no longer in the river.
+      if (fishing.caught) { for (const g of groups.current) g.members = g.members.filter((a) => a !== fishing.caught); groups.current = groups.current.filter((g) => g.members.length > 0); fishing.caught = null; }
+      if (risen.current) { risen.current = false; tellOnce('trout', 'A trout came up there. With a rod, cast beside its ring, not on top of it'); }
       for (const g of groups.current) if (!g.bond) KINDS[g.kind].live(g, dt, threatTo(g, groups.current, unseen.current ? { ...player, x: player.x + 5000 } : player), world, rand);
     }
     for (const g of groups.current) {
@@ -538,7 +566,7 @@ export const WildlifeManager: React.FC<{ enabled: boolean; seed: number; worldTy
         f.walk(tracks, a.x, a.y, a.z, Math.hypot(a.vx, a.vz));
       }
     }
-    for (const g of groups.current) for (let i = 0; i < g.members.length; i++) partWater(`${g.kind}${groups.current.indexOf(g)}.${i}`, g.members[i], g.kind === 'fish' || g.kind === 'pike', player);
+    for (const g of groups.current) for (let i = 0; i < g.members.length; i++) partWater(`${g.kind}${groups.current.indexOf(g)}.${i}`, g.members[i], swims(g.kind), player);
     spreadAlarm(groups.current, rand);
     // Found out by the nose, in plain sight: how it goes, said once.
     if (!hinted.current && (hinted.current = groups.current.some((g) => g.smells && inView(g.members[0], state.camera, world)))) tellOnce('scent', useSettingsStore.getState().inputMode === 'touch' ? 'The wind took your scent to it. Walk into the wind to get close' : 'The wind took your scent to it. Walk into the wind, crouched with Z, to get close');

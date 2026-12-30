@@ -133,6 +133,15 @@ export const ANIMAL_PAGES = {
       { id: 'dart', seen: 'Darts off when a shadow falls on it.', hint: 'Swim up to it.', when: ({ agent: a }) => Math.hypot(a.vx, a.vz) > 3 },
     ],
   },
+  trout: {
+    name: 'Trout', near: 9, notIn: ['SKY_ISLANDS'], hint: 'Watch the river for a ring that nobody made.',
+    about: 'Dark spots, a few red ones. It has a place in the river and keeps it, head to the current.',
+    deeds: [
+      { id: 'rise', seen: 'Comes up for what drifts on the water, and leaves a ring. Most of all in the half-light and in rain.', hint: 'Sit by the river when the light goes.', when: ({ agent: a }) => a.rose !== undefined && a.rose > 0.4 },
+      { id: 'hide', seen: 'Is gone in a flash, and back in the same place before long.', hint: 'Step up to the water.', when: ({ agent: a }) => a.acts === 'flee' },
+      { id: 'after', seen: 'Follows the feather on a line up to the top, and thinks about it.', hint: 'Cast beside its ring, not on top of it.', when: ({ agent: a }) => !!a.lured },
+    ],
+  },
   pike: {
     name: 'Pike', near: 9, notIn: ['SKY_ISLANDS'], hint: 'Look along the bank under water, where nothing moves.',
     about: 'Long, spotted and quite alone. You take it for a sunken branch.',

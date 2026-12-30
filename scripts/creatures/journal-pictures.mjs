@@ -27,12 +27,14 @@ const FLOWERS = ['daisy', 'buttercup', 'poppy', 'cornflower', 'knapweed', 'blueb
 /** Taken whole, not by their heads: metres across. */
 /** What lives in the water, taken there: how wide the picture is (metres). */
 const WET = { fish: 0.7, pike: 1.3, ribbonweed: 2.6 };
+/** In the river, from its side. */
+const STREAM = { trout: 0.72 };
 const WHOLE = { fern: 1.1, brittlebush: 1.15, needlegrass: 0.75, bramble: 1.5, sedge: 1.1, fanpalm: 2.0, laurel: 2.2 };
 /** The finds, and how many metres of ground the picture shows. */
 const FINDS = { flute: 0.36, comb: 0.32, amber: 0.22, whorl: 0.22, arrowhead: 0.22 };
 /** What lives in the caves, and how wide the picture is. */
 const DARK = { bat: 0.5, glowworm: 0.5 };
-const wanted = args.length ? args : [...Object.keys(ANIMALS), ...Object.keys(DARK), ...Object.keys(WET), ...FLOWERS, 'stones', 'heart', ...Object.keys(FINDS)];
+const wanted = args.length ? args : [...Object.keys(ANIMALS), ...Object.keys(DARK), ...Object.keys(WET), ...Object.keys(STREAM), ...FLOWERS, 'stones', 'heart', ...Object.keys(FINDS)];
 const out = new URL('../../src/assets/journal/', import.meta.url).pathname;
 fs.mkdirSync(out, { recursive: true });
 
@@ -162,6 +164,18 @@ for (const name of wet) {
     return { x: best.x + Math.cos(a) * 0.4, y: best.y + best.tall * 0.4, z: best.z - Math.sin(a) * 0.4 };
   }, name);
   await shoot(name, spot, WET[name]);
+}
+if (wanted.includes('trout')) {
+  await open('trout', '&time=11');
+  await shoot('trout', await page.evaluate(async () => {
+    const t = window.__vcTest, a = window.__trout()[0];
+    window.__wildlife.unseen(true); t.fly(true);
+    t.teleport(a.x + Math.cos(a.yaw) * 0.95, a.y - 1.45, a.z - Math.sin(a.yaw) * 0.95);
+    for (const g of window.__wildlife.groups) for (const m of g.members) m.wait = m.t = 99; // neither a rise nor a bite just now
+    await t.wait(2500);
+    const b = window.__trout()[0];
+    return { x: b.x, y: b.y, z: b.z };
+  }), STREAM.trout);
 }
 const dark = wanted.filter((n) => DARK[n]);
 if (dark.length) await open('bats');

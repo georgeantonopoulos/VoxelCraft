@@ -207,7 +207,7 @@ export const WATER_FRAGMENT = /* glsl */ `
       for (int i = 0; i < ${MAX_WATER_RIPPLES}; i++) {
         vec4 s = uRipples[i];
         float age = t - s.z;
-        if (age > 0.0 && age < 4.0) {
+        if (s.w > 0.0 && age > 0.0 && age < 4.0) {
           vec2 d = p - s.xy;
           float r = length(d), w = r - age * 0.9;
           g += d / max(r, 1e-3) * sin(w * 11.0) * exp(-w * w * 4.0) * exp(-age * 0.7) / (1.0 + r * 0.5) * s.w * 1.2;
@@ -215,6 +215,25 @@ export const WATER_FRAGMENT = /* glsl */ `
       }
       // Held back softly: cut off at a steepness, a whole patch leant the same way and threw the sun back as one white blotch.
       return g / sqrt(1.0 + dot(g, g) * 5.0);
+    }
+    // Where a fish came up (a strength below 0): clean rings widening, and the water within them slick. That is what
+    // one sees of it from the bank; its waves alone are lost among the river's own. xy: slope, z: how slick.
+    vec3 risenAt(vec2 p, float t) {
+      vec3 g = vec3(0.0);
+      for (int i = 0; i < ${MAX_WATER_RIPPLES}; i++) {
+        vec4 s = uRipples[i];
+        float age = t - s.z;
+        if (s.w < 0.0 && age > 0.0 && age < 5.0) {
+          vec2 d = p - s.xy;
+          float r = length(d), front = 0.12 + 0.46 * age, back = front - r, fade = 1.0 - smoothstep(1.6, 5.0, age);
+          if (back > -0.12) {
+            float crests = sin(back * 26.0) * smoothstep(-0.12, 0.03, back) * exp(-max(back, 0.0) * 2.4);
+            g.xy += d / max(r, 0.05) * crests * 0.34 * fade * -s.w;
+            g.z = max(g.z, smoothstep(-0.06, 0.12, back) * fade);
+          }
+        }
+      }
+      return g;
     }
     // Ripples stretched along the current and carried by it: two copies half a
     // cycle apart take turns, so the drift never jumps back. Each point of the
@@ -342,6 +361,7 @@ export const WATER_FRAGMENT = /* glsl */ `
       openSea = sea;
       float water = depth;
       float flecks = 0.0, current = 0.0;
+      vec2 risen = vec2(0.0);
     #endif
     if (uDebugMode == 1) { gl_FragColor = vec4(vec3(clamp(depth / 8.0, 0.0, 1.0)), 1.0); return; }
 
@@ -399,6 +419,12 @@ export const WATER_FRAGMENT = /* glsl */ `
       #ifdef BROOK
         vec3 bs = brookSlope(uTime, dist);
         slope = bs.xy; swayed = 0.0; flecks = bs.z * (1.0 - smoothstep(30.0, 90.0, dist)); silt = 0.35; rough += mix(0.0009, 0.0003, vCalm);
+        // Down a steep bank it runs in threads, white only here and there: whole and white it was a board laid on the slope.
+        float chute = smoothstep(0.32, 0.75, vBrook.w), threads = 0.0;
+        if (chute > 0.0) {
+          threads = surfNoise(vec2(vBrook.x * 11.0 + 0.6 * surfNoise(vec2(vBrook.y * 1.3, vBrook.x * 2.0)), vBrook.y * 0.9 - uTime * 0.25)) * 0.65 + surfNoise(vec2(vBrook.x * 27.0, vBrook.y * 2.6 - uTime * 2.2)) * 0.35;
+          flecks *= mix(1.0, smoothstep(0.42, 0.68, threads) * 0.85, chute);
+        }
         // Where a fall comes down it boils white, and the froth drifts off and thins out.
         if (vFall.x < 4.0) {
           float lands = 0.43 * sqrt(max(vFall.y, 0.01)), past = vFall.x - lands, aside = vBrook.x * 1.1;
@@ -438,6 +464,17 @@ export const WATER_FRAGMENT = /* glsl */ `
       vec2 touched = live.xy;
       heaved = live.xy * (1.0 - 1.0 / (1.0 + 7.0 * length(live.xy)));
       if (alive < 1.0) touched += touchSlope(xz, uTime) * (1.0 - alive);
+      #if !defined(BROOK) && !defined(FAR_WATER)
+        if (dist < 45.0) {
+          vec3 rise = risenAt(xz, uTime);
+          if (rise.z > 0.0) {
+            float still = 1.0 - 0.72 * rise.z;
+            slope *= still; heaved *= still; fine *= still; swayed *= still;
+            slope += rise.xy;
+            risen = rise.xy;
+          }
+        }
+      #endif
       slope += touched;
       rough += dot(touched, touched) * mix(0.07, 0.002, alive); // stirred water is finely broken up as well
       #ifdef BROOK
@@ -507,7 +544,7 @@ export const WATER_FRAGMENT = /* glsl */ `
       #endif
       #ifdef BROOK
         // No ruler drew its edge: it ends sooner here and later there.
-        if (abs(vBrook.x) > 0.2 && vBrook.z < 0.07 * surfNoise(xz * 1.7) + 0.035 * surfNoise(xz * 6.0) - 0.022) discard;
+        if (abs(vBrook.x) > 0.2 && vBrook.z < 0.07 * surfNoise(xz * 1.7) + 0.035 * surfNoise(xz * 6.0) - 0.022 + chute * (0.115 * (1.0 - threads) - 0.012 + 0.05 * abs(vBrook.x))) discard;
       #endif
       // (N leans against the slope: adding fine and heaved takes them out of it.) A slope of 1 throws it aside by a quarter of the depth. (More than that folded the picture over: weed in shreds.)
       // Only the longer waves move it: every ripple told, the picture would be cut to strips. It sways.
@@ -583,6 +620,12 @@ export const WATER_FRAGMENT = /* glsl */ `
     #endif
     float film = smoothstep(0.0, 0.05, min(water + 0.02, exact)); // a film a few millimetres thin hardly mirrors
     vec3 col = mix(below, mirror, F * film) + glitter * film;
+    #if !defined(BROOK) && !defined(FAR_WATER)
+      // The side of a ring turned from the eye mirrors the low bright sky, the side towards it shows the dark below.
+      float tilt = dot(risen, V.xz) / max(length(V.xz), 0.05);
+      col = mix(col, skyIn(normalize(vec3(-V.x, 0.35, -V.z))) * daylight, clamp(tilt * 2.0, 0.0, 0.5));
+      col *= 1.0 - clamp(-tilt * 1.5, 0.0, 0.4);
+    #endif
 
     #ifndef FAR_WATER
       // --- Foam: of the wave coming in, and of the one drawing back; a faint edge on still water ---

@@ -21,6 +21,7 @@
  * terrain or a flat test world.
  */
 
+import type { Lure } from './trout';
 import type { Doings } from '../body/doings';
 import type { Bond } from './bond';
 import type { PackMind } from './pack';
@@ -62,6 +63,12 @@ export interface WildlifeWorld {
   flower?(x: number, z: number, reach: number, rand: Rand, like?: string): { x: number; z: number; kind: string; head(): { x: number; y: number; z: number }; stands(): boolean } | null;
   /** How thick weed stands under water at a place, 0..1. */
   weed?(x: number, z: number): number;
+  /** Which way the river runs at a place, and how fast (m/s). */
+  current?(x: number, z: number): { x: number; z: number };
+  /** Somebody's line on the water. */
+  lure?(): Lure | null;
+  /** A fish has taken something off the water here. */
+  ring?(x: number, z: number): void;
   /** Pollen from one flower has reached another of its kind. */
   pollinated?(flower: { x: number; z: number; kind: string }, rand: Rand): void;
   /** A place under a tree near (x, z). */
@@ -114,6 +121,8 @@ export interface Agent extends Doings {
   going?: Going;
   /** What it does by itself, where that is not what its group does: it has not noticed yet, waits for the one before, grazes among those that lie. */
   acts?: Group['state'];
+  /** Following: it is where it should be. */
+  there?: boolean;
   /** Seconds until the news reaches it; until it follows (or lies down); and how far behind the first it goes (m). */
   lag?: number; wait?: number; behind?: number;
   /** Cut off from the others, by a river say: seconds it still feeds where it is before it tries again, and how often it has tried. */
@@ -126,6 +135,8 @@ export interface Agent extends Doings {
   mother?: Agent; lostFor?: number; waited?: number; nearest?: number; hungry?: number; playful?: number; suck?: number; flank?: number; play?: { left: number; side: number; wait: number; leap: number }; strayed?: boolean;
   /** Its nose is up: it smells somebody. */
   nosing?: boolean;
+  /** Trout: the place it keeps, and where it hides; how far through a rise (0..1); how far aside it goes for a bite, and how far through that; it is after a feather on a line. */
+  home?: { x: number; z: number }; hide?: { x: number; z: number }; rose?: number; aside?: number; took?: number; lured?: boolean;
   /** Meals it has had from somebody's hand, since it was last seen. */
   taken?: number;
   groundY: number; groundX: number; groundZ: number;
@@ -134,7 +145,10 @@ export interface Agent extends Doings {
 export type FlockState = 'fly' | 'landing' | 'ground' | 'takeoff';
 export type HerdState = 'graze' | 'walk' | 'alert' | 'flee' | 'charge' | 'drink' | 'rest' | 'stalk' | 'hunt' | 'pounce' | 'howl' | 'shadow' | 'lurk' | 'strike' | 'lie' | 'lookBack' | 'press' | 'stand';
 
-export type GroupKind = 'bird' | 'deer' | 'fish' | 'hare' | 'boar' | 'butterfly' | 'fox' | 'wolf' | 'pike';
+export type GroupKind = 'bird' | 'deer' | 'fish' | 'hare' | 'boar' | 'butterfly' | 'fox' | 'wolf' | 'pike' | 'trout';
+const IN_WATER: ReadonlySet<GroupKind> = new Set(['fish', 'pike', 'trout']);
+/** Lives under water. */
+export const swims = (kind: GroupKind): boolean => IN_WATER.has(kind);
 
 export interface Group {
   kind: GroupKind;
@@ -688,7 +702,9 @@ export function updateDeer(g: Group, dt: number, player: PlayerInfo, world: Wild
       const to = mother && inTheirSteps(a, mother, g) || (state === 'walk' ? onTrail(lead, g.trail ?? [], a.behind ?? 2) : lead);
       dirX = to.x - a.x; dirZ = to.z - a.z; far = Math.hypot(dirX, dirZ);
       if (mother) mindsTheWay(a, mother, dt);
-      if (far > 0.5) desired = Math.min(T.walk * (mother ? 3 : 1.35), 0.3 + far * 0.6); // (short legs: a child that has fallen behind runs)
+      // Once in its place it stays there until that is a good step off: with one limit for both it stopped and set off several times a second.
+      a.there = far < (a.there ? 0.95 : 0.5);
+      if (!a.there) desired = Math.min(T.walk * (mother ? 3 : 1.35), 0.3 + far * 0.6); // (short legs: a child that has fallen behind runs)
       else if (mother && Math.hypot(mother.vx, mother.vz) > 0.25) desired = Math.hypot(mother.vx, mother.vz) * 0.9; // (at her heels: with her, not in fits and starts)
       else if (state === 'walk') a.acts = 'graze'; // where it should be: it takes a bite until the one before it goes on
       if (state === 'walk' && (a.going?.rests ?? 0) > 0.3) a.acts = 'graze'; // near enough, with the one before it still standing in between: the same

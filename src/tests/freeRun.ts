@@ -3,7 +3,8 @@ import { threatTo, updateFox } from '@features/creatures/wildlife/hunting';
 import { spreadAlarm } from '@features/creatures/wildlife/needs';
 import { updatePack } from '@features/creatures/wildlife/pack';
 import { updatePike } from '@features/creatures/wildlife/pike';
-import { makeAgent, updateBirds, updateBoars, updateButterflies, updateDeer, updateFish, updateHares, type Agent, type Group, type GroupKind, type PlayerInfo, type WildlifeWorld } from '@features/creatures/wildlife/wildlifeSim';
+import { updateTrout, type Lure } from '@features/creatures/wildlife/trout';
+import { makeAgent, swims, updateBirds, updateBoars, updateButterflies, updateDeer, updateFish, updateHares, type Agent, type Group, type GroupKind, type PlayerInfo, type WildlifeWorld } from '@features/creatures/wildlife/wildlifeSim';
 import { ANIMAL_PAGES } from '@features/grove/journal';
 import { YOUNG } from '@features/creatures/wildlife/young';
 import { isFree } from '@features/creatures/wildlife/going';
@@ -13,8 +14,8 @@ import { mulberry32 } from './random';
 /** All kinds of animals left to themselves in one made-up wood by a lake, for a day of twenty minutes, with somebody who comes by now and then. */
 
 type Live = (g: Group, dt: number, p: PlayerInfo, w: WildlifeWorld, r: () => number) => void;
-const LIVE: Record<GroupKind, Live> = { deer: updateDeer, hare: updateHares, boar: updateBoars, fox: updateFox, wolf: updatePack, bird: updateBirds, butterfly: updateButterflies, fish: updateFish, pike: updatePike };
-const CAST: [GroupKind, number][] = [['deer', 3], ['hare', 2], ['hare', 1], ['boar', 3], ['fox', 1], ['bird', 5], ['butterfly', 3], ['fish', 5], ['pike', 1], ['wolf', 4]];
+const LIVE: Record<GroupKind, Live> = { deer: updateDeer, hare: updateHares, boar: updateBoars, fox: updateFox, wolf: updatePack, bird: updateBirds, butterfly: updateButterflies, trout: updateTrout, fish: updateFish, pike: updatePike };
+const CAST: [GroupKind, number][] = [['deer', 3], ['hare', 2], ['hare', 1], ['boar', 3], ['fox', 1], ['bird', 5], ['butterfly', 3], ['fish', 5], ['pike', 1], ['trout', 2], ['wolf', 4]];
 const LAKE = { x: 45, z: -30 };
 
 export interface Kept {
@@ -31,19 +32,22 @@ export const freeRun = (seeds: number, minutes = 20): Record<string, Kept> => {
   for (let seed = 1; seed <= seeds; seed++) {
     const { world, solids } = makeWood(seed), rand = mulberry32(seed * 13 + 5), groups: Group[] = [], sky = world.conditions!;
     const trees = solids.filter((s) => s.top - s.low > 5), nearest = (x: number, z: number, reach: number) => { let best = null, near = reach; for (const s of trees) { const d = Math.hypot(s.ax - x, s.az - z); if (d < near) { near = d; best = s; } } return best; };
-    const swims = (kind: GroupKind) => kind === 'fish' || kind === 'pike', crowns = new Map<string, number>();
+    let asked = 0, line: Lure | null = null;
+    const crowns = new Map<string, number>();
     const wooded = (x: number, z: number): number => { const k = `${x >> 2},${z >> 2}`; let w = crowns.get(k); if (w === undefined) crowns.set(k, w = Math.min(1, trees.filter((s) => Math.hypot(s.ax - x, s.az - z) < 6).length / 3)); return w; };
     Object.assign(world, {
       depthAt: (x: number, z: number) => 4.5 - world.groundAt(x, z), habitat: (kind: GroupKind, x: number, z: number) => (swims(kind) === (world.waterAt(x, z) !== null) ? 1 : 0),
       wooded, food: (kind: GroupKind, x: number, z: number) => (kind === 'boar' ? 0.35 + 0.65 * wooded(x, z) : 1 - 0.6 * wooded(x, z)),
-      cover: (x: number, z: number, reach: number) => { const s = nearest(x, z, reach); return s && { x: s.ax + 1.2, z: s.az }; }, weed: () => 0.3, plantSeed: () => {},
+      cover: (x: number, z: number, reach: number) => { const s = nearest(x, z, reach); return s && { x: s.ax + 1.2, z: s.az }; }, weed: () => 0.3, current: () => ({ x: 0.3, z: 0 }),
+      // Somebody fishes for twenty seconds every four minutes.
+      lure: () => { asked += DT; const a = groups.find((g) => g.kind === 'trout')?.members[0]; if (!a?.home || asked % 240 < 220) line = null; else line ??= { x: a.home.x + 1, z: a.home.z + 1, state: 'lies' }; return line; }, plantSeed: () => {},
       perches: (x: number, z: number, n: number) => { const s = nearest(x, z, 20); return s ? Array.from({ length: n }, (_, i) => ({ x: s.ax + 1 + i * 0.5, y: s.top - 1, z: s.az, tree: 1 })) : []; },
       flower: (x: number, z: number, reach: number, r: () => number) => { const fx = x + (r() - 0.5) * reach, fz = z + (r() - 0.5) * reach, y = world.groundAt(fx, fz) + 0.4; return world.waterAt(fx, fz) === null ? { x: fx, z: fz, kind: 'daisy', head: () => ({ x: fx, y, z: fz }), stands: () => true } : null; },
       prey: (x: number, z: number, reach: number, kind: GroupKind = 'hare') => { let best: Agent | null = null, near = reach; for (const g of groups) if (g.kind === kind) for (const a of g.members) { const d = Math.hypot(a.x - x, a.z - z); if (d < near) { near = d; best = a; } } return best; },
     } satisfies Partial<WildlifeWorld>);
     for (const [kind, n] of CAST) {
       if (kind === 'wolf' && seed % 2) continue; // they are not in every wood
-      const g: Group = { kind, state: kind === 'pike' ? 'lurk' : kind === 'fish' ? 'swim' : kind === 'bird' || kind === 'butterfly' ? 'fly' : 'graze', timer: 5, tx: 0, ty: 0, tz: 0, members: [] };
+      const g: Group = { kind, state: kind === 'pike' ? 'lurk' : swims(kind) ? 'swim' : kind === 'bird' || kind === 'butterfly' ? 'fly' : 'graze', timer: 5, tx: 0, ty: 0, tz: 0, members: [] };
       for (let tries = 0; g.members.length < n; tries++) {
         const c = g.members[0] ?? (swims(kind) ? { x: LAKE.x + (rand() - 0.5) * 16, z: LAKE.z + (rand() - 0.5) * 16 } : { x: (rand() - 0.5) * 80, z: (rand() - 0.5) * 80 }), x = c.x + (rand() - 0.5) * 6, z = c.z + (rand() - 0.5) * 6;
         if (tries < 500 && (swims(kind) ? world.waterAt(x, z) === null : !isFree(world, x, z, 0.8)) || g.members.some((b) => Math.hypot(b.x - x, b.z - z) < 1)) continue;

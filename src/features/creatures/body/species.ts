@@ -30,6 +30,8 @@ import blueColours from '@assets/creatures/butterfly-blue.webp?url';
 import whiteColours from '@assets/creatures/butterfly-white.webp?url';
 import fishFile from '@assets/creatures/fish.bin?url';
 import fishColours from '@assets/creatures/fish.webp?url';
+import troutFile from '@assets/creatures/trout.bin?url';
+import troutColours from '@assets/creatures/trout.webp?url';
 import pikeFile from '@assets/creatures/pike.bin?url';
 import pikeColours from '@assets/creatures/pike.webp?url';
 
@@ -273,6 +275,11 @@ export const SPECIES = {
   fish: {
     file: fishFile, colours: fishColours, capacity: 48, size: [0.75, 1.3], lives: 'water', look: { cutout: true, roughness: 0.32, scales: true },
     move: (pose, { speed, dt, agent }) => pose.play('swim', dt, { rate: 0.7 + speed * 1.1, start: agent.seed }),
+  },
+  trout: {
+    file: troutFile, colours: troutColours, capacity: 6, size: [1.1, 1.6], lives: 'water', look: { cutout: true, roughness: 0.34 },
+    // Its tail beats against the current also where it stands still.
+    move: (pose, { speed, dt, agent }) => pose.play('swim', dt, { rate: 0.5 + agent.amp * 1.2 + speed * 0.9, start: agent.seed }),
   },
   pike: {
     file: pikeFile, colours: pikeColours, capacity: 2, size: [0.8, 1.15], lives: 'water', look: { cutout: true, roughness: 0.3, scales: true },

@@ -13,7 +13,7 @@ const FORGOTTEN = 0.25;
 interface Body { x: number; z: number; draft: number; radius: number; hx: number; hz: number; seen: number; was: { x: number; z: number; draft: number; hx: number; hz: number } | null }
 /** The wave pushed ahead by a swimmer (`BOW` in waveMath.ts): where he is, his way (length 1), how much of it there is (0..1). */
 export interface Bow { x: number; z: number; wayX: number; wayZ: number; might: number }
-interface Drop { x: number; z: number; radius: number; height: number; at: number }
+interface Drop { x: number; z: number; radius: number; height: number; at: number; clean: boolean }
 
 /** Metres of water a body lifts out of its way. The deep part of it is hardly noticed above. */
 export const lifted = (draft: number): number => (draft <= 0 ? 0 : 0.17 * (1 - Math.exp(-draft / 0.22)));
@@ -22,7 +22,7 @@ export const lifted = (draft: number): number => (draft <= 0 ? 0 : 0.17 * (1 - M
 export interface Stirring {
   /** x, z, metres lifted, radius: now, and (radius left out) a frame ago; half its length: now xy, then zw. */
   now: Float32Array; was: Float32Array; along: Float32Array;
-  /** x, z, radius, height. */
+  /** x, z, radius (below 0: it makes no froth), height. */
   drops: Float32Array;
   bodies: number; falls: number;
   /** Did anything really move the water? */
@@ -68,9 +68,9 @@ export class Stirs {
     if (b.might < 0.004 && wanted === 0) b.might = 0;
   }
 
-  /** Something strikes the surface: a hollow of so many metres that closes again. `later`: seconds from now. */
-  drop(x: number, z: number, radius: number, height: number, later = 0): void {
-    if (this.drops.length < 200) this.drops.push({ x, z, radius: Math.max(radius, CELL * 1.4), height, at: this.time + later });
+  /** Something strikes the surface: a hollow of so many metres that closes again. `later`: seconds from now; `clean`: nothing froths. */
+  drop(x: number, z: number, radius: number, height: number, later = 0, clean = false): void {
+    if (this.drops.length < 200) this.drops.push({ x, z, radius: Math.max(radius, CELL * 1.4), height, at: this.time + later, clean });
   }
 
   clear(): void { this.bodies.clear(); this.drops = []; this.pushed.wanted = this.bow.might = 0; }
@@ -112,7 +112,7 @@ export class Stirs {
     this.drops = this.drops.filter((d) => {
       if (d.at > this.time) return true;
       if (o.falls >= MOST_DROPS) return d.at > this.time - 0.2;
-      if (Math.max(Math.abs(d.x - mx), Math.abs(d.z - mz)) < size * 0.47) { o.drops.set([d.x - x0, d.z - z0, d.radius, d.height], o.falls++ * 4); o.stirred = true; }
+      if (Math.max(Math.abs(d.x - mx), Math.abs(d.z - mz)) < size * 0.47) { o.drops.set([d.x - x0, d.z - z0, d.clean ? -d.radius : d.radius, d.height], o.falls++ * 4); o.stirred = true; }
       return false;
     });
     return o;
