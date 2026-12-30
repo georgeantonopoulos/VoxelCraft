@@ -34,7 +34,7 @@ describe('left to themselves for six days', () => {
     // The large ones ruminate and rest through the night; a hare lies in its form most of the time it does not feed.
     for (const kind of ['deer', 'boar', 'hare']) expect(share(kind, 'lie', 'rest'), `${kind} lies or rests`).toBeGreaterThan(0.25);
     // The high sun is for sleeping, the half-light for feeding.
-    for (const kind of ['deer', 'boar', 'hare', 'fox', 'wolf']) expect(all[kind].dayLain / all[kind].day, `${kind} by day`).toBeGreaterThan(all[kind].duskLain / all[kind].dusk * 1.4);
+    for (const kind of ['deer', 'boar', 'hare', 'fox', 'wolf']) expect(all[kind].dayLain / all[kind].day, `${kind} by day`).toBeGreaterThan(all[kind].duskLain / all[kind].dusk * 1.8);
     // To be frightened, looking about and running, is the exception, even with somebody about every hundred seconds.
     for (const kind of ['deer', 'boar', 'hare', 'fox', 'wolf']) expect(share(kind, 'alert', 'flee', 'lookBack', 'stand', 'press'), `${kind} is troubled`).toBeLessThan(0.18);
     expect(share('hare', 'stand')).toBeLessThan(0.06);

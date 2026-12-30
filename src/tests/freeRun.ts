@@ -81,8 +81,8 @@ export const freeRun = (seeds: number, minutes = 20): Record<string, Kept> => {
           k.shares[state] = (k.shares[state] ?? 0) + DT; k.seconds += DT;
           const lain = state === 'lie' || state === 'rest' ? DT : 0;
           if (sky.rain === 0 && sky.sun! > 0.5) { k.day += DT; k.dayLain += lain; } else if (sky.rain === 0 && sky.sun! > -0.05 && sky.sun! < 0.2) { k.dusk += DT; k.duskLain += lain; }
-          const w = was.get(a); // (at bay, with water and rock all round, it stands as long as somebody is there)
-          if (w?.state !== state || g.state === 'alert' && (g.sure ?? 0) > 0) was.set(a, { state, since: t }); else k.longest[state] = Math.max(k.longest[state] ?? 0, t - w.since);
+          const w = was.get(a);
+          if (w?.state !== state) was.set(a, { state, since: t }); else k.longest[state] = Math.max(k.longest[state] ?? 0, t - w.since);
           for (const deed of ANIMAL_PAGES[g.kind as keyof typeof ANIMAL_PAGES].deeds) if (!k.deeds.has(deed.id) && deed.when({ state, agent: a })) k.deeds.add(deed.id);
         }
       }

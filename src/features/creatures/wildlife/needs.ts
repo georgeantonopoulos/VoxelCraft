@@ -18,6 +18,8 @@ export interface Needs {
   aim: Aim;
   /** Drinking: the wet spot they face. */
   water?: { x: number; z: number };
+  /** Walks to water in vain, one after another, and seconds until they try again. */
+  vain?: number; shut?: number;
   /** The search for water: from where, how far it has looked, and what it found. */
   search?: { x: number; z: number; turn: number; r: number; bank: Omit<Place, 'aim'> | null };
 }
@@ -31,6 +33,8 @@ export const NEEDS = {
   thirstEvery: 260,
   /** They set out for water from here on. */
   thirsty: 0.6,
+  /** Seconds they do without, once there has proved to be no way to the water. */
+  shut: 150,
   /** How far they know of water, and of trees to stand under (metres). */
   waterReach: 90, coverReach: 45,
   /** Rain that sends them under the trees, and light under which they settle for the night. */
@@ -88,8 +92,8 @@ export const seekWater = (needs: Needs, x: number, z: number, world: WildlifeWor
   s.bank = bankAt(s.x, s.z, s.r, s.turn, world);
 };
 
-/** Too thirsty to lie down. Where they have looked all round and there is no water, thirst keeps nobody on its feet. */
-export const parched = (needs: Needs, from = 0.9): boolean => needs.thirst > from && !(needs.search && !needs.search.bank && needs.search.r >= NEEDS.waterReach);
+/** Too thirsty to lie down. Where they have looked all round and there is no water, or no way to it, thirst keeps nobody on its feet. */
+export const parched = (needs: Needs, from = 0.9): boolean => needs.thirst > from && !needs.shut && !(needs.search && !needs.search.bank && needs.search.r >= NEEDS.waterReach);
 
 /** Should they stay under the trees now? (To some the night is the day: `hours.ts`.) */
 export const wantsCover = (world: WildlifeWorld, kind?: GroupKind): boolean => {

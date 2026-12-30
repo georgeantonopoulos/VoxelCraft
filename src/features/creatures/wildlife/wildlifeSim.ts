@@ -548,7 +548,7 @@ const freshest = (a: Agent, turn: number, world: WildlifeWorld, rand: Rand): num
 };
 
 export function updateDeer(g: Group, dt: number, player: PlayerInfo, world: WildlifeWorld, rand: Rand, T: { walk: number; run: number; alertDist: number; fleeDist: number; calmDist: number } = TUNING.deer): void {
-  g.timer -= dt;
+  g.timer -= g.state === 'lie' ? dt / liesFor(g.kind, world) : dt; // (their hour wakes them, however long they meant to sleep)
   const m = g.members;
   // The herd is where those are that are together; one cut off counts for itself.
   let cx = 0, cz = 0, n = 0, pd = Infinity;
@@ -565,7 +565,9 @@ export function updateDeer(g: Group, dt: number, player: PlayerInfo, world: Wild
   const sharp = senses(cx, cz, g.called || (g.knows ?? 0) > 0 ? { ...player, masked: true } : player, world), wary = wariness(cx, cz, player, world) * curious * sharp, alertDist = T.alertDist * wary * low, fleeDist = T.fleeDist * wary * low;
   needs.thirst = g.state === 'drink' ? Math.max(0, needs.thirst - dt / 12) : Math.min(1, needs.thirst + dt / NEEDS.thirstEvery);
 
-  if (g.state === 'graze' && needs.thirst > NEEDS.thirsty) seekWater(needs, cx, cz, world, rand);
+  needs.shut = Math.max(0, (needs.shut ?? 0) - dt);
+  if (g.state === 'drink') needs.vain = 0;
+  if (g.state === 'graze' && needs.thirst > NEEDS.thirsty && !needs.shut) seekWater(needs, cx, cz, world, rand);
   // Nothing left where they stand: on to the next place.
   const grazes = g.kind === 'deer'; // boars and the fox move as herds too, but do not eat grass
   if (grazes && g.state === 'graze' && world.eaten && g.timer > 1 && m.reduce((n, a) => n + world.eaten!(a.x, a.z), 0) > 0.6 * m.length) g.timer = 1;
@@ -620,7 +622,7 @@ export function updateDeer(g: Group, dt: number, player: PlayerInfo, world: Wild
       g.leaving = true; g.timer = 8 + far / T.walk * 1.4; setOff(g, rand);
     }
   } else if (g.state === 'graze' && W.lies && g.fed! > g.tires! * feedsFor(g.kind, world) && !parched(needs) && !wantsCover(world, g.kind) && !g.jumpy && ((g.hunger ?? 0) < 0.45 || awake(g.kind, world) < 0.4)) { // (nobody sleeps hungry, but at their hour of rest)
-    g.state = 'lie'; g.timer = 10 + within(W.lies.lasts, rand) * liesFor(g.kind, world); g.fed = 0; g.tires = undefined; settle(g, rand);
+    g.state = 'lie'; g.timer = 10 + within(W.lies.lasts, rand); g.fed = 0; g.tires = undefined; settle(g, rand);
   } else if (g.state === 'lie' && (g.timer <= 0 || parched(needs, 0.95) || wantsCover(world, g.kind))) {
     g.state = 'graze'; g.timer = 8 + rand() * 8;
     for (const a of m) a.wait = rand() * 3; // they get up one by one
@@ -632,7 +634,10 @@ export function updateDeer(g: Group, dt: number, player: PlayerInfo, world: Wild
     setOff(g, rand);
   } else if (g.state === 'walk' && (g.timer <= 0 || there < 3)) {
     const came = g.timer > 0;
-    if (!came && needs.aim === 'drink') needs.search = undefined; // no way through to that bank: look again
+    if (!came && needs.aim === 'drink') { // no way through to that bank: look again, and then not for a while
+      needs.search = undefined; needs.vain = (needs.vain ?? 0) + 1;
+      if (needs.vain >= 2) { needs.vain = 0; needs.shut = NEEDS.shut; }
+    }
     g.state = g.leaving ? 'graze' : came && needs.aim === 'drink' ? 'drink' : came && needs.aim === 'shelter' ? 'rest' : 'graze';
     if (g.state === 'rest') settle(g, rand);
     g.leaving = false;
@@ -901,7 +906,7 @@ export function updateButterflies(g: Group, dt: number, player: PlayerInfo, worl
 /** Each hare is its own animal: `t` is the time left in what it is doing, `amp` its heading. */
 export function updateHares(g: Group, dt: number, player: PlayerInfo, world: WildlifeWorld, rand: Rand): void {
   const T = TUNING.hare, W = WAYS.hare, L = W.looksBack!;
-  g.timer -= dt;
+  g.timer -= g.state === 'lie' ? dt / liesFor('hare', world) : dt;
   const [first] = g.members;
   const pd = Math.min(...g.members.map((a) => Math.hypot(player.x - a.x, player.z - a.z)));
   // A walker gets close, for they trust to not being seen; someone running does not get so near, and a hunter is no walker.
@@ -910,7 +915,7 @@ export function updateHares(g: Group, dt: number, player: PlayerInfo, world: Wil
   if (g.fed === undefined) {
     g.fed = rand() * W.lies!.after[1];
     // By day most of them lie in their form, a hollow in the long grass.
-    if (g.state === 'graze' && (world.conditions?.daylight ?? 0) > 0.4 && rand() < W.lies!.byDay! && (world.food?.('hare', first.x, first.z) ?? 1) > 0.4) { g.state = 'lie'; g.timer = 100 + rand() * 260; settle(g, rand); for (const a of g.members) { a.wait = 0; a.low = 1; } }
+    if (g.state === 'graze' && (world.conditions?.daylight ?? 0) > 0.4 && awake('hare', world) <= 0.5 && rand() < W.lies!.byDay! && (world.food?.('hare', first.x, first.z) ?? 1) > 0.4) { g.state = 'lie'; g.timer = 100 + rand() * 260; settle(g, rand); for (const a of g.members) { a.wait = 0; a.low = 1; } }
   }
   g.tires ??= within(W.lies!.after, rand);
   if (g.state === 'graze') g.fed += dt;
@@ -953,7 +958,7 @@ export function updateHares(g: Group, dt: number, player: PlayerInfo, world: Wil
   } else if (g.state === 'walk' || g.state === 'stand') {
     if (g.state === 'stand' || g.timer <= 0 || Math.hypot(g.tx - first.x, g.tz - first.z) < 2) { goes('graze', 0); g.leaving = false; for (const a of g.members) a.t = 0; }
   } else if (g.state === 'alert' && g.timer <= 0) goes('graze', 0);
-  else if (g.state === 'graze' && g.fed > g.tires * feedsFor('hare', world) && !g.jumpy) { goes('lie', within(W.lies!.lasts, rand) * liesFor('hare', world)); g.fed = 0; g.tires = undefined; settle(g, rand); }
+  else if (g.state === 'graze' && g.fed > g.tires * feedsFor('hare', world) && !g.jumpy) { goes('lie', within(W.lies!.lasts, rand)); g.fed = 0; g.tires = undefined; settle(g, rand); }
   else if (g.state === 'lie' && g.timer <= 0) { goes('graze', 0); for (const a of g.members) { a.wait = rand() * 3; a.t = 0; } }
 
   const { state } = g;
