@@ -28,6 +28,7 @@ import type { PackMind } from './pack';
 import { WAYS, cry, keepWatch, looksRound, lookUp, lying, onTrail, potter, rubs, runTo, setOff, settle, stampOn, takeNotice, warn, within } from './ways';
 import { CALLED, enough, hearing, towards } from './called';
 import { gaveUp, isFree, move, moverOf, MOVERS, openWay, wayFrom, type Going, type Solid } from './going';
+import { endLeg } from './round';
 import { senses } from './scent';
 import { findsHer, grownOf, strays, inTheirSteps, mindsTheWay, leftBehind, motherOf, moverOfYoung, whimOf } from './young';
 import { awake, feedsFor, liesFor, steppedOut } from './hours';
@@ -636,6 +637,7 @@ export function updateDeer(g: Group, dt: number, player: PlayerInfo, world: Wild
     setOff(g, rand);
   } else if (g.state === 'walk' && (g.timer <= 0 || there < 3)) {
     const came = g.timer > 0;
+    if (needs.aim === 'round' && needs.round && !g.leaving) endLeg(needs.round, came);
     if (!came && needs.aim === 'drink') { // no way through to that bank: look again, and then not for a while
       needs.search = undefined; needs.vain = (needs.vain ?? 0) + 1;
       if (needs.vain >= 2) { needs.vain = 0; needs.shut = NEEDS.shut; }

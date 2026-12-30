@@ -143,7 +143,7 @@ export const nextPlace = (kind: GroupKind, needs: Needs, x: number, z: number, b
     const to = needs.round && nextOnRound(needs.round, r, x, z, free, world, dryWay);
     if (to) return { ...to, aim: 'round' };
     // (Down by the water there is often no straight way back: it feeds its way up, and goes on from there.)
-    if (!needs.round || needs.round.vain > 4) needs.round = layRound(r, x, z, world, dryWay, rand) ?? undefined;
+    if (!needs.round || needs.round.vain > 4) needs.round = layRound(r, x, z, free, world, dryWay, rand) ?? undefined;
     const first = needs.round && !needs.round.vain && nextOnRound(needs.round, r, x, z, free, world, dryWay);
     if (first) return { ...first, aim: 'round' };
   }

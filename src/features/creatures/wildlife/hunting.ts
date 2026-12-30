@@ -118,7 +118,7 @@ export function updateFox(g: Group, dt: number, player: PlayerInfo, world: Wildl
   // Hungry with nobody about: a hare if there is one, else a mouse in the grass, now and then.
   const prey = g.leave > 0 ? null : world.prey?.(fox.x, fox.z, FOX.notices);
   if (prey) {
-    if (g.state !== 'walk' || g.needs?.aim === 'drink') return;
+    if (g.state === 'graze' ? g.timer > 3 : g.needs?.aim === 'drink') return; // (on its way, or when it has looked about where it stopped)
     if (waterBetween(fox, prey, world)) g.leave = FOX.leave;
     else { g.state = 'stalk'; g.timer = 45; g.seen = 0; }
   } else if (g.state === 'graze' && g.timer < 3 && rand() < dt * 0.5 && (world.food?.('hare', fox.x, fox.z) ?? 1) > 0.4) {
