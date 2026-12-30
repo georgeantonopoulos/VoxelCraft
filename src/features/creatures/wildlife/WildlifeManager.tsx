@@ -280,9 +280,12 @@ const seatsNear = (x: number, z: number, n: number, rand: () => number, stout: b
 };
 /** Whether a tree still stands with its foot here; land that is not loaded says yes. */
 const treeAt = (x: number, z: number): boolean => {
-  const cx = Math.floor(x / CHUNK_SIZE_XZ), cz = Math.floor(z / CHUNK_SIZE_XZ), trees = chunkDataManager.getChunk(`${cx},${cz}`)?.treePositions;
-  if (!trees) return true;
-  for (let o = 0; o < trees.length; o += 5) if (Math.hypot(cx * CHUNK_SIZE_XZ + trees[o] - x, cz * CHUNK_SIZE_XZ + trees[o + 2] - z) < 0.1) return true;
+  // A foot may stand a little way outside the chunk its tree belongs to.
+  for (const cx of new Set([Math.floor((x - 3) / CHUNK_SIZE_XZ), Math.floor((x + 3) / CHUNK_SIZE_XZ)])) for (const cz of new Set([Math.floor((z - 3) / CHUNK_SIZE_XZ), Math.floor((z + 3) / CHUNK_SIZE_XZ)])) {
+    const trees = chunkDataManager.getChunk(`${cx},${cz}`)?.treePositions;
+    if (!trees) return true;
+    for (let o = 0; o < trees.length; o += 5) if (Math.hypot(cx * CHUNK_SIZE_XZ + trees[o] - x, cz * CHUNK_SIZE_XZ + trees[o + 2] - z) < 0.1) return true;
+  }
   return false;
 };
 const findPerches: NonNullable<WildlifeWorld['perches']> = (x, z, n, rand) => seatsNear(x, z, n, rand, false).map(({ x, y, z, tree }) => ({ x, y, z, tree }));

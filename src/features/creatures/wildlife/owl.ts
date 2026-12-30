@@ -123,6 +123,8 @@ export function updateOwl(g: Group, dt: number, player: PlayerInfo, world: Wildl
       for (const off of OWL.visits) for (const by of [0, 0.7, -0.7]) seat ??= boughNear(x + Math.sin(way + by) * off, z + Math.cos(way + by) * off, world, rand, player);
       g.called = undefined; g.tired = 90;
       if (seat && Math.hypot(seat.x - a.x, seat.z - a.z) > 6) { goes(g, a, world, rand); mind.calls = 9; lands(g, a, seat); return; }
+      // No bough there to come to: it answers from where it is, and may be asked again soon.
+      if (!seat) { world.voice?.('hoot', a, 3); g.tired = 15; g.timer = Math.max(g.timer, 5); }
     }
     if (g.timer <= 0) { if (rain > 0.35) g.timer = within(OWL.sits, rand); else goes(g, a, world, rand); }
     return;

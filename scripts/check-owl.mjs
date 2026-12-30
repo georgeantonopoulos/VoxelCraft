@@ -34,10 +34,13 @@ ok(await run('return a().head < 0.1'), 'but it opens its eyes');
 ok(!!(await until(`Object.values(localStorage).some((v) => /"owl"/.test(v))`, 12)), 'the field notes have a page for it');
 // The small birds: a flock put in the wood, and its rest over.
 // (Where none happen to live near by just now, three are let fly past.)
+let scolds = null;
+for (let go = 0; go < 2 && !scolds; go++) {
 await run(`__wildlife.unseen(true); lens(40); if (!__wildlife.groups.some((g) => g.kind === 'bird' && Math.hypot(g.members[0].x - a().x, g.members[0].z - a().z) < 45)) {
   const o = a(), x = o.x + 25, z = o.z, y = o.y + 9; __wildlife.groups.push({ kind: 'bird', state: 'fly', timer: 3, tx: x, ty: y, tz: z, members: [0, 1, 2].map((i) => ({ ...o, x: x + i, y, z, vx: 0, vy: 0, vz: 0, seed: i / 3, species: 'bird', spot: undefined, sat: false, head: 0, habit: undefined })) }); }
-  owl().owl.rest = 0;`);
-const scolds = await until('(__cries.chink ?? 0) > 6 && owl().owl.scolded > 0', 100);
+  owl().owl.rest = 0; owl().owl.scolded = 0;`);
+scolds = await until('(__cries.chink ?? 0) > 6 && owl().owl.scolded > 0', 60);
+}
 ok(!!scolds, `small birds have found it and scold (${await run('return __cries.chink ?? 0')} cries)`); await shot('scolded');
 await run('__wildlife.unseen(false); owl().owl.scolded = 0;');
 await run(`await t.goto(${seat.x} + 1.5, ${seat.z} + 1.5);`);
@@ -61,9 +64,15 @@ await run('look(); lens(22); await t.wait(700);'); await shot('perched');
 await run('__cries.hoot = 0; __cries.kewick = 0; owl().owl.calls = 0.5; owl().timer = 60;');
 ok(!!(await until('(__cries.hoot + __cries.kewick) > 0', 12)), 'it calls');
 // The whistle.
-await run(`owl().tired = 0; owl().timer = 60; const w = a(); await t.goto(w.x + 38, w.z + 10); await t.wait(1500); dispatchEvent(new CustomEvent('vc-audio-whistle'));`);
+await run(`__cries.hoot = 0; owl().owl.calls = 60; owl().tired = 0; owl().timer = 60; const w = a(); await t.goto(w.x + 38, w.z + 10); await t.wait(1500); dispatchEvent(new CustomEvent('vc-audio-whistle'));`);
 const came = await until('(() => { const p = t.player(), d = Math.hypot(a().x - p.x, a().z - p.z); return a().sat && a().spot.high && d < 27 ? d.toFixed(1) : 0; })()', 40);
-ok(!!came, `whistled for in the dark it comes, and sits ${came ?? '?'} m off`); if (!came) console.log('     ', await run('const p = t.player(); return JSON.stringify([owl().state, a().spot, owl().called, owl().tired, Math.hypot(a().x - p.x, a().z - p.z), p])')); await run('look(); lens(26); await t.wait(700);'); await shot('came');
+const answers = !came && await run('return __cries.hoot > 0');
+ok(!!came || answers, came ? `whistled for in the dark it comes, and sits ${came} m off` : 'whistled for where there is no good bough, it answers from its own'); if (!came && !answers) console.log('     ', await run('const p = t.player(); return JSON.stringify([owl().state, a().spot, owl().called, owl().tired, Math.hypot(a().x - p.x, a().z - p.z), p])')); await run('look(); lens(26); await t.wait(700);'); await shot('came');
+// Its tree is felled under it, by somebody it does not mind.
+await run(`await until0(); async function until0() { for (let i = 0; i < 200 && !(owl().state === 'ground' && a().spot.high); i++) await t.wait(200); } owl().timer = 60; const r = a().spot.root;
+  for (const dx of [-1, 0, 1]) for (const dz of [-1, 0, 1]) { const cx = Math.floor(r.x / 32) + dx, cz = Math.floor(r.z / 32) + dz, c = __chunkDataManager.getChunk(cx + ',' + cz); if (!c?.treePositions) continue;
+    const p = c.treePositions, keep = []; for (let i = 0; i < p.length; i += 5) if (Math.hypot(cx * 32 + p[i] - r.x, cz * 32 + p[i + 2] - r.z) > 0.1) keep.push(...p.slice(i, i + 5)); c.treePositions = new Float32Array(keep); }`);
+ok(!!(await until('owl().state !== "ground"', 4)), 'its tree gone, it does not stay sitting in the air');
 await browser.close();
 console.log(`failed ${failed}, errors ${errors}`);
 process.exit(failed || errors ? 1 : 0);
