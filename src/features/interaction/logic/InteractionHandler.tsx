@@ -1,3 +1,4 @@
+import { useSpyglass } from '@features/spyglass/spyglass';
 import { burners } from '@features/air/burners';
 import { physicsItemBodies } from '@state/physicsItemBodies';
 import { foodOf, isSet } from '@features/making/makings';
@@ -494,6 +495,7 @@ export const InteractionHandler: React.FC<InteractionHandlerProps> = () => {
         // Only now: a kiln, a raft or a door looked at has had the click, and the torch stays in the hand.
         if (selectedItem === ItemType.TORCH || selectedItem === ItemType.FLORA) { window.dispatchEvent(new CustomEvent('vc-set-light')); return; }
         if (isSet(selectedItem)) { setInPlace(selectedItem, world, rapier, camera.position.clone(), look, toDrawnWood); return; }
+        if (selectedItem === ItemType.SPYGLASS) { useSpyglass(); return; }
         if (selectedItem === ItemType.WHISTLE) { blowWhistle(); return; }
         if (selectedItem === ItemType.CONCH) { blowConch(camera.position, look); return; }
         if (plantInHand(selectedItem as ItemType, world, rapier, camera.position, look)) return;

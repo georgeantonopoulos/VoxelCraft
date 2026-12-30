@@ -1,5 +1,8 @@
 import { useEffect, useRef } from 'react';
 import * as THREE from 'three';
+import { glass } from '@features/spyglass/spyglass';
+import { leavesHide } from '@features/flora/logic/leavesAt';
+import { groundAtlas } from '@features/terrain/logic/groundAtlas';
 import { useFrame, useThree } from '@react-three/fiber';
 import { useRapier } from '@react-three/rapier';
 import { headOf, meadowFlowers } from '@features/flora/flowers/meadowFlowers';
@@ -31,6 +34,8 @@ export const tellInTurn = (text: string): void => { lines.push(text); };
 const EVERY = 0.2, STEADY = 3;
 /** What stands between the eye and an animal: ground, builds, trunks. */
 const HIDES = new Set(['terrain', 'log', 'flora_tree', 'fallen_tree', 'standing_stone', 'geode']);
+/** How far their backs stand above the point one looks at (m): what must show over the grass from far off. */
+const BACK: Partial<Record<string, number>> = { deer: 0.7, boar: 0.2, wolf: 0.25, stones: 0.8, heart: 2 };
 const eye = new THREE.Vector3(), dir = new THREE.Vector3();
 
 /** Watches what the player looks at, and writes it down. */
@@ -62,9 +67,15 @@ export const FieldNotes: React.FC<{ seed: number; worldType: string }> = ({ seed
     camera.getWorldDirection(dir);
 
     /** Nothing but air between the eye and it. Asked only when there is something to write. */
-    const clear = (x: number, y: number, z: number): boolean => {
+    const clear = (x: number, y: number, z: number, back = 0): boolean => {
       const d = Math.hypot(x - eye.x, y - eye.y, z - eye.z);
       if (d < 1) return true;
+      // Far off the land has no body the ray could meet, and what looks over a rise is hidden by the grass on it.
+      for (let s = 8; d > 30 && s < d - 6; s += 3) {
+        const k = s / d, o = groundAtlas.at(eye.x + (x - eye.x) * k, eye.z + (z - eye.z) * k);
+        if (o >= 0 && groundAtlas.data[o] + 0.5 * groundAtlas.data[o + 1] > eye.y + (y + back - eye.y) * k) return false;
+      }
+      if (d > 30 && leavesHide(eye, { x, y: y + back, z })) return false;
       const ray = new rapier.Ray(eye, { x: (x - eye.x) / d, y: (y - eye.y) / d, z: (z - eye.z) / d });
       return !world.castRay(ray, d - 0.6, true, undefined, undefined, undefined, undefined, (c) => HIDES.has((c.parent()?.userData as { type?: string } | undefined)?.type ?? ''));
     };
@@ -85,9 +96,10 @@ export const FieldNotes: React.FC<{ seed: number; worldType: string }> = ({ seed
     for (const s of [...wildlifeInSight.all(), ...placesInSight.all(eye, dir), ...cavesInSight.all(eye, dir)]) {
       const a = s.agent, y = a.y + (a.air ?? 0) + 0.4;
       const page = PAGES[s.page];
-      if (!page || !inView(eye, dir, { x: a.x, y, z: a.z }, page.near)) continue;
+      // Through a spyglass things stand nearer, and less of the land is in view.
+      if (!page || !inView(eye, dir, { x: a.x, y, z: a.z }, page.near * glass.power, glass.power > 1 ? 0.992 : undefined)) continue;
       const news = newsOf(s.page, s);
-      if (!news || !clear(a.x, y, a.z)) continue;
+      if (!news || !clear(a.x, y, a.z, BACK[s.page])) continue;
       if (news.deed) {
         journal.write({ page: s.page, deed: news.deed.id, at: Date.now() });
         note(`${page.name}: ${news.deed.seen}`);

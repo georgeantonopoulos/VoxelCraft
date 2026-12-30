@@ -29,7 +29,7 @@ export type ForageKind = keyof typeof FORAGE;
 export const FORAGE_KINDS = Object.keys(FORAGE) as ForageKind[];
 
 /** How a made thing is used: set on the ground, hung from something, burnt like a torch, let down from an edge, or used in the hand (blown, dug with, poured out, eaten, fished with, planted), or tied to a stick. */
-export type MadeUse = 'stand' | 'hang' | 'burn' | 'blow' | 'dig' | 'let' | 'pour' | 'eat' | 'fish' | 'plant' | 'tie';
+export type MadeUse = 'stand' | 'hang' | 'burn' | 'blow' | 'dig' | 'let' | 'pour' | 'eat' | 'fish' | 'plant' | 'tie' | 'look';
 
 interface Made {
   name: string;
@@ -73,6 +73,7 @@ export const MADE = {
   [ItemType.ANTLERS]: { name: 'Antlers', color: '#c7ab82', use: 'hang', heldLike: ItemType.STONE, weight: 0.6, water: 1.3, body: [0.2, 0.18, 0.07], flat: true },
   [ItemType.NESTBOX]: { name: 'Nest box', color: '#a98a62', use: 'hang', heldLike: ItemType.STONE, weight: 0.5, water: 0.6, body: [0.09, 0.14, 0.09], flat: true, sawn: '{use} hangs it on a trunk or a wall, higher than a fox can reach. Then keep a few steps away' },
   [ItemType.SUNCATCHER]: { name: 'Sun-catcher', color: '#b9a2e0', use: 'hang', heldLike: ItemType.STONE, weight: 0.3, water: 2.2, body: [0.13, 0.12, 0.05] },
+  [ItemType.SPYGLASS]: { name: 'Spyglass', color: '#c79a4e', use: 'look', heldLike: ItemType.STONE, weight: 0.4, water: 3, body: [0.026, 0.11, 0.026] },
   [ItemType.BELL]: { name: 'Copper bell', color: '#c9764a', use: 'hang', heldLike: ItemType.STONE, weight: 0.5, water: 3, body: [0.06, 0.08, 0.045] },
   [ItemType.BERRIES]: { name: 'Blackberries', color: '#4a2a4c', use: 'eat', heldLike: ItemType.STONE, weight: 0.15, water: 0.95, body: [0.05, 0.03, 0.05], feeds: 0.2, found: 'A handful of blackberries. {use} eats them, or plants a bush where the earth is bare' },
   [ItemType.SKEWER]: { name: 'Mushroom skewer', color: '#b9803f', use: 'eat', heldLike: ItemType.STICK, weight: 0.25, water: 0.7, body: [0.05, 0.28, 0.05], feeds: 0.45, hot: true },
@@ -175,6 +176,8 @@ export const MAKINGS: readonly Making[] = [
     does: 'Cuts twice as well as a flint', next: 'Tie it to a stick where a flint would go: trees fall in half the blows' },
   { gives: ItemType.BRONZE, of: { bronze: 1 }, beaten: true,
     does: 'The hardest edge. It opens crystal rock', next: 'Tie it to a stick where a flint would go. A pick with bronze opens rock that rings hollow' },
+  { gives: ItemType.SPYGLASS, of: { bronze: 1, crystal: 2 }, beaten: true,
+    does: 'Brings far things near, and shy animals stay', next: '{use} puts it to your eye, and takes it down again. What you see through it counts for your field notes' },
   { gives: ItemType.BELL, of: { copper: 4 }, beaten: true,
     does: 'Keeps wolves away, and may call a rootling', next: '{use} hangs it from a beam, a wall or a trunk. Once more rings it' },
   { gives: ItemType.ROD, of: { feather: 1 }, from: [{ item: ItemType.STICK, n: 1 }, { item: ItemType.ROPE, n: 1 }],

@@ -1,3 +1,4 @@
+import { glass } from '@features/spyglass/spyglass';
 import { BREATH, CONCH_SECONDS } from '@core/audio/ambience/ConchSound';
 import { body } from '@features/body/body';
 import { rafts } from '@features/raft/rafts';
@@ -19,6 +20,8 @@ import { RIGHT_HAND_HELD_ITEM_POSES, PICKAXE_POSE, TORCH_POSE } from '@features/
 const HANDFUL_POSE = { xOffset: -0.27, y: -0.25, z: -0.62, scale: 1.05, rot: { x: 0.62 - PICKAXE_POSE.rot.x, y: 0.5 - PICKAXE_POSE.rot.y, z: -PICKAXE_POSE.rot.z } };
 /** The great shell: its worn tip toward the mouth, its own mouth away. */
 const CONCH_POSE = { xOffset: -0.25, y: -0.25, z: -0.78, scale: 1.05, rot: { x: -0.2 - PICKAXE_POSE.rot.x, y: 0.9 - PICKAXE_POSE.rot.y, z: 0.75 - PICKAXE_POSE.rot.z } };
+/** Its far end ahead and up a little. */
+const GLASS_POSE = { xOffset: -0.25, y: -0.24, z: -0.7, scale: 1.05, rot: { x: -1.05 - PICKAXE_POSE.rot.x, y: 0.1 - PICKAXE_POSE.rot.y, z: 0.35 - PICKAXE_POSE.rot.z } };
 const HANGING_POSE = { xOffset: -0.27, y: -0.235, z: -0.72, scale: 0.66, rot: { x: 0.12 - PICKAXE_POSE.rot.x, y: 0.5 - PICKAXE_POSE.rot.y, z: -0.03 - PICKAXE_POSE.rot.z } };
 import { ItemType } from '@/types';
 import { isFlowerItem, isSeed } from '@features/garden/garden';
@@ -529,6 +532,11 @@ export const FirstPersonTools: React.FC = () => {
             swingPitch -= 0.16 * offered.out;
         }
 
+        if (glass.raised > 0) { // a spyglass on its way to the eye
+            const k = glass.raised * glass.raised * (3 - 2 * glass.raised);
+            swingOff.x -= 0.5 * k; swingOff.y += 0.34 * k; swingOff.z += 0.3 * k;
+        }
+
         impactKick.current = THREE.MathUtils.lerp(impactKick.current, impactKickTarget.current, 1 - Math.pow(0.10, delta * 60));
         impactKickTarget.current = THREE.MathUtils.lerp(impactKickTarget.current, 0.0, 1 - Math.pow(0.02, delta * 60));
         positionZ += impactKick.current * 0.06;
@@ -606,7 +614,7 @@ export const FirstPersonTools: React.FC = () => {
                     : (shownTool
                         ? (RIGHT_HAND_HELD_ITEM_POSES[shownTool.baseType] ?? RIGHT_HAND_HELD_ITEM_POSES.stick)
                         // A rope in its coil is held like a stone.
-                        : isMade(shownRight) && (MADE[shownRight].use === 'hang' || isFlowerItem(shownRight)) ? HANGING_POSE : shownRight === ItemType.CONCH ? CONCH_POSE : shownRight === ItemType.BERRIES || isSeed(shownRight) ? HANDFUL_POSE : RIGHT_HAND_HELD_ITEM_POSES[isMade(shownRight) ? MADE[shownRight].heldLike : shownRight === ItemType.ROPE ? ItemType.STONE : shownRight as ItemType]))
+                        : isMade(shownRight) && (MADE[shownRight].use === 'hang' || isFlowerItem(shownRight)) ? HANGING_POSE : shownRight === ItemType.SPYGLASS ? GLASS_POSE : shownRight === ItemType.CONCH ? CONCH_POSE : shownRight === ItemType.BERRIES || isSeed(shownRight) ? HANDFUL_POSE : RIGHT_HAND_HELD_ITEM_POSES[isMade(shownRight) ? MADE[shownRight].heldLike : shownRight === ItemType.ROPE ? ItemType.STONE : shownRight as ItemType]))
                 : null;
             if (pose) {
                 const animOffsetY = positionY - (debugPos.current.y + swayY);
@@ -635,7 +643,7 @@ export const FirstPersonTools: React.FC = () => {
                 rightItemRef.current.quaternion.copy(sw.qFinal);
 
                 rightItemRef.current.scale.setScalar(pose.scale);
-                rightItemRef.current.visible = rease > 0.01 && !awaited;
+                rightItemRef.current.visible = rease > 0.01 && !awaited && glass.power === 1;
                 if (awaited && groupRef.current) {
                     groupRef.current.updateMatrix();
                     rightItemRef.current.updateMatrix();

@@ -190,6 +190,8 @@ export enum ItemType {
   BRONZE = 'bronzeblade',
   /** Three crystals on a stick: throws little rainbows when the sun is on it. */
   SUNCATCHER = 'suncatcher',
+  /** Two crystals in a tube of bronze: far things stand near (features/spyglass). */
+  SPYGLASS = 'spyglass',
   // Made on the stump of what lies about (features/making/makings.ts).
   /** A torch coated with resin: rain does not put it out. */
   PITCH = 'pitch',

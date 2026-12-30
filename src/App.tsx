@@ -45,6 +45,9 @@ import { SleepDirector } from '@features/rest/SleepDirector';
 import { BodyDirector } from '@features/body/BodyDirector';
 import { SitDirector } from '@features/rest/SitDirector';
 import { EyeLids } from '@features/rest/EyeLids';
+import { GLASS, useGlass } from '@features/spyglass/spyglass';
+import { GlassRim } from '@features/spyglass/GlassRim';
+import { SpyglassDirector } from '@features/spyglass/SpyglassDirector';
 import { CommandLine } from '@/ui/CommandLine';
 import { useCraftingStore } from '@state/CraftingStore';
 
@@ -390,6 +393,7 @@ const App: React.FC = () => {
   const isCraftingOpen = useCraftingStore(s => s.isOpen);
   const isCarpentryOpen = useCarpentryStore(s => s.benchId !== null);
   const isSketchbookOpen = useSketchbookStore(s => s.open);
+  const throughGlass = useGlass((s) => s.up);
 
   // Debug Local State (Leva managed)
   const [triplanarDetail, setTriplanarDetail] = useState(1.0);
@@ -727,7 +731,7 @@ const App: React.FC = () => {
           <Suspense fallback={null}>
             <Physics gravity={[0, -20, 0]}>
               <StaticBuilder />
-              {gameStarted && spawnPos && collidersReady && <><Player position={spawnPos} yaw={spawnYaw} /><SitDirector /><SleepDirector speed={orbitConfig.speed} />{worldType && <BodyDirector seed={worldSeed} worldType={worldType} />}</>}
+              {gameStarted && spawnPos && collidersReady && <><Player position={spawnPos} yaw={spawnYaw} /><SitDirector /><SleepDirector speed={orbitConfig.speed} />{worldType && <SpyglassDirector worldType={worldType} />}{worldType && <BodyDirector seed={worldSeed} worldType={worldType} />}</>}
               {gameStarted && spawnPos && collidersReady && worldType && <><RopeLayer seed={worldSeed} worldType={worldType} /><LadderLayer seed={worldSeed} worldType={worldType} /><RaftLayer seed={worldSeed} worldType={worldType} /><KilnLayer seed={worldSeed} worldType={worldType} /></>}
               {!gameStarted && <CinematicCamera spawnPos={spawnPos} />}
               <AmbientLife enabled={gameStarted} />
@@ -808,7 +812,7 @@ const App: React.FC = () => {
             skipPost={skipPost || !postProcessingEnabled}
           />
 
-          {gameStarted && inputMode === 'mouse' && !isCraftingOpen && !isCarpentryOpen && !isSketchbookOpen && <PointerLockControls onUnlock={handleUnlock} />}
+          {gameStarted && inputMode === 'mouse' && !isCraftingOpen && !isCarpentryOpen && !isSketchbookOpen && <PointerLockControls pointerSpeed={throughGlass ? 1 / GLASS.power : 1} onUnlock={handleUnlock} />}
           {gameStarted && inputMode === 'touch' && <TouchCameraControls />}
 
           <SparkSystem />
@@ -820,6 +824,7 @@ const App: React.FC = () => {
         {gameStarted && (
           <>
             <GroveDirector seed={worldSeed} sunDirection={sunDirection} />
+            <GlassRim />
             <InventoryInput enabled={gameStarted} />
             <UI onLeave={handleRestartWorld} />
           </>

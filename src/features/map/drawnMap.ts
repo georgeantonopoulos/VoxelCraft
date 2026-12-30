@@ -63,6 +63,15 @@ export class DrawnMap {
     if (changed) this.save();
   }
 
+  /** Land seen from far off, through a spyglass; says whether any of it is new. */
+  glimpse(x: number, z: number, round: number): boolean {
+    const news = this.seen.look(x, z, round);
+    if (!news.length) return false;
+    this.news.push(...news);
+    this.save();
+    return true;
+  }
+
   /** `sketch` replaces what is drawn; `again` keeps it one step with the change before (a long rub). */
   draw(sketch: Sketch, again = false): void {
     if (sketch === this.sketch) return;

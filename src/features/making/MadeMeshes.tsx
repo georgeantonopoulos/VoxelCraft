@@ -20,6 +20,7 @@ import { HOOK, type ForageKind, type MadeItem } from './makings';
 import { crystalShape } from '@features/caves/geodeShape';
 import { geodeMaterial } from '@features/caves/geodeLook';
 import { BladeMesh } from './BladeMesh';
+import { SpyglassMesh } from '@features/spyglass/SpyglassMesh';
 import { NestBoxMesh } from './NestBoxMesh';
 import { WIND_WAY, stirAt } from './wind';
 
@@ -361,6 +362,7 @@ export const MADE_MESHES: Record<MadeItem, React.FC> = {
   [ItemType.ANTLERS]: () => <AntlersMesh scale={0.6} />,
   [ItemType.NESTBOX]: () => <NestBoxMesh scale={0.75} />,
   [ItemType.SUNCATCHER]: SunCatcherMesh,
+  [ItemType.SPYGLASS]: SpyglassMesh,
   [ItemType.BELL]: () => <BellMesh />,
   [ItemType.BERRIES]: () => <BerriesMesh />,
   [ItemType.SKEWER]: () => <SkewerMesh />,
