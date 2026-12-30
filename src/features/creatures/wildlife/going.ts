@@ -439,6 +439,8 @@ export function move(a: Agent, m: Mover, w: Wish, dt: number, world: WildlifeWor
     a.vx = Math.sin(a.yaw) * v; a.vz = Math.cos(a.yaw) * v;
     const y = world.groundAt(a.x, a.z);
     a.air += a.y - y; a.y = y; // the ground may fall away under a leap: its height in the world goes on in one line
+    // Uphill the ground may rise faster than they do: they go up with it, never into it (they sank in, and were thrown out as they came down).
+    if (a.air < 0 && a.vy > 0) a.air = 0;
     if (a.air <= 0 && a.vy <= 0) { a.air = undefined; a.vy = 0; g.leap = undefined; g.look = 0; g.px = a.x; g.pz = a.z; g.held = 0; }
     return;
   }
