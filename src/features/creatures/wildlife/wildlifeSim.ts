@@ -989,7 +989,7 @@ export function updateHares(g: Group, dt: number, player: PlayerInfo, world: Wil
       a.acts = 'box'; a.gaze = undefined; a.head = 0; a.watch = Math.max(1, a.watch ?? 1); a.led = true; a.pitch = 0;
       lying(a, false, dt, false, 0.5);
       a.stand = bout.stand ? 1 : undefined;
-      move(a, MOVERS.hare, { way: bout.way, far: bout.far, speed: bout.speed, face: bout.face, quick: true, still: bout.stand }, dt, world);
+      move(a, MOVERS.hare, { way: bout.way, far: bout.far, speed: bout.speed, face: bout.face, quick: true, still: bout.stand, mates: g.members.filter((o) => o !== g.bout!.a && o !== g.bout!.b), shun: g.members.filter((o) => o !== g.bout!.a && o !== g.bout!.b) }, dt, world);
       continue;
     }
     a.gaze = state === 'lookBack' || state === 'stand' || state === 'alert' ? g.source : undefined;

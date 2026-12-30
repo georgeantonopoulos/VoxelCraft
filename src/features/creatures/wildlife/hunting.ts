@@ -94,15 +94,15 @@ export function updateFox(g: Group, dt: number, player: PlayerInfo, world: Wildl
       if (g.state === 'hunt') g.hunger = Math.max(0, g.hunger - 0.2);
       g.spared = prey ?? undefined;
       g.state = 'graze'; g.timer = 4 + rand() * 6; g.leave = FOX.leave;
-    } else if (g.state === 'stalk' && (prey.stand ?? 0) > 0.5 && (g.seen = (g.seen ?? 0) + dt) > FOX.shame) {
-      // It has been seen, and knows it.
+    } else if (g.state === 'stalk' && prey.acts !== 'box' && (prey.stand ?? 0) > 0.5 && (g.seen = (g.seen ?? 0) + dt) > FOX.shame) {
+      // It has been seen, and knows it. (Hares that box stand up and run for each other, and see nothing.)
       g.state = 'graze'; g.timer = 4 + rand() * 6; g.leave = FOX.leave * 0.5; g.seen = 0;
     } else {
       fox.head = 0; fox.pitch = 0;
       const pace = g.state === 'hunt' ? Math.min(FOX.run, after(fox, prey, near - FOX.snap * 0.6, FOX.pullUp)) : near > 16 ? FOX.walk * 1.6 : 0.75;
       move(fox, MOVERS.fox, { way: Math.atan2(prey.x - fox.x, prey.z - fox.z), far: near, speed: pace, quick: g.state === 'hunt' }, dt, world);
       const clear = !gaveUp(fox) && !(isRounding(fox) && waterBetween(fox, prey, world));
-      if (g.state === 'stalk' && (near < FOX.creepTo || Math.hypot(prey.vx, prey.vz) > 5)) { g.state = 'hunt'; g.timer = FOX.chase; }
+      if (g.state === 'stalk' && (near < FOX.creepTo || prey.acts !== 'box' && Math.hypot(prey.vx, prey.vz) > 5)) { g.state = 'hunt'; g.timer = FOX.chase; }
       if (!clear) { g.state = 'graze'; g.timer = 3; g.leave = FOX.leave; }
       return;
     }

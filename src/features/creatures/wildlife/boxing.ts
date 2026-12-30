@@ -9,6 +9,8 @@ import type { Agent, Group, WildlifeWorld } from './wildlifeSim';
 export const BOXING = {
   /** How near two have to be to begin with, and how near they stand when they box (m). */
   sees: 14, near: 0.46,
+  /** And how much higher one may stand than the other, to begin with and to reach each other (m). */
+  above: 2.5, level: 0.35,
   /** Seconds on their hind legs, and of the chase between; how often they stand up; how fast they run at each other and round (m/s). */
   stands: [1.8, 3.4], chases: [1.4, 2.8], times: [2, 4], runs: 6.5,
   /** Seconds until the same hares feel like it again; and after how long they give up getting to each other. */
@@ -29,7 +31,7 @@ export function updateBout(g: Group, calm: boolean, dt: number, world: WildlifeW
   if (!calm || lightOf(c.sun).half < 0.5 || (c.rain ?? 0) > 0.1) { if (g.bout) over(); return; }
   if (!g.bout) {
     if (g.boxes > 0) return;
-    const up = g.members.filter((h) => !h.low && !h.lag && !h.wait && !h.habit), [a] = up, b = up.find((o) => o !== a && gap(o, a) < BOXING.sees);
+    const up = g.members.filter((h) => !h.low && !h.lag && !h.wait && !h.habit), [a] = up, b = up.find((o) => o !== a && gap(o, a) < BOXING.sees && Math.abs(o.y - a.y) < BOXING.above);
     if (!b) { g.boxes = 5; return; }
     g.bout = { a, b, does: 'meet', left: BOXING.meets, times: Math.round(within(BOXING.times, rand)), round: rand() < 0.5 ? 1 : -1 };
   }
@@ -37,7 +39,7 @@ export function updateBout(g: Group, calm: boolean, dt: number, world: WildlifeW
   if (!g.members.includes(o.a) || !g.members.includes(o.b)) return over();
   o.left -= dt;
   if (o.does === 'meet') {
-    if (d < BOXING.near + 0.1) { o.does = 'box'; o.left = within(BOXING.stands, rand); for (const h of [o.a, o.b]) h.habit = { what: 'box', t: 0 }; }
+    if (d < BOXING.near + 0.1 && Math.abs(o.a.y - o.b.y) < BOXING.level) { o.does = 'box'; o.left = within(BOXING.stands, rand); for (const h of [o.a, o.b]) h.habit = { what: 'box', t: 0 }; }
     else if (o.left <= 0 || gaveUp(o.a) || gaveUp(o.b)) over(); // no way to each other
   } else if (o.does === 'box') {
     for (const h of [o.a, o.b]) if (h.habit) h.habit.t += dt;

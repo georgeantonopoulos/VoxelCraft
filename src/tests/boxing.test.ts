@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { BOXING } from '@features/creatures/wildlife/boxing';
+import { ANIMAL_PAGES } from '@features/grove/journal';
+import { FOX, threatTo, updateFox } from '@features/creatures/wildlife/hunting';
 import { makeAgent, updateHares, type Group, type PlayerInfo, type WildlifeWorld } from '@features/creatures/wildlife/wildlifeSim';
 import { mulberry32 } from './random';
 
@@ -38,5 +40,33 @@ describe('boxing hares', () => {
     const [a] = g.members;
     for (let i = 0; i < 3; i++) updateHares(g, DT, { x: a.x + 8, y: 10, z: a.z, speed: 1.5 }, w, rand);
     expect(g.bout).toBeUndefined(); expect(g.members.every((h) => h.habit?.what !== 'box' && !h.stand)).toBe(true);
+  });
+  it('never across a rock face', () => {
+    for (let seed = 1; seed <= 15; seed++) {
+      const rand = mulberry32(seed), g = pair(rand), w = Object.assign(land(0.1), { groundAt: (x: number) => (x > 2 ? 19 : 10) });
+      g.members[1].y = 19;
+      for (let t = 0; t < 60; t += DT) { updateHares(g, DT, FAR, w, rand); if (g.bout?.does === 'box') expect(Math.abs(g.members[0].y - g.members[1].y)).toBeLessThan(1); }
+    }
+  });
+  it('the field note waits until they stand', () => {
+    const deed = ANIMAL_PAGES.hare.deeds.find((d) => d.id === 'box')!, rand = mulberry32(4), g = pair(rand), w = land(0.1);
+    let seen = false;
+    for (let t = 0; t < 40; t += DT) { updateHares(g, DT, FAR, w, rand); for (const a of g.members) if (deed.when({ state: a.acts ?? g.state, agent: a })) { seen = true; expect(a.stand).toBe(1); } }
+    expect(seen).toBe(true);
+  });
+  it('a fox goes on creeping up on them: they have not seen it, and they run for each other', () => {
+    let hunts = 0;
+    for (let seed = 1; seed <= 60; seed++) {
+      const rand = mulberry32(seed), g = pair(rand), fox: Group = { kind: 'fox', state: 'graze', timer: 0, tx: 30, ty: 0, tz: 0, hunger: 0.9, needs: { thirst: 0, aim: 'eat' }, members: [makeAgent(30, 10, 0, 0, rand)] }, [f] = fox.members;
+      const w = land(0.1); w.prey = (x, z, reach) => g.members.map((a) => ({ a, d: Math.hypot(a.x - x, a.z - z) })).filter(({ d }) => d < reach).sort((p, q) => p.d - q.d)[0]?.a ?? null;
+      let was = '';
+      for (let t = 0; t < 90; t += DT) {
+        updateFox(fox, DT, FAR, w, rand);
+        if (fox.state === 'hunt' && was !== 'hunt') { hunts++; const p = w.prey(f.x, f.z, 99)!; if (p.acts === 'box') expect(Math.hypot(p.x - f.x, p.z - f.z), `seed ${seed}`).toBeLessThan(FOX.creepTo + 1); }
+        was = fox.state;
+        updateHares(g, DT, threatTo(g, [fox], FAR), w, rand);
+      }
+    }
+    expect(hunts).toBeGreaterThan(5);
   });
 });

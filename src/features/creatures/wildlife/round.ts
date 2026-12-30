@@ -16,6 +16,8 @@ export interface Round {
   next: number;
   /** Which places it has been to on this time round, and how often it set out for each in vain. */
   been: boolean[]; missed: number[];
+  /** How many places in a row that makes, since it was last all the way round. */
+  legs: number;
   /** How often it has been all the way round, and how often there was nowhere to go, one time after another. */
   laps: number; vain: number;
 }
@@ -40,7 +42,7 @@ export const layRound = (r: Rounds, x: number, z: number, free: (p: Spot) => boo
     if (best) at.push(best);
   }
   const end = at[at.length - 1];
-  return at.length >= 4 && dry(end.x, end.z, x, z, world) ? { at, next: 1, been: at.map((_, k) => !k), missed: at.map(() => 0), laps: 0, vain: 0 } : null;
+  return at.length >= 4 && dry(end.x, end.z, x, z, world) ? { at, next: 1, been: at.map((_, k) => !k), missed: at.map(() => 0), legs: 1, laps: 0, vain: 0 } : null;
 };
 
 /** The next place of its round, from where it is; those it cannot go to now are left out. Null: too few are left to call it a round (somebody stands there, or it is too far off). */
@@ -58,7 +60,8 @@ export const nextOnRound = (o: Round, r: Rounds, x: number, z: number, free: (p:
 
 /** It has got to the place it made for, or has found no way there. Round it is once it has been everywhere but for one place, and those it has given up. */
 export const endLeg = (o: Round, came: boolean): void => {
-  if (came) { o.been[o.next] = true; o.missed[o.next] = 0; } else o.missed[o.next]++;
-  if (came && o.been.filter((b, k) => !b && o.missed[k] < GIVES_UP).length <= 1 && o.been.filter(Boolean).length > o.at.length / 2) { o.laps++; o.been.fill(false); o.been[o.next] = true; }
+  if (came) { o.been[o.next] = true; o.missed[o.next] = 0; o.legs++; } else o.missed[o.next]++;
+  const usable = o.missed.filter((n) => n < GIVES_UP).length;
+  if (came && o.legs >= usable && o.been.filter((b, k) => !b && o.missed[k] < GIVES_UP).length <= 1) { o.laps++; o.legs = 0; o.been.fill(false); }
   o.next = (o.next + 1) % o.at.length;
 };
