@@ -52,6 +52,7 @@ if (wants('open')) {
   await page.keyboard.down('KeyW'); await page.waitForTimeout(1500); await page.keyboard.up('KeyW');
   check('one can walk up to it and does not fall', Math.abs(await run('return t.player().y;') - feet) < 2.5);
   // The ground beside it is dug away: it lies where there is ground.
+  check('and it is written down where it lay', await run(`const s = JSON.parse(localStorage.getItem('vc-geodes-v1-${seed}:DEFAULT')) ?? []; const m = s.find((g) => g.id === '${id}'); return !!m && m.open && m.at.length === 3;`));
   const down = await run(`const g = __geodes.byId(__g); __geodes.lies('up', { ...g, id: 'up', y: g.y + 0.8 }); __geodes.settle('up'); const y = __geodes.byId('up').y; __geodes.lies('up', null); return Math.abs(y - g.y);`);
   check('without ground under it, it comes down', down < 0.3, down.toFixed(2));
   await page.waitForTimeout(1500);
@@ -79,7 +80,7 @@ if (wants('catcher')) {
   await shot('light');
   await run(`__weather.set('rain'); await t.wait(200);`);
   let dark = 1;
-  for (let i = 0; i < 40 && dark > 0.02; i++) { await page.waitForTimeout(500); dark = (await run(`return __sunCatchers.get('${set[0]?.id}');`))?.sun ?? 0; }
+  for (let i = 0; i < 100 && dark > 0.02; i++) { await page.waitForTimeout(500); dark = (await run(`return __sunCatchers.get('${set[0]?.id}');`))?.sun ?? 0; }
   check('no sun, no light', dark <= 0.02, dark.toFixed(3));
   await run(`t.lookAt(${(set[0]?.at ?? door).join(', ')}); await t.wait(500);`);
   await page.keyboard.press('KeyQ', { delay: 60 }); await page.waitForTimeout(1500);

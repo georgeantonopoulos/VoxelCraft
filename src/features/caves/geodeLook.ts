@@ -36,7 +36,7 @@ const FRAGMENT = /* glsl */ `
   varying vec3 vTurnY;
   varying vec3 vTurnZ;
   void main() {
-    float own = vState.x, g = floor(vState.z * 0.5), day = clamp(vState.z - 2.0 * g, 0.0, 1.0), plants = g / 255.0;
+    float own = vState.x, g = floor(vState.z * 0.5 + 0.01), day = clamp(vState.z - 2.0 * g, 0.0, 1.0), plants = g / 255.0;
     vec3 off = vec3(own * 3.7, own * 1.9, own * 5.3);
     float broad = texture(uNoiseTexture, vAt * 0.27 + off).r, mid = texture(uNoiseTexture, vAt * 1.1 + off).g, fine = texture(uNoiseTexture, vAt * 3.7).b, grit = texture(uNoiseTexture, vAt * 9.0).r;
     vec3 rub = vec3(fine, texture(uNoiseTexture, vAt * 3.7 + 0.37).b, texture(uNoiseTexture, vAt * 3.7 + 0.71).b) - 0.5;

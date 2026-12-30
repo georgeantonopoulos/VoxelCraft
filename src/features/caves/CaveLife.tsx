@@ -209,7 +209,7 @@ export const CaveLife: React.FC<{ seed: number; worldType: string }> = ({ seed, 
           cx: s.chunk.cx, cz: s.chunk.cz, version: s.version, round: s.round, colony: s.colony, perches: s.perches, again: 0,
           growth: s.growth,
         });
-        if (s.growth && s.spots.length) geodes.lies(s.key, geodeIn(s.chunk, s.spots, open));
+        if (s.growth) geodes.look(s.chunk.cx, s.chunk.cz, () => (s.spots.length ? geodeIn(s.chunk, s.spots, open) : null));
         work.scan = null; work.fresh = true;
       }
     } else for (let d = 0, looked = false; d <= BATS_AROUND && !looked; d++) for (let i = -d; i <= d && !looked; i++) for (let j = -d; j <= d && !looked; j++) {

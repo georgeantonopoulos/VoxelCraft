@@ -24,7 +24,7 @@ const SOFT = new Set<MaterialType>([MaterialType.GRASS, MaterialType.JUNGLE_GRAS
 const LOOSE = new Set<MaterialType>([MaterialType.SAND, MaterialType.RED_SAND, MaterialType.SNOW, MaterialType.ICE]);
 /** What stands upright and holds, and what else a flying hook strikes. */
 const STANDS = new Set(['flora_tree', 'standing_stone', 'log']);
-const STRIKES = new Set(['flora_tree', 'standing_stone', 'log', 'fallen_tree', 'large_rock']);
+const STRIKES = new Set(['flora_tree', 'standing_stone', 'log', 'fallen_tree', 'large_rock', 'geode']);
 const typeOf = (c: { parent: () => { userData?: unknown } | null }): string => (c.parent()?.userData as { type?: string } | undefined)?.type ?? '';
 
 /** Where the rope is seen to go into the hands: right of the view and below it. */

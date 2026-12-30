@@ -44,8 +44,16 @@ const FRAG = /* glsl */ `
 `;
 let kept: THREE.Material | null = null;
 const material = (): THREE.Material => kept ??= shaderMaterial({
-  vertexShader: VERT, fragmentShader: FRAG, transparent: true, depthWrite: false, toneMapped: false, fog: false, side: THREE.DoubleSide, fleeting: 3,
+  vertexShader: VERT, fragmentShader: FRAG, transparent: true, depthWrite: false, toneMapped: false, fog: false, side: THREE.DoubleSide,
   blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.DstColorFactor, blendDst: THREE.OneFactor,
+  polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+});
+
+// The picture must not build upon what it shows of them: a mark that only an adding material can leave.
+let marked: THREE.Material | null = null;
+const mark = (): THREE.Material => marked ??= shaderMaterial({
+  vertexShader: VERT, fragmentShader: FRAG.replace('(c + 0.08) * a * 10.0', 'c * 0.0'), transparent: true, depthWrite: false, toneMapped: false, fog: false, side: THREE.DoubleSide, fleeting: 3,
+  blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor,
   polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
 });
 
@@ -69,7 +77,7 @@ const dir = new THREE.Vector3(), at = new THREE.Vector3(), n = new THREE.Vector3
 
 export const SunSpots: React.FC<{ id: string; from: THREE.Vector3 }> = ({ id, from }) => {
   const { world, rapier } = useRapier(), mesh = useRef<THREE.Mesh>(null);
-  const geometry = useMemo(quads, []), work = useRef({ wait: 0, free: false, on: 0 });
+  const geometry = useMemo(quads, []), work = useRef({ wait: 0, free: false, on: 0, turn: 0, felt: new Float32Array(SPOTS.count * 4) });
   useEffect(() => () => { geometry.dispose(); lit.delete(id); }, [geometry, id]);
   useFrame(({ clock }, delta) => {
     const m = mesh.current, w = work.current, sun = sharedUniforms.uSunDir.value;
@@ -102,13 +110,21 @@ export const SunSpots: React.FC<{ id: string; from: THREE.Vector3 }> = ({ id, fr
     if (m.visible) {
       const pos = geometry.attributes.position as THREE.BufferAttribute, spot = geometry.attributes.aSpot as THREE.BufferAttribute;
       const t = clock.elapsedTime, stir = stirAt(from.x, from.z);
+      w.turn = (w.turn + 1) % 3;
       waysOf(sun, t, stir, (i, x, y, z, bright) => {
-        const hit = ray(dir.set(x, y, z), SPOTS.reach), o = i * 4;
-        const far = hit?.timeOfImpact ?? 0;
-        const own = hit && far > 0.3 ? w.on * bright * (1 - THREE.MathUtils.smoothstep(far, SPOTS.reach * 0.55, SPOTS.reach)) / (1 + far * 0.16) : 0;
+        const o = i * 4, felt = w.felt;
+        dir.set(x, y, z);
+        // They wander slowly: a third of them is asked for anew each frame.
+        if (i % 3 === w.turn) {
+          const hit = ray(dir, SPOTS.reach);
+          felt[o] = hit?.timeOfImpact ?? 0;
+          if (hit) { felt[o + 1] = hit.normal.x; felt[o + 2] = hit.normal.y; felt[o + 3] = hit.normal.z; }
+        }
+        const far = felt[o];
+        const own = far > 0.3 ? w.on * bright * (1 - THREE.MathUtils.smoothstep(far, SPOTS.reach * 0.55, SPOTS.reach)) / (1 + far * 0.16) : 0;
         if (own > 0.01) landed++;
-        if (hit) {
-          n.set(hit.normal.x, hit.normal.y, hit.normal.z);
+        if (far > 0) {
+          n.set(felt[o + 1], felt[o + 2], felt[o + 3]);
           at.copy(from).addScaledVector(dir, far).addScaledVector(n, 0.02);
           // Drawn out along the way light was bent, and along the face it falls on slantwise.
           a.crossVectors(dir, up).cross(dir).normalize();
@@ -129,7 +145,7 @@ export const SunSpots: React.FC<{ id: string; from: THREE.Vector3 }> = ({ id, fr
     }
     lit.set(id, { sun: w.on, spots: landed, away });
   });
-  return <mesh ref={mesh} geometry={geometry} material={material()} frustumCulled={false} visible={false} renderOrder={3} />;
+  return <mesh ref={mesh} geometry={geometry} material={material()} frustumCulled={false} visible={false} renderOrder={3}><mesh geometry={geometry} material={mark()} frustumCulled={false} renderOrder={3} /></mesh>;
 };
 /** For the warm-up. */
-export const SpotsSample: React.FC = () => { const g = useMemo(quads, []); return <mesh geometry={g} material={material()} frustumCulled={false} />; };
+export const SpotsSample: React.FC = () => { const g = useMemo(quads, []); return <><mesh geometry={g} material={material()} frustumCulled={false} /><mesh geometry={g} material={mark()} frustumCulled={false} /></>; };

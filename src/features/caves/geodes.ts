@@ -6,6 +6,8 @@ import { hash01 } from '@core/math/noise';
 import { sharedUniforms } from '@core/graphics/SharedUniforms';
 import { emitImpact } from '@features/interaction/components/ImpactFX';
 import { gain, inWords } from '@features/making/atHand';
+import { playerState } from '@core/player/PlayerState';
+import { leftIn } from '@/state/openMouths';
 import { tellInTurn } from '@features/grove/FieldNotes';
 import { terrainRuntime } from '@features/terrain/logic/TerrainRuntime';
 import { lightOf, settle } from './caveGrowth';
@@ -15,8 +17,8 @@ import type { CaveChunk, CaveSpot } from './caveSpots';
  * Geodes: round, knobbly stones on the floors of the deepest caves, hollow and
  * lined with crystals. Only a pick with an edge of bronze opens one; everything
  * else slips off with a hollow ring. Things on the land, never a change of it.
- * Which chunk has one, and where, hangs on the seed and the cave alone; those
- * that were opened are saved and stay open.
+ * Which chunk has one, and where, hangs on the seed and the cave alone. Once found
+ * it is saved where it lay, and one that was opened stays open.
  */
 export const GEODE = {
   /** So many of the chunks that have a deep enough cave hold one. */
@@ -69,17 +71,32 @@ export function geodeIn(c: CaveChunk, spots: readonly CaveSpot[], wild: (x: numb
     if (!old) continue;
     const at = settle(c, x, s.floor + 0.7, z, -1);
     if (!at || at.ny < 0.86) continue;
-    const own = h(3);
-    return { id: `${c.cx},${c.cz}`, x: at.x, y: at.y, z: at.z, size: GEODE.size[0] + (GEODE.size[1] - GEODE.size[0]) * h(2), turn: h(4) * Math.PI * 2, own, light: lightOf(s.dayDown, s.glowDown) };
+    return { ...makeOf(c.cx, c.cz), x: at.x, y: at.y, z: at.z, light: lightOf(s.dayDown, s.glowDown) };
   }
   return null;
 }
+/** What it is like hangs on its chunk alone. */
+const makeOf = (cx: number, cz: number): Pick<Geode, 'id' | 'size' | 'turn' | 'own'> => {
+  const h = (n: number): number => hash01(cx, n, cz, 9500);
+  return { id: `${cx},${cz}`, size: GEODE.size[0] + (GEODE.size[1] - GEODE.size[0]) * h(2), turn: h(4) * Math.PI * 2, own: h(3) };
+};
 
 export const geodesKey = (seed: number, worldType: string): string => `vc-geodes-v1-${seed}:${worldType}`;
-interface SavedGeode { id: string; gen: number }
-/** One that was opened, or null when it cannot be read or lay in an older land. */
-export const readGeode = (s: Partial<SavedGeode>): SavedGeode | null => (typeof s.id === 'string' && /^-?\d+,-?\d+$/.test(s.id) && s.gen === GEN_VERSION ? { id: s.id, gen: s.gen } : null);
-const opened = new SavedList<SavedGeode>(geodesKey, readGeode, 2000);
+/**
+ * One that was found, where it lay then: pouring earth over it must not send it elsewhere. `at` is null
+ * where the player had already settled when it was found: there is none, for good.
+ */
+export interface MetGeode { id: string; gen: number; at: [number, number, number] | null; light: number; open: boolean }
+/** Null when it cannot be read or lay in an older land. */
+export const readGeode = (s: Partial<MetGeode>): MetGeode | null => {
+  if (typeof s.id !== 'string' || !/^-?\d+,-?\d+$/.test(s.id) || s.gen !== GEN_VERSION) return null;
+  if (s.at !== null && !(Array.isArray(s.at) && s.at.length === 3 && s.at.every(Number.isFinite))) return null;
+  return { id: s.id, gen: s.gen, at: s.at, light: Number.isFinite(s.light) ? s.light! : 0, open: s.open === true };
+};
+const met = new SavedList<MetGeode>(geodesKey, readGeode, 6000);
+/** None comes to lie so near (m) anything of the player's. */
+const CLEAR = 2.5;
+export const inTheWay = (g: Pick<Geode, 'x' | 'z'>, left: readonly { x: number; z: number }[]): boolean => left.some((s) => Math.hypot(s.x - g.x, s.z - g.z) < CLEAR);
 
 /** One as it lies in the world now. */
 export interface LyingGeode extends Geode {
@@ -97,22 +114,38 @@ const CHIPS: Record<ReturnType<typeof colourOf>, string> = { violet: '#8f62d0', 
 
 class Geodes {
   private told = -1e9;
+  private world: { seed: number; type: string } | null = null;
   get all(): readonly LyingGeode[] { return useGeodes.getState().list; }
   byId(id: string): LyingGeode | undefined { return this.all.find((g) => g.id === id); }
 
   bind(seed: number, worldType: string): () => void {
-    const release = opened.bind(seed, worldType);
-    // Those that were found before this world's list was read.
-    useGeodes.setState((s) => ({ list: s.list.map((g) => ({ ...g, openAt: opened.all.some((o) => o.id === g.id) ? -1e3 : null })) }));
-    return () => { release(); useGeodes.setState({ list: [] }); };
+    const release = met.bind(seed, worldType);
+    this.world = { seed, type: worldType };
+    return () => { release(); this.world = null; useGeodes.setState({ list: [] }); };
   }
 
-  /** A chunk was looked through (again): this lies in it. */
+  /** A chunk was looked through: what lies in it is where it lay when it was first found. `fresh` looks for one. */
+  look(cx: number, cz: number, fresh: () => Geode | null): void {
+    if (!this.world) return;
+    const id = `${cx},${cz}`;
+    let was = met.all.find((m) => m.id === id);
+    if (!was) {
+      const g = fresh();
+      if (!g) { this.lies(id, null); return; }
+      const taken = inTheWay(g, [...leftIn(this.world.type, this.world.seed), playerState]);
+      was = { id, gen: GEN_VERSION, at: taken ? null : [g.x, g.y, g.z], light: g.light, open: false };
+      met.set([...met.all, was]);
+    }
+    this.lies(id, was.at && { ...makeOf(cx, cz), x: was.at[0], y: was.at[1], z: was.at[2], light: was.light });
+    this.settle(id);
+  }
+
+  /** This lies in a chunk now. */
   lies(id: string, geode: Geode | null): void {
     const was = this.byId(id);
     if (!was && !geode) return;
     const rest = this.all.filter((g) => g.id !== id);
-    useGeodes.setState({ list: geode ? [...rest, { ...geode, hit: was?.hit ?? 0, openAt: was ? was.openAt : opened.all.some((o) => o.id === id) ? -1e3 : null }] : rest });
+    useGeodes.setState({ list: geode ? [...rest, { ...geode, hit: was?.hit ?? 0, openAt: was ? was.openAt : met.all.some((o) => o.id === id && o.open) ? -1e3 : null }] : rest });
   }
 
   /** Out of reach: its chunk is forgotten. */
@@ -123,7 +156,8 @@ class Geodes {
     const g = this.byId(id);
     if (!g) return;
     const y = floorAt(g.x, g.y, g.z);
-    if (y !== null && Math.abs(y - g.y) > 0.02) useGeodes.setState({ list: this.all.map((o) => (o === g ? { ...g, y } : o)) });
+    // An open one is looked at again in any case: the ground may be gone under one half only.
+    if (g.openAt !== null || (y !== null && Math.abs(y - g.y) > 0.02)) useGeodes.setState({ list: this.all.map((o) => (o === g ? { ...g, y: y ?? g.y } : o)) });
   }
 
   /** A blow at `at`; `opens`: with an edge hard enough. True when it did something. */
@@ -138,8 +172,8 @@ class Geodes {
     const hit = g.hit + 1, open = hit >= GEODE.blows;
     useGeodes.setState({ list: this.all.map((o) => (o.id === g.id ? { ...g, hit, openAt: open ? (sharedUniforms.uTime.value as number) : null } : o)) });
     if (!open) return true;
-    opened.set([...opened.all, { id: g.id, gen: GEN_VERSION }]);
-    opened.write();
+    met.set([...met.all.filter((m) => m.id !== g.id), { id: g.id, gen: GEN_VERSION, at: [g.x, g.y, g.z], light: g.light, open: true }]);
+    met.write();
     sound('crystal');
     emitImpact({ position: new THREE.Vector3(g.x, g.y + g.size, g.z), direction: up, kind: 'stone', color: CHIPS[colourOf(g.own)], strength: 1.3, floorY: g.y });
     const n = crystalsIn(g);
@@ -152,7 +186,7 @@ export const geodes = new Geodes();
 if (typeof window !== 'undefined') (window as unknown as { __geodes?: unknown }).__geodes = geodes;
 
 /** The floor under a place: from a little over it down, as far as it may fall (metres). */
-export const floorAt = (x: number, y: number, z: number, reach = 7): number | null => {
+export const floorAt = (x: number, y: number, z: number, reach = 40): number | null => {
   let last = terrainRuntime.densityAtWorld(x, y + 0.9, z);
   if (last === null || last > ISO_LEVEL) return null;
   for (let s = 0.7; s >= -reach; s -= 0.2) {

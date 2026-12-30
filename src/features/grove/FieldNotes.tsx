@@ -30,7 +30,7 @@ export const tellInTurn = (text: string): void => { lines.push(text); };
 /** Seconds between looks, and looks before a first meeting counts. */
 const EVERY = 0.2, STEADY = 3;
 /** What stands between the eye and an animal: ground, builds, trunks. */
-const HIDES = new Set(['terrain', 'log', 'flora_tree', 'fallen_tree', 'standing_stone']);
+const HIDES = new Set(['terrain', 'log', 'flora_tree', 'fallen_tree', 'standing_stone', 'geode']);
 const eye = new THREE.Vector3(), dir = new THREE.Vector3();
 
 /** Watches what the player looks at, and writes it down. */

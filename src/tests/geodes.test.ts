@@ -1,11 +1,12 @@
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
+vi.mock('@/state/WorldDB', () => ({ saveChunkModificationsBulk: async () => {}, getChunkModifications: async () => [] }));
 import { CHUNK_SIZE_XZ, GEN_VERSION } from '@/constants';
 import { initializeNoise } from '@core/math/noise';
 import { extractLuminaLights, generateLightGrid, getSkyLightConfig } from '@core/lighting/lightPropagation';
 import { BiomeManager, WorldType } from '@features/terrain/logic/BiomeManager';
 import { TerrainService } from '@features/terrain/logic/terrainService';
 import { scanRows, type CaveChunk, type CaveSpot } from '@features/caves/caveSpots';
-import { colourOf, crystalsIn, GEODE, geodeIn, readGeode, type Geode } from '@features/caves/geodes';
+import { colourOf, crystalsIn, GEODE, geodeIn, inTheWay, readGeode, type Geode } from '@features/caves/geodes';
 import { crystalShape, geodeHalf, rindAt } from '@features/caves/geodeShape';
 import { fallen } from '@features/caves/GeodeLayer';
 import { SPOTS, sunFor, waysOf } from '@features/making/sunLight';
@@ -53,9 +54,14 @@ describe('geodes', () => {
     expect(new Set([0.1, 0.6, 0.9].map(colourOf)).size).toBe(3);
   });
   it('are read back only for the land they were opened in', () => {
-    expect(readGeode({ id: '-3,4', gen: GEN_VERSION })).toEqual({ id: '-3,4', gen: GEN_VERSION });
-    expect(readGeode({ id: '-3,4', gen: GEN_VERSION - 1 })).toBeNull();
-    expect(readGeode({ id: 'x', gen: GEN_VERSION })).toBeNull();
+    const one = { id: '-3,4', gen: GEN_VERSION, at: [-90, 3, 130] as [number, number, number], light: 2, open: true };
+    expect(readGeode(one)).toEqual(one);
+    expect(readGeode({ ...one, at: null, open: false })).toEqual({ ...one, at: null, open: false });
+    for (const bad of [{ gen: GEN_VERSION - 1 }, { id: 'x' }, { at: [1, 2] as never }, { at: undefined }]) expect(readGeode({ ...one, ...bad })).toBeNull();
+  });
+  it('keep off what somebody has left', () => {
+    expect(inTheWay({ x: 10, z: 10 }, [{ x: 11, z: 11 }])).toBe(true);
+    expect(inTheWay({ x: 10, z: 10 }, [{ x: 13, z: 11 }])).toBe(false);
   });
   it('fall open once, rock a little and lie still', () => {
     expect(fallen(-1)).toBe(0);

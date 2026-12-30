@@ -196,6 +196,53 @@ export const triplanarFragmentShader = `
   float speckOf(vec3 p) { return texture(uNoiseTexture, p * 19.0).g - 0.5; }
   // Broad noise in space that neither repeats nor has seams; one flat sheet of it would draw stripes on some faces.
   float spread3(vec3 p) { return (surfNoise(p.xy + 5.0) + surfNoise(p.yz + 47.0) + surfNoise(p.zx + 83.0)) / 3.0; }
+  // Rock no daylight reaches was not split by frost but eaten out by water: smooth, set with shallow dishes whose rims are
+  // sharp and pale, clad here and there in folds of flowstone, and with hardly a crack.
+  void wornRock(vec3 p, vec3 face, float dist, inout vec3 col, inout vec3 n, inout float ao) {
+    float grime = texture(uNoiseTexture, p * 0.21 + 0.6).g, near = 1.0 - smoothstep(24.0, 60.0, dist);
+    float broad = spread3(p * 0.35 + 11.0), blots = spread3(p * 1.7 + 71.0);
+    float grey = dot(col, vec3(0.2126, 0.7152, 0.0722));
+    vec3 tone = mix(vec3(0.66, 0.66, 0.65), vec3(0.98, 0.80, 0.56), smoothstep(0.36, 0.64, broad * 0.75 + blots * 0.25));
+    col = mix(vec3(0.15), mix(vec3(grey), col, 0.35), 0.55) * tone * mix(0.78, 1.14, blots);
+    float grain = texture(uNoiseTexture, p * 8.0 + 0.3).g - 0.5, speck = texture(uNoiseTexture, p * 26.0 + 0.7).b - 0.5;
+    col *= 1.0 + (grain * 0.55 + speck * 0.9 * (1.0 - smoothstep(4.0, 14.0, dist))) * near;
+    n = normalize(n + vec3(grain, speck, -grain) * 0.22 * near);
+    float flow = smoothstep(0.55, 0.62, spread3(p * vec3(0.33, 0.16, 0.33) + 37.0)) * (1.0 - smoothstep(0.12, 0.42, abs(face.y)));
+    float dished = (1.0 - flow) * smoothstep(0.40, 0.54, spread3(p * 0.5 + 23.0)) * near;
+    if (dished > 0.01) {
+      // The dishes: which hollow a point lies in, and how far it is to the next.
+      vec3 q = p * vec3(3.3, 4.3, 3.3) + wander(p * 1.7) * 1.6 + wander(p * 9.0 + 3.0) * 0.5
+             + (vec3(texture(uNoiseTexture, p * 1.3).r, texture(uNoiseTexture, p * 1.3 + 0.4).g, texture(uNoiseTexture, p * 1.3 + 0.8).b) - 0.5) * 0.4, base = floor(q - 0.5), to = vec3(0.0);
+      float first = 9.0, second = 9.0;
+      for (int i = 0; i < 8; i++) {
+        vec3 c = base + vec3(float(i & 1), float((i >> 1) & 1), float((i >> 2) & 1));
+        vec3 way = c + 0.5 + (blockHash(c + 48.0) - 0.5) * 0.72 - q;
+        float d = dot(way, way);
+        if (d < first) { second = first; first = d; to = way; } else if (d < second) { second = d; }
+      }
+      // A rim is sharp in one place and worn away in the next: an even net of lines would be a tortoise shell.
+      float edge = sqrt(second) - sqrt(first), kept = smoothstep(0.35, 0.68, blots + grain * 0.25), rim = (1.0 - smoothstep(0.0, mix(0.55, 0.24, kept), edge)) * mix(0.25, 1.0, kept);
+      to -= face * dot(to, face);
+      n = normalize(n + to * smoothstep(0.0, 0.22, edge) * mix(0.55, 1.05, kept) * dished);
+      col *= 1.0 + (rim * 0.20 - (1.0 - smoothstep(0.0, 0.5, sqrt(first))) * 0.22) * dished;
+      ao *= 1.0 - (1.0 - rim) * 0.18 * dished;
+    }
+    if (flow > 0.01) {
+      // Flowstone hangs in folds, one beside the other, that wander a little on their way down.
+      vec2 f = p.xz * 2.6 + vec2(sin(p.y * 1.1 + p.x), cos(p.y * 0.9 + p.z)) * 0.22;
+      float here = surfNoise(f), wide = surfNoise(f * 2.7 + 9.0);
+      vec2 falls = vec2(surfNoise(f + vec2(0.12, 0.0)) - here, surfNoise(f + vec2(0.0, 0.12)) - here) / 0.12
+                 + vec2(surfNoise(f * 2.7 + vec2(9.12, 9.0)) - wide, surfNoise(f * 2.7 + vec2(9.0, 9.12)) - wide) / 0.12 * 0.5;
+      vec3 bend = vec3(falls.x, 0.0, falls.y);
+      bend -= face * dot(bend, face);
+      n = normalize(mix(n, face, flow * 0.6) - bend * 0.5 * flow);
+      vec3 clad = mix(vec3(0.21, 0.135, 0.07), vec3(0.42, 0.34, 0.235), smoothstep(0.25, 0.75, here * 0.65 + wide * 0.35)) * (1.0 + grain * 0.3);
+      col = mix(col, clad, flow * 0.85);
+      ao *= 1.0 - (1.0 - smoothstep(0.2, 0.5, here)) * 0.35 * flow;
+    }
+    // A few of the great joints water has not closed.
+    if (dist < 60.0) broken(p + wander(p) * vec3(0.7, 0.4, 0.7), face, vec3(7.0, 3.6, 6.0), 0.16 * near * (1.0 - flow), near, grime, col, n, ao);
+  }
   void beddedRock(vec3 p, vec3 face, float dist, inout vec3 col, inout vec3 n, inout float ao) {
     float y = bedLevel(p);
     float hard = smoothstep(0.40, 0.60, bedAt(p, y));
@@ -602,7 +649,13 @@ export const triplanarFragmentShader = `
 
     if (rock > 0.01) {
       vec3 rc = albedoH.rgb; vec3 rn = Nm; float ra = ao;
-      beddedRock(P, N, sqrt(distSq), rc, rn, ra);
+      float inside = 1.0 - smoothstep(0.08, 0.32, DAYLIGHT);
+      if (inside < 0.99) beddedRock(P, N, sqrt(distSq), rc, rn, ra);
+      if (inside > 0.01) {
+        vec3 ic = albedoH.rgb; vec3 in3 = Nm; float ia = ao;
+        wornRock(P, N, sqrt(distSq), ic, in3, ia);
+        rc = mix(rc, ic, inside); rn = mix(rn, in3, inside); ra = mix(ra, ia, inside);
+      }
       albedoH.rgb = mix(albedoH.rgb, rc, rock);
       Nm = normalize(mix(Nm, rn, rock));
       ao = mix(ao, ra, rock);
