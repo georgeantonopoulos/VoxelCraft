@@ -125,6 +125,33 @@ await run(`await t.goto(${bx + ox * 1.6}, ${bz + oz * 1.6}); await t.wait(900); 
 const before = await run(`return __materials.getState().feather;`);
 await said(); await page.keyboard.press('KeyQ'); await page.waitForTimeout(500);
 check('Q cleans it out and it stays', (await boxes())[0]?.nest === null && await run(`return __materials.getState().feather;`) === before + 3, JSON.stringify(await said()));
+
+// The world is left in the middle of a nest and opened again with Continue: the box hangs, and the pair is at it.
+const kept = await run(`await t.wait(9500); const all = {}; for (const k of Object.keys(localStorage)) if (/^vc-(objects|logs|materials|inventory)-v1-${seed}/.test(k)) all[k] = localStorage.getItem(k); const o = t.player(); return { all, at: { x: o.x, y: o.y, z: o.z } };`);
+const key = Object.keys(kept.all).find((k) => k.startsWith('vc-objects')), saved = JSON.parse(kept.all[key]), box = saved.entities.find((e) => e.type === 'nestbox');
+check('the box is saved', !!box);
+box.nest = Date.now() - 9 * 60000;
+kept.all[key] = JSON.stringify(saved);
+const gen = Number(/GEN_VERSION = (\d+)/.exec(fs.readFileSync(new URL('../src/constants.ts', import.meta.url), 'utf8'))[1]);
+await page.goto(`${base}/`);
+await page.evaluate(({ all, at, gen, seed }) => {
+  localStorage.clear();
+  for (const [k, v] of Object.entries(all)) localStorage.setItem(k, v);
+  localStorage.setItem('vc-worlds-v1', JSON.stringify([{ type: 'DEFAULT', seed, name: 'Fernhollow', lastPlayed: Date.now(), createdAt: 1 }]));
+  localStorage.setItem(`vc-place-v1-${seed}:DEFAULT`, JSON.stringify({ ...at, yaw: 0, gen }));
+  localStorage.setItem(`vc-sky-v1-${seed}:DEFAULT`, '0.2');
+}, { all: kept.all, at: { x: bx + ox * 7, y: kept.at.y + 1, z: bz + oz * 7 }, gen, seed: Number(seed) });
+await page.goto('about:blank'); await page.goto(`${base}/`);
+await page.waitForTimeout(3000);
+await page.getByText('Continue').click();
+await page.waitForSelector('[data-ready]', { timeout: 60000 });
+await page.locator('[data-ready]').click();
+const nestNow = () => page.evaluate(() => { const n = window.__wildlife?.nests.all()[0]; return n ? { stage: n.stage, y: n.y, birds: window.__wildlife.nests.birds().length } : null; });
+let back = null;
+for (let i = 0; i < 90; i++) { back = await nestNow(); if (back?.birds) break; await page.waitForTimeout(1000); }
+check('after Continue it hangs there and its birds go in and out', back?.stage === 'feed' && back.birds > 0 && Math.abs(back.y - by) < 0.3, JSON.stringify(back));
+await shot('continue');
+
 console.log(faults ? `${faults} faults` : 'a nest box can be made, hung and lived in');
 await b.close();
 process.exit(faults ? 1 : 0);
