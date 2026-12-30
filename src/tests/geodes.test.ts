@@ -60,8 +60,10 @@ describe('geodes', () => {
     for (const bad of [{ gen: GEN_VERSION - 1 }, { id: 'x' }, { at: [1, 2] as never }, { at: undefined }]) expect(readGeode({ ...one, ...bad })).toBeNull();
   });
   it('keep off what somebody has left', () => {
-    expect(inTheWay({ x: 10, z: 10 }, [{ x: 11, z: 11 }])).toBe(true);
-    expect(inTheWay({ x: 10, z: 10 }, [{ x: 13, z: 11 }])).toBe(false);
+    expect(inTheWay({ x: 10, y: 5, z: 10 }, [{ x: 11, y: 6, z: 11 }])).toBe(true);
+    expect(inTheWay({ x: 10, y: 5, z: 10 }, [{ x: 13, y: 5, z: 11 }])).toBe(false);
+    // A house on the land above, or a tree planted there.
+    expect(inTheWay({ x: 10, y: 5, z: 10 }, [{ x: 10, y: 20, z: 10 }, { x: 10, z: 10 }])).toBe(false);
   });
   it('fall open once, rock a little and lie still', () => {
     expect(fallen(-1)).toBe(0);

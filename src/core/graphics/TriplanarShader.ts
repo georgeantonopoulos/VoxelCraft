@@ -216,7 +216,7 @@ export const triplanarFragmentShader = `
       float first = 9.0, second = 9.0;
       for (int i = 0; i < 8; i++) {
         vec3 c = base + vec3(float(i & 1), float((i >> 1) & 1), float((i >> 2) & 1));
-        vec3 way = c + 0.5 + (blockHash(c + 48.0) - 0.5) * 0.72 - q;
+        vec3 way = c + 0.5 + (blockHash(c + 48.0) - 0.5) * 0.52 - q;
         float d = dot(way, way);
         if (d < first) { second = first; first = d; to = way; } else if (d < second) { second = d; }
       }

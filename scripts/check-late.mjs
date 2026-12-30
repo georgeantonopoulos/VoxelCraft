@@ -28,6 +28,20 @@ for (const [name, away] of [['one part', 2], ['every part', 2], ['never', 99]]) 
   }
   await page.close();
 }
+{
+  // One part fails to come beforehand, but the game gets it a moment later: nobody is thrown out.
+  const page = await (await b.newContext({ viewport: { width: 1280, height: 720 } })).newPage();
+  let loads = 0;
+  page.on('framenavigated', (f) => { if (f === page.mainFrame()) loads++; });
+  await page.addInitScript(() => addEventListener('DOMContentLoaded', () => { const l = document.createElement('link'); l.rel = 'modulepreload'; l.href = '/assets/not-here.js'; document.head.appendChild(l); }));
+  await page.route(/not-here/, (r) => r.fulfill({ status: 404, contentType: 'text/plain', body: 'Not here (yet).' }));
+  await page.route(/\/assets\/index-.*\.js/, async (r) => { await new Promise((d) => setTimeout(d, 600)); await r.continue(); });
+  await page.goto(base, { waitUntil: 'load' });
+  await page.getByText('New land').waitFor({ timeout: 40000 });
+  await page.waitForTimeout(6000);
+  check('a running game is never loaded again, and nothing lies over it', loads === 1 && await page.getByText('still arriving').count() === 0);
+  await page.close();
+}
 console.log(faults ? `FAULTS: ${faults}` : 'all well');
 await b.close();
 process.exit(faults ? 1 : 0);

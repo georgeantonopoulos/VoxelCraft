@@ -94,9 +94,9 @@ export const readGeode = (s: Partial<MetGeode>): MetGeode | null => {
   return { id: s.id, gen: s.gen, at: s.at, light: Number.isFinite(s.light) ? s.light! : 0, open: s.open === true };
 };
 const met = new SavedList<MetGeode>(geodesKey, readGeode, 6000);
-/** None comes to lie so near (m) anything of the player's. */
-const CLEAR = 2.5;
-export const inTheWay = (g: Pick<Geode, 'x' | 'z'>, left: readonly { x: number; z: number }[]): boolean => left.some((s) => Math.hypot(s.x - g.x, s.z - g.z) < CLEAR);
+/** None comes to lie so near (m) anything of the player's, to the side and up or down: a house on the land above is not in its way. */
+const CLEAR = 2.5, CLEAR_UP = 4;
+export const inTheWay = (g: Pick<Geode, 'x' | 'y' | 'z'>, left: readonly { x: number; y?: number; z: number }[]): boolean => left.some((s) => s.y !== undefined && Math.abs(s.y - g.y) < CLEAR_UP && Math.hypot(s.x - g.x, s.z - g.z) < CLEAR);
 
 /** One as it lies in the world now. */
 export interface LyingGeode extends Geode {
@@ -132,7 +132,9 @@ class Geodes {
     if (!was) {
       const g = fresh();
       if (!g) { this.lies(id, null); return; }
-      const taken = inTheWay(g, [...leftIn(this.world.type, this.world.seed), playerState]);
+      // Somebody stands right there: not now, and nothing is settled.
+      if (inTheWay(g, [playerState])) { this.lies(id, null); return; }
+      const taken = inTheWay(g, leftIn(this.world.type, this.world.seed));
       was = { id, gen: GEN_VERSION, at: taken ? null : [g.x, g.y, g.z], light: g.light, open: false };
       met.set([...met.all, was]);
     }

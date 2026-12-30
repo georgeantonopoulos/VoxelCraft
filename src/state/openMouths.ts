@@ -22,14 +22,14 @@ import { sownKey } from '@features/flora/flowers/sownFlowers';
  */
 export const mouthsKey = (type: string, seed: number): string => `vc-mouths-v1-${seed}:${type}`;
 
-export interface Spot { x: number; z: number }
+export interface Spot { x: number; z: number; /** Where it is written down. */ y?: number }
 /** How near (m) anything of the player's keeps a mouth shut; ground that was dug or picked over counts by its whole chunk. */
 const NEAR = 14, NEAR_CHUNK = 7;
 
 type Numbers = readonly number[];
 const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
-const spot = (p: unknown): Spot[] => (Array.isArray(p) && Number.isFinite(p[0]) && Number.isFinite(p[2]) ? [{ x: (p as Numbers)[0], z: (p as Numbers)[2] }] : []);
-const ofPoint = (p: { x?: unknown; z?: unknown } | null | undefined): Spot[] => (p && Number.isFinite(p.x) && Number.isFinite(p.z) ? [{ x: p.x as number, z: p.z as number }] : []);
+const spot = (p: unknown): Spot[] => (Array.isArray(p) && Number.isFinite(p[0]) && Number.isFinite(p[2]) ? [{ x: (p as Numbers)[0], z: (p as Numbers)[2], ...(Number.isFinite(p[1]) ? { y: (p as Numbers)[1] } : {}) }] : []);
+const ofPoint = (p: { x?: unknown; y?: unknown; z?: unknown } | null | undefined): Spot[] => (p && Number.isFinite(p.x) && Number.isFinite(p.z) ? [{ x: p.x as number, z: p.z as number, ...(Number.isFinite(p.y) ? { y: p.y as number } : {}) }] : []);
 
 /** Everything a world holds that stands on its land. `read` gives a saved value by its key. */
 export function spotsOf(type: string, seed: number, read: (key: string) => unknown): Spot[] {
