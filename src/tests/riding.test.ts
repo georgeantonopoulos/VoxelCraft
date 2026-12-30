@@ -13,6 +13,10 @@ describe('riding', () => {
     const n = on(); ride(n, 4, 0, 1, true); ride(n, 0.3, 1, 0, true); expect(n.yaw).toBeLessThan(0.7); ride(n, 2, 1, 0, true); expect(n.yaw).toBeCloseTo(Math.PI / 2, 1);
   });
   it('stops before what stands in its way', () => { const m = on(); let clear = 30; for (let t = 0; t < 12; t += 1 / 60) { const see = RIDE.sees + m.speed * RIDE.foresees; clear -= m.step(1 / 60, 0, 1, true, clear < see ? clear : 99, true).speed / 60; } expect(clear).toBeGreaterThan(1.2); expect(m.speed).toBeLessThan(0.3); });
+  it('finds its way out of water a little too deep for it, never deeper in', () => {
+    const out = (far: number) => 1.2 - far * 0.05, further = (far: number) => 1.2 + far * 0.05;
+    expect(shallowFor(5, out)).toBe(1.5); expect(shallowFor(5, out, 1.2)).toBe(Infinity); expect(shallowFor(5, further, 1.2)).toBe(1.5);
+  });
   it('stops on the shore, trotting or at a gallop', () => {
     for (const fast of [false, true]) {
       const m = on(); let z = 0;

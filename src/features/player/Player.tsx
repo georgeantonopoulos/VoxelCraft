@@ -567,13 +567,15 @@ export const Player = ({ position = [16, 32, 16], yaw = null }: { position?: [nu
           const beam = world.castRayAndGetNormal(rideRay, see, true, EXCLUDE_SENSORS | EXCLUDE_DYNAMIC, undefined, undefined, body.current);
           if (beam && beam.normal.y < 0.55) clear = Math.min(clear, beam.timeOfImpact);
           return Math.min(clear, shallowFor(Math.min(see, clear), (far) => {
-            const wx = walker.at.x + sx * far, wz = walker.at.z + sz * far, deep = terrainRuntime.waterOverFeet(wx, TerrainService.getHeightAt(wx, wz), wz);
+            const wx = walker.at.x + sx * far, wz = walker.at.z + sz * far, bed = TerrainService.getHeightAt(wx, wz);
+            // Where the land is not there yet nothing knows of its water: by its shape, low ground is under it.
+            const deep = terrainRuntime.knows(wx, wz) ? terrainRuntime.waterOverFeet(wx, bed, wz) : WATER_LEVEL - bed;
             if (deep <= RIDE.wades) return deep;
             // A bridge over it?
             groundProbeRay.origin.x = wx; groundProbeRay.origin.y = walker.at.y + 0.6; groundProbeRay.origin.z = wz;
             const deck = world.castRay(groundProbeRay, 4, true, EXCLUDE_SENSORS | EXCLUDE_DYNAMIC, undefined, undefined, body.current);
             return deck ? terrainRuntime.waterOverFeet(wx, walker.at.y + 0.6 - deck.timeOfImpact, wz) : deep;
-          }));
+          }, paddling.current));
         };
         // A thumb has no Shift: pushed all the way, it gallops.
         const touching = useSettingsStore.getState().inputMode === 'touch';
@@ -603,6 +605,7 @@ export const Player = ({ position = [16, 32, 16], yaw = null }: { position?: [nu
       if (climbing > 0) eye.follow(scratchVelocity.sub(walker.at).multiplyScalar(climbing));
       if (mount.on) {
         if (dt > 0) mount.went(Math.hypot(walker.at.x - fromX, walker.at.z - fromZ) / dt / drag, walker.grounded);
+        if (walker.grounded && !inWater && paddling.current < 0.1) Object.assign(mount.dry, { x: walker.at.x, z: walker.at.z, known: true });
         const feet = walker.at.y - feetBelow(), sx = Math.sin(mount.yaw), sz = Math.cos(mount.yaw), under = TerrainService.getHeightAt(walker.at.x, walker.at.z);
         Object.assign(mount.at, { x: walker.at.x + sx * RIDE.ahead, y: feet, z: walker.at.z + sz * RIDE.ahead, yaw: mount.yaw, vx: walker.velocity.x, vy: walker.velocity.y, vz: walker.velocity.z, air: walker.grounded ? 0 : Math.max(0, Math.min(6, feet - under)) });
       }

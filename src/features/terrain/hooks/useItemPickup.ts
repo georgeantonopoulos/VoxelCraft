@@ -123,7 +123,7 @@ export function useItemPickup({
   useEffect(() => {
     let lastPickupMs = 0;
 
-    const attemptPickup = () => {
+    const attemptPickup = (again = false) => {
       const now = performance.now();
       if (now - lastPickupMs < 160) return; // Debounce to avoid repeats on key hold
       lastPickupMs = now;
@@ -141,7 +141,7 @@ export function useItemPickup({
       }
 
       // Onto the back of a stag, and down again; with wood in the arms Q is for the wood.
-      if ((mount.on || !useLogStore.getState().carriedId) && friends.ride(origin, dir)) return;
+      if ((mount.on || !useLogStore.getState().carriedId) && !again && friends.ride(origin, dir)) return;
 
       const packed = useInventoryStore.getState();
       const heldBefore = packed.inventorySlots[packed.selectedSlotIndex] ?? null;
@@ -540,7 +540,9 @@ export function useItemPickup({
       // Keyboard pickup is only active during pointer-locked gameplay.
       if (!isPointerCaptured()) return;
       e.preventDefault();
-      attemptPickup();
+      // Held down, it goes on gathering, but gets on and off nobody's back.
+      if (e.repeat && mount.on) return;
+      attemptPickup(e.repeat);
     };
 
     const handleTouchPickup = () => attemptPickup();

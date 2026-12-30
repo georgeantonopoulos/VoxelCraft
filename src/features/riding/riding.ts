@@ -33,10 +33,13 @@ const turned = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a));
 
 export interface Ridden { x: number; y: number; z: number; yaw: number; vx: number; vy: number; vz: number; air: number }
 
-/** How far the way is shallow enough: `depth` tells how deep somebody would stand so many metres on. */
-export const shallowFor = (sees: number, depth: (far: number) => number): number => {
+/**
+ * How far the way is shallow enough: `depth` tells how deep somebody would stand so many metres on.
+ * `now` is how deep it stands already: landed deeper than it would wade, it goes anywhere that is no deeper.
+ */
+export const shallowFor = (sees: number, depth: (far: number) => number, now = 0): number => {
   for (let far = 1.5; ; far = Math.min(sees, far + 1.5)) {
-    if (depth(far) > RIDE.wades) return far;
+    if (depth(far) > Math.max(RIDE.wades, now)) return far;
     if (far >= sees) return Infinity;
   }
 };
@@ -65,6 +68,8 @@ export class Mount {
   swerve = 0; clear = 0;
   /** Where the stag stands, for whoever draws it. */
   readonly at: Ridden = { x: 0, y: 0, z: 0, yaw: 0, vx: 0, vy: 0, vz: 0, air: 0 };
+  /** Where it last had dry ground under it: there it goes when its rider leaves it over deep water. */
+  readonly dry = { x: 0, z: 0, known: false };
   /** Set for one frame: down again, and why. */
   off: 'asked' | 'water' | 'gone' | null = null;
 

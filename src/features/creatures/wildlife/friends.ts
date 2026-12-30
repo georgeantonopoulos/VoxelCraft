@@ -82,6 +82,11 @@ class Friends {
     };
     if (mount.on && !groups.some((g) => g.bond?.id === mount.id && g.bond.mood === 'ridden')) mount.end('gone');
     if (mount.off === 'water') tellOnce('ride-water', 'Too deep for it. It waits on dry land');
+    // Left over deep water, it is back where it last stood dry: from the bed of a lake it would find no way.
+    if (mount.off && mount.dry.known) for (const g of groups) if (g.bond?.mood === 'ridden' && !mount.on) {
+      const [a] = g.members, top = world.waterAt(a.x, a.z), { x, z } = mount.dry;
+      if (top !== null && top - world.groundAt(a.x, a.z) > RIDE.wades && Math.hypot(a.x - x, a.z - z) < 60) Object.assign(a, { x, z, y: world.groundAt(x, z), groundX: 1e9 });
+    }
     mount.off = null;
     if (this.rising) {
       const { id } = this.rising, g = groups.find((one) => one.bond?.id === id);
@@ -264,14 +269,14 @@ class Friends {
 
   /** For the word on the touch button. */
   glance(eye: Eyes, dir: Eyes): void {
-    const g = this.lookedAt(eye, dir), word = !g ? null : likes(g.kind, this.inHand()) ? 'Offer' : isFriend(g.bond) ? 'Stroke' : null;
+    const g = this.lookedAt(eye, dir), word = !g || mount.on ? null : likes(g.kind, this.inHand()) ? 'Offer' : isFriend(g.bond) ? 'Stroke' : null;
     const rides = mount.on ? 'Get off' : g && rideable(g, eye) ? 'Ride' : null, now = useFriendAhead.getState();
     if (now.word !== word || now.rides !== rides) useFriendAhead.setState({ word, rides });
   }
 
   /** The whistle. */
   call(from: { x: number; z: number }): void { for (const g of this.groups) if (hearsFriend(g, from)) setTimeout(() => this.voice(g), 900 + Math.random() * 1500); }
-  leave(): void { this.groups = []; this.settled = false; heldOut.offer = 0; this.rising = null; mount.end('gone'); mount.off = null; mount.up = 0; useFriendAhead.setState({ word: null, rides: null }); }
+  leave(): void { this.groups = []; this.settled = false; heldOut.offer = 0; this.rising = null; mount.end('gone'); mount.off = null; mount.up = 0; mount.dry.known = false; useFriendAhead.setState({ word: null, rides: null }); }
 }
 
 export const friends = new Friends();
