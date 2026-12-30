@@ -23,43 +23,61 @@ export const ROCK_GLSL = /* glsl */ `
     q += dot(q, q.yxz + 33.33);
     return fract((q.xxy + q.yxx) * q.zyx);
   }
-  // Rock is broken into blocks, wider than they are high. Which block a point is in (its own random numbers),
-  // how far it is from the nearest crack (in the space of the blocks), and which way that crack lies.
-  void blocksAt(vec3 q, out vec3 own, out float edge, out vec3 away) {
-    vec3 base = floor(q - 0.5), r1 = vec3(0.0), r2 = vec3(0.0), id = vec3(0.0);
-    float d1 = 9.0, d2 = 9.0;
-    for (int i = 0; i < 8; i++) {
-      vec3 cell = base + vec3(float(i % 2), float((i / 2) % 2), float(i / 4));
-      vec3 r = cell + 0.5 + (blockHash(cell) - 0.5) * 0.62 - q;
-      float d = dot(r, r);
-      if (d < d1) { d2 = d1; r2 = r1; d1 = d; r1 = r; id = cell; }
-      else if (d < d2) { d2 = d; r2 = r; }
-    }
-    own = blockHash(id + 17.0);
-    away = r2 - r1;
-    float l = max(length(away), 1e-3);
-    away /= l;
-    edge = dot(0.5 * (r1 + r2), away);
+  // One family of joints: planes about one apart, never evenly. Between which two a point is, how far the nearer one is, on which side.
+  float jointAt(float i, float row) { return i + 0.72 * blockHash(vec3(i + 40.0, row + 40.0, 7.0)).x; }
+  void joints(float x, float row, out float id, out float near, out float side) {
+    float i = floor(x), a = jointAt(i, row), lo, hi;
+    if (x < a) { id = i - 1.0; lo = jointAt(id, row); hi = a; } else { id = i; lo = a; hi = jointAt(i + 1.0, row); }
+    side = hi - x < x - lo ? 1.0 : -1.0;
+    near = min(hi - x, x - lo);
   }
-  // One size of blocks: each leans its own way, is a little lighter or darker, rounded at its rim, with a dark crack round it.
+  // How far a block stands out: one of four steps, so that many neighbours are level and share one face.
+  float standsOut(vec3 id) { return floor(blockHash(id + 23.0).y * 3.99) / 3.0; }
+  // What an edge does to the rock beside it. next: how much further out the neighbour stands; far: metres to it along
+  // the face; to: the way to it; over: the neighbour is above.
+  void edgeOf(float next, float far, vec3 to, float over, float size, float open, float amount, inout vec3 bend, inout float shade, inout float worn) {
+    // In the corner under one that stands out it is dark, most of all under a ledge.
+    float deep = max(next, 0.0) * mix(0.16, 0.55, over) * size;
+    if (deep > 0.0) {
+      float s = 1.0 - smoothstep(0.0, deep, far);
+      shade = max(shade, s * s * mix(0.62, 1.1, over));
+      bend -= to * s * 0.35;
+    }
+    // One that stands out itself is worn round and pale at its rim.
+    float rim = (1.0 - smoothstep(0.0, 0.075 * size, far)) * max(-next, 0.0);
+    bend += to * rim * 0.9;
+    worn = max(worn, rim);
+    // Between two that are level there is only a line, and not everywhere.
+    shade = max(shade, (1.0 - smoothstep(0.004, 0.022, far / size)) * open * (next == 0.0 ? 0.45 : 0.8));
+  }
+  // One size of blocks: straight joints in three directions, the upright ones set off from bed to bed, each block
+  // at a depth of its own and leaning a little.
   void broken(vec3 p, vec3 face, vec3 size, float amount, float grime, inout vec3 col, inout vec3 n, inout float ao) {
-    vec3 own; float edge; vec3 away;
-    blocksAt(p / size, own, edge, away);
-    vec3 lean = (own - 0.5) * vec3(0.95, 0.5, 0.95);
-    // Metres to the crack along the face: one that lies in the face itself would else blot it black.
-    vec3 grow = away / size;
-    float far = edge / max(length(grow - face * dot(grow, face)), 0.02);
-    float rim = 1.0 - smoothstep(0.03, 0.22, far / size.y);
-    vec3 out1 = normalize(grow);
-    vec3 to = lean + out1 * rim * 0.75;
-    to -= n * dot(to, n);
-    n = normalize(n + to * amount);
-    // Not every crack is open: some are only a line.
-    float open = mix(0.25, 1.0, smoothstep(0.35, 0.65, grime));
-    float crack = (1.0 - smoothstep(0.006, 0.030 + 0.035 * open, far / size.y)) * open;
-    col *= mix(1.0, mix(0.80, 1.18, own.y), amount);
-    col *= 1.0 - crack * 0.72 * amount;
-    ao *= 1.0 - (crack * 0.6 + rim * 0.18) * amount;
+    p.xz = mat2(0.86, 0.51, -0.51, 0.86) * p.xz; // the joints do not run along the grid
+    vec3 f = vec3(0.86 * face.x - 0.51 * face.z, face.y, 0.51 * face.x + 0.86 * face.z);
+    vec3 q = p / size, id, near, side;
+    joints(q.y, 3.0, id.y, near.y, side.y);
+    float set = blockHash(vec3(id.y + 40.0, 5.0, 11.0)).x * 7.0;
+    joints(q.x + set, id.y, id.x, near.x, side.x);
+    joints(q.z + set * 1.7, id.y + 31.0, id.z, near.z, side.z);
+    float own = standsOut(id), up = id.y + side.y, set2 = blockHash(vec3(up + 40.0, 5.0, 11.0)).x * 7.0, k, l;
+    vec3 over = vec3(0.0, up, 0.0);
+    joints(q.x + set2, up, over.x, k, l);
+    joints(q.z + set2 * 1.7, up + 31.0, over.z, k, l);
+    // Metres to an edge along the face: one that lies in the face itself would else blot it black.
+    vec3 along = near * size / max(sqrt(max(1.0 - f * f, 0.0)), vec3(0.03));
+    float open = smoothstep(0.40, 0.62, grime), shade = 0.0, worn = 0.0;
+    vec3 bend = vec3(0.0);
+    edgeOf(standsOut(vec3(id.x + side.x, id.yz)) - own, along.x, vec3(side.x, 0.0, 0.0), 0.0, size.y, open, amount, bend, shade, worn);
+    edgeOf(standsOut(vec3(id.xy, id.z + side.z)) - own, along.z, vec3(0.0, 0.0, side.z), 0.0, size.y, open, amount, bend, shade, worn);
+    edgeOf(standsOut(over) - own, along.y, vec3(0.0, side.y, 0.0), step(0.0, side.y), size.y, open, amount, bend, shade, worn);
+    vec3 r = blockHash(id + 17.0);
+    bend += (r - 0.5) * vec3(0.42, 0.26, 0.42);
+    bend.xz = mat2(0.86, -0.51, 0.51, 0.86) * bend.xz;
+    bend -= n * dot(bend, n);
+    n = normalize(n + bend * amount);
+    col *= mix(1.0, mix(0.86, 1.12, r.y) * (1.0 + 0.22 * worn) * (1.0 - 0.62 * shade), amount);
+    ao *= 1.0 - shade * 0.75 * amount;
   }
   // Beds roll and dip across the land: at which height of the pile a point is.
   float bedLevel(vec3 p) {
@@ -69,7 +87,7 @@ export const ROCK_GLSL = /* glsl */ `
   // Colour of the bed against the scan's own: slate, grey, buff.
   vec3 bedTone(vec3 p, float y, float hard) {
     float kind = texture(uNoiseTexture, vec3(y * 0.023, 0.71, p.x * 0.003)).g;
-    return mix(vec3(0.44, 0.46, 0.50), vec3(0.72, 0.66, 0.56), smoothstep(0.38, 0.62, kind)) * mix(0.72, 1.12, hard);
+    return mix(vec3(0.50, 0.49, 0.47), vec3(0.74, 0.67, 0.56), smoothstep(0.38, 0.62, kind)) * mix(0.72, 1.12, hard);
   }
   // Water stains run down from the ledges.
   float rockStain(vec3 p) { return smoothstep(0.52, 0.70, texture(uNoiseTexture, vec3(p.x * 0.21, p.y * 0.018, p.z * 0.21)).b); }
