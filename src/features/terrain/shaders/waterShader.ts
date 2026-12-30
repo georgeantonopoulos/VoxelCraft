@@ -423,7 +423,7 @@ export const WATER_FRAGMENT = /* glsl */ `
         float chute = smoothstep(0.32, 0.75, vBrook.w), threads = 0.0;
         if (chute > 0.0) {
           threads = surfNoise(vec2(vBrook.x * 11.0 + 0.6 * surfNoise(vec2(vBrook.y * 1.3, vBrook.x * 2.0)), vBrook.y * 0.9 - uTime * 0.25)) * 0.65 + surfNoise(vec2(vBrook.x * 27.0, vBrook.y * 2.6 - uTime * 2.2)) * 0.35;
-          flecks *= mix(1.0, smoothstep(0.42, 0.68, threads) * 0.85, chute);
+          flecks *= mix(1.0, smoothstep(0.50, 0.78, threads) * 0.75, chute);
         }
         // Where a fall comes down it boils white, and the froth drifts off and thins out.
         if (vFall.x < 4.0) {
