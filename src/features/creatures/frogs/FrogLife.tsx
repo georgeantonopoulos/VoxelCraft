@@ -47,7 +47,7 @@ export const Frogs: React.FC<{ worldType: string }> = ({ worldType }) => {
         if (f.state === 'float') addWaterRings(f.x, f.z);
       },
     };
-    return { world, chorus: new Chorus(), frogs: [] as Frog[], picture: new FrogPicture(MOST), tries: 0, was: new THREE.Vector3() };
+    return { world, chorus: new Chorus(), frogs: [] as Frog[], picture: new FrogPicture(MOST), tries: 0, company: { x: 0, z: 0, left: 0 }, was: new THREE.Vector3() };
   }, []);
 
   useEffect(() => () => work.picture.dispose(), [work]);
@@ -84,11 +84,14 @@ export const Frogs: React.FC<{ worldType: string }> = ({ worldType }) => {
     // One place a frame at most: the ground there may have to be worked out first.
     if (work.tries >= 1) {
       work.tries = Math.min(work.tries - 1, 1);
-      const a = Math.random() * Math.PI * 2, d = COMES[0] + (COMES[1] - COMES[0]) * Math.random(), x = p.x + Math.sin(a) * d, z = p.z + Math.cos(a) * d;
-      // They like company: beside another there is always room, alone only now and then.
-      if (frogs.length < MOST && terrainRuntime.knows(x, z) && mild(x, z) && !frogs.some((f) => Math.hypot(f.x - x, f.z - z) < 0.7) && (Math.random() < 0.3 || frogs.some((f) => Math.hypot(f.x - x, f.z - z) < 7))) {
+      // Where one lives there are more: round the last one that was found first.
+      const c = work.company, a = Math.random() * Math.PI * 2, by = c.left-- > 0, d = by ? 0.8 + Math.random() * 3 : COMES[0] + (COMES[1] - COMES[0]) * Math.random();
+      const x = (by ? c.x : p.x) + Math.sin(a) * d, z = (by ? c.z : p.z) + Math.cos(a) * d;
+      if (frogs.length < MOST && Math.hypot(x - p.x, z - p.z) > 9 && terrainRuntime.knows(x, z) && mild(x, z) && !frogs.some((f) => Math.hypot(f.x - x, f.z - z) < 0.7)) {
+        const had = frogs.length;
         if (seat(w, x, z)) frogs.push(makeFrog(x, groundUnder(x, z), z, Math.random() * 6.283, Math.random));
         else if (frogs.filter((f) => f.state === 'float').length < MOST / 2 && shallow(w, x, z)) frogs.push(makeFloater(x, WATER_LEVEL, z, { x, z }, Math.random));
+        if (!by && frogs.length > had) work.company = { x, z, left: 30 };
       }
     }
     if (!debug?.hold) { for (const f of frogs) updateFrog(f, w, dt); work.chorus.update(frogs, w, dt); }
