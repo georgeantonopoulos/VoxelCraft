@@ -96,6 +96,13 @@ export class GroundAtlas {
     return !!src && src.cover[Math.floor(x) - cx * CHUNK + (Math.floor(z) - cz * CHUNK) * CHUNK] > 0;
   }
 
+  /** How much grass stands here (0..1), without steps between texels. */
+  grass(x: number, z: number): number {
+    const u = x - 0.5, v = z - 0.5, fx = u - Math.floor(u), fz = v - Math.floor(v);
+    const one = (i: number, k: number) => { const o = this.at(u + i, v + k); return o < 0 ? 0 : this.data[o + 1]; };
+    return (one(0, 0) * (1 - fx) + one(1, 0) * fx) * (1 - fz) + (one(0, 1) * (1 - fx) + one(1, 1) * fx) * fz;
+  }
+
   /** Biome of a texel (`at`), and how much life came back to it. */
   biome(o: number): number { return Math.floor(this.data[o + 2]) % BAKED; }
   baked(o: number): boolean { return Math.floor(this.data[o + 2]) % IDS >= BAKED; }

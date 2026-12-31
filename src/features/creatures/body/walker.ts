@@ -20,6 +20,8 @@ export interface Frame {
   lies?: 'cattle' | 'dog' | 'hare';
   /** How far it reaches for its legs (1: as deer and dogs do). */
   reach?: number;
+  /** How far the feet come in under the middle of the body as it goes (1: all on one line). */
+  narrow?: number;
   /** How far the shoulder joint swings with the blade, each way (share of the leg's height). */
   blade?: number;
   /** Sits as its clips say, on no planted feet, when it stands still. */
@@ -91,11 +93,14 @@ export class Walker {
   /** It sits on its haunches, off its planted feet. */
   get settled(): boolean { return this.planted < 0.7; }
 
+  /** Under way, a wolf's or a fox's feet come in under the middle of it: its prints lie in one line. */
+  private get inLine(): number { return (this.frame.narrow ?? 0) * clamp((this.speed - 0.25) / 0.7, 0, 1); }
+
   /** Where in the world a foot belongs when the body is at (x, z) and faces `yaw`. */
   private home(i: number, x: number, z: number, yaw: number, out: { x: number; z: number }): void {
     const leg = this.legs[i]!, y = yaw + (leg.fore ? 0.5 : -0.5) * this.bend, c = Math.cos(y), s = Math.sin(y);
     // The feet turn about the middle of the trunk with the half of the body they carry.
-    const mx = Math.sin(yaw) * this.midZ, mz = Math.cos(yaw) * this.midZ, hx = leg.sole[0], hz = leg.sole[2] - this.midZ;
+    const mx = Math.sin(yaw) * this.midZ, mz = Math.cos(yaw) * this.midZ, hx = leg.sole[0] * (1 - this.inLine), hz = leg.sole[2] - this.midZ;
     out.x = x + (mx + hx * c + hz * s) * this.size; out.z = z + (mz - hx * s + hz * c) * this.size;
   }
 
@@ -178,7 +183,9 @@ export class Walker {
         f.tx = H.x; f.tz = H.z;
         if (Math.hypot(f.tx - f.ax, f.tz - f.az) > 0.07 * leg || f.s === 0) { f.ty = ground(f.tx, f.tz, this.groundY + Math.tan(this.slope) * ((f.tx - a.x) * Math.sin(this.yaw) + (f.tz - a.z) * Math.cos(this.yaw))); f.ax = f.tx; f.az = f.tz; }
         const s = f.s, e = glide(clamp((s - 0.05) / 0.92, 0, 1), Math.max(0.1, 0.5 - 0.3 * (speed / Math.sqrt(9.81 * leg))));
-        f.x = f.fx + (f.tx - f.fx) * e; f.z = f.fz + (f.tz - f.fz) * e;
+        // Round the leg that stands, not through it.
+        const out = l.side * 0.055 * leg * this.inLine * Math.sin(Math.PI * e);
+        f.x = f.fx + (f.tx - f.fx) * e + Math.cos(this.yaw) * out; f.z = f.fz + (f.tz - f.fz) * e - Math.sin(this.yaw) * out;
         const lift = (still ? 0.06 : round.lift[l.fore ? 1 : 0] * Math.min(1, 0.45 + speed)) * leg * (1 - 0.5 * f.from);
         f.y = f.fy + (f.ty - f.fy) * ramp(s, 0.05, 0.75) + lift * Math.sin(Math.PI * s ** 0.75);
         // Over a hump that stands between the two places, not through it.

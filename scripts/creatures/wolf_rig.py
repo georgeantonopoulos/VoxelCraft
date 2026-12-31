@@ -12,7 +12,7 @@ from mathutils import Vector
 import fox_rig
 from fox_rig import EYES_Y, NOSE_Y, bake_paint, lean, smooth  # noqa: F401 (bake_paint is asked for by bake.py)
 
-KNEE, LONGER = 1.25, 0.34  # below this height the legs, and how much longer they are
+KNEE, LONGER = 1.25, 0.62  # below this height the legs, and how much longer they are
 NAPE = Vector((0, -1.05, 2.25))
 LONG = 5.30  # nose to tail once the muzzle has grown
 EYE = Vector((0.165, -1.47, 2.645))
@@ -109,6 +109,8 @@ def paint(p, P):
     # A dark saddle that runs from the neck to the tail, buff legs, a pale belly and throat.
     c = mix(c, saddle, smooth(0.05, 0.85, p.n[:, 1]) * (1 - p.head) * (1 - p.legs) * 0.80)
     c = mix(c, buff, p.legs * 0.85)
+    # Dark pads under pale paws.
+    c = mix(c, (0.10, 0.09, 0.085), p.legs * smooth(0.15, 0.6, -p.n[:, 1]) * (1 - smooth(0.012, 0.03, p.y)))
     throat = p.neck * smooth(0.35, 0.85, p.n[:, 2] * 0.8 - p.n[:, 1] * 0.7) * (1 - p.legs)
     c = mix(c, cream, np.maximum(p.under * (1 - p.legs) * (1 - p.tail) * 0.85, throat * 0.8))
     # Face: a dark brow and bridge, white along the lips and cheeks.

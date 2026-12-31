@@ -5,6 +5,9 @@ import { litMaterial } from '@core/render/materials';
 import { readCreature, type CreatureFile } from './creatureFile';
 import { writeBones, type Pose, type Stand } from './pose';
 
+/** So high the grass takes the light from what stands in it (m). */
+const SWARD = 0.17;
+
 /**
  * Draws every animal of one kind in one call. Bones come from a texture (one
  * row per animal, world space), and a coat is grown by drawing the skin again a
@@ -151,7 +154,7 @@ const FRAGMENT = /* glsl */ `
       vec3 lie = (viewMatrix * vec4(vLie, 0.0)).xyz;
       n = normalize(n + ((one.xyz - 0.5) * 0.7 + lie * (0.25 + 0.35 * layer)) * furry);
       // Down among the blades little light arrives, and what does is green.
-      float sward = 1.0 - smoothstep(0.0, 0.17, vLayer.w);
+      float sward = 1.0 - smoothstep(0.0, ${SWARD.toFixed(2)}, vLayer.w);
       colour.rgb *= mix(vec3(1.0), vec3(0.42, 0.47, 0.34), sward);
       csm_AO = clamp(1.0 - vLayer.z * mix(1.0, 0.55 + 0.45 * layer, furry) * (1.0 - 0.75 * sward), 0.0, 1.0);
       csm_Roughness = mix(0.62, 0.7, furry) - 0.25 * uRain * furry;
@@ -273,9 +276,9 @@ export class CreatureBody {
       const last = this.last.get(r.pose);
       bonesData.set(last ?? now, (n + table.rows) * size);
       if (last) last.set(now); else this.last.set(r.pose, now.slice());
-      put(n, 0, layers[n] ? 1 : 0, r.stand.afloat ? -1e4 : r.stand.y);
+      put(n, 0, layers[n] ? 1 : 0, r.stand.afloat ? -1e4 : r.stand.y - SWARD * (r.stand.bare ?? 0));
     });
-    rows.forEach((r, n) => { for (let l = layers[n]; l > 0; l--) put(n, l / layers[n], 1, r.stand.afloat ? -1e4 : r.stand.y); });
+    rows.forEach((r, n) => { for (let l = layers[n]; l > 0; l--) put(n, l / layers[n], 1, r.stand.afloat ? -1e4 : r.stand.y - SWARD * (r.stand.bare ?? 0)); });
     if (this.faces && i) this.faces.needsUpdate = true;
     this.geometry.instanceCount = i;
     this.mesh.visible = i > 0;

@@ -520,7 +520,7 @@ export const WildlifeManager: React.FC<{ enabled: boolean; seed: number; worldTy
     const daylight = THREE.MathUtils.smoothstep(sharedUniforms.uSunDir.value.y, -0.1, 0.15);
     const rain = Math.max(sharedUniforms.uRain.value, sharedUniforms.uSnowfall.value); // snow drives them under trees too
     if (world.conditions) { world.conditions.daylight = daylight; world.conditions.rain = rain; world.conditions.sun = sharedUniforms.uSunDir.value.y; world.conditions.rising = sharedUniforms.uSunDir.value.x < 0; }
-    sharedUniforms.uEyeshine.value = (1 - daylight) ** 2 * (flameInHand() ? 6 : 1.6);
+    sharedUniforms.uEyeshine.value = THREE.MathUtils.smoothstep(1 - daylight, 0.6, 1) * (flameInHand() ? 6 : 0.5);
     const vitality = useGroveStore.getState().vitality;
     const life = 0.35 + 0.65 * vitality;
 

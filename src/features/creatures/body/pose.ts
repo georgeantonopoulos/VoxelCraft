@@ -146,7 +146,7 @@ export class Pose {
 }
 
 /** How the animal stands in the world. The rise and lean shear it to the slope: for those without legs of their own (`walker.ts`). */
-export interface Stand { x: number; y: number; z: number; yaw: number; size: number; /** Rise per metre forwards and to its left. */ rise?: number; lean?: number; /** Nose up (radians), for swimmers and flyers. */ pitch?: number; roll?: number; /** In the air or in the water: no grass around its feet. */ afloat?: boolean }
+export interface Stand { /** 0 grass round its feet .. 1 none (snow, sand, rock): there nothing shades them. */ bare?: number; x: number; y: number; z: number; yaw: number; size: number; /** Rise per metre forwards and to its left. */ rise?: number; lean?: number; /** Nose up (radians), for swimmers and flyers. */ pitch?: number; roll?: number; /** In the air or in the water: no grass around its feet. */ afloat?: boolean }
 
 /** Write each bone's skin matrix in world space: three rows of four numbers per bone. */
 export const writeBones = (file: CreatureFile, now: Float32Array, stand: Stand, out: Float32Array, offset: number, swell?: Pose['swell']): void => {

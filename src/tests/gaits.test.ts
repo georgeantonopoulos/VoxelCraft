@@ -67,6 +67,15 @@ describe('gaits', () => {
     lead(name, 6, (a) => go(a, speed), (w, _a, t) => w.feet.forEach((f, i) => { if (w.legs[i] && f.down && !down[i] && t > 4) order.push(i); down[i] = f.down; }));
     return order;
   };
+  it('a wolf and a fox under way set their feet nearly on one line, a deer does not', () => {
+    const wide = (name: SpeciesName) => {
+      let most = 0, n = 0, own = 0;
+      lead(name, 6, (a) => go(a, 1.5), (w, _a, t) => { if (t > 4) w.feet.forEach((f, i) => { if (w.legs[i] && f.down) { most += Math.abs(f.x); n++; own += Math.abs(w.legs[i]!.sole[0]); } }); });
+      return most / own * (n > 0 ? 1 : NaN);
+    };
+    expect(wide('wolf')).toBeLessThan(0.35); expect(wide('fox')).toBeLessThan(0.35); expect(wide('doe')).toBeGreaterThan(0.8);
+  });
+
   it('a walk goes hind, fore of the same side, then the other side', () => {
     for (const name of ['doe', 'boar', 'wolf'] as const) {
       const order = falls(name, 1.1);

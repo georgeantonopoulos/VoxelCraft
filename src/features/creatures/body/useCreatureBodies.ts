@@ -4,6 +4,7 @@ import { playerState } from '@core/player/PlayerState';
 import { sharedUniforms } from '@core/graphics/SharedUniforms';
 import type { Agent, WildlifeWorld } from '../wildlife/wildlifeSim';
 import { CreatureBody, loadCreatureFile } from './creatureBody';
+import { groundAtlas } from '@features/terrain/logic/groundAtlas';
 import { Pose, writeBones, type Stand } from './pose';
 import { Walker } from './walker';
 import { madeYoung } from './young';
@@ -107,8 +108,8 @@ export const useCreatureBodies = () => {
         species.move(pose, { agent: a, state: a.acts ?? g.state, dt, time, speed, watch, other: walker && nearestTo(a, groups), rain, walker });
 
         if (species.lives === 'water') body.add(pose, { x: a.x, y: a.y, z: a.z, yaw: a.yaw, size, pitch: a.pitch, afloat: true }, distance);
-        else if (species.lives === 'air') body.add(pose, { x: a.x, y: a.y + onGround(a, distance, dt, world), z: a.z, yaw: a.yaw, size, pitch: a.pitch, roll: a.roll, afloat: !a.sat || a.spot?.high }, distance);
-        else if (walker) { const stand = walker.carry(pose); body.add(pose, stand, distance); if (a.bites) stands.set(a, { ...stand }); }
+        else if (species.lives === 'air') body.add(pose, { x: a.x, y: a.y + onGround(a, distance, dt, world), z: a.z, yaw: a.yaw, size, pitch: a.pitch, roll: a.roll, afloat: !a.sat || a.spot?.high, bare: 1 - groundAtlas.grass(a.x, a.z) }, distance);
+        else if (walker) { const stand = walker.carry(pose); stand.bare = 1 - groundAtlas.grass(a.x, a.z); body.add(pose, stand, distance); if (a.bites) stands.set(a, { ...stand }); }
       }
       for (const { body } of ready.values()) body.end();
     };
