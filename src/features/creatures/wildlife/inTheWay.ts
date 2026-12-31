@@ -288,7 +288,7 @@ function* others(px: number, pz: number): Generator<Solid> {
     yield { ax: p.x - up.x, az: p.z - up.z, bx: p.x + up.x, bz: p.z + up.z, r: half, low: p.y - 0.4, top: p.y + 0.35 };
   }
   // A cold kiln is as solid as a hot one, and nobody walks over a hearth.
-  for (const f of hearths(true)) if (near(f.x, f.z)) yield post(f.x, f.z, KILN_RADIUS, f.y - 1, f.y + 0.6);
+  for (const f of hearths(true)) if (near(f.x, f.z)) yield post(f.x, f.z, f.front === undefined ? KILN_RADIUS : 0.88, f.y - 1, f.y + 0.6);
 }
 
 let set: Solid[] = [], wait = 0, looks = 0;

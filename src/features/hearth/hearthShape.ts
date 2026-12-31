@@ -16,10 +16,12 @@ type Look = [number, number, number, number];
 interface Stone { x: number; y: number; z: number; w: number; h: number; d: number; turn: number; tip: number; shape: number; own: number }
 
 const SHAPES = 14;
-const shapes: { p: Float32Array; n: Float32Array; i: Uint16Array }[] = [];
+const shapes = new Map<number, { p: Float32Array; n: Float32Array; i: Uint16Array }>();
 /** One stone in a box of one metre: corners worn round, a face or two split off, nothing quite flat. */
-const stoneShape = (k: number) => (shapes[k] ??= (() => {
-  const box = new THREE.BoxGeometry(2, 2, 2, 7, 5, 5);
+const stoneShape = (k: number, plain: boolean) => { const at = plain ? k + SHAPES : k; let s = shapes.get(at); if (!s) shapes.set(at, s = newStone(k, plain)); return s; };
+/** `plain`: with an eighth of the points, for one seen from afar. */
+const newStone = (k: number, plain: boolean) => {
+  const box = plain ? new THREE.BoxGeometry(2, 2, 2, 2, 2, 2) : new THREE.BoxGeometry(2, 2, 2, 7, 5, 5);
   box.deleteAttribute('uv'); box.deleteAttribute('normal');
   const g = mergeVertices(box), p = g.attributes.position as THREE.BufferAttribute, s = 5.1 + k * 7.7, roll = (n: number) => hash3(k + 1, n, 3, 4.4);
   // Splits: planes that take a corner off.
@@ -38,7 +40,7 @@ const stoneShape = (k: number) => (shapes[k] ??= (() => {
   }
   g.computeVertexNormals();
   return { p: p.array as Float32Array, n: g.attributes.normal.array as Float32Array, i: Uint16Array.from(g.index!.array) };
-})());
+};
 
 const clamp = (v: number): number => Math.max(0, Math.min(1, v));
 const smooth = (a: number, b: number, v: number): number => { const t = clamp((v - a) / (b - a)); return t * t * (3 - 2 * t); };
@@ -54,14 +56,14 @@ const insideAt = (x: number, y: number, z: number): number =>
 
 class Heap {
   place: number[] = []; normal: number[] = []; laid: number[] = []; index: number[] = [];
-  constructor(private readonly top: number) {}
+  constructor(private readonly top: number, private readonly plain: boolean) {}
   private point(x: number, y: number, z: number, nx: number, ny: number, nz: number, own: number, deep: number): void {
     this.place.push(x, y, z); this.normal.push(nx, ny, nz);
     const look: Look = [own, sootAt(x, y, z, this.top), insideAt(x, y, z), deep];
     this.laid.push(...look);
   }
   stone({ x, y, z, w, h, d, turn, tip, shape, own }: Stone): void {
-    const { p, n, i } = stoneShape(shape % SHAPES), first = this.place.length / 3;
+    const { p, n, i } = stoneShape(shape % SHAPES, this.plain), first = this.place.length / 3;
     const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(tip * 0.4, turn, tip)), v = new THREE.Vector3(), m = new THREE.Vector3();
     for (let k = 0; k < p.length; k += 3) {
       v.set(p[k] * w, p[k + 1] * h, p[k + 2] * d).applyQuaternion(q);
@@ -95,8 +97,8 @@ const outline = (y: number): { half: number; back: number; front: number } => {
   return { half: (BODY.half - 0.1) * (1 - t) + stack * t, back: BODY.back, front: (BODY.front - 0.08) * (1 - t) + (BODY.back + BODY.deep) * t };
 };
 
-export const hearthGeometry = (rounds: number, top: number): THREE.BufferGeometry => {
-  const end = rounds === 1 ? BODY.lintel : rounds === 2 ? BODY.shelf : top, heap = new Heap(rounds === HEARTH.rounds ? top : 0);
+export const hearthGeometry = (rounds: number, top: number, plain = false): THREE.BufferGeometry => {
+  const end = rounds === 1 ? BODY.lintel : rounds === 2 ? BODY.shelf : top, heap = new Heap(rounds === HEARTH.rounds ? top : 0, plain);
   let n = 0;
   const roll = () => hash3(++n, 17, 5, 1.7);
   /** Stones side by side from `a` to `b` along x or z, their outer face at `face`. */
@@ -134,9 +136,11 @@ export const hearthGeometry = (rounds: number, top: number): THREE.BufferGeometr
   const IN = 0.035;
   // Slabs before the fire, sunk in the ground.
   for (const [x, w] of [[-0.46, 0.44], [0.02, 0.5], [0.49, 0.42]]) heap.stone({ x, y: -0.005, z: BODY.front + 0.16, w, h: 0.11, d: 0.36, turn: (roll() - 0.5) * 0.12, tip: 0, shape: Math.floor(roll() * SHAPES), own: roll() });
-  courses(-0.12, BODY.lintel, 0.135);
-  for (const s of [-1, 1]) heap.clay(s < 0 ? [-BODY.half + 0.05, -0.12, BODY.back + IN] : [BODY.mouth + 0.05, -0.12, BODY.back + IN], s < 0 ? [-BODY.mouth - 0.05, BODY.lintel - 0.03, BODY.front - 0.05] : [BODY.half - 0.05, BODY.lintel - 0.03, BODY.front - 0.05]);
-  heap.clay([-BODY.mouth - 0.05, -0.12, BODY.back + IN], [BODY.mouth + 0.05, BODY.lintel - 0.03, BODY.inner - IN]);
+  // The foot, in the ground where that is level.
+  courses(-BODY.foot, 0, 0.15);
+  courses(0, BODY.lintel, 0.135);
+  for (const s of [-1, 1]) heap.clay(s < 0 ? [-BODY.half + 0.05, -BODY.foot + 0.05, BODY.back + IN] : [BODY.mouth + 0.05, -BODY.foot + 0.05, BODY.back + IN], s < 0 ? [-BODY.mouth - 0.05, BODY.lintel - 0.03, BODY.front - 0.05] : [BODY.half - 0.05, BODY.lintel - 0.03, BODY.front - 0.05]);
+  heap.clay([-BODY.mouth - 0.05, -BODY.foot + 0.05, BODY.back + IN], [BODY.mouth + 0.05, BODY.lintel - 0.03, BODY.inner - IN]);
   if (rounds > 1) {
     // The great stone over the mouth, what lies beside and behind it, and the slabs of the shelf.
     const high = 0.21;
@@ -162,9 +166,9 @@ export const hearthGeometry = (rounds: number, top: number): THREE.BufferGeometr
 
 const made = new Map<string, THREE.BufferGeometry>();
 /** The same for all hearths of one height. */
-export const hearthShape = (rounds: number, top: number): THREE.BufferGeometry => {
-  const key = rounds < 3 ? `${rounds}` : `3-${top.toFixed(2)}`;
+export const hearthShape = (rounds: number, top: number, plain = false): THREE.BufferGeometry => {
+  const key = `${rounds < 3 ? rounds : `3-${top.toFixed(2)}`}${plain ? ' plain' : ''}`;
   let g = made.get(key);
-  if (!g) made.set(key, g = hearthGeometry(rounds, top));
+  if (!g) made.set(key, g = hearthGeometry(rounds, top, plain));
   return g;
 };

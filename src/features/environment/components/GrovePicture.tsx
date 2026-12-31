@@ -130,7 +130,7 @@ export const GrovePicture: React.FC<GrovePictureProps> = (props) => {
     // The eye crosses the surface at once: no fade, or the bed shows as dry land for a hand's breadth.
     const { x, y, z } = camera.position, wet = terrainRuntime.depthOfEye(x, y, z) > 0 ? 1 : 0, { water } = picture;
     picture.fringe = wet * 0.0015;
-    water.wet = wet;
+    water.wet = sharedUniforms.uEyeWet.value = wet;
     if (wet > 0) {
       water.top = WATER_LEVEL;
       water.silt = riverSilt(x, z);

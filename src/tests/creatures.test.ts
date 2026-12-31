@@ -12,7 +12,7 @@ const read = (name: string) => {
   return readCreature(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer);
 };
 /** As the game does it: the young have their mother's file, made young. */
-const OF: Record<string, string> = { fawn: 'doe', piglet: 'boar' };
+const OF: Record<string, string> = { fawn: 'doe', piglet: 'boar', birdRobin: 'bird', birdBlueTit: 'bird', birdGoldfinch: 'bird' };
 const load = (name: string) => { const { young } = SPECIES[name as keyof typeof SPECIES] as Species ?? {}; return young ? madeYoung(read(OF[name]), young) : read(name); };
 const CLIPS: Record<string, string[]> = {
   doe: ['idle', 'look', 'graze', 'run', 'stand', 'walk', 'trot'], stag: ['idle', 'look', 'graze', 'run', 'stand', 'walk', 'trot'],

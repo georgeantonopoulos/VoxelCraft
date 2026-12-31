@@ -49,6 +49,8 @@ const SWING_DURATION = SWING_CONTACT + 0.24;
 /** Where a load is held, in the view. */
 const LOAD_HOLD = new THREE.Vector3(0.05, -0.42, -1.1);
 
+const heldAt = new THREE.Vector3();
+
 export const FirstPersonTools: React.FC = () => {
     const { camera, scene, size } = useThree(); // Needed for parenting and responsive logic
     const groupRef = useRef<THREE.Group>(null);
@@ -652,6 +654,9 @@ export const FirstPersonTools: React.FC = () => {
             } else {
                 rightItemRef.current.visible = false;
             }
+            const seen = rightItemRef.current.visible && rease > 0.9 && !carriedLog && typeof shownRight === 'string';
+            hand.at.shows = seen ? shownRight as ItemType : null;
+            if (seen) { const p = rightItemRef.current.getWorldPosition(heldAt); hand.at.x = p.x; hand.at.y = p.y; hand.at.z = p.z; }
         }
 
         // Update Glow Boost decay

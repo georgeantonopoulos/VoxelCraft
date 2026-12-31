@@ -24,9 +24,11 @@ import { InteractionHandler } from '@features/interaction/logic/InteractionHandl
 import { InventoryInput } from '@features/interaction/components/InventoryInput';
 import { SparkSystem } from '@features/interaction/components/SparkSystem';
 import { ImpactFX } from '@features/interaction/components/ImpactFX';
+import { Frogs } from '@features/creatures/frogs/FrogLife';
 import { WeatherDirector } from '@features/environment/components/WeatherDirector';
 import { RainFX } from '@features/environment/components/RainFX';
 import { SnowFX } from '@features/environment/components/SnowFX';
+import { Motes } from '@features/water/Motes';
 import { DriftingSeeds } from '@features/environment/components/DriftingSeeds';
 import { DousingDirector } from '@features/environment/components/DousingDirector';
 import { Spray } from '@features/water/Spray';
@@ -737,7 +739,7 @@ const App: React.FC = () => {
               {!gameStarted && <CinematicCamera spawnPos={spawnPos} />}
               <AmbientLife enabled={gameStarted} />
               {gameStarted && terrainLoaded && worldType && <WildlifeManager enabled seed={worldSeed} worldType={worldType} />}
-              {gameStarted && terrainLoaded && worldType && <><CaveLife seed={worldSeed} worldType={worldType} /><Geodes seed={worldSeed} worldType={worldType} /></>}
+              {gameStarted && terrainLoaded && worldType && <><CaveLife seed={worldSeed} worldType={worldType} /><Frogs worldType={worldType} /><Geodes seed={worldSeed} worldType={worldType} /></>}
               {gameStarted && terrainLoaded && worldType && <FieldNotes seed={worldSeed} worldType={worldType} />}
               {gameStarted && (
                 <Suspense fallback={null}>
@@ -786,6 +788,7 @@ const App: React.FC = () => {
               <FireFeeding />
               {gameStarted && <RainFX />}
               {gameStarted && <SnowFX />}
+              {gameStarted && <Motes />}
               {gameStarted && <DriftingSeeds />}
               {gameStarted && <DousingDirector />}
               {gameStarted && worldType && <><ForageLying seed={worldSeed} worldType={worldType} /><FishingLine /></>}

@@ -48,7 +48,7 @@ export const RaftMesh: React.FC<{ logs: readonly RaftLog[] }> = ({ logs }) => {
   const { half, deck } = sizeOf(logs), end = crossAt(logs);
   return (
     <>
-      {across(logs).map((x, i) => <group key={i} position={[x, 0, deck - logs[i].radius]}><LogMesh length={logs[i].length} radius={logs[i].radius} bark={logs[i].bark} seed={1.7 + i * 2.3} /></group>)}
+      {across(logs).map((x, i) => <group key={i} position={[x, 0, deck - logs[i].radius]}><LogMesh length={logs[i].length} radius={logs[i].radius} bark={logs[i].bark} seed={logs[i].look ?? 1.7 + i * 2.3} /></group>)}
       {[-end, end].map((y) => <group key={y} position={[0, y, deck + RAFT.pole]} rotation={[0, 0, Math.PI / 2]}><Bough length={half * 2 + 0.12} thick={RAFT.pole / THICK} /></group>)}
       <mesh geometry={cord} material={cordMaterial()} castShadow receiveShadow />
     </>

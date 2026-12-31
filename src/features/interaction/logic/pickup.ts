@@ -27,7 +27,9 @@ export const hand: {
   footfall: number;
   /** Food is held out to an animal: how far (0..1), and whether low down, to a small one. */
   offer: number; offerLow: boolean;
-} = { incoming: null, hold: new THREE.Matrix4(), give: 0, stoop: 0, footfall: 0, offer: 0, offerLow: false };
+  /** The item seen in the right hand, and where it is in the world. */
+  at: { shows: ItemType | null; x: number; y: number; z: number };
+} = { incoming: null, hold: new THREE.Matrix4(), give: 0, stoop: 0, footfall: 0, offer: 0, offerLow: false, at: { shows: null, x: 0, y: 0, z: 0 } };
 
 /** 0 (a leaf) .. 1 (as much as one hand takes). */
 export const weightOf = (item: ItemType | CustomTool): number => {

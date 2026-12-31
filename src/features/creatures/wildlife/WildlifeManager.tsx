@@ -1,7 +1,7 @@
 import { nests, stageOf, type NestNews } from './nesting';
-import { Carried, drawCarried } from './Carried';
+import { CarriedStick, Carried, drawCarried } from './Carried';
 import { nestBoxes, nestClock, setNest } from '@features/making/nestBox';
-import { flameInHand, flames } from '@features/making/fires';
+import { flameInHand, flames, hearths } from '@features/making/fires';
 import { tellOnce } from '@features/making/atHand';
 import { WIND_WAY } from '@features/making/wind';
 import { answerCall, hearBell, hearConch } from './called';
@@ -29,7 +29,7 @@ import { PooledPointLight, VirtualPointLight } from '@core/graphics/PointLightPo
 import { frameProfiler } from '@core/utils/FrameProfiler';
 import { useCreatureBodies } from '../body/useCreatureBodies';
 import {
-  Group, GroupKind, PlayerInfo, RootlingState, WildlifeWorld, makeAgent, swims,
+  Group, GroupKind, PlayerInfo, RootlingState, WildlifeWorld, isApart, makeAgent, swims,
   updateBirds, updateBoars, updateButterflies, updateDeer, updateFish, updateHares, updateRootling,
 } from './wildlifeSim';
 import { dryWay, NEEDS, spreadAlarm } from './needs';
@@ -43,6 +43,13 @@ import { updatePike } from './pike';
 import { AWAKE, awake } from './hours';
 import { placeNear, updateTrout } from './trout';
 import { scoldOwls, updateOwl } from './owl';
+import { joins } from './songbirds';
+import { feasts } from './feasts';
+import { isIdling } from '@core/graphics/FrameLimiter';
+import { HAND, onHand, type Held } from './onHand';
+import { hand as holds } from '@features/interaction/logic/pickup';
+import { useInventoryStore } from '@state/InventoryStore';
+import { ItemType } from '@/types';
 import { fishing } from '@features/food/fishingHand';
 import { RiverCurrent } from '@features/terrain/logic/waterFlow';
 import { addWaterRings } from '@core/graphics/waterRipples';
@@ -71,6 +78,8 @@ const scratchFacing = new THREE.Vector3();
 const SPAWN_MIN = 35, SPAWN_MAX = 80, DESPAWN = 130;
 
 /** Heights of swimmers a frame ago: who comes through the surface makes rings. */
+/** Where the feet are on what is held: so far beyond its middle, over it, and to its right (m). */
+const PERCH = { on: 0.035, up: 0.018, right: 0.016 };
 const wasAt = new WeakMap<Agent, number>();
 /** The water feels animals as it does the player, near enough to be seen (`features/water`). */
 const partWater = (id: string, a: Agent, swims: boolean, player: { x: number; z: number }): void => {
@@ -98,7 +107,7 @@ interface Kind {
   /** How well a place suits it (0..1). */
   suits: (biome: BiomeType, depth: number) => number;
   /** Which body the nth of a group wears (`body/species.ts`). */
-  body: (n: number, rand: () => number) => string;
+  body: (n: number, rand: () => number, others: readonly Agent[]) => string;
   spread: number;
   begins: Group['state'];
   /** Comes from afar to land that has healed, over ground it would not live on. */
@@ -120,7 +129,7 @@ const KINDS: Record<GroupKind, Kind> = {
   bird: {
     most: 48, together: [3, 6], groups: (life, day) => (day > 0.2 ? Math.max(1, Math.round(2 * life)) : 0),
     suits: lands({ THE_GROVE: 1, JUNGLE: 1, PLAINS: 0.8, SAVANNA: 0.7, BEACH: 0.5, MOUNTAINS: 0.4, SKY_ISLANDS: 0.6 }),
-    body: () => 'bird', travels: true, gathers: true, spread: 4, begins: 'fly', height: (y, rand) => y + 12 + rand() * 4, live: updateBirds,
+    body: (_n, rand, others) => joins(others.map((o) => o.species), rand), travels: true, gathers: true, spread: 4, begins: 'fly', height: (y, rand) => y + 12 + rand() * 4, live: updateBirds,
   },
   deer: {
     most: 24, together: [1, 3], groups: (life) => Math.max(1, Math.round(2 * life)),
@@ -223,6 +232,12 @@ const feet = new WeakMap<Agent, Feet>();
 const fireNear: NonNullable<WildlifeWorld['fire']> = (x, z, reach) => {
   let best: { x: number; z: number } | null = null, near = reach;
   for (const f of flames()) { const d = Math.hypot(f.x - x, f.z - z); if (d < near) { near = d; best = { x: f.x, z: f.z }; } }
+  return best;
+};
+
+const hearthNear: NonNullable<WildlifeWorld['hearth']> = (x, z, reach) => {
+  let best: ReturnType<NonNullable<WildlifeWorld['hearth']>> = null, near = reach;
+  for (const f of hearths()) { const d = Math.hypot(f.x - x, f.z - z); if (d < near) { near = d; best = f; } }
   return best;
 };
 
@@ -334,6 +349,7 @@ export const WildlifeManager: React.FC<{ enabled: boolean; seed: number; worldTy
 
   const { world: physics, rapier } = useRapier();
   useEffect(() => friends.bind(seed, worldType), [seed, worldType]);
+  useEffect(() => feasts.bind(seed, worldType), [seed, worldType]);
   useEffect(() => {
     const ray = new rapier.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 1 });
     // The player's own body is about the eye: whoever has no type is nobody's wall.
@@ -362,7 +378,7 @@ export const WildlifeManager: React.FC<{ enabled: boolean; seed: number; worldTy
       risen.current = far < 20;
     };
     w.pollinated = (f, rand) => { meadowFlowers.setSeed(f, rand); };
-    w.perches = findPerches; w.roosts = (x, z, n, rand) => seatsNear(x, z, n, rand, true); w.treeAt = treeAt; w.plantSeed = (type, x, z) => { youngTrees.sow(type, x, z, 'bird'); }; w.cover = findCover; w.food = foodAt; w.graze = grazeAt; w.wooded = (x, z) => woodShade.at(x, z); w.eaten = (x, z) => swardWear.at(x, z).eaten; w.conditions = { daylight: 1, rain: 0 }; w.fire = fireNear; w.voice = heard; w.wind = WIND_WAY;
+    w.perches = findPerches; w.roosts = (x, z, n, rand) => seatsNear(x, z, n, rand, true); w.treeAt = treeAt; w.plantSeed = (type, x, z) => { youngTrees.sow(type, x, z, 'bird'); }; w.cover = findCover; w.food = foodAt; w.graze = grazeAt; w.wooded = (x, z) => woodShade.at(x, z); w.eaten = (x, z) => swardWear.at(x, z).eaten; w.conditions = { daylight: 1, rain: 0 }; w.fire = fireNear; w.hearth = hearthNear; w.voice = heard; w.wind = WIND_WAY;
     w.sings = (a) => {
       const away = Math.hypot(a.x - playerState.x, a.z - playerState.z), side = Math.sin(Math.atan2(a.x - playerState.x, -(a.z - playerState.z)) + playerState.rotation);
       if (away < 45) window.dispatchEvent(new CustomEvent('vc-audio-bird', { detail: { pan: side * 0.85, night: false, after: 0, loudness: 0.35 + 0.6 / (1 + away / 12) } }));
@@ -379,8 +395,20 @@ export const WildlifeManager: React.FC<{ enabled: boolean; seed: number; worldTy
       const y = yHint + 1.5 - hit.timeOfImpact;
       return y > yHint + 1.0 ? null : y;
     };
+    // What birds could stand on: land, wood, stone, but nothing that is loose, unless it is a log that lies still.
+    const firm = (c: { parent: () => { userData?: unknown; isDynamic: () => boolean; linvel: () => { x: number; y: number; z: number } } | null }) => {
+      const b = c.parent(), type = (b?.userData as { type?: string } | undefined)?.type;
+      if (!b || !type || !b.isDynamic()) return !!b && !!type;
+      const v = b.linvel();
+      return type === 'log' && Math.hypot(v.x, v.y, v.z) < 0.1;
+    };
+    const feel = (x: number, y: number, z: number, way: 1 | -1, reach: number) => physics.castRay(new rapier.Ray({ x, y, z }, { x: 0, y: way, z: 0 }), reach, true, undefined, undefined, undefined, undefined, way > 0 ? (c: Parameters<typeof firm>[0]) => firm(c) && (c.parent()?.userData as { type?: string }).type !== 'flora_tree' : firm)?.timeOfImpact ?? null;
+    feasts.feel = { down: (x, y, z) => { const d = feel(x, y, z, -1, 0.6); return d === null ? null : y - d; }, roofed: (x, y, z) => feel(x, y + 0.12, z, 1, 14) !== null };
+    w.feast = (x, z, reach, who, keep) => feasts.near(x, z, reach, who, keep); w.peck = (id, dt) => feasts.peck(id, dt); w.nerve = () => feasts.nerve;
     return w;
   }, [physics, rapier]);
+  /** Which way the eye looked, how fast it turns, and whether the sky is open over it. */
+  const holding = useRef({ x: 0, y: 0, z: 1, turning: 0, asks: 0, open: false, up: 0, climbs: 0 });
   const groups = useRef<Group[]>([]);
   world.prey = (x, z, reach, kind = 'hare') => {
     let best: Group['members'][number] | null = null, near = reach;
@@ -404,6 +432,7 @@ export const WildlifeManager: React.FC<{ enabled: boolean; seed: number; worldTy
 
   const bodies = useCreatureBodies();
   const carriedMeshes = useRef<THREE.Group>(null);
+  const carriedStick = useRef<THREE.Group>(null);
   useEffect(() => () => nests.clear(), [seed, worldType]);
 
   // What the field notes can see: every animal out now.
@@ -418,7 +447,7 @@ export const WildlifeManager: React.FC<{ enabled: boolean; seed: number; worldTy
 
   // The whistle: who hears it, comes or answers.
   useEffect(() => {
-    const wild = () => groups.current.filter((g) => !g.bond && !g.nest);
+    const wild = () => groups.current.filter((g) => !isApart(g));
     const blown = () => {
       const daylight = world.conditions?.daylight ?? 1, near = { x: playerState.x, z: playerState.z };
       friends.call(near);
@@ -461,7 +490,7 @@ export const WildlifeManager: React.FC<{ enabled: boolean; seed: number; worldTy
           return [];
         });
         groups.current = list.map(({ kind, x, z, yaw, state, pose }) => {
-          const a = Object.assign(makeAgent(x, world.surfaceAt?.(x, z, world.groundAt(x, z)) ?? world.groundAt(x, z), z, 0, rand), { yaw, seed: 0.5, species: KINDS[kind].body(1, rand) }, pose);
+          const a = Object.assign(makeAgent(x, world.surfaceAt?.(x, z, world.groundAt(x, z)) ?? world.groundAt(x, z), z, 0, rand), { yaw, seed: 0.5, species: KINDS[kind].body(1, rand, []) }, pose);
           return { kind, state: (state as Group['state'] | undefined) ?? (kind === 'bird' ? 'ground' : KINDS[kind].begins), timer: 1e9, tx: x, ty: a.y, tz: z, members: [a] };
         });
       },
@@ -502,7 +531,7 @@ export const WildlifeManager: React.FC<{ enabled: boolean; seed: number; worldTy
       const facing = state.camera.getWorldDirection(scratchFacing);
       // Despawn far groups (and birds at night: they roost out of sight).
       groups.current = groups.current.filter((g) => {
-        if (g.bond || g.nest) return true; // `friends` and `nests` see to them
+        if (isApart(g)) return true; // `friends`, `nests` and `onHand` see to them
         const a = g.members[0];
         const away = Math.hypot(a.x - player.x, a.z - player.z), k = KINDS[g.kind];
         if (g.kind === 'butterfly' && away > 12 && k.groups(life, daylight, rain) === 0) return false; // gone to shelter
@@ -510,8 +539,8 @@ export const WildlifeManager: React.FC<{ enabled: boolean; seed: number; worldTy
         const roost = g.kind === 'bird' && daylight < 0.15 && Math.hypot(a.x - player.x, a.z - player.z) > 40;
         return !far && !roost;
       });
-      const count = (k: Group['kind']) => groups.current.filter((g) => g.kind === k && !g.bond && !g.nest).length;
-      const members = (k: Group['kind']) => groups.current.filter((g) => g.kind === k && !g.bond && !g.nest).reduce((n, g) => n + g.members.length, 0);
+      const count = (k: Group['kind']) => groups.current.filter((g) => g.kind === k && !isApart(g)).length;
+      const members = (k: Group['kind']) => groups.current.filter((g) => g.kind === k && !isApart(g)).reduce((n, g) => n + g.members.length, 0);
       const healed = healedLand.haven(player.x, player.z, 30);
       for (const [kind, k] of KIND_LIST) {
         const about = awake(kind, world), usual = k.groups(life, daylight, rain) + (AWAKE[kind] && k.gathers && about > 0.75 ? 1 : 0); // more of them are out at their hours
@@ -547,7 +576,7 @@ export const WildlifeManager: React.FC<{ enabled: boolean; seed: number; worldTy
             mx = place.x; mz = place.z;
           }
           const a = makeAgent(mx, k.height(world.groundAt(mx, mz), rand), mz, groups.current.length, rand);
-          a.species = k.body(i, rand);
+          a.species = k.body(i, rand, g.members);
           g.members.push(a);
         }
         const Y = YOUNG[kind], [mother] = g.members;
@@ -595,10 +624,26 @@ export const WildlifeManager: React.FC<{ enabled: boolean; seed: number; worldTy
         if (n.kind === 'moved') setNest(n.box.id, n.box.began);
         if (Math.hypot(n.box.x - player.x, n.box.z - player.z) < 30) tellOnce(`nest-${n.kind}`, NEST_WORDS[n.kind]);
       }
+      // Berries held out in a quiet hand, under the open sky.
+      const reach = holding.current, way = Math.atan2(looks.x, looks.z), turned = Math.acos(Math.max(-1, Math.min(1, looks.x * reach.x + looks.y * reach.y + looks.z * reach.z))) / Math.max(dt, 1e-3);
+      reach.turning += (Math.min(20, turned) - reach.turning) * Math.min(1, dt * 6); reach.x = looks.x; reach.y = looks.y; reach.z = looks.z;
+      // Up or down a rope or a ladder is no keeping still either.
+      reach.climbs += (Math.min(20, Math.abs(player.y - reach.up) / Math.max(dt, 1e-3)) - reach.climbs) * Math.min(1, dt * 6); reach.up = player.y;
+      let hand: Held | null = null;
+      if (holds.at.shows === ItemType.BERRIES && !isIdling() && feasts.meals >= HAND.meals) {
+        if ((reach.asks -= dt) <= 0) { reach.asks = 1; reach.open = !feasts.feel?.roofed(eye.x, eye.y + 0.3, eye.z); }
+        const { x, y, z } = holds.at;
+        if (reach.open) hand = { x: x + looks.x * PERCH.on - Math.cos(way) * PERCH.right, y: y + PERCH.up, z: z + looks.z * PERCH.on + Math.sin(way) * PERCH.right, yaw: way + Math.PI };
+        tellOnce('birds-hand', 'The small birds know you by now. Hold berries out and keep still: one may come to your hand');
+      }
+      const guest = onHand.step(groups.current, dt, { player, hand, turning: reach.turning, climbing: reach.climbs, meals: feasts.meals }, world, rand);
+      groups.current = guest.groups;
+      if (onHand.awaited) { holds.offer = Math.max(holds.offer, 0.9); holds.offerLow = false; }
+      if (guest.ate) useInventoryStore.getState().removeItem(ItemType.BERRIES);
       // The one that has been pulled out is no longer in the river.
       if (fishing.caught) { for (const g of groups.current) g.members = g.members.filter((a) => a !== fishing.caught); groups.current = groups.current.filter((g) => g.members.length > 0); fishing.caught = null; }
       if (risen.current) { risen.current = false; tellOnce('trout', 'A trout came up there. With a rod, cast beside its ring, not on top of it'); }
-      for (const g of groups.current) if (!g.bond && !g.nest) KINDS[g.kind].live(g, dt, threatTo(g, groups.current, unseen.current ? { ...player, x: player.x + 5000 } : player), world, rand);
+      for (const g of groups.current) if (!isApart(g)) KINDS[g.kind].live(g, dt, threatTo(g, groups.current, unseen.current ? { ...player, x: player.x + 5000 } : player), world, rand);
     }
     for (const g of groups.current) {
       const h = HOOVES[g.kind];
@@ -629,6 +674,7 @@ export const WildlifeManager: React.FC<{ enabled: boolean; seed: number; worldTy
     const r = rootling.current;
     bodies.draw(r.active ? [...groups.current, { state: r.mode, members: [r.agent] }] : groups.current, dt, world);
     drawCarried(nests.carried, carriedMeshes.current, bodies.beakOf);
+    { const stick = carriedStick.current; if (stick && !(friends.carrier && bodies.inMouth(friends.carrier, stick))) stick.position.set(0, -900, 0); }
     // Its light falls ahead of it, not on itself; by day it is barely there.
     if (glowAnchor.current) glowAnchor.current.position.set(r.agent.x + Math.sin(r.agent.yaw) * 0.75, r.agent.y + 0.75 + (r.agent.air ?? 0), r.agent.z + Math.cos(r.agent.yaw) * 0.75);
     if (glowLight.current) glowLight.current.intensity = r.active ? 0.08 + 0.24 * (1 - daylight) : 0;
@@ -639,6 +685,7 @@ export const WildlifeManager: React.FC<{ enabled: boolean; seed: number; worldTy
     <>
       <primitive object={bodies.root} />
       <Carried ref={carriedMeshes} />
+      <CarriedStick ref={carriedStick} />
       <group ref={glowAnchor}>
         {/* Constant light count (pooled): dimmed to 0 when no rootling is out. */}
         <PooledPointLight ref={glowLight} color="#8ff7ff" intensity={0} distance={7} decay={2} />

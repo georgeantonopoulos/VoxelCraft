@@ -9,7 +9,7 @@ import { physicsItemBodies } from '@state/physicsItemBodies';
 import { stirAt, WIND_WAY } from '@features/making/wind';
 import { flameDay } from '@features/interaction/components/TorchFlame';
 import { AirBox } from './airBox';
-import { burners, type Pusher } from './burners';
+import { burners, type Pusher, type Walled } from './burners';
 import { LAND } from './airShaders';
 
 /**
@@ -32,7 +32,7 @@ const breeze = new THREE.Vector3(), top = new THREE.Vector3();
 export const LiveFire: React.FC = () => {
   const { world, rapier } = useRapier();
   const box = useMemo(() => new AirBox(GRID), []);
-  const s = useRef({ frame: 0, id: null as string | null, on: false, age: 0, share: 0, look: 0, covered: new Uint8Array(LAND * LAND), last: new THREE.Vector3(), empty: 0, owed: 0, odd: false });
+  const s = useRef({ frame: 0, id: null as string | null, on: false, age: 0, share: 0, look: 0, covered: new Uint8Array(LAND * LAND), last: new THREE.Vector3(), empty: 0, owed: 0, odd: false, chimney: undefined as NonNullable<Walled['chimney']> | undefined });
   useEffect(() => {
     (window as unknown as Record<string, unknown>).__air = box;
     return () => burners.clear();
@@ -50,7 +50,9 @@ export const LiveFire: React.FC = () => {
     const next = allowed ? burners.nearest(eye.x, eye.y, eye.z, REACH, t.id) : null;
     const c = box.corner, sx = box.size.x / 2, sz = box.size.z / 2;
     // Another fire, or this one out of sight: over into the plain flames first. A fire that goes out keeps its air.
-    const same = next && t.on && Math.abs(next.x - c.x - sx) < 0.5 && Math.abs(next.z - c.z - sz) < 0.5 && Math.abs(next.y - c.y) < 0.8;
+    // (One that has taken another's place is met a little further on: a hearth round a campfire.)
+    const beside = next && (next.id === t.id || next.id === null) ? 0.5 : 0.06;
+    const same = next && t.on && Math.abs(next.x - c.x - sx) < beside && Math.abs(next.z - c.z - sz) < beside && Math.abs(next.y - c.y) < 0.8;
     if (same) { t.id = next.id; t.empty = 0; }
     else if (t.on && t.id !== null && !burners.hearths.has(t.id)) t.id = null;
     if (t.on && !same) t.empty += dt;
@@ -59,13 +61,15 @@ export const LiveFire: React.FC = () => {
     if (!t.on) {
       burners.show(null, 0);
       if (!next) return;
-      t.on = true; t.id = next.id; t.age = next.id === null ? AHEAD : 0; t.share = next.id === null ? 1 : 0; t.look = 0; t.empty = 0;
+      t.on = true; t.id = next.id; t.age = next.id === null ? AHEAD : 0; t.share = next.id === null ? 1 : 0; t.look = 0; t.empty = 0; t.chimney = undefined;
       box.place(next.x - sx, next.y - 0.14, next.z - sz);
       box.open();
       t.covered.fill(0);
       for (let i = 0; i < LAND * LAND; i++) box.column(i, 0.10, 99, 99);
     }
     t.age += dt;
+    // Its chimney still draws when the fire in it has burnt down.
+    if (t.id !== null) t.chimney = burners.hearths.get(t.id)?.walled?.chimney;
     t.share = THREE.MathUtils.clamp(t.share + (leaves ? -dt * 2.5 : t.age > AHEAD ? dt * 2 : 0), 0, 1);
     burners.show(t.id, t.share);
 
@@ -81,6 +85,15 @@ export const LiveFire: React.FC = () => {
       const down = cast(x, from, z, -1, 1.2), up = cast(x, from, z, 1, high);
       const roof = up === null ? 99 : from + up - c.y, over = roof > high ? null : cast(x, c.y + high, z, -1, high - roof);
       t.covered[i] = roof < high ? 1 : 0;
+      const { chimney } = t, part = chimney?.at(x, z);
+      if (chimney && part) {
+        t.covered[i] = 1;
+        // Up the flue, and over its crown whatever hangs there; round it stone from the lintel to the crown.
+        const over = part === 'flue' ? cast(x, chimney.top + 0.05, z, 1, high) : null;
+        if (part === 'flue') box.column(i, 0.10, over === null ? 99 : chimney.top + 0.05 + over - c.y, 99);
+        else box.column(i, 0.10, chimney.from - c.y, chimney.top - c.y);
+        continue;
+      }
       box.column(i, down === null ? -1 : from - down - c.y, roof, roof > high ? 99 : over === null || over <= 0 ? 99 : Math.max(high - over, roof + 0.12));
     }
     const shelter = t.covered.reduce((n, v) => n + v, 0) / t.covered.length;

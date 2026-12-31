@@ -71,6 +71,7 @@ export const WATER_FRAGMENT = /* glsl */ `
   uniform float uTime;
   uniform float uRain;
   uniform float uOvercast;
+  uniform float uEyeWet;       // 1: seen by an eye in the water
   uniform vec3 uKeyLight;      // light of the sun (or moon) on a surface facing it
   uniform vec3 uSkyTop;
   uniform sampler3D uNoiseTexture;
@@ -345,7 +346,8 @@ export const WATER_FRAGMENT = /* glsl */ `
       #endif
       // Land, or a roofed cave: no water sheet. The map is coarser than the ground, so the last hand's breadth is left
       // to the ground itself, which hides the sheet where it rises out of it.
-      if (depth <= -0.3) discard;
+      // From below it goes on under the land: at a border the map knows no lower ground next door, and the sky would show through.
+      if (depth <= (uEyeWet > 0.5 ? -1.6 : -0.3)) discard;
       // Where waves break the bed is read from the map of all the ground: the chunk's own stops at its edge, and the crest broke off there.
       vec2 toDeep = vec2(0.0);
       float sea = beachAt(vWorldPos.xz).w;

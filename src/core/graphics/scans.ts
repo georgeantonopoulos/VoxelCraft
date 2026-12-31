@@ -84,6 +84,8 @@ export interface WoodLook {
   zoom?: number;
   /** 1: a handle, dark and smooth where hands have held it. */
   worn?: number;
+  /** 1: timber somebody built with: each piece of its own tone, cracked along the grain as it dried, dark underneath. */
+  aged?: number;
   /** Where the heart of the tree lies from the middle of the end face (metres): 0 for round wood, off to a side for boards. */
   pith?: [number, number];
   /** Burnt from here to there along its length (metres on it), and how much of the char still glows. */
@@ -91,12 +93,13 @@ export interface WoodLook {
 }
 
 /** For STICK_SHADER. */
-export const woodUniforms = ({ skin, color = null, shade = 1, seed = 0, spin = false, instanced = false, zoom = 1, worn = 0, pith = [0, 0], burnt = [90, 91, 0] }: WoodLook): Uniforms => ({
+export const woodUniforms = ({ skin, color = null, shade = 1, seed = 0, spin = false, instanced = false, zoom = 1, worn = 0, aged = 0, pith = [0, 0], burnt = [90, 91, 0] }: WoodLook): Uniforms => ({
   ...skinUniforms(skin, color, zoom, shade),
   uInstancing: { value: instanced },
   uSeed: { value: seed },
   uSpin: { value: spin ? 1 : 0 },
   uWorn: { value: worn },
+  uAged: { value: aged },
   uPith: { value: new THREE.Vector2(...pith) },
   uBurnt: { value: new THREE.Vector3(...burnt) },
   uTime: sharedUniforms.uTime,
@@ -183,3 +186,12 @@ export const endGrainTexture = (): THREE.CanvasTexture => {
 let cutWood: THREE.MeshStandardMaterial | null = null;
 /** The one material of every trunk sawn across. */
 export const getCutWoodMaterial = (): THREE.MeshStandardMaterial => (cutWood ??= new THREE.MeshStandardMaterial({ map: endGrainTexture(), color: new THREE.Color().setScalar(IN_SUN), roughness: 0.92, metalness: 0 }));
+
+/** What the weather makes of a cut end in a wall: fresh, honey, brown, grey. */
+const END_TONES = ['#e6dccb', '#c9ab83', '#9c8263', '#a39a8c'];
+const ends: THREE.MeshStandardMaterial[] = [];
+/** The cut end of a log somebody built with; few materials, shared by all of them. */
+export const getLogEndMaterial = (seed: number): THREE.MeshStandardMaterial => {
+  const i = Math.floor(Math.abs(seed * 7.7)) % END_TONES.length;
+  return (ends[i] ??= new THREE.MeshStandardMaterial({ map: endGrainTexture(), color: new THREE.Color(END_TONES[i]).multiplyScalar(IN_SUN), roughness: 0.94, metalness: 0 }));
+};

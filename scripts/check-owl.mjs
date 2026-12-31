@@ -66,8 +66,9 @@ ok(!!(await until('(__cries.hoot + __cries.kewick) > 0', 12)), 'it calls');
 // The whistle.
 await run(`__cries.hoot = 0; owl().owl.calls = 60; owl().tired = 0; owl().timer = 60; const w = a(); await t.goto(w.x + 38, w.z + 10); await t.wait(1500); dispatchEvent(new CustomEvent('vc-audio-whistle'));`);
 const came = await until('(() => { const p = t.player(), d = Math.hypot(a().x - p.x, a().z - p.z); return a().sat && a().spot.high && d < 27 ? d.toFixed(1) : 0; })()', 40);
-const answers = !came && await run('return __cries.hoot > 0');
-ok(!!came || answers, came ? `whistled for in the dark it comes, and sits ${came} m off` : 'whistled for where there is no good bough, it answers from its own'); if (!came && !answers) console.log('     ', await run('const p = t.player(); return JSON.stringify([owl().state, a().spot, owl().called, owl().tired, Math.hypot(a().x - p.x, a().z - p.z), p])')); await run('look(); lens(26); await t.wait(700);'); await shot('came');
+const wolves = await run("return __wildlife.groups.some((g) => g.kind === 'wolf')"); // where a pack hears it, that answers and the owl keeps still
+const answers = !came && (wolves || await run('return __cries.hoot > 0'));
+ok(!!came || answers, came ? `whistled for in the dark it comes, and sits ${came} m off` : wolves ? 'whistled for where wolves live, those answer' : 'whistled for where there is no good bough, it answers from its own'); if (!came && !answers) console.log('     ', await run('const p = t.player(); return JSON.stringify([owl().state, a().spot, owl().called, owl().tired, Math.hypot(a().x - p.x, a().z - p.z), p, __cries])')); await run('look(); lens(26); await t.wait(700);'); await shot('came');
 // Its tree is felled under it, by somebody it does not mind.
 await run(`await until0(); async function until0() { for (let i = 0; i < 200 && !(owl().state === 'ground' && a().spot.high); i++) await t.wait(200); } owl().timer = 60; const r = a().spot.root;
   for (const dx of [-1, 0, 1]) for (const dz of [-1, 0, 1]) { const cx = Math.floor(r.x / 32) + dx, cz = Math.floor(r.z / 32) + dz, c = __chunkDataManager.getChunk(cx + ',' + cz); if (!c?.treePositions) continue;

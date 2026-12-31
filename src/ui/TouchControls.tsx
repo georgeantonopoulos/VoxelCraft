@@ -1,4 +1,5 @@
 import { useGardenAim } from '@features/garden/gardening';
+import { useBirdTable } from '@features/creatures/wildlife/feasts';
 import { MADE, isMade, type MadeUse } from '@features/making/makings';
 import { useGlass } from '@features/spyglass/spyglass';
 import { isEdge } from '@features/crafting/CraftingData';
@@ -52,8 +53,9 @@ export const TouchControls: React.FC = () => {
   const friend = useFriendAhead((s) => s.word), rides = useFriendAhead((s) => s.rides);
   const takeLabel = (carrying && rides !== 'Get off' ? null : rides) ?? (carrying ? 'Set down' : 'Gather');
   const plants = useGardenAim((g) => g.plants);
+  const lays = useBirdTable((b) => b.lays);
   const throughGlass = useGlass((g) => g.up);
-  const useLabel = throughGlass ? 'Lower' : (!carrying && onRope !== 'gripped' && onRope !== 'thrown' ? friend : null) ?? (carrying ? 'Place' : onRope === 'gripped' ? 'Let go' : onRope === 'thrown' ? 'Pull' : isHook(selectedTool) ? 'Throw' : plants ? 'Plant' : isMade(selected) ? USE_WORD[MADE[selected].use] : 'Use');
+  const useLabel = throughGlass ? 'Lower' : (!carrying && onRope !== 'gripped' && onRope !== 'thrown' ? friend : null) ?? (carrying ? 'Place' : onRope === 'gripped' ? 'Let go' : onRope === 'thrown' ? 'Pull' : isHook(selectedTool) ? 'Throw' : plants ? 'Plant' : lays ? 'Lay out' : isMade(selected) ? USE_WORD[MADE[selected].use] : 'Use');
   const inPack = useInventoryStore(canCraft), inPouch = useMaterialsStore(canCraft), showCraft = (inPack || inPouch) && !carrying;
 
   if (inputMode !== 'touch') return null;

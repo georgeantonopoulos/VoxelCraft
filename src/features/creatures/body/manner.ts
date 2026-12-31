@@ -256,9 +256,10 @@ export class Manner {
     swell.by = parts.deep * (1 + 1.1 * this.tired) * air;
     if (this.still) { pose.turn(parts.neck[0], 1, 0, 0, -0.008 * air * (1 + 2 * this.tired)); }
     if (parts.jaw) {
+      if (agent.bites) pose.turn(parts.jaw, 1, 0, 0, 0.42);
       const s = time + seed * 50, bout = parts.chews && speed < 0.5 && (head > 0.3 || lying > 0.9 || (looks && this.watched < 1.1) || (!looks && Math.sin(s * 0.21) > 0.1)) && (!minds || looks) && !asleep ? 1 : 0;
       if (bout) { pose.turn(parts.jaw, 0, 1, 0, 0.075 * Math.sin(s * 8.2)); pose.turn(parts.jaw, 1, 0, 0, 0.045 * (1 + Math.cos(s * 8.2))); }
-      if (parts.pants && agent.call === undefined) { const open = Math.max(smooth((this.tired - 0.3) * 2.2), 2.6 * yawn); if (open > 0) pose.turn(parts.jaw, c, 0, -Math.sin(a), open * (0.2 + 0.05 * Math.sin(this.lungs * Math.PI * 2))); }
+      if (parts.pants && agent.call === undefined && !agent.bites) { const open = Math.max(smooth((this.tired - 0.3) * 2.2), 2.6 * yawn); if (open > 0) pose.turn(parts.jaw, c, 0, -Math.sin(a), open * (0.2 + 0.05 * Math.sin(this.lungs * Math.PI * 2))); }
     }
   }
 }

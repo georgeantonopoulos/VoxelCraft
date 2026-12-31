@@ -167,6 +167,13 @@ export const BuildPreview: React.FC<{ benches: Bench[] }> = ({ benches }) => {
     return () => window.removeEventListener('vc-log-place-request', onPlace);
   }, []);
 
+  /** Firewood held before the mouth of a hearth, with nothing nearer. Its chimney is only something to look past. */
+  const forItsFire = (from: THREE.Vector3, way: THREE.Vector3, nearer: number): boolean => {
+    const met = world.castRay(new rapier.Ray(from, way), Math.min(3, nearer), true, undefined, undefined, undefined, undefined, (c: { parent: () => { userData?: unknown } | null }) => (c.parent()?.userData as { type?: string } | undefined)?.type === 'hearth');
+    const own = met?.collider.parent()?.userData as { id?: string } | undefined;
+    return !!met && !!carried && hearthsBuilt.takes(hearthsBuilt.byId(own?.id ?? ''), carried, from.clone().addScaledVector(way, met.timeOfImpact));
+  };
+
   useFrame(() => {
     const g = ghost.current;
     if (!g) return;
@@ -180,13 +187,12 @@ export const BuildPreview: React.FC<{ benches: Bench[] }> = ({ benches }) => {
         if (ud?.type === 'terrain') return true;
         // Firewood held before a kiln is for its fire.
         if (ud?.type === 'kiln') return kilns.takes(kilns.byId(ud.id ?? ''), carried);
-        if (ud?.type === 'hearth') return hearthsBuilt.takes(hearthsBuilt.byId(ud.id ?? ''), carried);
         return ud?.type === 'log' && all[ud.id ?? '']?.state === 'placed';
       });
     if (!hit) { g.visible = false; placement.current = null; return; }
     const point = new THREE.Vector3().copy(origin).addScaledVector(dir, hit.timeOfImpact);
     const ud = hit.collider.parent()?.userData as { type?: string; id?: string } | undefined;
-    if (ud?.type === 'kiln' || ud?.type === 'hearth') { g.visible = false; placement.current = null; return; }
+    if (ud?.type === 'kiln' || forItsFire(origin, dir, hit.timeOfImpact)) { g.visible = false; placement.current = null; return; }
     let target: LogData | undefined = ud?.type === 'log' ? all[ud.id ?? ''] : undefined;
     // A piece already waiting on a bench stands for the bench (it is busy).
     if (target?.onBench) target = all[target.onBench];

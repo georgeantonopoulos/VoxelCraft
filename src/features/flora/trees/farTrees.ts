@@ -239,6 +239,7 @@ const CARD_FRAGMENT = /* glsl */ `
   ${SNOW_ON_GLSL}
   #define LEAF_TRANSMIT (diffuseColor.rgb * vec3(1.5, 1.55, 0.45) * vCardLeaf)
   #define LEAF_COVERED vCardSnow
+  #define LEAF_GLOSS mix(1.0, max(0.1 + uRain * 0.3, vCardSnow), step(0.001, vCardLeaf + vCardSnow))
   void main() {
     float n = swapNoise();
     if (n >= max(treeSwap(vTreeDist), uAlone)) discard;

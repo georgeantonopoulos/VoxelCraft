@@ -14,18 +14,20 @@ export const HEARTH = {
   higher: 3,
   /** Seconds a stick burns; a log burns so many times as long as in a kiln; as much as fits in. */
   stick: 90, slower: 3, most: 1500,
-  /** Fuel left from the fire it was laid round (s). */
-  first: 150,
+  /** Fuel left from the fire it was laid round (s): longer than anybody takes to lay it. */
+  first: 420,
   /** The least height of a chimney, how far it stands over the roof, and the most (m). */
   least: 2.6, over: 0.75, tallest: 9,
   /** What each round withstands, in blows as a kiln counts them. */
-  round: 6,
+  round: 9,
 } as const;
 
 /** Metres on the thing itself: mouth toward +Z, the fire at the origin, the ground at y = 0. */
 export const BODY = {
   /** Half its width, its back and its front. */
   half: 0.76, back: -0.5, front: 0.4,
+  /** What its shelf and its back stones really take up, and how deep its foot goes: ground that falls away further than that is too steep. */
+  wide: 0.86, behind: -0.57, foot: 0.3,
   /** The mouth: half its width, how high, and where the wall behind the fire stands. */
   mouth: 0.42, lintel: 0.7, inner: -0.26,
   /** The top of the shelf over it, where the shoulders end, and the stack. */
@@ -43,12 +45,15 @@ export interface HearthState {
   top: number;
   /** The height over which it stands in the open air: the roof it goes through, 0 when there is none. */
   roof: number;
+  /** Stones that went into a higher chimney later. */
+  more: number;
 }
 
-export const newHearth = (): HearthState => ({ built: 1, fuel: HEARTH.first, top: HEARTH.least, roof: 0 });
+export const newHearth = (): HearthState => ({ built: 1, fuel: HEARTH.first, top: HEARTH.least, roof: 0, more: 0 });
 export const finished = (h: HearthState): boolean => h.built >= HEARTH.rounds;
-/** While it is being laid its fire keeps itself. */
-export const burning = (h: HearthState): boolean => !finished(h) || h.fuel > 0;
+export const burning = (h: HearthState): boolean => h.fuel > 0;
+/** All that comes back when it comes down: the campfire had one stone too. */
+export const stonesIn = (h: HearthState): number => h.built * HEARTH.stones + h.more + 1;
 
 /** How high the chimney has to go for a roof at this height (0: none); null when that is too high. */
 export const chimneyFor = (roof: number): number | null => {
@@ -64,7 +69,7 @@ export const stoke = (h: HearthState, seconds: number): void => { h.fuel = Math.
 
 /** Time passes; true when the flames have just gone down. */
 export const burnDown = (h: HearthState, dt: number): boolean => {
-  if (!finished(h) || h.fuel <= 0) return false;
+  if (h.fuel <= 0) return false;
   h.fuel = Math.max(0, h.fuel - dt);
   return h.fuel === 0;
 };
@@ -78,3 +83,6 @@ export const wallOf = (h: HearthState): number => h.built * HEARTH.round;
 const QUARTER = Math.PI / 2;
 /** Its mouth looks at whoever lays it, but square to a wall beside it (`wall`: the way that runs). */
 export const facing = (toEye: number, wall: number | null): number => (wall === null ? toEye : wall + Math.round((toEye - wall) / QUARTER) * QUARTER);
+
+/** Is this place on it (metres on the thing itself) its mouth, seen from the front? Wood goes in there, not through the chimney. */
+export const atMouth = (x: number, y: number, z: number): boolean => z > BODY.inner - 0.06 && y < BODY.lintel + 0.25 && Math.abs(x) < BODY.half - 0.03;

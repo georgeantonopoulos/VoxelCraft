@@ -490,6 +490,9 @@ const LEAF_FRAGMENT = /* glsl */ `
   // Sunlight through the leaf (core/render/airAndSun.ts).
   #define LEAF_TRANSMIT (diffuseColor.rgb * vec3(1.5, 1.55, 0.45) * mix(0.45, 1.15, vLeafIs.y) * (1.0 - vSnowed))
   #define LEAF_COVERED vSnowed
+  // Leaves lie every way: some catch the sun along a rib or a fold, most do not. Wet ones shine more.
+  float vGlint;
+  #define LEAF_GLOSS vGlint
   #ifdef LUMINA
     varying float vOpen;
     varying float vFresh;
@@ -530,6 +533,13 @@ const LEAF_FRAGMENT = /* glsl */ `
     col = mix(col, SNOW_ON_THINGS, vSnowed);
     csm_DiffuseColor = vec4(col, 1.0);
     csm_Roughness = mix(mix(0.58, 0.32, uRain), 0.85, vSnowed);
+    // What is paler than the leaf round it is a rib or a fold; from afar the picture has none left, and little shines.
+    vec4 around = textureLod(uLeafMap, vLeafUv, 5.0);
+    #ifdef GUM_SKIN
+      around.g /= max(around.a, 0.1); // between the gum's leaves its picture is black, not green
+    #endif
+    float rib = smoothstep(0.02, 0.14, leaf.g - around.g);
+    vGlint = max(0.06 + rib * mix(0.15, 0.75, fract(vLeafIs.x * 51.3)) + uRain * 0.35, vSnowed);
     csm_AO = (1.0 - vLeafIs.y) * (1.0 - vSnowed * 0.5);
     csm_FragNormal = normalize((viewMatrix * vec4(mix(vCrownNormal, vec3(0.0, 1.0, 0.0), vSnowed * 0.6), 0.0)).xyz);
     #ifdef LUMINA

@@ -80,7 +80,7 @@ function hills(x: number, z: number, size: number, salt: number): number {
 export function drift(kind: number, x: number, z: number): number {
   const { woodland: wood, bare, wet, bank } = FLOWERS[FLOWER_IDS[kind]] as FlowerKind;
   const v = hills(x, z, 27, kind * 3) * 0.62 + hills(x, z, 9, kind * 3 + 1) * 0.38;
-  if (wet) return ease(0.5, 0.62, v); // beds of it, and clean gravel between them
+  if (wet) return ease(0.46, 0.60, v); // beds of it, and clean gravel between them
   if (bank) return ease(0.40, 0.62, v) * 1.6 + 0.12; // thickets of one kind, and open bank between
   if (bare) return ease(0.42, 0.72, v) * 0.75 + 0.05; // room between them, nowhere none
   return wood ? ease(0.42, 0.68, v) * 0.6 + 0.03 : ease(0.6, 0.76, v) * 0.9 + 0.006;

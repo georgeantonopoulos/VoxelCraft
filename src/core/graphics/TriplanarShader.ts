@@ -5,6 +5,7 @@ import { MEADOW_TINT_GLSL } from '@features/terrain/shaders/meadowTint';
 import { BURN_GLSL } from './burns';
 import { BEACH_MAP_GLSL } from '@features/terrain/logic/beachMap';
 import { ROCK_GLSL } from '@features/terrain/shaders/rock';
+import { DRY_EARTH_GLSL } from '@features/terrain/shaders/dryEarth';
 import { BEACH_TINT_GLSL } from '@features/terrain/logic/beaches';
 import { TRACKS_GLSL } from '@features/terrain/logic/tracks';
 import { SWASH_GLSL } from '@features/terrain/shaders/swash';
@@ -318,6 +319,8 @@ export const triplanarFragmentShader = `
   // Loose sand the wind can move.
   float isSand(int c) { return c == 5 || c == 10 ? 1.0 : 0.0; }
   float isSnow(int c) { return c == 6 ? 1.0 : 0.0; }
+
+  ${DRY_EARTH_GLSL}
 
   // Wind ripples: long low waves, small ones riding on them, steep on the lee side. They wander, fork and die out.
   // Returns height 0..1 and slope along the wind.
@@ -671,6 +674,14 @@ export const triplanarFragmentShader = `
 
     if (snow > 0.01) snowDrifts(P, N.y, sqrt(distSq), snow, Nm, albedoH.rgb, rough, ao);
     if (snow + sand > 0.05 && distSq < 2304.0) footprints(P, sqrt(distSq), snow, sand, Nm, albedoH.rgb, ao);
+
+    // Baked earth round a sleeping hollow: no life has come back, nobody dug there, and it is not a cave's floor below.
+    float earth = (c0 == 3 ? 1.0 - kLayer1 : 0.0) + (c1 == 3 ? kLayer1 : 0.0);
+    if (earth > 0.01) {
+      vec2 bare = bakedAt(P.xz);
+      float dry = earth * bare.y * (1.0 - smoothstep(0.7, 1.0, bare.x)) * smoothstep(0.55, 0.8, N.y) * smoothstep(0.35, 0.7, DAYLIGHT) * step(abs(P.y - groundTexel(ivec2(floor(P.xz))).x), 2.0);
+      if (dry > 0.01) dryEarth(P, sqrt(distSq), dry, bare.x, lifeAt(P.xz), Nm, albedoH.rgb, rough, ao);
+    }
 
     if (vBaked.w > 0.02 && ore > 0.02) {
       vec3 cc = albedoH.rgb; float cr = rough;

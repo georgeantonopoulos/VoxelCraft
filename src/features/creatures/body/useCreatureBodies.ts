@@ -4,7 +4,7 @@ import { playerState } from '@core/player/PlayerState';
 import { sharedUniforms } from '@core/graphics/SharedUniforms';
 import type { Agent, WildlifeWorld } from '../wildlife/wildlifeSim';
 import { CreatureBody, loadCreatureFile } from './creatureBody';
-import { Pose } from './pose';
+import { Pose, writeBones, type Stand } from './pose';
 import { Walker } from './walker';
 import { madeYoung } from './young';
 import { SPECIES, type Species, type SpeciesName } from './species';
@@ -30,6 +30,7 @@ export const useCreatureBodies = () => {
     const poses = new WeakMap<Agent, Pose>();
     const walkers = new WeakMap<Agent, Walker>();
     const settled = new WeakMap<Agent, number>();
+    const stands = new WeakMap<Agent, Stand>();
     const watch = { distance: 0, angle: 0, up: 0 }, other = { distance: 0, angle: 0, up: 0 };
     let time = 0;
 
@@ -107,7 +108,7 @@ export const useCreatureBodies = () => {
 
         if (species.lives === 'water') body.add(pose, { x: a.x, y: a.y, z: a.z, yaw: a.yaw, size, pitch: a.pitch, afloat: true }, distance);
         else if (species.lives === 'air') body.add(pose, { x: a.x, y: a.y + onGround(a, distance, dt, world), z: a.z, yaw: a.yaw, size, pitch: a.pitch, roll: a.roll, afloat: !a.sat || a.spot?.high }, distance);
-        else if (walker) body.add(pose, walker.carry(pose), distance);
+        else if (walker) { const stand = walker.carry(pose); body.add(pose, stand, distance); if (a.bites) stands.set(a, { ...stand }); }
       }
       for (const { body } of ready.values()) body.end();
     };
@@ -120,7 +121,22 @@ export const useCreatureBodies = () => {
       return out.set(x, y, z).multiplyScalar(size).applyEuler(turn.set(-a.pitch, a.yaw, 0, 'YXZ')).add(a as unknown as THREE.Vector3);
     };
 
-    return { root, draw, start, beakOf };
+    let bones = new Float32Array(0);
+    const m4 = new THREE.Matrix4(), size3 = new THREE.Vector3();
+    /** Puts a thing between the teeth of whoever carries it, as it was drawn this frame. False: it is not drawn. */
+    const inMouth = (a: Agent, thing: THREE.Object3D): boolean => {
+      const pose = poses.get(a), stand = stands.get(a), at = a.species ? ready.get(a.species)?.species.mouth : undefined;
+      if (!pose || !stand || !at) return false;
+      const { file } = pose, i = pose.bone('b_Head') * 12;
+      if (bones.length < file.bones.length * 12) bones = new Float32Array(file.bones.length * 12);
+      writeBones(file, pose.now, stand, bones, 0);
+      m4.set(bones[i], bones[i + 1], bones[i + 2], bones[i + 3], bones[i + 4], bones[i + 5], bones[i + 6], bones[i + 7], bones[i + 8], bones[i + 9], bones[i + 10], bones[i + 11], 0, 0, 0, 1);
+      m4.decompose(thing.position, thing.quaternion, size3);
+      thing.position.set(...at).applyMatrix4(m4);
+      return true;
+    };
+
+    return { root, draw, start, beakOf, inMouth };
   }, []);
   useEffect(() => bodies.start(), [bodies]);
   return bodies;

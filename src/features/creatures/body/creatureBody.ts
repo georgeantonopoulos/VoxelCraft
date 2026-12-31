@@ -176,12 +176,17 @@ const FRAGMENT = /* glsl */ `
   }
 `;
 
+/** Sizes of the smaller tables of bones (animals). */
+const TABLES = [4, 12];
+
 interface Row { stand: Stand; pose: Pose; distance: number }
 
 export class CreatureBody {
   readonly mesh: THREE.Mesh;
-  private readonly bones: THREE.DataTexture;
-  private readonly bonesData: Float32Array;
+  /** Where the bones are handed over, small to large. The whole of a table goes to the graphics chip every frame: one for 48 birds cost 1.5 ms where three sat. */
+  private readonly tables: { rows: number; data: Float32Array; texture: THREE.DataTexture }[];
+  private readonly uBones: THREE.IUniform<THREE.DataTexture>;
+  private readonly uRows: THREE.IUniform<number>;
   private readonly ones: THREE.InstancedBufferAttribute;
   private readonly geometry = new THREE.InstancedBufferGeometry();
   private readonly faces?: THREE.InstancedBufferAttribute;
@@ -202,9 +207,12 @@ export class CreatureBody {
     g.instanceCount = 0;
 
     const width = file.bones.length * 3;
-    this.bonesData = new Float32Array(width * capacity * 2 * 4);
-    this.bones = new THREE.DataTexture(this.bonesData, width, capacity * 2, THREE.RGBAFormat, THREE.FloatType);
-    this.bones.needsUpdate = true;
+    this.tables = [...TABLES.filter((n) => n < capacity), capacity].map((rows) => {
+      const data = new Float32Array(width * rows * 2 * 4), texture = new THREE.DataTexture(data, width, rows * 2, THREE.RGBAFormat, THREE.FloatType);
+      texture.needsUpdate = true;
+      return { rows, data, texture };
+    });
+    this.uBones = { value: this.tables[0].texture }; this.uRows = { value: this.tables[0].rows };
 
     const defines: Record<string, string> = {};
     if (look.stagFace) {
@@ -225,7 +233,7 @@ export class CreatureBody {
       roughness: look.roughness ?? 0.8, metalness: look.scales ? 0.35 : 0,
       side: look.cutout ? THREE.DoubleSide : THREE.FrontSide,
       vertexShader: VERTEX, fragmentShader: FRAGMENT,
-      uniforms: { uBones: { value: this.bones }, uRows: { value: capacity }, uColours: { value: colours }, uHair: { value: look.hair ?? 0.0016 }, uGrizzle: { value: look.grizzle ?? 0 }, uRain: uniforms.uRain, uEyeshine: uniforms.uEyeshine },
+      uniforms: { uBones: this.uBones, uRows: this.uRows, uColours: { value: colours }, uHair: { value: look.hair ?? 0.0016 }, uGrizzle: { value: look.grizzle ?? 0 }, uRain: uniforms.uRain, uEyeshine: uniforms.uEyeshine },
     };
     this.mesh = new THREE.Mesh(g, litMaterial({ ...form, defines: coat ? { ...defines, FOUND: '1' } : defines, ...(coat ? { depthFunc: THREE.EqualDepth, depthWrite: false } : {}) }));
     if (coat) {
@@ -247,7 +255,7 @@ export class CreatureBody {
   }
 
   end(): void {
-    const { rows, ones, bonesData, file } = this, a = ones.array as Float32Array, most = a.length / 4;
+    const { rows, ones, file } = this, table = this.tables.find((t) => t.rows >= rows.length)!, bonesData = table.data, a = ones.array as Float32Array, most = a.length / 4;
     let i = 0;
     const put = (row: number, layer: number, layered: number, ground: number) => {
       if (i >= most) return;
@@ -263,7 +271,7 @@ export class CreatureBody {
       writeBones(file, r.pose.now, r.stand, bonesData, at, r.pose.swell);
       const now = bonesData.subarray(at, at + size);
       const last = this.last.get(r.pose);
-      bonesData.set(last ?? now, (n + this.capacity) * size);
+      bonesData.set(last ?? now, (n + table.rows) * size);
       if (last) last.set(now); else this.last.set(r.pose, now.slice());
       put(n, 0, layers[n] ? 1 : 0, r.stand.afloat ? -1e4 : r.stand.y);
     });
@@ -271,13 +279,13 @@ export class CreatureBody {
     if (this.faces && i) this.faces.needsUpdate = true;
     this.geometry.instanceCount = i;
     this.mesh.visible = i > 0;
-    if (i > 0) { this.bones.needsUpdate = true; ones.needsUpdate = true; }
+    if (i > 0) { this.uBones.value = table.texture; this.uRows.value = table.rows; table.texture.needsUpdate = true; ones.needsUpdate = true; }
   }
 
   dispose(): void {
     this.geometry.dispose();
     for (const m of [this.mesh, ...this.mesh.children as THREE.Mesh[]]) (m.material as THREE.Material).dispose();
-    this.bones.dispose();
+    for (const t of this.tables) t.texture.dispose();
   }
 }
 

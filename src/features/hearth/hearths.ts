@@ -11,7 +11,7 @@ import { playerState } from '@core/player/PlayerState';
 import { emitImpact } from '@features/interaction/components/ImpactFX';
 import { inWords, tellOnce } from '@features/making/atHand';
 import { terrainRuntime } from '@features/terrain/logic/TerrainRuntime';
-import { BODY, HEARTH, burnDown, burning, chimneyFor, finished, hearthsKey, keepsFor, newHearth, roomFor, stoke, type HearthState } from './hearth';
+import { BODY, HEARTH, atMouth, burnDown, burning, chimneyFor, finished, hearthsKey, keepsFor, newHearth, roomFor, stoke, stonesIn, type HearthState } from './hearth';
 
 /**
  * The hearths that stand in the world, saved per world. One begins as a
@@ -23,7 +23,7 @@ const num = (v: unknown, least: number, most: number): number => (Number.isFinit
 /** One saved hearth, or null when it cannot be read. */
 export const readHearth = (s: Partial<SavedHearth>): SavedHearth | null => (
   typeof s.id === 'string' && Array.isArray(s.p) && s.p.length === 3 && s.p.every(Number.isFinite)
-    ? { id: s.id, gen: s.gen ?? 0, p: s.p, turn: Number.isFinite(s.turn) ? s.turn! : 0, built: Math.round(num(s.built, 1, HEARTH.rounds)), fuel: num(s.fuel, 0, HEARTH.most), top: num(s.top, HEARTH.least, HEARTH.tallest), roof: num(s.roof, 0, HEARTH.tallest) } : null);
+    ? { id: s.id, gen: s.gen ?? 0, p: s.p, turn: Number.isFinite(s.turn) ? s.turn! : 0, built: Math.round(num(s.built, 1, HEARTH.rounds)), fuel: num(s.fuel, 0, HEARTH.most), top: num(s.top, HEARTH.least, HEARTH.tallest), roof: num(s.roof, 0, HEARTH.tallest), more: Math.round(num(s.more, 0, 99)) } : null);
 const saved = new SavedList<SavedHearth>(hearthsKey, readHearth, 100);
 
 export class Hearth {
@@ -73,13 +73,13 @@ class Hearths {
   private show(list: readonly Hearth[]): void { useHearths.setState((s) => ({ list, version: s.version + 1 })); }
   private keep(now = false): void {
     const n = (v: number) => +v.toFixed(3);
-    saved.set(this.all.map(({ id, at, turn, state: s }) => ({ id, gen: GEN_VERSION, p: at.toArray().map(n), turn: n(turn), built: s.built, fuel: n(s.fuel), top: s.top, roof: n(s.roof) })));
+    saved.set(this.all.map(({ id, at, turn, state: s }) => ({ id, gen: GEN_VERSION, p: at.toArray().map(n), turn: n(turn), built: s.built, fuel: n(s.fuel), top: s.top, roof: n(s.roof), more: s.more })));
     if (now) saved.write();
   }
 
   bind(seed: number, worldType: string): () => void {
     const release = saved.bind(seed, worldType);
-    this.show(saved.all.map((s) => new Hearth(s.id, new THREE.Vector3(...s.p as [number, number, number]), s.turn, { built: s.built, fuel: s.fuel, top: s.top, roof: s.roof })));
+    this.show(saved.all.map((s) => new Hearth(s.id, new THREE.Vector3(...s.p as [number, number, number]), s.turn, { built: s.built, fuel: s.fuel, top: s.top, roof: s.roof, more: s.more })));
     return () => { this.keep(true); release(); this.show([]); };
   }
 
@@ -100,14 +100,15 @@ class Hearths {
       return;
     }
     if (!stands(ground)) { note('A hearth is heavy. Build it on the ground itself'); return; }
-    if (rockOver(ground, HEARTH.least)) { note('There is rock above. The smoke wants the open sky'); return; }
     const seat = room.seat(ground, eye);
     if (typeof seat === 'string') { note(seat); return; }
+    if (!stands(seat.at)) { note('A hearth is heavy. Build it on the ground itself'); return; }
+    if (rockOver(seat.at, HEARTH.least)) { note('There is rock above. The smoke wants the open sky'); return; }
     if (inTheWay(seat.at, seat.turn) || !this.takeStones(HEARTH.stones, 'A round')) return;
     usePhysicsItemStore.getState().removeItem(fire);
     useWorldStore.getState().removeEntity(fire);
     this.offered.at = -1e9;
-    const hearth = new Hearth(`hearth-${Date.now()}-${++serial}`, seat.at, seat.turn, newHearth());
+    const hearth = new Hearth(`hearth-${Date.now()}-${++serial}`, seat.at, seat.turn, { ...newHearth(), roof: room.roofOver(seat.at) });
     this.show([...this.all, hearth]);
     this.keep(true);
     knock();
@@ -115,36 +116,43 @@ class Hearths {
     note(`The walls stand round the fire. ${count(HEARTH.stones)} more for the shelf over it`);
   }
 
-  /** Right click on a hearth: what is in the hand says what for. */
-  use(hearth: Hearth, hand: ItemType | string | null | undefined, room: Room): void {
+  /** Right click on a hearth with wood, stones or an empty hand; anything else is none of its business: one eats and hangs lamps beside it. */
+  use(hearth: Hearth, hand: ItemType | string | null | undefined, room: Room): boolean {
+    if (hand && hand !== ItemType.STICK && hand !== ItemType.STONE) return false;
+    // A roof may have come over it since.
+    hearth.state.roof = room.roofOver(hearth.at);
+    this.work(hearth, hand, room);
+    return true;
+  }
+  private work(hearth: Hearth, hand: ItemType | string | null | undefined, room: Room): void {
     const { state: s, at } = hearth;
-    if (!finished(s)) {
-      if (hand !== ItemType.STONE) { note('The hearth is not done yet. Go on with stones in hand'); return; }
-      if (inTheWay(at, hearth.turn)) return;
-      const last = s.built === HEARTH.rounds - 1, roof = last ? room.roofOver(at) : 0, top = chimneyFor(roof);
-      if (top === null) { note('That roof is too high for a chimney'); return; }
-      if (last && rockOver(at, top)) { note('There is rock above. The smoke wants the open sky'); return; }
-      if (!this.takeStones(HEARTH.stones, 'A round')) return;
-      s.built++;
-      if (last) { s.top = top; s.roof = roof; s.fuel = Math.max(s.fuel, HEARTH.first); }
-      this.show([...this.all]);
-      this.keep(true);
-      knock();
-      dust(at, last ? 1.8 : 1, 0.5);
-      note(last ? `The chimney draws${roof ? ', up through the roof' : ''}. Its smoke shows the way home from far off. Sticks or a log keep it burning` : `${count(HEARTH.stones)} more, and the chimney goes up${room.roofOver(at) ? ' through the roof' : ''}`);
-      return;
-    }
     if (hand === ItemType.STICK) {
       if (!roomFor(s, HEARTH.stick)) { note('No more wood fits in now'); return; }
       useInventoryStore.getState().removeItem(ItemType.STICK, 1);
       this.fed(hearth, HEARTH.stick);
       return;
     }
+    if (!finished(s)) {
+      if (hand !== ItemType.STONE) { note('The hearth is not done yet. Go on with stones in hand'); return; }
+      if (inTheWay(at, hearth.turn)) return;
+      const last = s.built === HEARTH.rounds - 1, roof = s.roof, top = last ? chimneyFor(roof) : HEARTH.least;
+      if (top === null) { note('That roof is too high for a chimney'); return; }
+      if (last && rockOver(at, top)) { note('There is rock above. The smoke wants the open sky'); return; }
+      if (!this.takeStones(HEARTH.stones, 'A round')) return;
+      s.built++;
+      if (last) { s.top = top; s.fuel = Math.max(s.fuel, HEARTH.first); }
+      this.show([...this.all]);
+      this.keep(true);
+      knock();
+      dust(at, last ? 1.8 : 1, 0.5);
+      note(last ? `The chimney draws${roof ? ', up through the roof' : ''}. Its smoke shows the way home from far off. Sticks or a log keep it burning` : `${count(HEARTH.stones)} more, and the chimney goes up${roof ? ' through the roof' : ''}`);
+      return;
+    }
     if (hand === ItemType.STONE) {
-      const roof = room.roofOver(at), top = chimneyFor(roof);
+      const top = chimneyFor(s.roof);
       if (top !== null && top > s.top + 0.2 && !rockOver(at, top)) {
         if (!this.takeStones(HEARTH.higher, 'To go through the roof it')) return;
-        s.top = top; s.roof = roof;
+        s.top = top; s.more += HEARTH.higher;
         this.show([...this.all]);
         this.keep(true);
         knock();
@@ -167,17 +175,21 @@ class Hearths {
     this.keep(true);
     if (slept) this.show([...this.all]);
     window.dispatchEvent(new CustomEvent('vc-audio-play', { detail: { soundId: 'wood_hit', options: { pitch: 0.8, volume: 0.35 } } }));
-    note(slept ? 'The embers catch, and smoke climbs from the chimney' : 'The fire takes it');
+    note(slept ? `The embers catch${finished(s) ? ', and smoke climbs from the chimney' : ''}` : 'The fire takes it');
     tellOnce('hearth-warm', 'By the hearth you grow warm and dry, and what wants a burning fire can be made and cooked here');
   }
 
-  /** Whether a piece in the arms would go into the fire here. */
-  takes(hearth: Hearth | undefined, piece: Parameters<typeof keepsFor>[0]): boolean { return !!hearth && finished(hearth.state) && keepsFor(piece) > 0; }
+  /** Whether a piece in the arms would go into the fire here: the look has to meet the mouth (`at`), or a floor board held before the chimney went into the fire. */
+  takes(hearth: Hearth | undefined, piece: Parameters<typeof keepsFor>[0], at: THREE.Vector3): boolean {
+    if (!hearth || keepsFor(piece) <= 0) return false;
+    const p = at.clone().sub(hearth.at).applyAxisAngle(new THREE.Vector3(0, 1, 0), -hearth.turn);
+    return atMouth(p.x, p.y, p.z);
+  }
 
   /** A carried piece goes into the fire. False when this is none of its business. */
-  burnCarried(hearth: Hearth): boolean {
+  burnCarried(hearth: Hearth, at: THREE.Vector3): boolean {
     const logs = useLogStore.getState(), piece = logs.carriedId ? logs.logs[logs.carriedId] : undefined;
-    if (!piece || !this.takes(hearth, piece)) return false;
+    if (!piece || !this.takes(hearth, piece, at)) return false;
     const seconds = keepsFor(piece);
     if (!roomFor(hearth.state, seconds)) { note('No more wood fits in now'); return true; }
     logs.removeLog(piece.id);
@@ -187,13 +199,13 @@ class Hearths {
 
   /** It comes down, and its stones lie there. */
   breakDown(hearth: Hearth, why?: string): void {
-    const { at, state: s, turn } = hearth, items = usePhysicsItemStore.getState(), stones = s.built * HEARTH.stones;
+    const { at, state: s, turn } = hearth, items = usePhysicsItemStore.getState(), stones = stonesIn(s);
     this.show(this.all.filter((h) => h !== hearth));
     this.keep(true);
     for (const h of [0.3, 0.8, 1.3]) dust(at, h, 1.6);
     knock();
     for (let i = 0; i < stones; i++) {
-      const a = (i / stones) * Math.PI * 2 + turn, r = 0.25 + 0.35 * (i % 3) / 2;
+      const a = (i / stones) * Math.PI * 2 + turn, r = 0.2 + 0.24 * (i % 3) / 2;
       items.spawnItem(ItemType.STONE, [at.x + Math.sin(a) * r, at.y + 0.35 + 0.28 * (i % s.built), at.z + Math.cos(a) * r], [Math.sin(a) * 0.5, 0, Math.cos(a) * 0.5]);
     }
     note(why ?? 'The hearth comes down. Its stones are all there');
@@ -208,7 +220,7 @@ class Hearths {
       if (h.at.distanceTo(new THREE.Vector3(playerState.x, playerState.y, playerState.z)) < HEARD) note('The hearth has burnt down to embers');
     }
     // What burns down in between is written now and then.
-    if ((this.write += dt) > 8) { this.write = 0; if (this.all.some((h) => finished(h.state) && burning(h.state))) this.keep(); }
+    if ((this.write += dt) > 8) { this.write = 0; if (this.all.some((h) => burning(h.state))) this.keep(); }
     if ((this.look += dt) < 1) return;
     this.look = 0;
     for (const h of [...this.all]) if (Math.hypot(h.at.x - playerState.x, h.at.z - playerState.z) < FELT && !stands(h.at)) this.breakDown(h, 'The ground gave way under the hearth, and it fell in');

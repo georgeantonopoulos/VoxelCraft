@@ -7,7 +7,7 @@ import type { Pose } from './pose';
 import type { Frame, Walker } from './walker';
 import type { Growth } from './young';
 import doeFile from '@assets/creatures/doe.bin?url';
-import doeColours from '@assets/creatures/doe.webp?url';
+import doeColours from '@assets/creatures/hind.webp?url'; // painted by hind_coat.py; doe.webp is what it is painted from
 import fawnColours from '@assets/creatures/fawn.webp?url';
 import stagFile from '@assets/creatures/stag.bin?url';
 import stagColours from '@assets/creatures/stag.webp?url';
@@ -15,6 +15,9 @@ import hareFile from '@assets/creatures/hare.bin?url';
 import hareColours from '@assets/creatures/hare.webp?url';
 import birdFile from '@assets/creatures/bird.bin?url';
 import birdColours from '@assets/creatures/bird.webp?url';
+import robinColours from '@assets/creatures/bird-robin.webp?url';
+import blueTitColours from '@assets/creatures/bird-bluetit.webp?url';
+import goldfinchColours from '@assets/creatures/bird-goldfinch.webp?url';
 import owlFile from '@assets/creatures/owl.bin?url';
 import owlColours from '@assets/creatures/owl.webp?url';
 import boarFile from '@assets/creatures/boar.bin?url';
@@ -66,6 +69,8 @@ export interface Species {
   look: CreatureLook;
   /** Walkers stand on the ground and lean with it; the others go where they please. */
   lives?: 'air' | 'water';
+  /** Between its teeth, in the animal's own space at rest: where it holds what it carries. */
+  mouth?: readonly [number, number, number];
   /** Its legs and back: whoever has them is carried by a `Walker`. */
   frame?: Frame;
   move: (pose: Pose, m: Moment) => void;
@@ -153,6 +158,23 @@ const DOG_FRAME: Frame = {
 
 const GUIDE: Parts = { neck: ['chest'], head: 'head', chest: 'chest', breath: [0.25, 0.8], deep: 0.02, notices: [30, 30] };
 
+/** A small bird: one body in several coats. With a `bill` (its size, of the body's own heavy one) it is also rounder, with a short tail. */
+const songbird = (colours: string, bill = 1, size: [number, number] = [0.9, 1.12]): Species => ({
+  file: birdFile, colours, capacity: 48, size, lives: 'air', look: { cutout: true, roughness: 0.62 },
+  ...(bill < 1 ? { young: { hair: 1, bones: [['spine', 1.12], ['ribcage', 1.2], ['pelvis', 1.16], ['neck', 1.2], ['head', 1.18], ['beak', bill], ['beak.B', bill, 1 - 0.23 * (1 - bill)], ['tail_base', 0.9], ['t_feather', 0.62]] } } : {}),
+  move: (pose, { state, dt, agent, time, speed }) => {
+    const nap = agent.seed * 60;
+    if (agent.sat || state === 'ground') {
+      if (speed > 0.2 || Math.abs(agent.vy) > 0.2) pose.play('hop', dt, { fade: 0.06 });
+      else if (agent.head > 0.5) pose.play('peck', dt, { fade: 0.12, start: agent.seed });
+      else pose.play((agent.watch ?? 0) < 0 || Math.sin(time * 0.31 + nap) > -0.4 ? 'look' : 'stand', dt, { fade: 0.2, start: agent.seed });
+    } else if (state === 'landing' && speed < 3.4) pose.play('land', dt, { fade: 0.15, start: agent.seed });
+    // Small birds fly in bursts: a run of wing beats, then a short glide.
+    else if (agent.amp < 0.3 || (agent.amp < 0.8 && Math.sin(time * 2.6 + nap) > 0.35)) pose.play('glide', dt, { fade: 0.12, start: agent.seed });
+    else pose.play('fly', dt, { fade: 0.1, rate: 0.95 + 0.45 * agent.amp, start: agent.seed });
+  },
+});
+
 const butterfly = (colours: string): Species => ({
   file: butterflyFile, colours, capacity: 24, size: [0.8, 1.1], lives: 'air', look: { cutout: true, roughness: 0.7 },
   move: (pose, { agent, dt, time }) => {
@@ -209,7 +231,7 @@ export const SPECIES = {
   piglet: { file: boarFile, colours: pigletColours, capacity: 12, size: [0.4, 0.46], look: { hair: 0.0048 }, frame: BOAR_FRAME, move: boar,
     young: { hair: 0.4, bones: [['body', 0.88], ['body_', 0.95], ['body.001_', 0.95], ['head', 0.98], ['nose', 0.72], ['Ear', 0.9], ['tail', 0.9]] } },
   fox: {
-    file: foxFile, colours: foxColours, capacity: 10, size: [0.92, 1.08], look: { hair: 0.0013 }, frame: DOG_FRAME,
+    file: foxFile, colours: foxColours, capacity: 10, size: [0.92, 1.08], look: { hair: 0.0013 }, frame: DOG_FRAME, mouth: [0, 0.47, 0.495],
     move: (pose, m) => {
       const { speed, dt, agent, time, state } = m, feeds = mannerOf(agent).feeds(m), up = agent.air ?? 0;
       pose.play('stand', dt, { fade: 0.2 });
@@ -224,7 +246,7 @@ export const SPECIES = {
     },
   },
   wolf: {
-    file: wolfFile, colours: wolfColours, capacity: 9, size: [0.9, 1.08], look: { hair: 0.003, grizzle: 0.6 }, frame: DOG_FRAME,
+    file: wolfFile, colours: wolfColours, capacity: 9, size: [0.9, 1.08], look: { hair: 0.003, grizzle: 0.6 }, frame: DOG_FRAME, mouth: [0, 0.803, 0.705],
     move: (pose, m) => {
       const { speed, dt, agent, time, state } = m, feeds = mannerOf(agent).feeds(m);
       pose.play('stand', dt, { fade: 0.3 });
@@ -279,20 +301,10 @@ export const SPECIES = {
   butterfly: butterfly(monarchColours),
   butterflyBlue: butterfly(blueColours),
   butterflyWhite: butterfly(whiteColours),
-  bird: {
-    file: birdFile, colours: birdColours, capacity: 48, size: [0.9, 1.12], lives: 'air', look: { cutout: true, roughness: 0.62 },
-    move: (pose, { state, dt, agent, time, speed }) => {
-      const nap = agent.seed * 60;
-      if (agent.sat || state === 'ground') {
-        if (speed > 0.2 || Math.abs(agent.vy) > 0.2) pose.play('hop', dt, { fade: 0.06 });
-        else if (agent.head > 0.5) pose.play('peck', dt, { fade: 0.12, start: agent.seed });
-        else pose.play((agent.watch ?? 0) < 0 || Math.sin(time * 0.31 + nap) > -0.4 ? 'look' : 'stand', dt, { fade: 0.2, start: agent.seed });
-      } else if (state === 'landing' && speed < 3.4) pose.play('land', dt, { fade: 0.15, start: agent.seed });
-      // Small birds fly in bursts: a run of wing beats, then a short glide.
-      else if (agent.amp < 0.3 || (agent.amp < 0.8 && Math.sin(time * 2.6 + nap) > 0.35)) pose.play('glide', dt, { fade: 0.12, start: agent.seed });
-      else pose.play('fly', dt, { fade: 0.1, rate: 0.95 + 0.45 * agent.amp, start: agent.seed });
-    },
-  },
+  bird: songbird(birdColours),
+  birdRobin: songbird(robinColours, 0.62, [0.82, 0.96]),
+  birdBlueTit: songbird(blueTitColours, 0.5, [0.8, 0.95]),
+  birdGoldfinch: songbird(goldfinchColours, 0.72, [0.84, 1]),
   owl: {
     file: owlFile, colours: owlColours, capacity: 2, size: [1.08, 1.2], lives: 'air', look: { hair: 0.0021, roughness: 0.8, eyeshine: 0.04 },
     move: (pose, m) => {

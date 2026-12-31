@@ -118,6 +118,7 @@ export const STICK_SHADER = {
     ${SURFACE_FRAGMENT}
     ${SCAN_UNIFORMS}
     uniform float uWorn;
+    uniform float uAged;
     uniform vec3 uBurnt;
     uniform float uTime;
     uniform vec2 uPith;
@@ -153,6 +154,20 @@ export const STICK_SHADER = {
         float broad = texture(uNoiseTexture, vOwn * 1.7 + vSeed * 0.13).r;
         float fine = texture(uNoiseTexture, vOwn * 14.0 + vSeed * 0.29).g;
         col *= mix(0.78, 1.2, broad);
+
+        // Built with: no two pieces are alike, some still warm, some gone silver in the weather. Drying opens long cracks along the
+        // grain, and what faces down keeps the damp and the dirt.
+        float own = fract(sin(vSeed * 7.13 + 7.13) * 43758.5453), silver = clamp(fract(sin(vSeed * 3.71 + 3.71) * 43758.5453) * 0.75 + (broad - 0.4) * 0.8, 0.0, 1.0);
+        float grey = dot(col, vec3(0.30, 0.55, 0.15));
+        vec3 aged = mix(col * vec3(1.10, 0.95, 0.76), mix(col, vec3(grey) * vec3(1.04, 1.0, 0.94), 0.8), silver) * mix(0.66, 1.18, own);
+        float drift = texture(uNoiseTexture, vec3(vOwn.x * 9.0, vOwn.y * 0.45, vOwn.z * 9.0) + vSeed * 0.37).g;
+        float cracked = texture(uNoiseTexture, vOwn * vec3(1.6, 0.7, 1.6) + vSeed * 0.61).b;
+        float wide = 0.014 * smoothstep(0.46, 0.62, cracked);
+        float soft = max(fwidth(drift), 0.004);
+        float split = (1.0 - smoothstep(wide, wide + soft, abs(drift - 0.5))) * smoothstep(0.001, 0.008, wide) * clamp(0.02 / soft, 0.0, 1.0);
+        aged *= 1.0 - 0.72 * split;
+        aged *= mix(0.55, 1.0, smoothstep(-0.95, 0.0, geo.y));
+        col = mix(col, aged, uAged);
 
         // Sawn across: growth rings about the heart, a few cracks running out from it.
         float across = smoothstep(0.72, 0.86, abs(cut.y));

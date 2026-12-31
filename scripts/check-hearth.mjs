@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /**
  * The hearth and its chimney, played with real keys and clicks.
- *   node scripts/check-hearth.mjs <out dir> <address of the game> [lay|home] [seed]
- * lay: round a campfire in the open, fed, burnt down, woken, reloaded, broken. home: in the cabin, up through its roof.
+ *   node scripts/check-hearth.mjs <out dir> <address of the game> [lay|home|friend] [seed]
+ * lay: round a campfire in the open, fed, burnt down, woken, reloaded, broken. home: in the cabin, up through its roof. friend: a tame fox and a doe come and lie down before it.
  */
 import { chromium } from 'playwright-core';
 import fs from 'node:fs';
@@ -98,6 +98,20 @@ if (wants('home')) {
     await look(0.9); await run('await t.wait(1500);'); await shot('home-in');
     await run(`const h = __hearths.all[0]; await t.goto(h.at.x - 6, h.at.z + 8); t.lookAt(h.at.x, h.at.y + 3.6, h.at.z); await t.wait(16000);`);
     await shot('home-out');
+  }
+}
+if (wants('friend')) {
+  for (const who of ['fox', 'doe']) {
+    await go(who === 'doe' ? 'hearth' : 'home', 'give=stick:2');
+    await run(`${who === 'doe' ? 'const all = __hearths.all; ' : ''}const h = __hearths.all.find((x) => x.state.built === 3); window.__h = h;
+      ${who === 'doe' ? 'await t.goto(h.at.x + Math.sin(h.turn) * 2.4 + Math.cos(h.turn) * 0.9, h.at.z + Math.cos(h.turn) * 2.4 - Math.sin(h.turn) * 0.9);' : ''} t.lookAt(h.at.x, h.at.y + 0.4, h.at.z);
+      __animals([{ who: '${who}', ahead: ${who === 'doe' ? 1.4 : 0.7}, turn: 1.2, state: 'graze' }]); __wildlife.release();
+      const g = __wildlife.groups.find((g) => g.kind === '${who === 'doe' ? 'deer' : who}'), a = g.members[0];
+      g.bond = { id: 'mate', name: 'Ember', meals: 3, follows: true, home: { x: a.x, z: a.z }, mood: 'along', t: 2, left: 70 }; await t.wait(300);`);
+    let m, seconds = 0;
+    for (; seconds < 60; seconds++) { m = await run(`const g = __wildlife.groups.find((g) => g.bond), a = g?.members[0]; return a && { low: a.low, state: g.state, by: !!g.bond.by, d: Math.hypot(a.x - __h.at.x, a.z - __h.at.z), y: a.y - __h.at.y };`); if (m?.by && m.low > 0.95) break; await page.waitForTimeout(1000); }
+    check(`a tame ${who} lies down before the hearth`, !!m?.by && m.low > 0.95 && m.d < 3.4, `${seconds} s, ${JSON.stringify(m)}`);
+    await page.waitForTimeout(2500); await shot(`friend-${who}`);
   }
 }
 console.log(faults ? `${faults} faults` : 'all well');

@@ -108,7 +108,7 @@ export function playHowl(v: AnimalVoice, h: Howl): void {
 }
 
 /** A short call near by: a deer's bark, a boar's huff, the thin note of a small bird that has seen you; and what is only said to friends: a deer's mew, a boar's low grunt, a dog's whine. */
-export interface Cry { what: 'bark' | 'huff' | 'seep' | 'cheep' | 'mew' | 'grunt' | 'whine' | 'chink' | 'hoot' | 'kewick'; x: number; y: number; z: number; /** The animal's own: 0..1, high or low. */ seed: number }
+export interface Cry { what: 'bark' | 'huff' | 'seep' | 'cheep' | 'mew' | 'grunt' | 'whine' | 'chink' | 'hoot' | 'kewick' | 'croak'; x: number; y: number; z: number; /** The animal's own: 0..1, high or low. */ seed: number }
 
 /** Each as it is made: `tone` from one pitch to another (Hz) with its wave, `breath` through a band (Hz), how long (s) and how loud. */
 const CRIES = {
@@ -154,7 +154,31 @@ export function playOwl(v: AnimalVoice, h: Cry & { what: 'hoot' | 'kewick' }): v
   if (last) last.onended = () => { from.disconnect(); ring.disconnect(); mouth.disconnect(); };
 }
 
+/** A frog: its throat snaps open and shut some thirty times a second, each snap a short ring of the bubble under its chin. It starts low and closed, and opens. */
+export function playCroak(v: AnimalVoice, h: Cry): void {
+  const { ctx, rand } = v, own = 0.82 + 0.4 * h.seed, rate = (24 + 8 * h.seed) * (0.96 + rand() * 0.08), snaps = 11 + Math.floor(rand() * 6), t = ctx.currentTime + 0.01, end = t + snaps / rate + 0.05;
+  const env = ctx.createGain(), level = ctx.createGain(), from = ctx.createPanner(), ring = ctx.createGain();
+  env.gain.setValueAtTime(0.0001, t);
+  for (let i = 0; i < snaps; i++) {
+    const at = t + i / rate, loud = Math.sin(((i + 1.2) / (snaps + 1.4)) * Math.PI) ** 0.6 * (0.85 + rand() * 0.3);
+    env.gain.setValueAtTime(0.02, at); env.gain.linearRampToValueAtTime(loud, at + 0.004); env.gain.exponentialRampToValueAtTime(0.02, at + 0.9 / rate);
+  }
+  env.gain.setValueAtTime(0.02, end - 0.02); env.gain.linearRampToValueAtTime(0.0001, end);
+  level.gain.value = 0.055;
+  from.panningModel = 'HRTF'; from.distanceModel = 'inverse'; from.refDistance = 5; from.rolloffFactor = 1.1; from.maxDistance = 120;
+  from.positionX.value = h.x; from.positionY.value = h.y; from.positionZ.value = h.z; ring.gain.value = 0.7;
+  env.connect(level).connect(from).connect(v.out); from.connect(ring).connect(v.reverb);
+  let last: OscillatorNode | undefined;
+  for (const [wave, hz, rise, loud] of [['triangle', 560, 1.22, 0.8], ['sine', 1180, 1.3, 0.55], ['sine', 1950, 1.2, 0.16]] as const) {
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    o.type = wave; o.frequency.setValueAtTime(hz * own, t); o.frequency.linearRampToValueAtTime(hz * own * rise, end); g.gain.value = loud;
+    o.connect(g).connect(env); o.start(t); o.stop(end + 0.02); last = o;
+  }
+  if (last) last.onended = () => { from.disconnect(); ring.disconnect(); };
+}
+
 export function playCry(v: AnimalVoice, h: Cry): void {
+  if (h.what === 'croak') { playCroak(v, h); return; }
   if (h.what === 'hoot' || h.what === 'kewick') { playOwl(v, { ...h, what: h.what }); return; }
   const { ctx, rand } = v, c = CRIES[h.what], t = ctx.currentTime + 0.01, own = 0.9 + 0.2 * h.seed + (rand() - 0.5) * 0.04, end = t + c.lasts;
   const env = ctx.createGain(), level = ctx.createGain(), from = ctx.createPanner(), ring = ctx.createGain();

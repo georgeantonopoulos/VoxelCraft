@@ -5,10 +5,12 @@ import { playerState } from '@core/player/PlayerState';
 import { resettleWorld } from '@/state/resettle';
 import { useInventoryStore } from '@/state/InventoryStore';
 import { hearths } from '@features/making/fires';
-import { BODY, HEARTH, burnDown, burning, chimneyFor, facing, finished, hearthsKey, keepsFor, newHearth, roomFor, smokeOf, stoke, type HearthState } from '@features/hearth/hearth';
+import { BODY, HEARTH, atMouth, burnDown, burning, chimneyFor, facing, finished, hearthsKey, keepsFor, newHearth, roomFor, smokeOf, stoke, stonesIn, type HearthState } from '@features/hearth/hearth';
 import { hearthShape } from '@features/hearth/hearthShape';
 import { hearthsBuilt, readHearth, type Room } from '@features/hearth/hearths';
+import { usePhysicsItemStore } from '@/state/PhysicsItemStore';
 
+vi.mock('@/state/WorldDB', () => ({ saveChunkModificationsBulk: async () => {}, getChunkModifications: async () => [] }));
 const kept = new Map<string, string>(), said: string[] = [];
 vi.stubGlobal('window', { localStorage: { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => { kept.set(k, v); }, removeItem: (k: string) => { kept.delete(k); } }, addEventListener: () => {}, removeEventListener: () => {}, dispatchEvent: (e: CustomEvent) => { if (e.type === 'vc-hud-note') said.push(e.detail.text); return true; } });
 
@@ -19,10 +21,12 @@ const give = (item: ItemType, n: number) => useInventoryStore.getState().addItem
 const done = (over: Partial<HearthState> = {}): HearthState => ({ ...newHearth(), built: HEARTH.rounds, ...over });
 
 describe('a hearth', () => {
-  it('keeps its own fire while it is laid, then lives on wood, and goes to sleep once', () => {
+  it('burns long enough to be laid, lives on wood from the first round on, and goes to sleep once', () => {
     const h = newHearth();
-    for (let i = 0; i < 1000; i++) expect(burnDown(h, 1)).toBe(false);
+    for (let i = 0; i < 400; i++) expect(burnDown(h, 1)).toBe(false);
     expect(burning(h)).toBe(true);
+    for (let i = 0; i < 400; i++) burnDown(h, 1);
+    expect(burning(h), 'half a hearth is no better than a whole one').toBe(false);
     const d = done({ fuel: 10 }); let slept = 0;
     for (let i = 0; i < 40; i++) if (burnDown(d, 0.5)) slept++;
     expect([slept, burning(d), smokeOf(d)]).toEqual([1, false, 0]);
@@ -51,15 +55,17 @@ describe('a hearth', () => {
   });
   it('is built of whole numbers: stones within its walls, an open mouth, no more points than it needs', () => {
     for (const [rounds, top] of [[1, 2.6], [2, 2.6], [3, 2.6], [3, HEARTH.tallest]] as const) {
-      const g = hearthShape(rounds, top), p = g.attributes.position; let high = 0, mouth = 0;
+      const g = hearthShape(rounds, top), p = g.attributes.position; let high = 0, low = 0, mouth = 0;
       expect(Array.from(p.array).every(Number.isFinite)).toBe(true);
       expect(Array.from(g.attributes.normal.array).every(Number.isFinite)).toBe(true);
       for (let i = 0; i < p.count; i++) {
         const x = p.getX(i), y = p.getY(i), z = p.getZ(i); high = Math.max(high, y);
-        expect(Math.abs(x)).toBeLessThan(BODY.half + 0.16); expect(z).toBeGreaterThan(BODY.back - 0.12);
+        expect(Math.abs(x), 'what is kept free for it').toBeLessThan(BODY.wide + 0.01); expect(z).toBeGreaterThan(BODY.behind - 0.01);
+        low = Math.min(low, y);
         if (Math.abs(x) < BODY.mouth - 0.06 && y > 0.1 && y < BODY.lintel - 0.06 && z > BODY.inner + 0.07 && z < BODY.front) mouth++;
       }
-      expect(mouth, 'nothing in the mouth').toBe(0);
+      expect(mouth, 'nothing in the mouth').toBe(0); expect(low).toBeLessThan(-BODY.foot + 0.03);
+      expect(hearthShape(rounds, top, true).attributes.position.count, 'plain from afar').toBeLessThan(p.count / 5);
       if (rounds === 3) { expect(high).toBeGreaterThan(top - 0.1); expect(high).toBeLessThan(top + 0.2); }
       expect(p.count).toBeLessThan(90_000);
     }
@@ -114,6 +120,29 @@ describe('hearths in the world', () => {
     expect([h.state.top, stones()]).toEqual([HEARTH.least, HEARTH.higher + 2]);
     hearthsBuilt.use(h, ItemType.STONE, room(3.1));
     expect(h.state.top).toBeGreaterThan(3.8); expect(stones()).toBe(2);
+  });
+  it('let everything pass that is not for a fire: one eats and hangs lamps there', () => {
+    give(ItemType.STONE, 12);
+    const h = lay();
+    for (const hand of [ItemType.ROAST, ItemType.TORCH, ItemType.GLASSLAMP, ItemType.BAG]) expect(hearthsBuilt.use(h, hand, room())).toBe(false);
+    for (const hand of [null, ItemType.STONE]) expect(hearthsBuilt.use(h, hand, room())).toBe(true);
+  });
+  it('take a log at their mouth, and never through the chimney', () => {
+    give(ItemType.STONE, 12);
+    const h = lay(), log = { kind: 'log' as const, length: 1.5 }, on = (x: number, y: number, z: number) => hearthsBuilt.takes(h, log, h.at.clone().add(new THREE.Vector3(x, y, z)));
+    expect(on(0, 0.4, -0.2)).toBe(true); expect(on(0.6, 0.4, 0.4)).toBe(true);
+    expect(on(0, 2.2, 0.06)).toBe(false); expect(on(0.76, 0.5, 0)).toBe(false); expect(on(0, 0.5, -0.5)).toBe(false);
+    expect(atMouth(0, 1.4, 0.4)).toBe(false);
+  });
+  it('give back every stone, those of a raised chimney too', () => {
+    give(ItemType.STONE, 12 + HEARTH.higher);
+    const h = lay();
+    hearthsBuilt.use(h, ItemType.STONE, room(3.1));
+    expect(stones()).toBe(0); expect(stonesIn(h.state)).toBe(12 + HEARTH.higher + 1);
+    release(); release = hearthsBuilt.bind(1, 'DEFAULT');
+    const before = usePhysicsItemStore.getState().items.length;
+    hearthsBuilt.breakDown(hearthsBuilt.all[0]);
+    expect(usePhysicsItemStore.getState().items.length - before).toBe(12 + HEARTH.higher + 1);
   });
   it('are read again from any save, and never as something that is none', () => {
     expect(readHearth({})).toBeNull();

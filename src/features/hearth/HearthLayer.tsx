@@ -13,6 +13,7 @@ import { PooledPointLight, type VirtualPointLight } from '@core/graphics/PointLi
 import { Coals, flickerAt } from '@features/interaction/components/Campfire';
 import { FireSound } from '@features/interaction/components/FireSound';
 import { TorchFlame } from '@features/interaction/components/TorchFlame';
+import { burners, chimneyOf } from '@features/air/burners';
 import { WIND_WAY } from '@features/making/wind';
 import { BODY, HEARTH, burning, finished, smokeOf } from './hearth';
 import { hearthShape } from './hearthShape';
@@ -34,9 +35,9 @@ const looks = (() => {
 })();
 
 /** The stones, with a state of their own, so that all hearths share one material. */
-const Stones: React.FC<{ rounds: number; top: number; look: () => readonly [number, number] }> = ({ rounds, top, look }) => {
+const StonesOf: React.FC<{ rounds: number; top: number; plain: boolean; look: () => readonly [number, number] }> = ({ rounds, top, plain, look }) => {
   const { geometry, state } = useMemo(() => {
-    const shape = hearthShape(rounds, top), geometry = new THREE.InstancedBufferGeometry(), state = new THREE.InstancedBufferAttribute(new Float32Array(4), 4);
+    const shape = hearthShape(rounds, top, plain), geometry = new THREE.InstancedBufferGeometry(), state = new THREE.InstancedBufferAttribute(new Float32Array(4), 4);
     for (const [name, a] of Object.entries(shape.attributes)) geometry.setAttribute(name, a);
     geometry.setIndex(shape.index);
     geometry.setAttribute('aHearth', state);
@@ -44,7 +45,8 @@ const Stones: React.FC<{ rounds: number; top: number; look: () => readonly [numb
     shape.computeBoundingSphere();
     geometry.boundingSphere = shape.boundingSphere!.clone();
     return { geometry, state };
-  }, [rounds, top]);
+  }, [rounds, top, plain]);
+  useEffect(() => () => geometry.dispose(), [geometry]);
   useFrame(() => {
     const [fire, sky] = look();
     if (Math.abs(state.array[0] - fire) < 0.004 && Math.abs(state.array[1] - sky) < 0.004) return;
@@ -52,6 +54,18 @@ const Stones: React.FC<{ rounds: number; top: number; look: () => readonly [numb
     state.needsUpdate = true;
   });
   return <mesh geometry={geometry} material={looks().stone} castShadow receiveShadow />;
+};
+/** Nearer than this every stone is drawn round (m), and beyond it by a step more they are plain again. */
+const ROUND = 16, STEP = 3;
+/** The plain ones stand far off, the round ones near by. */
+const Stones: React.FC<{ rounds: number; top: number; look: () => readonly [number, number] }> = (p) => {
+  const plain = useRef<THREE.Group>(null), round = useRef<THREE.Group>(null), near = useRef(true), at = useMemo(() => new THREE.Vector3(), []);
+  useFrame(({ camera }) => {
+    if (!round.current || !plain.current) return;
+    near.current = round.current.getWorldPosition(at).distanceTo(camera.position) < ROUND + (near.current ? STEP : 0);
+    round.current.visible = near.current; plain.current.visible = !near.current;
+  });
+  return <><group ref={round}><StonesOf {...p} plain={false} /></group><group ref={plain} visible={false}><StonesOf {...p} plain /></group></>;
 };
 
 const LOGS = [
@@ -137,17 +151,29 @@ const Smoke: React.FC<{ hearth: Hearth }> = ({ hearth }) => {
   return <primitive object={cloud} position={[0, hearth.state.top - 0.1, BODY.back + BODY.deep / 2]} />;
 };
 
+/** The bed of its fire (its own frame, m), and the throat over it that leads up the chimney. */
+const BED = { y: 0.12, z: -0.02, radius: 0.32, throat: 0.3 } as const;
+
 const One: React.FC<{ hearth: Hearth }> = ({ hearth }) => {
   const { state: s, at, id } = hearth, on = burning(s), done = finished(s);
   const light = useRef<VirtualPointLight>(null), slow = useRef(1), glow = useRef(0), fire = useRef<THREE.Group>(null);
-  const look = useMemo(() => () => [glow.current, done ? s.roof : 0] as const, [s, done]);
+  const look = useMemo(() => () => [glow.current, s.roof] as const, [s]);
   useEffect(() => { setBurn(id, new THREE.Vector4(at.x, at.y, at.z, 0.9)); return () => setBurn(id, null); }, [id, at]);
+  const walled = useMemo(() => {
+    const c = Math.cos(hearth.turn), n = Math.sin(hearth.turn);
+    return { gas: 0.7, radius: BED.radius, x: at.x + n * BED.z, z: at.z + c * BED.z,
+      chimney: done ? chimneyOf(at, hearth.turn, { throat: BED.throat, back: BODY.inner, front: BODY.back + BODY.deep, from: BODY.lintel }, s.top) : undefined };
+  }, [at, hearth.turn, done, s.top]);
+  useEffect(() => () => burners.out(id), [id]);
   const wasOn = useRef(on);
   useFrame(({ clock, camera }, delta) => {
     // Low flames at the end of the wood, full ones over a good fire; embers glow on.
-    const live = burning(s), strong = !live ? 0 : done ? 0.55 + 0.45 * Math.min(1, s.fuel / 60) : 1;
+    const live = burning(s), strong = !live ? 0 : 0.55 + 0.45 * Math.min(1, s.fuel / 60);
     glow.current += ((live ? strong : 0.10) - glow.current) * Math.min(1, delta * 1.5);
-    if (fire.current) { fire.current.visible = live; fire.current.scale.set(1, Math.max(0.3, strong), 1); }
+    // Near by, the air in it is worked out and shows flames and smoke (`features/air`): the plain ones make way.
+    if (live) { walled.gas = 1.3 * strong; burners.light(id, walled.x, at.y + BED.y, walled.z, walled); } else burners.out(id);
+    const own = 1 - burners.share(id);
+    if (fire.current) { fire.current.visible = live && own > 0.01; fire.current.scale.set(Math.max(own, 0.01), Math.max(0.3, strong) * Math.max(own, 0.01), Math.max(own, 0.01)); }
     if (light.current) light.current.intensity = 1.25 * glow.current * flickerAt(clock.elapsedTime + at.x);
     if (live !== wasOn.current) { wasOn.current = live; useHearths.setState((v) => ({ version: v.version + 1, list: [...v.list] })); }
     if ((slow.current += delta) > 0.5) { slow.current = 0; updateBurns(camera.position); }
@@ -156,10 +182,10 @@ const One: React.FC<{ hearth: Hearth }> = ({ hearth }) => {
   const cheek = (BODY.half - BODY.mouth) / 2, deep = (BODY.front - BODY.back) / 2, mid = (BODY.front + BODY.back) / 2, stackZ = BODY.back + BODY.deep / 2;
   return (
     <RigidBody type="fixed" colliders={false} position={at} rotation={[0, hearth.turn, 0]} userData={data} friction={0.9}>
-      {[-1, 1].map((k) => <CuboidCollider key={k} args={[cheek, BODY.lintel / 2 + 0.1, deep]} position={[k * (BODY.mouth + cheek), BODY.lintel / 2 - 0.1, mid]} />)}
+      {[-1, 1].map((k) => <CuboidCollider key={k} args={[cheek, (BODY.lintel + BODY.foot) / 2, deep]} position={[k * (BODY.mouth + cheek), (BODY.lintel - BODY.foot) / 2, mid]} />)}
       <CuboidCollider args={[BODY.mouth, BODY.lintel / 2 + 0.1, (BODY.inner - BODY.back) / 2]} position={[0, BODY.lintel / 2 - 0.1, (BODY.inner + BODY.back) / 2]} />
       <CuboidCollider args={[BODY.mouth - 0.05, 0.1, 0.24]} position={[0, 0.02, 0.05]} />
-      {s.built > 1 && <CuboidCollider args={[BODY.half + 0.02, (BODY.shelf - BODY.lintel) / 2, deep + 0.03]} position={[0, (BODY.shelf + BODY.lintel) / 2, mid + 0.02]} />}
+      {s.built > 1 && <CuboidCollider args={[BODY.wide - 0.02, (BODY.shelf - BODY.lintel) / 2, deep + 0.03]} position={[0, (BODY.shelf + BODY.lintel) / 2, mid + 0.02]} />}
       {done && <CuboidCollider args={[0.5, (BODY.shoulder - BODY.shelf) / 2, 0.33]} position={[0, (BODY.shoulder + BODY.shelf) / 2, BODY.back + 0.33]} />}
       {done && <CuboidCollider args={[BODY.stack, (s.top - BODY.shoulder) / 2, BODY.deep / 2]} position={[0, (s.top + BODY.shoulder) / 2, stackZ]} />}
       <Stones rounds={s.built} top={s.top} look={look} />

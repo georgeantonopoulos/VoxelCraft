@@ -248,4 +248,5 @@ export interface ActivePhysicsItem {
   isPlanted?: boolean; // For sticks
   isAnchored?: boolean; // For stones near fire materials - prevents physics push
   heat?: number; // 0-10, for fire creation progress
+  carried?: boolean; // In an animal's mouth: no body of its own; never saved, it lies where it was taken up
 }
