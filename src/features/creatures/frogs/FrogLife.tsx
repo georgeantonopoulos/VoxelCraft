@@ -14,7 +14,7 @@ import { BiomeManager, WorldType } from '@features/terrain/logic/BiomeManager';
 import { snowShare } from '@features/environment/logic/snowfall';
 import { terrainRuntime } from '@features/terrain/logic/TerrainRuntime';
 import { groundAtlas } from '@features/terrain/logic/groundAtlas';
-import { Chorus, makeFloater, makeFrog, seat, updateFrog, waterFrom, type Frog, type FrogWorld } from './frogs';
+import { Chorus, makeFloater, makeFrog, seat, shallow, updateFrog, type Frog, type FrogWorld } from './frogs';
 import { FrogPicture } from './frogPicture';
 
 /** How many live round the player at most, how far off they come and go (m), and places tried in a second. */
@@ -86,10 +86,9 @@ export const Frogs: React.FC<{ worldType: string }> = ({ worldType }) => {
       work.tries = Math.min(work.tries - 1, 1);
       const a = Math.random() * Math.PI * 2, d = COMES[0] + (COMES[1] - COMES[0]) * Math.random(), x = p.x + Math.sin(a) * d, z = p.z + Math.cos(a) * d;
       // They like company: beside another there is always room, alone only now and then.
-      if (frogs.length < MOST && terrainRuntime.knows(x, z) && seat(w, x, z) && mild(x, z) && !frogs.some((f) => Math.hypot(f.x - x, f.z - z) < 0.7)
-        && (Math.random() < 0.3 || frogs.some((f) => Math.hypot(f.x - x, f.z - z) < 7))) {
-        const out = Math.random() < 0.35 ? waterFrom(w, x, z, 3, 0.18) : null;
-        frogs.push(out ? makeFloater(out.x, WATER_LEVEL, out.z, { x, z }, Math.random) : makeFrog(x, groundUnder(x, z), z, Math.random() * 6.283, Math.random));
+      if (frogs.length < MOST && terrainRuntime.knows(x, z) && mild(x, z) && !frogs.some((f) => Math.hypot(f.x - x, f.z - z) < 0.7) && (Math.random() < 0.3 || frogs.some((f) => Math.hypot(f.x - x, f.z - z) < 7))) {
+        if (seat(w, x, z)) frogs.push(makeFrog(x, groundUnder(x, z), z, Math.random() * 6.283, Math.random));
+        else if (frogs.filter((f) => f.state === 'float').length < MOST / 2 && shallow(w, x, z)) frogs.push(makeFloater(x, WATER_LEVEL, z, { x, z }, Math.random));
       }
     }
     if (!debug?.hold) { for (const f of frogs) updateFrog(f, w, dt); work.chorus.update(frogs, w, dt); }

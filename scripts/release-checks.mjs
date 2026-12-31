@@ -43,6 +43,7 @@ const CHECKS = [
   script('friends', 200, 'check-friends', ['OUT', H, 'doe', 'fox']),
   script('fetch', 160, 'check-fetch', ['OUT', H]),
   script('skim', 160, 'check-skim', ['OUT', H]),
+  script('frogs', 160, 'check-frogs', ['OUT', H]),
   script('feast', 200, 'check-feast', ['OUT', H]),
   script('hand', 260, 'check-hand', ['OUT', H]),
   ...[['tree'], ['flower', 'touch'], ['berries', 'find']].map((parts) => script(`garden-${parts[0]}`, 90, 'check-garden', ['OUT', H, ...parts])),

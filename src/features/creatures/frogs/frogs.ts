@@ -60,22 +60,37 @@ export const makeFrog = (x: number, y: number, z: number, yaw: number, rand: () 
   x, y, z, yaw, own: rand(), state: 'sit', t: 0, next: 2 + rand() * 12, from: { x, y, z }, to: { x, y, z }, lasts: 1, stretch: 0, climb: 0, call: 0, rest: rand() * 6, home: { x, z }, scared: false,
 });
 
-/** One that hangs in the water with its eyes out; it climbs out at `home`. */
+/** One that hangs in the water with its eyes out; it climbs out at `home`, or stays in the shallows if that is in the water. */
 export const makeFloater = (x: number, top: number, z: number, home: { x: number; z: number }, rand: () => number): Frog => ({ ...makeFrog(x, top, z, rand() * 6.283, rand), state: 'float', stretch: 0.45, next: 10 + rand() * 40, home });
 
-/** The way to the nearest water, looked for in rings; null: none within reach. */
-export const waterFrom = (w: Pick<FrogWorld, 'depth'>, x: number, z: number, reach: number, deep = 0.12, away?: { x: number; z: number }): { x: number; z: number; d: number } | null => {
+/** Nothing solid in the way of the first leap there. */
+const clear = (w: Pick<FrogWorld, 'free'>, x: number, z: number, tx: number, tz: number): boolean => {
+  const d = Math.hypot(tx - x, tz - z), far = Math.min(d, FROG.leap);
+  for (let s = 0.2; s < far + 0.2; s += 0.2) { const k = Math.min(s, far) / Math.max(d, 1e-3); if (!w.free(x + (tx - x) * k, z + (tz - z) * k)) return false; }
+  return true;
+};
+
+/** The way to the nearest water one can leap to, looked for in rings; null: none within reach. */
+export const waterFrom = (w: Pick<FrogWorld, 'depth' | 'free'>, x: number, z: number, reach: number, deep = 0.12, away?: { x: number; z: number }): { x: number; z: number; d: number } | null => {
   for (let d = 0.25; d <= reach; d += 0.25) {
     let best: { x: number; z: number; d: number } | null = null, most = -Infinity;
     for (let i = 0; i < 16; i++) {
       const a = (i / 16) * Math.PI * 2, px = x + Math.sin(a) * d, pz = z + Math.cos(a) * d;
       if (w.depth(px, pz) < deep) continue;
       const far = away ? Math.hypot(px - away.x, pz - away.z) : 0;
-      if (far > most) { most = far; best = { x: px, z: pz, d }; }
+      if (far > most && clear(w, x, z, px, pz)) { most = far; best = { x: px, z: pz, d }; }
     }
     if (best) return best;
   }
   return null;
+};
+
+/** May one hang here? Shallow water with land close by. */
+export const shallow = (w: Pick<FrogWorld, 'depth' | 'free'>, x: number, z: number): boolean => {
+  const d = w.depth(x, z);
+  if (d < 0.15 || d > 1.1 || !w.free(x, z)) return false;
+  for (let i = 0; i < 8; i++) { const a = (i / 8) * Math.PI * 2; if (w.depth(x + Math.sin(a) * 1.5, z + Math.cos(a) * 1.5) <= 0) return true; }
+  return false;
 };
 
 /** May a frog sit here? Dry, low, level enough, and water a leap or two away. */
@@ -131,6 +146,8 @@ export function updateFrog(f: Frog, w: FrogWorld, dt: number): void {
       const a = f.scared ? Math.atan2(f.x - p.x, f.z - p.z) + (rand() - 0.5) * 1.2 : f.yaw;
       let d = 1.2 + rand() * 1.6;
       while (d > 0.3 && w.depth(f.x + Math.sin(a) * d, f.z + Math.cos(a) * d) < 0.1) d -= 0.3;
+      // Whoever comes out of the water leaves only the land behind it: then straight down, where it is.
+      if (w.depth(f.x + Math.sin(a) * d, f.z + Math.cos(a) * d) < 0.1) d = 0;
       f.scared = false;
       diveTo(f, w, f.x + Math.sin(a) * d, f.z + Math.cos(a) * d, false, 0.5 + d * 0.7);
       return;
@@ -167,6 +184,13 @@ export function updateFrog(f: Frog, w: FrogWorld, dt: number): void {
   if (f.state === 'float') {
     f.y = w.top; // it rides on the water
     if (alarmed) { const a = Math.atan2(f.x - p.x, f.z - p.z); const x = f.x + Math.sin(a), z = f.z + Math.cos(a), wet = w.depth(x, z) > 0.1; diveTo(f, w, wet ? x : f.x, wet ? z : f.z, false, 0.7); return; }
+    if (f.t >= f.next && w.depth(f.home.x, f.home.z) > 0.05) {
+      // It lives in the shallows: under, and up again a little further on.
+      const a = rand() * Math.PI * 2, d = 0.6 + rand() * 1.6, x = f.home.x + Math.sin(a) * d, z = f.home.z + Math.cos(a) * d;
+      f.t = 0; f.next = within(FROG.float, rand);
+      if (f.call <= 0 && shallow(w, x, z)) diveTo(f, w, x, z, true, 0.6 + Math.hypot(x - f.x, z - f.z) * 0.8);
+      return;
+    }
     if (f.t >= f.next) {
       const d = Math.hypot(f.home.x - f.x, f.home.z - f.z);
       if (d < FROG.leap) leapTo(f, w, f.home.x, f.home.z);
@@ -187,7 +211,7 @@ export function updateFrog(f: Frog, w: FrogWorld, dt: number): void {
     if (!f.scared && f.t >= f.next) {
       f.t = 0; f.next = 4 + rand() * 16;
       const a = rand() * Math.PI * 2, d = 0.2 + rand() * 0.4, x = f.x + Math.sin(a) * d, z = f.z + Math.cos(a) * d;
-      if (f.call <= 0 && rand() < 0.4 && seat(w, x, z)) { leapTo(f, w, x, z); return; }
+      if (f.call <= 0 && rand() < 0.4 && seat(w, x, z) && clear(w, f.x, f.z, x, z)) { leapTo(f, w, x, z); return; }
     }
   }
 }

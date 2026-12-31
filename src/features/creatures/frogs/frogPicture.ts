@@ -19,11 +19,11 @@ const VERTEX = /* glsl */ `
   void main() {
     vec3 p = mix(position, aLeap, aHow.x), last = mix(position, aLeap, aWas.w);
     // The throat goes in and out all the time, and swells to a bubble when it calls.
-    float chin = aPart.x < 0.5 ? smoothstep(0.50, 0.66, aPart.y) * (1.0 - smoothstep(0.80, 0.93, aPart.y)) * smoothstep(0.25, -0.55, aPart.z) : 0.0;
+    float chin = aPart.x < 0.5 ? smoothstep(0.50, 0.66, aPart.y) * (1.0 - smoothstep(0.80, 0.93, aPart.y)) * (1.0 - smoothstep(-0.55, 0.25, aPart.z)) : 0.0;
     float flank = aPart.x < 0.5 ? smoothstep(0.12, 0.35, aPart.y) * (1.0 - smoothstep(0.45, 0.62, aPart.y)) * (1.0 - abs(aPart.z)) : 0.0;
     vec3 swell = vec3(aPart.w * 0.25, -0.75, 0.35) * chin * (aHow.w * 0.0011 + aHow.y * 0.0105) + vec3(aPart.w, 0.0, 0.0) * flank * (0.0004 * aHow.w + 0.0018 * aHow.y);
     p += swell; last += swell;
-    float size = 0.92 + 0.34 * aPlace.w;
+    float size = 1.08 + 0.40 * aPlace.w;
     csm_Position = aPlace.xyz + turned(p * size, aTurned);
     csm_PositionLast = aWas.xyz + turned(last * size, aTurned);
     csm_Normal = turned(normalize(mix(normal, aLeapN, aHow.x) + vec3(0.0, -0.6, 0.3) * chin * aHow.y), aTurned);
@@ -39,33 +39,33 @@ const FRAGMENT = /* glsl */ `
   void main() {
     float own = vOn.w, along = vPart.y, up = vPart.z;
     vec3 at = vOn.xyz + own * 7.0;
-    float broad = texture(uNoiseTexture, at * 9.0).r, fine = texture(uNoiseTexture, at * 34.0).g, grit = texture(uNoiseTexture, at * 90.0).r;
+    float broad = texture(uNoiseTexture, at * 9.0).r, fine = texture(uNoiseTexture, at * 26.0).g, grit = texture(uNoiseTexture, at * 120.0).r, wart = texture(uNoiseTexture, at * 62.0).b;
     // Brown, olive or russet: no two alike.
     vec3 brown = vec3(0.150, 0.088, 0.040), olive = vec3(0.098, 0.105, 0.030), russet = vec3(0.200, 0.092, 0.040);
     vec3 skin = own < 0.5 ? mix(brown, olive, smoothstep(0.15, 0.45, own)) : mix(olive, russet, smoothstep(0.55, 0.9, own));
-    skin *= 0.72 + 0.7 * broad;
+    skin *= (0.45 + 1.1 * smoothstep(0.25, 0.75, broad)) * (0.72 + 0.56 * smoothstep(0.3, 0.7, wart));
     vec3 dark = vec3(0.020, 0.012, 0.007), pale = mix(vec3(0.44, 0.38, 0.23), vec3(0.42, 0.33, 0.12), own);
     vec3 col = skin;
     float rough = 0.42;
     if (vPart.x > 2.5) {
       // Gold round a pupil that lies level; black at its rim.
       vec2 e = vec2((along - 0.5) * 2.0, up);
-      float pupil = 1.0 - smoothstep(0.85, 1.05, length(e / vec2(0.56, 0.36))), rim = smoothstep(0.72, 0.86, length(e));
-      col = mix(vec3(0.52, 0.33, 0.055) * (0.6 + 0.8 * fine), vec3(0.003), max(pupil, rim));
+      float pupil = 1.0 - smoothstep(0.85, 1.05, length(e / vec2(0.66, 0.46))), rim = smoothstep(0.72, 0.86, length(e));
+      col = mix(vec3(0.36, 0.20, 0.035) * (0.35 + 1.2 * wart), vec3(0.003), max(pupil, rim));
       rough = 0.09;
     } else if (vPart.x > 0.5) {
       // Dark bars across the legs, and paler, redder skin towards the toes and beneath.
       float bars = sin(along * (vPart.x < 1.5 ? 44.0 : 34.0) + broad * 2.6);
       col = mix(col, dark, smoothstep(0.25, 0.6, bars) * smoothstep(-0.35, 0.2, up) * (1.0 - smoothstep(0.78, 0.86, along)) * 0.82);
       col = mix(col, vec3(0.27, 0.13, 0.075), smoothstep(0.76, 0.95, along) * 0.65);
-      col = mix(col, pale * vec3(1.0, 0.8, 0.7), smoothstep(-0.1, -0.7, up) * 0.6);
+      col = mix(col, pale * vec3(1.0, 0.8, 0.7), (1.0 - smoothstep(-0.7, -0.1, up)) * 0.6);
     } else {
       // Spots on the back, the two folds pale along it, a pale belly with a net of rust.
-      float spots = smoothstep(0.60, 0.68, fine * 0.62 + broad * 0.42);
+      float spots = smoothstep(0.545, 0.60, fine * 0.72 + wart * 0.30);
       col = mix(col, dark, spots * smoothstep(-0.25, 0.25, up) * 0.85);
-      float fold = exp(-pow((up - 0.66) / 0.10, 2.0)) * smoothstep(0.12, 0.26, along) * (1.0 - smoothstep(0.62, 0.72, along));
+      float off = (up - 0.66) / 0.10, fold = exp(-off * off) * smoothstep(0.12, 0.26, along) * (1.0 - smoothstep(0.62, 0.72, along));
       col = mix(col, skin * 1.75 + 0.012, fold * 0.7);
-      float belly = smoothstep(0.02, -0.42, up + (broad - 0.5) * 0.5);
+      float belly = 1.0 - smoothstep(-0.42, 0.02, up + (broad - 0.5) * 0.5);
       col = mix(col, mix(pale, vec3(0.33, 0.13, 0.035), smoothstep(0.52, 0.68, fine) * 0.55), belly);
       // The dark mask from the eye back over the ear, with the pale line of the lip under it.
       float mask = smoothstep(0.525, 0.56, along) * (1.0 - smoothstep(0.88, 0.95, along)) * smoothstep(-0.10, 0.06, up) * (1.0 - smoothstep(0.56, 0.70, up));
@@ -75,10 +75,10 @@ const FRAGMENT = /* glsl */ `
       col = mix(col, dark, smoothstep(0.62, 0.66, along) * (1.0 - smoothstep(0.018, 0.045, abs(up + 0.36))) * 0.8);
     }
     if (vPart.x < 2.5) {
-      csm_FragNormal = normalize(csm_FragNormal + (vec3(grit, fine, texture(uNoiseTexture, at * 90.0 + 0.4).r) - 0.5) * 0.42);
-      rough = mix(0.30, 0.52, grit);
+      csm_FragNormal = normalize(csm_FragNormal + (vec3(grit, wart, texture(uNoiseTexture, at * 120.0 + 0.4).r) - 0.5) * 0.75);
+      rough = mix(0.22, 0.58, smoothstep(0.3, 0.7, grit));
     }
-    csm_AO = 0.35 * smoothstep(0.012, 0.0, vOn.y);
+    csm_AO = 0.35 * (1.0 - smoothstep(0.0, 0.012, vOn.y));
     csm_DiffuseColor = vec4(col, 1.0);
     csm_Roughness = rough;
   }

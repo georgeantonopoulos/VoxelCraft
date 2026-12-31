@@ -65,12 +65,12 @@ const limb = (s: Skin, joints: readonly P[], thick: readonly number[], kind: num
 const HIND = {
   sits: [[0.010, 0.0165, -0.026], [0.0225, 0.0190, -0.013], [0.0315, 0.0165, 0.0005], [0.0320, 0.0080, -0.007], [0.0290, 0.0046, -0.024], [0.0275, 0.0030, -0.030], [0.0315, 0.0022, -0.018]] as P[],
   leaps: [[0.009, 0.0190, -0.031], [0.0150, 0.0185, -0.046], [0.0185, 0.0175, -0.060], [0.0165, 0.0165, -0.078], [0.0130, 0.0155, -0.096], [0.0125, 0.0150, -0.101], [0.0145, 0.0140, -0.114]] as P[],
-  thick: [0.0095, 0.0094, 0.0062, 0.0060, 0.0036, 0.0030, 0.0026],
+  thick: [0.0088, 0.0100, 0.0056, 0.0064, 0.0034, 0.0027, 0.0025],
 };
 const FORE = {
   sits: [[0.0145, 0.0265, 0.0125], [0.0215, 0.0200, 0.0100], [0.0262, 0.0130, 0.0085], [0.0245, 0.0070, 0.0150], [0.0228, 0.0026, 0.0205]] as P[],
   leaps: [[0.0145, 0.0205, 0.0125], [0.0195, 0.0170, 0.0060], [0.0215, 0.0145, -0.0010], [0.0200, 0.0130, -0.0090], [0.0180, 0.0120, -0.0150]] as P[],
-  thick: [0.0066, 0.0058, 0.0044, 0.0037, 0.0026],
+  thick: [0.0060, 0.0050, 0.0038, 0.0035, 0.0022],
 };
 
 const legs = (s: Skin, leaping: boolean): void => {
@@ -93,9 +93,9 @@ const legs = (s: Skin, leaping: boolean): void => {
 
 /** Eyes: great, high, looking out to the sides, under a lid of skin. */
 const eyes = (s: Skin, rings: typeof SITS | typeof LEAPS): void => {
-  const [z, y, w, h] = along(rings, 0.655), lid = 0.0056, ball = 0.0050;
+  const [z, y, w, h] = along(rings, 0.655), lid = 0.0053, ball = 0.0047;
   for (const side of [-1, 1]) {
-    const cx = side * w * 0.60, cy = y + h * 0.83;
+    const cx = side * w * 0.63, cy = y + h * 0.62;
     const round = (r: number, kind: number, dx: number, dy: number): void => s.sheet(8, 12, (i, j) => {
       const a = (i / 8) * Math.PI, b = (j / 12) * Math.PI * 2, up = Math.cos(a), sx = Math.sin(a) * Math.cos(b), sz = Math.sin(a) * Math.sin(b);
       return { p: [cx + dx * side + sx * r * (kind === 3 ? 1 : 1.0), cy + dy + up * r * (kind === 3 ? 1 : 0.92), z + sz * r * (kind === 3 ? 1 : 1.28)], part: [kind, kind === 3 ? sz * 0.5 + 0.5 : 0.655, kind === 3 ? up : 0.9, side] };

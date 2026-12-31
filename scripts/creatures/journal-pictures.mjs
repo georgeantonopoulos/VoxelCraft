@@ -35,7 +35,7 @@ const WHOLE = { fern: 1.1, brittlebush: 1.15, needlegrass: 0.75, bramble: 1.5, s
 const FINDS = { flute: 0.36, comb: 0.32, amber: 0.22, whorl: 0.22, arrowhead: 0.22 };
 /** What lives in the caves, and how wide the picture is. */
 const DARK = { bat: 0.5, glowworm: 0.5 };
-const wanted = args.length ? args : [...Object.keys(ANIMALS), ...Object.keys(DARK), ...Object.keys(WET), ...Object.keys(STREAM), ...FLOWERS, 'stones', 'heart', ...Object.keys(FINDS)];
+const wanted = args.length ? args : [...Object.keys(ANIMALS), ...Object.keys(DARK), ...Object.keys(WET), ...Object.keys(STREAM), ...FLOWERS, 'stones', 'heart', 'frog', ...Object.keys(FINDS)];
 const out = new URL('../../src/assets/journal/', import.meta.url).pathname;
 fs.mkdirSync(out, { recursive: true });
 
@@ -165,6 +165,18 @@ for (const name of wet) {
     return { x: best.x + Math.cos(a) * 0.4, y: best.y + best.tall * 0.4, z: best.z - Math.sin(a) * 0.4 };
   }, name);
   await shoot(name, spot, WET[name]);
+}
+if (wanted.includes('frog')) {
+  await open('pebbles', '&time=9.5');
+  await page.waitForFunction('!!window.__frogs');
+  await shoot('frog', await page.evaluate(async () => {
+    const t = window.__vcTest, p = t.player(), a = (t.camera().yawDeg * Math.PI) / 180;
+    window.__frogs.hold = true;
+    const f = window.__frogs.put(p.x - Math.sin(a) * 0.9, p.z - Math.cos(a) * 0.9, a + 0.95);
+    f.own = 0.3; window.__wildlife.unseen(true);
+    await t.wait(1500);
+    return { x: f.x, y: f.y + 0.026, z: f.z };
+  }), 0.17);
 }
 if (wanted.includes('trout')) {
   await open('trout', '&time=11');

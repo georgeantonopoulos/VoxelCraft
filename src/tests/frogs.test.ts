@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { frogShape } from '@features/creatures/frogs/frogShape';
-import { Chorus, FROG, makeFrog, seat, updateFrog, waterFrom, type Frog, type FrogWorld } from '@features/creatures/frogs/frogs';
+import { Chorus, FROG, makeFloater, makeFrog, seat, shallow, updateFrog, waterFrom, type Frog, type FrogWorld } from '@features/creatures/frogs/frogs';
 
 /** A bank: the ground falls from +z towards -z and meets the water at z = 0. */
 const bank = (more: Partial<FrogWorld> = {}): FrogWorld & { splashes: number; croaks: Frog[] } => {
@@ -51,6 +51,30 @@ describe('Frogs', () => {
       }
       expect(volume.map(Math.sign), name).toEqual([1, 1, 1, 1]);
     }
+  });
+
+  it('keep to the water also when somebody comes out of it', () => {
+    for (let n = 0; n < 12; n++) {
+      const w = bank(), f = frogAt(w, 0, 0.5 + n * 0.05);
+      for (let i = 0; i < n; i++) w.rand();
+      w.player = { x: (n - 6) * 0.2, y: 4.5, z: -1.2, speed: 3, low: false };
+      run(f, w, 40, () => { if ((f.state === 'dive' || f.state === 'hide' || f.state === 'float') && w.depth(f.x, f.z) <= 0) throw new Error(`${f.state} under the bank`); });
+    }
+  });
+
+  it('do not leap through a wall', () => {
+    const w = bank({ free: (_x, z) => Math.abs(z - 0.4) > 0.15 }), f = frogAt(w);
+    expect(seat(w, 0, 0.8)).toBe(false);
+    w.player = { x: 0, y: 5, z: 2, speed: 3, low: false };
+    run(f, w, 5);
+    expect(f.z).toBeGreaterThan(0.5);
+  });
+
+  it('live in the shallows too, where no bank is bare, and never leave the water there', () => {
+    const w = bank(), f = makeFloater(0, w.top, -0.8, { x: 0, z: -0.8 }, w.rand), at = new Set<string>();
+    if (!shallow(w, 0, -0.8)) throw new Error('not shallow');
+    run(f, w, 240, () => { at.add(f.state); if (w.depth(f.x, f.z) <= 0) throw new Error('on land'); });
+    expect([...at].sort()).toEqual(['dive', 'float']);
   });
 
   it('let somebody crouched and slow come close', () => {
