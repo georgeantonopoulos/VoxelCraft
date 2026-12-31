@@ -178,6 +178,17 @@ if (wanted.includes('frog')) {
     return { x: f.x, y: f.y + 0.026, z: f.z };
   }), 0.17);
 }
+if (wanted.includes('demoiselle')) {
+  await open('demoiselles', '&time=10.5');
+  await shoot('demoiselle', await page.evaluate(async () => {
+    const t = window.__vcTest, d = window.__demoiselles;
+    d.hold = true; window.__wildlife.unseen(true);
+    const f = await window.__demoiselleHere(0.8);
+    f.yaw = (t.camera().yawDeg * Math.PI) / 180 + 1.25; d.all.splice(1);
+    await t.wait(1500);
+    return { x: f.x, y: f.y + 0.022, z: f.z };
+  }), 0.16);
+}
 if (wanted.includes('trout')) {
   await open('trout', '&time=11');
   await shoot('trout', await page.evaluate(async () => {

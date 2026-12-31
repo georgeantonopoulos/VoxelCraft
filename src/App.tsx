@@ -25,6 +25,7 @@ import { InventoryInput } from '@features/interaction/components/InventoryInput'
 import { SparkSystem } from '@features/interaction/components/SparkSystem';
 import { ImpactFX } from '@features/interaction/components/ImpactFX';
 import { Frogs } from '@features/creatures/frogs/FrogLife';
+import { Demoiselles } from '@features/creatures/demoiselles/DemoiselleLife';
 import { WeatherDirector } from '@features/environment/components/WeatherDirector';
 import { RainFX } from '@features/environment/components/RainFX';
 import { SnowFX } from '@features/environment/components/SnowFX';
@@ -739,7 +740,7 @@ const App: React.FC = () => {
               {!gameStarted && <CinematicCamera spawnPos={spawnPos} />}
               <AmbientLife enabled={gameStarted} />
               {gameStarted && terrainLoaded && worldType && <WildlifeManager enabled seed={worldSeed} worldType={worldType} />}
-              {gameStarted && terrainLoaded && worldType && <><CaveLife seed={worldSeed} worldType={worldType} /><Frogs worldType={worldType} /><Geodes seed={worldSeed} worldType={worldType} /></>}
+              {gameStarted && terrainLoaded && worldType && <><CaveLife seed={worldSeed} worldType={worldType} /><Frogs worldType={worldType} /><Demoiselles worldType={worldType} /><Geodes seed={worldSeed} worldType={worldType} /></>}
               {gameStarted && terrainLoaded && worldType && <FieldNotes seed={worldSeed} worldType={worldType} />}
               {gameStarted && (
                 <Suspense fallback={null}>

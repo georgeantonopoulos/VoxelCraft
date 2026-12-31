@@ -531,6 +531,35 @@ export const SCENARIOS: Record<string, Scenario> = {
       t.lookAt(at.x, TerrainService.getHeightAt(at.x, at.z), at.z);
     },
   },
+  demoiselles: {
+    description: 'On a river bank by day, a rod in hand, five demoiselles on the flowers before you. `__demoiselles.all`, `.put(x, z, male)`, `.hold = true` stops them, `await __demoiselleHere(metres)` goes up to one.',
+    spawn: () => shoreSpot(true, (x, z) => !treesNear(x, z, 3).length),
+    setup: async (t) => {
+      type One = { x: number; y: number; z: number; left: number };
+      type Debug = { all: One[]; put: (x: number, z: number, male?: boolean) => One | null };
+      const flies = (window as unknown as { __demoiselles?: Debug }).__demoiselles;
+      if (!flies) return;
+      const p = t.player();
+      flies.all.length = 0;
+      for (let d = 2; d < 28 && flies.all.length < 5; d += 0.5) for (let i = 0; i < 24 && flies.all.length < 5; i++) {
+        const a = (i / 24) * Math.PI * 2, by = flies.all[0], x = by ? by.x + Math.sin(a) * 2 : p.x + Math.sin(a) * d, z = by ? by.z + Math.cos(a) * 2 : p.z + Math.cos(a) * d;
+        flies.put(x, z, flies.all.length !== 1);
+      }
+      const here = async (metres = 1.4): Promise<One | undefined> => {
+        const f = flies.all[0]; if (!f) return undefined;
+        // From the land's side, so that the water lies behind it.
+        let best = 0, most = -99;
+        for (let i = 0; i < 24; i++) { const a = (i / 24) * Math.PI * 2, h = TerrainService.getHeightAt(f.x + Math.sin(a) * metres, f.z + Math.cos(a) * metres) - TerrainService.getHeightAt(f.x - Math.sin(a) * 3, f.z - Math.cos(a) * 3); if (h > most) { most = h; best = a; } }
+        const x = f.x + Math.sin(best) * metres, z = f.z + Math.cos(best) * metres;
+        t.teleport(x, TerrainService.getHeightAt(x, z) + 1.2, z);
+        await t.wait(500);
+        t.lookAt(f.x, f.y, f.z);
+        return f;
+      };
+      (window as unknown as { __demoiselleHere: typeof here }).__demoiselleHere = here;
+      await here(1.6);
+    },
+  },
   trout: {
     description: 'On a river bank, two trout living in their places before it (`__trout()` = where they are, `__trout(metres)` puts them down again).',
     spawn: () => shoreSpot(true, (x, z) => !treesNear(x, z, 3).length),

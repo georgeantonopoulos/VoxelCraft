@@ -279,6 +279,16 @@ export const BANK_PAGES = {
     ],
     notIn: ['SKY_ISLANDS'],
   },
+  demoiselle: {
+    name: 'Demoiselle', near: 4.5, hint: 'Something blue flutters over the water on a sunny day.',
+    about: 'A needle of blue metal with four dark wings, shut over its back. Now and then it opens them and claps them to again.',
+    deeds: [
+      { id: 'fly', seen: 'It flutters out over the water, and comes back to the same flower.', hint: 'Watch one that sits by the river.', when: inState('fly') },
+      { id: 'whirl', seen: 'Two of them met, and went round and round each other until one gave up.', hint: 'Where several live, two will meet.', when: inState('whirl') },
+      { id: 'hand', seen: 'It took the tip of my rod for a reed, and sat down on it.', hint: 'Hold a fishing rod by the river and keep quite still.', when: inState('hand') },
+    ],
+    notIn: ['SKY_ISLANDS'],
+  },
 } satisfies Record<string, JournalPage>;
 
 export const PAGES: Record<string, JournalPage> = { ...ANIMAL_PAGES, ...BANK_PAGES, ...FLOWER_PAGES, ...CAVE_PAGES, ...PLACE_PAGES, ...FIND_PAGES };
