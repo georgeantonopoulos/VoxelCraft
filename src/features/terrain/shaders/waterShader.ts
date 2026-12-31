@@ -343,6 +343,8 @@ export const WATER_FRAGMENT = /* glsl */ `
       #ifdef BROOK
         depth = vBrook.z;
         if (dist > 125.0 || vWorldPos.y < -100.0) discard;
+        // Looked at from below a fall it has no underside: a film over its bed, and the eye is in the air.
+        if (uEyeWet < 0.5 && cameraPosition.y < vWorldPos.y) discard;
       #endif
       // Land, or a roofed cave: no water sheet. The map is coarser than the ground, so the last hand's breadth is left
       // to the ground itself, which hides the sheet where it rises out of it.

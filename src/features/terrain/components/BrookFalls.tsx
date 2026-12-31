@@ -109,15 +109,22 @@ const rockMaterial = (): THREE.Material => stone ??= litMaterial({
 
 // --- The sheet of water ----------------------------------------------------------------------------------------
 
-const DOWN = 12, ACROSS = 14;
+/** Two curtains, one behind the other: every strand leaves the lip at a speed of its own, so none of them is a flat pane. */
+const DOWN = 14, ACROSS = 44, CURTAINS = 2;
 const SHEET_VERTEX = /* glsl */ `
+  uniform float uTime;
+  uniform float uTimeLast;
   attribute vec4 aSheet;  // -1..1 across, seconds since it left the lip, half its width, seconds until it lands
   attribute vec3 aFalls;  // the way it falls, its own number
   varying vec4 vSheet;
   varying float vOwn;
+  varying vec2 vFalls;
   void main() {
-    vSheet = aSheet; vOwn = aFalls.z;
+    vSheet = aSheet; vOwn = aFalls.z; vFalls = aFalls.xy;
     csm_Position = position;
+    // Where this water was a frame ago, or its beads are smeared into one pane.
+    float gone = clamp(uTime - uTimeLast, 0.0, 0.05), fell = max(aSheet.y, 0.0);
+    csm_LocalLast = position - vec3(aFalls.x * ${LEDGE.leaves.toFixed(3)}, -9.81 * fell, aFalls.y * ${LEDGE.leaves.toFixed(3)}) * gone;
     // It lets light through and scatters it, so its upper side counts for much.
     csm_Normal = normalize(vec3(aFalls.x * 0.8, 0.75, aFalls.y * 0.8));
   }
@@ -127,38 +134,46 @@ const SHEET_FRAGMENT = /* glsl */ `
   uniform float uTime;
   varying vec4 vSheet;
   varying float vOwn;
+  varying vec2 vFalls;
   float grain(vec3 p) { return texture(uNoiseTexture, p).r; }
   void main() {
     float x = vSheet.x * vSheet.z, t = max(vSheet.y, 0.0), done = clamp(vSheet.y / vSheet.w, 0.0, 1.0);
     // What left the lip together stays together: every pattern is carried along by its own time of leaving.
     float left = vSheet.y - uTime;
-    float strand = grain(vec3(x * 0.95 + vOwn * 9.0, left * 0.16, vOwn * 5.0));
-    float thread = grain(vec3(x * 3.6 + vOwn * 7.0, left * 0.42, 0.31 + vOwn));
-    float bead = grain(vec3(x * 5.5, left * 2.3, 0.77 + vOwn));
+    float strand = grain(vec3(x * 1.7 + vOwn * 9.0, left * 0.13, vOwn * 5.0));
+    float thread = grain(vec3(x * 7.5 + vOwn * 7.0, left * 0.34, 0.31 + vOwn));
+    float beside = grain(vec3((x + 0.012) * 7.5 + vOwn * 7.0, left * 0.34, 0.31 + vOwn));
+    float bead = grain(vec3(x * 11.0, left * 3.1, 0.77 + vOwn));
     // Thick and thin places of the lip, which stay where they are.
-    float lip = grain(vec3(x * 1.35 + vOwn * 31.0, 0.13, vOwn * 3.0));
-    float body = 0.44 * lip + 0.38 * strand + 0.18 * thread;
-    // A whole sheet at the lip; it tears as it falls, first where it is thin.
-    float torn = mix(0.26, 0.455, smoothstep(0.1, 1.0, done)) + 0.10 * smoothstep(0.72, 1.0, abs(vSheet.x));
-    float there = smoothstep(torn - 0.055, torn + 0.06, body + (bead - 0.5) * 0.10 * done);
-    float white = smoothstep(0.43, 0.60, 0.45 * thread + 0.35 * strand + 0.2 * bead + 0.16 * done);
+    float lip = grain(vec3(x * 2.4 + vOwn * 31.0, 0.13, vOwn * 3.0));
+    float body = 0.38 * lip + 0.32 * strand + 0.30 * thread;
+    // Nearly whole at the lip; it parts into strings as it falls, first where it is thin, and the strings into beads.
+    float torn = mix(0.36, 0.53, smoothstep(0.0, 0.8, done)) + 0.10 * smoothstep(0.72, 1.0, abs(vSheet.x));
+    float there = smoothstep(torn - 0.045, torn + 0.05, body + (bead - 0.5) * 0.34 * done);
+    // Clear where it bends over the lip, full of air further down.
+    float white = smoothstep(0.42, 0.68, 0.50 * thread + 0.22 * strand + 0.28 * bead + 0.17 * done);
     float edge = 1.0 - smoothstep(0.86, 1.0, abs(vSheet.x) + (thread - 0.5) * 0.3);
     float begins = smoothstep(-0.12, 0.02, vSheet.y);
-    csm_DiffuseColor = vec4(mix(vec3(0.20, 0.25, 0.24), vec3(0.72, 0.76, 0.77), white), there * edge * begins * mix(0.26, 0.88, white * (0.35 + 0.65 * done)));
-    csm_Roughness = mix(0.12, 0.5, white);
+    // Every string is round: its sides turn away from the light.
+    csm_FragNormal = normalize(csm_FragNormal + vec3(vFalls.y, 0.0, -vFalls.x) * clamp((thread - beside) * 9.0, -0.9, 0.9));
+    csm_DiffuseColor = vec4(mix(vec3(0.10, 0.14, 0.13), vec3(0.84, 0.87, 0.87), white * (0.55 + 0.45 * smoothstep(0.36, 0.62, bead))), there * edge * begins * mix(0.20, 0.94, white * (0.30 + 0.70 * smoothstep(0.0, 0.55, done))));
+    csm_Roughness = mix(0.10, 0.55, white);
     csm_Metalness = 0.0;
   }
 `;
 const sheetOf = (ledges: readonly Ledge[], middle: THREE.Vector3): THREE.BufferGeometry => {
   const pos: number[] = [], sheet: number[] = [], falls: number[] = [], index: number[] = [];
-  for (const l of ledges) {
-    const base = pos.length / 3, lands = airTime(l.drop);
+  // The last is drawn first: the further curtain is behind.
+  for (const l of ledges) for (let c = CURTAINS - 1; c >= 0; c--) {
+    const base = pos.length / 3, lands = airTime(l.drop), own = (l.own + c * 0.37) % 1;
+    const wave = (x: number, f: number): number => { const a = x * f + 50, i = Math.floor(a), t = a - i, e = t * t * (3 - 2 * t), at = (k: number) => hash01(Math.floor(own * 900), k, c, 835); return at(i) * (1 - e) + at(i + 1) * e - 0.5; };
     for (let j = 0; j <= DOWN; j++) for (let i = 0; i <= ACROSS; i++) {
       const u = (i / ACROSS) * 2 - 1, t = -0.12 + ((lands + 0.13) * j) / DOWN, air = Math.max(0, t);
       // It leaves faster in the middle, and draws together as it falls.
-      const out = t * LEDGE.leaves * (1.1 - 0.35 * u * u) + 0.02 + lipAt(l, -u), across = u * l.half * (1 - 0.12 * (air / lands)), y = l.level + 0.004 - 4.905 * air * air - 0.02 * u * u;
+      const x = u * l.half, faster = 1.1 - 0.35 * u * u + 0.55 * wave(x, 3.1) + 0.32 * wave(x, 9.7) - 0.3 * c,
+        out = t * LEDGE.leaves * (t > 0 ? faster : 1) + 0.02 - 0.015 * c + lipAt(l, -u), across = u * l.half * (1 - 0.12 * (air / lands)), y = l.level + 0.004 - 4.905 * air * air - 0.02 * u * u - 0.012 * c + 0.022 * wave(x, 5.3);
       pos.push(l.x + l.dx * out + l.dz * across - middle.x, y - middle.y, l.z + l.dz * out - l.dx * across - middle.z);
-      sheet.push(u, t, l.half, lands); falls.push(l.dx, l.dz, l.own);
+      sheet.push(u, t, l.half, lands); falls.push(l.dx, l.dz, own);
       if (i && j) { const o = base + j * (ACROSS + 1) + i, w = ACROSS + 1; index.push(o - w - 1, o - 1, o - w, o - w, o - 1, o); }
     }
   }
@@ -172,7 +187,7 @@ const sheetOf = (ledges: readonly Ledge[], middle: THREE.Vector3): THREE.BufferG
 let water: THREE.Material | null = null;
 const sheetMaterial = (): THREE.Material => water ??= litMaterial({
   baseMaterial: THREE.MeshStandardMaterial, vertexShader: SHEET_VERTEX, fragmentShader: SHEET_FRAGMENT, metalness: 0,
-  transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: { uNoiseTexture: { value: getNoiseTexture() }, uTime: sharedUniforms.uTime },
+  transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: { uNoiseTexture: { value: getNoiseTexture() }, uTime: sharedUniforms.uTime, uTimeLast: sharedUniforms.uTimeLast },
 });
 
 // --- The drops it throws up ------------------------------------------------------------------------------------
