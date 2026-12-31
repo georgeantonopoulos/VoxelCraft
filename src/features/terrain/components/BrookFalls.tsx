@@ -155,8 +155,10 @@ const SHEET_FRAGMENT = /* glsl */ `
     float edge = 1.0 - smoothstep(0.86, 1.0, abs(vSheet.x) + (thread - 0.5) * 0.3);
     float begins = smoothstep(-0.12, 0.02, vSheet.y);
     // Every string is round: its sides turn away from the light.
-    csm_FragNormal = normalize(csm_FragNormal + vec3(vFalls.y, 0.0, -vFalls.x) * clamp((thread - beside) * 9.0, -0.9, 0.9));
+    csm_FragNormal = normalize(csm_FragNormal + (viewMatrix * vec4(vFalls.y, 0.0, -vFalls.x, 0.0)).xyz * clamp((thread - beside) * 9.0, -0.9, 0.9));
     csm_DiffuseColor = vec4(mix(vec3(0.10, 0.14, 0.13), vec3(0.84, 0.87, 0.87), white * (0.55 + 0.45 * smoothstep(0.36, 0.62, bead))), there * edge * begins * mix(0.20, 0.94, white * (0.30 + 0.70 * smoothstep(0.0, 0.55, done))));
+    // Where there is hardly any water, the rock behind must not be told that it falls.
+    if (csm_DiffuseColor.a < 0.1) discard;
     csm_Roughness = mix(0.10, 0.55, white);
     csm_Metalness = 0.0;
   }
