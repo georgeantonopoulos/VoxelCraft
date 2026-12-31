@@ -97,17 +97,21 @@ for (const [name, take] of Object.entries(TAKES)) {
     for (let i = 0; i < Math.round((take.lead ?? 3) * fps); i++) await step(false); // the picture settles where the film begins
     await page.evaluate(() => { window.__film.running = true; window.__film.t = 0; });
     const frames = Math.round(take.seconds * fps);
-    let ff = null;
+    let ff = null, encoded = null;
     if (!stills) ff = spawn('ffmpeg', ['-v', 'error', '-y', '-f', 'image2pipe', '-c:v', 'mjpeg', '-r', String(fps), '-i', '-', '-vf', `scale=${w}:${h}:flags=lanczos`, '-c:v', 'libx264', '-preset', 'medium', '-crf', '12', '-pix_fmt', 'yuv420p', '-color_range', 'tv', path.join(out, `${name}.mp4`)], { stdio: ['pipe', 'inherit', 'inherit'] });
+    if (ff) {
+      encoded = new Promise((done, broke) => { ff.on('error', broke); ff.stdin.on('error', broke); ff.on('close', (code) => (code ? broke(new Error(`ffmpeg ended with ${code}`)) : done())); });
+      encoded.catch(() => {}); // told where it is waited for
+    }
     for (let i = 0; i < frames; i++) {
       const want = !stills || stills.some((s) => Math.round(s * fps) === i);
       const jpg = await step(want);
       if (!want || !jpg) continue;
       const bytes = Buffer.from(jpg, 'base64');
       if (stills) fs.writeFileSync(path.join(out, `${name}-${(i / fps).toFixed(1)}.jpg`), bytes);
-      else if (!ff.stdin.write(bytes)) await new Promise((r) => ff.stdin.once('drain', r));
+      else if (!ff.stdin.write(bytes)) await Promise.race([new Promise((r) => ff.stdin.once('drain', r)), encoded]);
     }
-    if (ff) { ff.stdin.end(); await new Promise((r) => ff.on('close', r)); }
+    if (ff) { ff.stdin.end(); await encoded; }
     console.log(`${name}: ${frames} frames in ${((Date.now() - began) / 1000).toFixed(0)} s, errors ${errors.length}${errors[0] ? `: ${errors[0]}` : ''}`);
   } catch (e) { failed++; console.log(`${name}: FAILED ${e.message.split('\n')[0]} ${errors[0] ?? ''}`); }
   await page.close().catch(() => {});

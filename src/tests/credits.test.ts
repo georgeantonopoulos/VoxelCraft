@@ -44,7 +44,8 @@ describe('credits', () => {
   });
 
   it('name every typeface', () => {
-    const faces = [...read('index.html').matchAll(/family=([A-Za-z+]+)/g)].map((m) => m[1].replace(/\+/g, ' '));
+    const css = read('src/index.css'), faces = [...new Set([...css.matchAll(/@font-face \{ font-family: '([^']+)'/g)].map((m) => m[1]))];
+    expect(read('index.html') + css, 'letters come with the game, or somebody else hears of every visit').not.toMatch(/fonts\.(googleapis|gstatic)/);
     expect(faces.length).toBeGreaterThan(0);
     expect(missing(faces)).toEqual([]);
   });

@@ -222,7 +222,7 @@ Gameplay layer that gives the world a goal: restore dormant Root Hollows.
 ### UI Design Language (2026-09)
 
 Direction: calm, immersive, slightly eerie; nothing on screen that isn't needed right now.
-- Tokens and components live in `src/index.css` (`@theme` colours night/bark/moss/lichen/parchment/lumina/ember/spore; `grove-panel`, `grove-button`, `grove-button-quiet`, `grove-choice`, `grove-key`, `grove-eyebrow`, `grove-text-shadow`). Fonts: Alegreya (display) + Alegreya Sans (body), loaded in `index.html`. No slate/emerald Tailwind defaults, no emoji icons, no dark boxes behind floating text (text shadow only).
+- Tokens and components live in `src/index.css` (`@theme` colours night/bark/moss/lichen/parchment/lumina/ember/spore; `grove-panel`, `grove-button`, `grove-button-quiet`, `grove-choice`, `grove-key`, `grove-eyebrow`, `grove-text-shadow`). Fonts: Alegreya (display) + Alegreya Sans (body), their files in `src/assets/fonts`, never from Google. No slate/emerald Tailwind defaults, no emoji icons, no dark boxes behind floating text (text shadow only).
 - **Menus are things from the forest** (`src/ui/grove/Carved.tsx`, `src/ui/menus.css`): `Sign` (a carved board to press; knocks like wood), `Paper` (worn paper; inside it the text colours turn to ink by themselves; `plain` = no fern), `Place` (a full-window scene, `forest` or `stump`, that leans with the pointer and has live light). Every menu size derives from `--menu`. The pictures in `src/assets/ui/` are cut from the reference pictures by `scripts/hyperreal/cut_ui.py`; words are always live text. No caps labels, no middle dots, no boxes.
 - Flow: title (`WorldSelectionScreen`: Continue / New land / Your lands / Settings) -> lands on the stump -> `StartupScreen` over the flyover -> one click on "Step in" starts the game and takes the mouse (`PauseVeil`). Esc shows the pause plank, with the settings on paper beside it. Test mode skips all of these: `node scripts/check-menus.mjs <out dir> [WxH]` walks and photographs them; do it on the built game too (`npx vite preview`), where a picture named by a wrong relative path goes missing.
 - Shared ornaments: `src/ui/grove/GroveOrnaments.tsx` (VineRule, FireflyField).
@@ -471,6 +471,10 @@ LIGHT_FALLOFF = 0.82, SKY_LIGHT_ATTENUATION = 0.15 (retained per SOLID cell; air
 ```
 
 Changing these breaks mesher output dimensions and worker communication. Light grid dimensions must divide evenly into chunk size.
+
+## The public page
+
+`site/` (plain HTML and CSS, its own fonts and pictures): the page the game is found by, with the trailer, a privacy page and the game behind it at `play/` (`npx vite build --base=/play/ --outDir site/play --emptyOutDir`). The trailer (`site/media/trailer.mp4`, under Cloudflare's 25 MB a file) and `play/` are never committed. Pictures are stills of the film, taken from the game. What `privacy.html` says must stay true: change it before anything new is sent anywhere.
 
 ## The web preview
 
