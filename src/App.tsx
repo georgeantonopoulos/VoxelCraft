@@ -131,7 +131,6 @@ import { TestHarness, TestFrameProbe } from '@/testing/TestHarness';
 import type { SpawnSpot } from '@/testing/scenarios';
 
 const MapDebug = React.lazy(() => import('@/ui/MapDebug').then((module) => ({ default: module.MapDebug })));
-const BeeDebugScene = React.lazy(() => import('@features/creatures/BeeDebugScene').then((module) => ({ default: module.BeeDebugScene })));
 const BeeManager = React.lazy(() => import('@features/creatures/BeeManager').then((module) => ({ default: module.BeeManager })));
 const ItemPictures = React.lazy(() => import('@/testing/ItemPictures').then((module) => ({ default: module.ItemPictures })));
 const DebugControls = React.lazy(() => import('@/ui/DebugControls').then((module) => ({ default: module.DebugControls })));
@@ -481,7 +480,6 @@ const App: React.FC = () => {
   const skipPost = useMemo(() => new URLSearchParams(window.location.search).has('noPP'), []);
   const debugMode = useMemo(() => new URLSearchParams(window.location.search).has('debug'), []);
   const itemPictures = useMemo(() => new URLSearchParams(window.location.search).get('debug') === 'items', []);
-  const debugBeeMode = useMemo(() => new URLSearchParams(window.location.search).get('debug') === 'bee', []);
   const mapMode = useMemo(() => new URLSearchParams(window.location.search).get('mode') === 'map', []);
   const autoStart = useMemo(() => !!TEST || new URLSearchParams(window.location.search).has('autostart'), []);
 
@@ -592,7 +590,6 @@ const App: React.FC = () => {
 
   if (mapMode) return <Suspense fallback={null}><MapDebug /></Suspense>;
   if (itemPictures) return <Suspense fallback={null}><ItemPictures /></Suspense>;
-  if (debugBeeMode) return <Suspense fallback={null}><BeeDebugScene /></Suspense>;
 
   return (
     <div className="w-full h-full relative bg-night">

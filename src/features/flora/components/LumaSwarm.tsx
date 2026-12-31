@@ -1,8 +1,7 @@
 import React, { useMemo, useRef, useEffect } from 'react';
 import * as THREE from 'three';
-import { useFrame, useLoader } from '@react-three/fiber';
+import { useFrame } from '@react-three/fiber';
 import { LitMaterial } from '@core/render/LitMaterial';
-import lumaShapeUrl from '@assets/images/luma_shape.png';
 import { PooledPointLight, type VirtualPointLight } from '@core/graphics/PointLightPool';
 
 interface LumaSwarmProps {
@@ -34,15 +33,39 @@ const FORM_JITTER = 0.25; // Residual randomness during convergence (fades out)
 // We keep aspect ratio from the actual image and size it to roughly half of the previous silhouette.
 const SHAPE_SCALE = 0.5;
 const SHAPE_HEIGHT = EST_FLORA_TREE_HEIGHT * 1.15 * SHAPE_SCALE;
+const SHAPE_ASPECT = 1.15;
+
+/** What the lights gather into: the oak that is about to grow here. Always the same one. */
+const drawOak = (g: CanvasRenderingContext2D, size: number): void => {
+    let s = 11;
+    const rand = () => { s = (s * 16807) % 2147483647; return s / 2147483647; };
+    g.strokeStyle = g.fillStyle = '#fff';
+    g.lineCap = 'round';
+    const bough = (x: number, y: number, way: number, long: number, thick: number, depth: number): void => {
+        const nx = x + Math.cos(way) * long, ny = y - Math.sin(way) * long;
+        g.lineWidth = Math.max(0.8, thick);
+        g.beginPath(); g.moveTo(x, y); g.lineTo(nx, ny); g.stroke();
+        if (depth === 0) {
+            // Leaves in loose clumps, with sky between them.
+            for (let i = 0; i < 5; i++) { g.beginPath(); g.arc(nx + (rand() - 0.5) * size * 0.11, ny + (rand() - 0.5) * size * 0.08, size * (0.010 + 0.014 * rand()), 0, 7); g.fill(); }
+            return;
+        }
+        for (const side of [-1, 1]) bough(nx, ny, way + side * (0.34 + 0.3 * rand()), long * (0.74 + 0.1 * rand()), thick * 0.62, depth - 1);
+    };
+    // Roots, a short bole, and three great limbs.
+    const mid = size / 2, foot = size * 0.97, crotch = size * 0.66;
+    for (const x of [-0.17, -0.07, 0.08, 0.19]) { g.lineWidth = size * 0.035; g.beginPath(); g.moveTo(mid, size * 0.86); g.lineTo(mid + x * size, foot); g.stroke(); }
+    g.lineWidth = size * 0.09; g.beginPath(); g.moveTo(mid, size * 0.9); g.lineTo(mid, crotch); g.stroke();
+    for (const way of [2.62, 1.62, 0.55]) bough(mid, crotch, way, size * 0.165, size * 0.05, 4);
+};
 
 // Debug controls (keep off by default to avoid console spam/perf hits in-game)
 const DEBUG_LUMA_SWARM = false;
 const DEBUG_LUMA_SIMPLE_MATERIAL = false; // Renders all instances at origin (no shader animation)
 
 // Cache the expensive silhouette sampling so RootHollow transitions don't hitch on swarm mount.
-// This is safe because the swarm shape is derived solely from `luma_shape.png` + constants above.
+// This is safe because the swarm shape is derived solely from `drawOak` + constants above.
 let cachedParticleData: { targets: Float32Array; randoms: Float32Array; count: number } | null = null;
-let cachedParticleKey: string | null = null;
 
 let coreGlowMaterial: THREE.SpriteMaterial | null = null;
 /** Radial Lumina glow for the swarm core (shared, additive). */
@@ -69,7 +92,6 @@ export const LumaSwarm: React.FC<LumaSwarmProps> = ({ dissipating }) => {
     const materialRef = useRef<any>(null);
     const coreRef = useRef<THREE.Group>(null);
     const coreLightRef = useRef<VirtualPointLight>(null);
-    const texture = useLoader(THREE.TextureLoader, lumaShapeUrl);
 
     // Track start time - will be set on first useFrame call
     const startTimeRef = useRef<number | null>(null);
@@ -78,21 +100,12 @@ export const LumaSwarm: React.FC<LumaSwarmProps> = ({ dissipating }) => {
     useEffect(() => {
         if (!DEBUG_LUMA_SWARM) return;
         console.log('[LumaSwarm] Component mounted, dissipating:', dissipating);
-        console.log('[LumaSwarm] Texture loaded:', !!texture);
         return () => console.log('[LumaSwarm] Component unmounted');
     }, []);
 
     // 1. Process Texture to get Target Positions
     const particleData = useMemo(() => {
-        if (!texture || !texture.image) {
-            if (DEBUG_LUMA_SWARM) console.warn('[LumaSwarm] No texture or image data available');
-            return null;
-        }
-        const key = `${texture.image.width}x${texture.image.height}`;
-        if (cachedParticleData && cachedParticleKey === key) return cachedParticleData;
-        if (DEBUG_LUMA_SWARM) {
-            console.log('[LumaSwarm] Processing texture, size:', texture.image.width, 'x', texture.image.height);
-        }
+        if (cachedParticleData) return cachedParticleData;
 
         const canvas = document.createElement('canvas');
         canvas.width = SAMPLE_RESOLUTION;
@@ -100,16 +113,13 @@ export const LumaSwarm: React.FC<LumaSwarmProps> = ({ dissipating }) => {
         const ctx = canvas.getContext('2d');
         if (!ctx) return null;
 
-        // Draw image to read pixels
-        ctx.drawImage(texture.image, 0, 0, SAMPLE_RESOLUTION, SAMPLE_RESOLUTION);
+        drawOak(ctx, SAMPLE_RESOLUTION);
         const data = ctx.getImageData(0, 0, SAMPLE_RESOLUTION, SAMPLE_RESOLUTION).data;
 
         const targets: number[] = []; // x, y, z
         const randoms: number[] = []; // random offsets for start/noise
 
-        // Preserve the PNG aspect ratio while scaling it to our desired world size.
-        const imageAspect = texture.image.width > 0 ? (texture.image.width / texture.image.height) : 1.0;
-        const shapeWidth = SHAPE_HEIGHT * imageAspect;
+        const shapeWidth = SHAPE_HEIGHT * SHAPE_ASPECT;
 
         for (let y = 0; y < SAMPLE_RESOLUTION; y++) {
             for (let x = 0; x < SAMPLE_RESOLUTION; x++) {
@@ -147,9 +157,8 @@ export const LumaSwarm: React.FC<LumaSwarmProps> = ({ dissipating }) => {
             count
         };
         cachedParticleData = computed;
-        cachedParticleKey = key;
         return computed;
-    }, [texture]);
+    }, []);
 
     // 2. Setup InstancedMesh Attributes
     useEffect(() => {
@@ -474,6 +483,3 @@ export const LumaSwarm: React.FC<LumaSwarmProps> = ({ dissipating }) => {
         </group>
     );
 };
-
-// Preload the texture to avoid suspension during gameplay
-useLoader.preload(THREE.TextureLoader, lumaShapeUrl);

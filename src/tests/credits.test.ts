@@ -38,7 +38,7 @@ describe('credits', () => {
   it('name every sound, model and older picture that is used, or own up to not knowing', () => {
     const code = (fs.readdirSync('src', { recursive: true }) as string[]).filter((f) => /\.tsx?$/.test(f) && !f.startsWith('tests') && !f.endsWith('credits.ts')).map((f) => read(path.join('src', f))).join('\n');
     const used = ['sounds', 'models', 'images'].flatMap((d) => fs.readdirSync(`src/assets/${d}`)).filter((f) => code.includes(`/${f}`));
-    expect(used.length).toBeGreaterThan(5);
+    expect(used.length).toBeGreaterThan(4);
     expect(missing(used).filter((f) => !UNTRACED.includes(f))).toEqual([]);
     expect(UNTRACED.filter((f) => !used.includes(f))).toEqual([]);
   });

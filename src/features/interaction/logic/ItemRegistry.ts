@@ -1,11 +1,5 @@
 import { ItemType } from '@/types';
 import { MADE, MADE_ITEMS, madeKey, type MadeItem, type MadeKey } from '@features/making/makings';
-import torchImg from '@/assets/images/torch_gemini.png';
-import floraImg from '@/assets/images/flora_icon.png';
-import stickImg from '@/assets/images/stick.svg';
-import stoneImg from '@/assets/images/stone.svg';
-import pickaxeImg from '@/assets/images/pickaxe_icon.png';
-import axeImg from '@/assets/images/axe_icon.png';
 
 /** Everything that is carried by number, by its name in the inventory: declared here, and nowhere else. */
 const GATHERED = ['inventoryCount', 'torchCount', 'stickCount', 'stoneCount', 'shardCount', 'ropeCount'] as const;
@@ -17,7 +11,6 @@ export interface ItemMetadata {
     color: string;
     isStackable: boolean;
     stateKey?: CountKey; // Mapping to InventoryStore property
-    icon?: string;
     emissive?: string;
     emissiveIntensity?: number;
 }
@@ -32,21 +25,18 @@ export const ITEM_REGISTRY: Record<ItemType, ItemMetadata> = {
         color: '#cfcfd6',
         isStackable: true,
         stateKey: 'stoneCount',
-        icon: stoneImg,
     },
     [ItemType.STICK]: {
         name: 'Stick',
         color: '#c99a63',
         isStackable: true,
         stateKey: 'stickCount',
-        icon: stickImg,
     },
     [ItemType.SHARD]: {
         name: 'Flint',
         color: '#aaaaaa',
         isStackable: true,
         stateKey: 'shardCount',
-        // Shard currently uses no icon (renders CSS shape)
     },
     [ItemType.ROPE]: {
         name: 'Rope',
@@ -58,7 +48,6 @@ export const ITEM_REGISTRY: Record<ItemType, ItemMetadata> = {
         name: 'Pickaxe',
         color: '#666666',
         isStackable: false,
-        icon: pickaxeImg,
     },
     [ItemType.FIRE]: {
         name: 'Fire',
@@ -72,7 +61,6 @@ export const ITEM_REGISTRY: Record<ItemType, ItemMetadata> = {
         color: '#62e6d8',
         isStackable: true,
         stateKey: 'inventoryCount',
-        icon: floraImg,
         emissive: '#00FFFF',
         emissiveIntensity: 1.2,
     },
@@ -81,7 +69,6 @@ export const ITEM_REGISTRY: Record<ItemType, ItemMetadata> = {
         color: '#ffdbb1',
         isStackable: true,
         stateKey: 'torchCount',
-        icon: torchImg,
         emissive: '#ffdbb1',
         emissiveIntensity: 1.5,
     },
@@ -89,7 +76,6 @@ export const ITEM_REGISTRY: Record<ItemType, ItemMetadata> = {
         name: 'Axe',
         color: '#777777',
         isStackable: false,
-        icon: axeImg,
     },
 };
 
@@ -101,7 +87,6 @@ export const getItemMetadata = (type: ItemType | string): ItemMetadata | undefin
             name: 'Custom Tool',
             color: '#c99a63',
             isStackable: false,
-            icon: stickImg, // Fallback icon
         };
     }
     return ITEM_REGISTRY[type as ItemType];
