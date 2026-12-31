@@ -24,6 +24,9 @@ const go = async (query) => {
 };
 const select = (item) => run(`const s = __inventoryStore.getState(); s.setSelectedSlotIndex(s.inventorySlots.findIndex((i) => i && String(i).startsWith('${item}'))); await t.wait(500);`);
 const click = async (button = 'left', then = 1100) => { await page.mouse.click(640, 360, { button }); await page.waitForTimeout(then); };
+/** How many squares of land are on the map, as the save has it (written two seconds after a change). */
+const mapped = async () => { await page.waitForTimeout(2600); return run(`const k = Object.keys(localStorage).find((k) => k.startsWith('vc-map-v1-')); let n = 0;
+  for (const text of Object.values(JSON.parse(localStorage.getItem(k) ?? 'null')?.[0]?.seen ?? {})) for (const c of atob(text)) for (let i = c.charCodeAt(0); i; i &= i - 1) n++; return n;`); };
 const heard = async (words) => { for (let i = 0; i < 24; i++) { if ((await run('return __said;')).some((s) => words.test(s))) return true; await page.waitForTimeout(500); } return false; };
 
 if (wants('make')) {
@@ -48,10 +51,10 @@ if (wants('door')) {
   check('and the next one is for the door', await run(`${door} return !!d.open;`) !== found.open);
   await go(`test=cave&seed=${seed}&give=spyglass`);
   await select('spyglass');
-  const squares = await run('return __map.seen.count;');
+  const squares = await mapped();
   await click('right', 900);
   for (const yaw of [0, 90, 180, 270]) await run(`t.look(${yaw}, 0); await t.wait(1900);`);
-  check('from a cave no land goes onto the map', await run('return __map.seen.count;') === squares && await run('return __glass.getState().up;'));
+  check('from a cave no land goes onto the map', await mapped() === squares && await run('return __glass.getState().up;'));
 }
 
 if (wants('look')) {
@@ -72,7 +75,7 @@ if (wants('look')) {
   await select('spyglass');
   await run('const a = __wildlife.groups[0].members[0]; t.lookAt(a.x, a.y + 0.5, a.z); await t.wait(1800);');
   await shot('bare');
-  const before = await met(), seen = await run('return __map.seen.count;');
+  const before = await met(), seen = await mapped();
   await click('right', 2600);
   check('right click puts it to the eye', await fov() < bare / 3, `${bare.toFixed(0)} to ${(await fov()).toFixed(0)} degrees`);
   await shot('through');
@@ -88,7 +91,7 @@ if (wants('look')) {
   check('a boar far off is written down only through the glass', !before.includes('boar') && after.includes('boar'), `${far} m, ${before} / ${after}`);
   await run('const p = t.player(); t.look(p.yaw ?? 0, -2); await t.wait(3000);');
   for (const yaw of [60, 120, 180, 240, 300]) await run(`t.look(${yaw}, -2); await t.wait(2600);`);
-  const now = await run('return __map.seen.count;');
+  const now = await mapped();
   check('land it rests on is drawn onto the map', now > seen, `${seen} to ${now} squares`);
   await shot('land');
   const at = await run('return t.player();');
