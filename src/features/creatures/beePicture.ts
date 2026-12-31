@@ -55,6 +55,8 @@ const FRAGMENT = /* glsl */ `
       light = vec3(0.10, 0.80, 0.70) * tail * mix(0.06, 0.40, root) * (0.82 + 0.18 * sin(uTime * 1.9 + own));
       dim = 0.55 * (1.0 - root);
     }
+    // Seen from behind, a hair is still lit as the coat it lies in.
+    csm_FragNormal = gl_FrontFacing ? csm_FragNormal : -csm_FragNormal;
     csm_DiffuseColor = vec4(col, 1.0);
     csm_Emissive = light;
     csm_Roughness = rough; csm_Metalness = 0.0; csm_AO = dim;

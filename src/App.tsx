@@ -126,6 +126,7 @@ import { audioManager, SOUND_REGISTRY } from '@core/audio';
 
 // Test mode (?test=<scenario>): straight into a prepared world, see src/testing/README.md
 import { TEST, prepareTestWorld, resolveTestSpawn } from '@/testing/testMode';
+import { FilmCamera } from '@/testing/FilmCamera';
 import { orbitOffsetForHour } from '@/testing/testConfig';
 import { TestHarness, TestFrameProbe } from '@/testing/TestHarness';
 import type { SpawnSpot } from '@/testing/scenarios';
@@ -732,7 +733,7 @@ const App: React.FC = () => {
           <Suspense fallback={null}>
             <Physics gravity={[0, -20, 0]}>
               <StaticBuilder />
-              {gameStarted && spawnPos && collidersReady && <><Player position={spawnPos} yaw={spawnYaw} /><SitDirector /><SleepDirector speed={orbitConfig.speed} />{worldType && <SpyglassDirector worldType={worldType} />}{worldType && <BodyDirector seed={worldSeed} worldType={worldType} />}</>}
+              {gameStarted && spawnPos && collidersReady && <><Player position={spawnPos} yaw={spawnYaw} /><SitDirector /><SleepDirector speed={orbitConfig.speed} />{worldType && <SpyglassDirector worldType={worldType} />}{worldType && <BodyDirector seed={worldSeed} worldType={worldType} />}{TEST && <FilmCamera />}</>}
               {gameStarted && spawnPos && collidersReady && worldType && <><RopeLayer seed={worldSeed} worldType={worldType} /><LadderLayer seed={worldSeed} worldType={worldType} /><RaftLayer seed={worldSeed} worldType={worldType} /><KilnLayer seed={worldSeed} worldType={worldType} /><HearthLayer seed={worldSeed} worldType={worldType} /></>}
               {!gameStarted && <CinematicCamera spawnPos={spawnPos} />}
               <AmbientLife enabled={gameStarted} />
