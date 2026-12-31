@@ -39,7 +39,7 @@ ok(left, 'walked up to, it is off');
 
 // Two males in the air near each other.
 await until('d.all.filter((f) => f.male && !f.perch.hand).length >= 2', 20);
-const whirls = await run(`const [a, b] = d.all.filter((f) => f.male); if (!b) return false; a.rest = -1; b.x = a.x + 0.4; b.y = a.y + 0.2; b.z = a.z; for (const f of [a, b]) { f.left = -1; f.fear = 0; } b.state = 'fly'; b.way = []; window.__pair = [a, b]; return true;`);
+const whirls = await run(`const [a, b] = d.all.filter((f) => f.male); if (!b) return false; a.rest = b.rest = -1; b.x = a.x + 0.4; b.y = a.y + 0.2; b.z = a.z; for (const f of [a, b]) { f.left = -1; f.fear = 0; } b.state = 'fly'; b.way = []; window.__pair = [a, b]; return true;`);
 ok(whirls && await until('__pair.some((f) => f.state === "whirl")', 8), 'two males whirl round each other');
 await run('const m = __pair[0].mid; if (m) { const e = __three.camera.position, k = 1.3 / Math.max(1.3, Math.hypot(m.x - e.x, m.z - e.z)); t.fly(true); t.teleport(m.x + (e.x - m.x) * k, m.y - 0.75, m.z + (e.z - m.z) * k); t.lookAt(m.x, m.y, m.z); }'); await wait(120); await page.screenshot({ path: `${out}/whirl.png` });
 

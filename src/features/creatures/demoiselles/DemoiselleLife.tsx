@@ -2,6 +2,8 @@ import { useEffect, useMemo } from 'react';
 import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
 import { WATER_LEVEL } from '@/constants';
+import { useInventoryStore } from '@state/InventoryStore';
+import { ItemType } from '@/types';
 import { sharedUniforms } from '@core/graphics/SharedUniforms';
 import { playerState } from '@core/player/PlayerState';
 import { depthOver, groundUnder } from '@features/creatures/wildlife/inTheWay';
@@ -29,10 +31,11 @@ const byWater = (x: number, z: number): boolean => {
 /** The top of a flower as it bends in the wind; they look again now and then whether it still stands. */
 const onFlower = (f: Flower): Perch => {
   const kind = FLOWERS[f.kind] as FlowerKind;
-  let looked = 0;
+  let looked = 0, gone = false;
   return { key: `${f.x.toFixed(2)},${f.z.toFixed(2)}`, at: () => {
     const now = sharedUniforms.uTime.value as number;
-    if (now - looked > 1) { looked = now; if (!meadowFlowers.stands(f)) return null; }
+    if (!gone && now - looked > 1) { looked = now; gone = !meadowFlowers.stands(f); }
+    if (gone) return null;
     const h = headOf(f, now, sharedUniforms.uRain.value as number);
     h.y += kind.disc.height + 0.012;
     return h;
@@ -63,7 +66,7 @@ export const Demoiselles: React.FC<{ worldType: string }> = ({ worldType }) => {
         const by = brooks.all.length ? brooks.near(x, z, 3) : null;
         return by ? { x: by.x, y: groundUnder(by.x, by.z) + 0.35, z: by.z } : null;
       },
-      hand: null, player, awake: true, rand: Math.random,
+      hand: null, taken: false, player, awake: true, rand: Math.random,
     };
     const tip = { at: new THREE.Vector3(), was: new THREE.Vector3(), still: 0, out: false };
     const rod: Perch = { hand: true, key: 'hand', at: (): Place | null => (tip.out ? { x: tip.at.x, y: tip.at.y + 0.004, z: tip.at.z } : null) };
@@ -98,14 +101,17 @@ export const Demoiselles: React.FC<{ worldType: string }> = ({ worldType }) => {
     w.awake = (sharedUniforms.uSunDir.value as THREE.Vector3).y > 0.1 && (sharedUniforms.uRain.value as number) < 0.12;
 
     // The tip of a rod that is held out, and for how long it has hardly moved.
-    tip.out = performance.now() - rodTip.seen < 250;
+    // A rod that lies on the ground near by is drawn by the same mesh: only the one in the hand counts.
+    const pack = useInventoryStore.getState();
+    tip.out = pack.inventorySlots[pack.selectedSlotIndex] === ItemType.ROD && performance.now() - rodTip.seen < 250;
     if (tip.out) {
       tip.at.copy(rodTip.at).applyMatrix4(camera.matrixWorld);
       const speed = tip.at.distanceTo(tip.was) / Math.max(delta, 0.001);
       tip.still = p.speed > 0.3 || speed > FLY.shaken * 0.8 ? 0 : tip.still + dt;
       tip.was.copy(tip.at);
     } else tip.still = 0;
-    w.hand = tip.still > FLY.still && !all.some((f) => f.perch.hand) ? work.rod : null;
+    w.hand = tip.still > FLY.still ? work.rod : null;
+    w.taken = all.some((f) => f.perch.hand);
 
     for (let i = all.length - 1; i >= 0; i--) if (Math.hypot(all[i].x - p.x, all[i].z - p.z) > GOES) { const o = all[i].with; if (o) o.with = null; all.splice(i, 1); }
     work.tries += dt * TRIES;

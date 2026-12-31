@@ -19,6 +19,8 @@ export const FLY = {
   meets: 1.5, whirl: [2.6, 4.6] as const, round: 0.17, rest: 20,
   /** Wing beats in a second, and least height over water or ground (m). */
   beats: 13, over: 0.16,
+  /** With nothing left to sit on it looks for so long, over the water, before it is gone (s). */
+  looks: 25,
 } as const;
 
 export interface Place { x: number; y: number; z: number }
@@ -34,6 +36,8 @@ export interface Demoiselle {
   perch: Perch; sits: Place;
   /** Places on its way, before the perch. */
   way: Place[]; fear: number;
+  /** Seconds since it had anything to sit on, and until it looks again. */
+  lost: number; look: number;
   /** 1 wings shut over its back, 0 beating; seconds until the next flick; where in the beat. */
   fold: number; flick: number; beat: number;
   with: Demoiselle | null; mid: Place | null; turn: number;
@@ -45,8 +49,8 @@ export interface FlyWorld {
   perch: (x: number, z: number) => Perch | null;
   /** A place just over the water near by. */
   water: (x: number, z: number) => Place | null;
-  /** What a still player holds out. */
-  hand: Perch | null;
+  /** What a still player holds out, and whether one has it already. */
+  hand: Perch | null; taken: boolean;
   player: { x: number; y: number; z: number; speed: number };
   /** Sunny and dry: they fly. */
   awake: boolean;
@@ -58,7 +62,7 @@ const angle = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a));
 
 export const makeDemoiselle = (perch: Perch, at: Place, male: boolean, rand: () => number): Demoiselle => ({
   x: at.x, y: at.y, z: at.z, vx: 0, vy: 0, vz: 0, yaw: rand() * 6.283, pitch: 0.2, own: rand(), male, state: 'sit', left: between(FLY.sits, rand()), rest: rand() * FLY.rest,
-  perch, sits: { ...at }, way: [], fear: 0, fold: 1, flick: 1 + rand() * 4, beat: rand() * 6.283, with: null, mid: null, turn: 0,
+  perch, sits: { ...at }, way: [], fear: 0, lost: 0, look: 0, fold: 1, flick: 1 + rand() * 4, beat: rand() * 6.283, with: null, mid: null, turn: 0,
 });
 
 /** Off to another perch, or round over the water and back to this one. */
@@ -68,7 +72,7 @@ const leave = (f: Demoiselle, w: FlyWorld, frightened = false): void => {
   if (frightened) f.way.push({ x: f.x + Math.sin(away) * 2.4, y: f.y + 0.7, z: f.z + Math.cos(away) * 2.4 });
   const h = w.hand;
   const to = h?.at();
-  if (!frightened && !f.perch.hand && h && to && Math.hypot(to.x - f.x, to.y - f.y, to.z - f.z) < FLY.comes && w.rand() < FLY.taken) { f.perch = h; return; }
+  if (!frightened && !f.perch.hand && h && to && !w.taken && Math.hypot(to.x - f.x, to.y - f.y, to.z - f.z) < FLY.comes && w.rand() < FLY.taken) { f.perch = h; w.taken = true; return; }
   if (!frightened || !f.perch.at() || f.perch.hand) {
     const over = w.water(f.x, f.z);
     if (over) { over.y += between(FLY.sally, w.rand()) * 0.35; f.way.push(over); }
@@ -112,9 +116,19 @@ export function updateDemoiselle(f: Demoiselle, w: FlyWorld, dt: number): boolea
     f.yaw += angle(Math.atan2(m.x - f.x, m.z - f.z) - f.yaw) * (1 - Math.exp(-dt * 12)); f.pitch += (0.5 - f.pitch) * (1 - Math.exp(-dt * 5));
     return true;
   }
-  let to = f.perch.at();
-  if (!to) { const next = w.perch(f.x, f.z); if (!next) return false; f.perch = next; to = next.at(); if (!to) return false; }
+  // The hand moved before it got there: it was no reed.
+  let to = f.perch.hand && w.hand !== f.perch ? null : f.perch.at();
+  if (to) f.lost = 0;
+  else {
+    // It flies about over the water and looks for another place; it does not vanish.
+    f.lost += dt; f.look -= dt;
+    if (f.look < 0) { f.look = 0.4; const next = w.perch(f.x, f.z); if (next) f.perch = next; to = next?.at() ?? null; }
+    if (f.lost > FLY.looks) return false;
+    if (!to) { if (!f.way.length) f.way.push(w.water(f.x, f.z) ?? { x: f.x + (w.rand() - 0.5) * 3, y: w.floor(f.x, f.z) + 0.6, z: f.z + (w.rand() - 0.5) * 3 }); to = f.way[0]; }
+  }
   if (scared && f.fear < 0.4) { leave(f, w, true); to = f.perch.at() ?? to; }
+  // Land may rise higher than where it meant to go.
+  if (f.way.length) f.way[0].y = Math.max(f.way[0].y, w.floor(f.way[0].x, f.way[0].z) + FLY.over + 0.05);
   const last = !f.way.length, goal = last ? to : f.way[0];
   const dx = goal.x - f.x, dz = goal.z - f.z, flat = Math.hypot(dx, dz);
   // From above onto the perch.
@@ -138,7 +152,8 @@ export function updateDemoiselle(f: Demoiselle, w: FlyWorld, dt: number): boolea
 export function meet(all: readonly Demoiselle[], w: FlyWorld): void {
   if (!w.awake) return;
   for (const a of all) if (a.male && a.state === 'fly' && a.rest < 0 && a.fear <= 0 && !a.perch.hand) for (const b of all) {
-    if (b === a || !b.male || b.perch.hand || b.fear > 0 || b.state === 'whirl' || Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z) > FLY.meets) continue;
+    // One that sits by its water takes up the challenge too, but not at once again.
+    if (b === a || !b.male || b.perch.hand || b.fear > 0 || b.rest > 0 || b.state === 'whirl' || Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z) > FLY.meets) continue;
     const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 + 0.15, z: (a.z + b.z) / 2 }, t = between(FLY.whirl, w.rand()), turn = Math.atan2(a.x - mid.x, a.z - mid.z);
     a.state = b.state = 'whirl'; a.with = b; b.with = a; a.mid = mid; b.mid = mid; a.left = b.left = t; a.turn = turn; b.turn = turn + Math.PI;
     return;
