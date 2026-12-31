@@ -334,22 +334,35 @@ export const ROCK_SHADER = {
         float crust = smoothstep(0.56, 0.62, mid * 0.6 + broad * 0.4 + (fine - 0.5) * 0.35) * min(1.0, uMoss * 1.6);
         col = mix(col, mix(vec3(0.15, 0.16, 0.14), vec3(0.27, 0.28, 0.25), fine), crust * 0.6);
 
-        // Moss in cushions on its back and in the hollows, with bare rock between; soil on its foot.
-        vec3 tuft = vOwn * 3.1 + off.zxy;
-        float cushion = texture(uNoiseTexture, tuft).r;
-        float patchy = texture(uNoiseTexture, vOwn * 0.55 + off.yxz).r;
-        float thick = smoothstep(-0.1, 0.9, geo.y) * 0.26 + patchy * 0.50 + broad * 0.22 + cushion * 0.30 + (0.18 - lum) * 0.35 + (fine - 0.5) * 0.26;
-        float moss = smoothstep(0.685, 0.745, thick) * uMoss;
-        float crown = smoothstep(0.70, 0.90, thick);
-        // Dark at the torn rim, fresh on the crowns, dry and yellow where it stands proudest.
-        vec3 green = mix(vec3(0.012, 0.015, 0.004), vec3(0.052, 0.062, 0.011), clamp(fine * 0.9 + crown * 0.45 - 0.2, 0.0, 1.0));
-        green = mix(green, vec3(0.092, 0.076, 0.018), smoothstep(0.55, 0.75, mid) * crown * 0.55);
-        col = mix(col, green, moss * 0.94);
-        // How the cushions rise and fall, read from above.
-        vec3 sprigs = vOwn * 9.0 + off;
-        vec2 swell = vec2(texture(uNoiseTexture, tuft + vec3(0.05, 0.0, 0.0)).r, texture(uNoiseTexture, tuft + vec3(0.0, 0.0, 0.05)).r) - cushion;
-        vec2 sprig = vec2(texture(uNoiseTexture, sprigs + vec3(0.06, 0.0, 0.0)).g, texture(uNoiseTexture, sprigs + vec3(0.0, 0.0, 0.06)).g) - fine;
-        lean = mix(lean, tilt(vOwn.xz, swell * -5.0 - sprig * 2.2), moss * smoothstep(0.1, 0.5, geo.y));
+        // Moss: one blanket over its back, with a few large bare windows and a ragged rim.
+        // Each size of noise is turned its own way, and none decides alone: one size cut
+        // off at a height drew worms all over the stone.
+        vec3 T1 = vec3(dot(vOwn, vec3(0.80, 0.48, 0.36)), dot(vOwn, vec3(-0.60, 0.64, 0.48)), dot(vOwn, vec3(0.0, -0.60, 0.80)));
+        vec3 T2 = vec3(dot(vOwn, vec3(0.36, 0.80, -0.48)), dot(vOwn, vec3(0.48, 0.36, 0.80)), dot(vOwn, vec3(0.80, -0.48, -0.36)));
+        float patchy = texture(uNoiseTexture, T1 * 0.34 + off.yxz).r;
+        vec3 mounds = T2 * 0.95 + off.zxy;
+        float mound = texture(uNoiseTexture, mounds).r;
+        vec4 rag = texture(uNoiseTexture, T1 * 2.3 + off.zyx);
+        float torn = (rag.r - 0.5) * 0.45 + (rag.g - 0.5) * 0.35 + (rag.b - 0.5) * 0.30 + (fine - 0.5) * 0.35;
+        float over = geo.y * 0.52 + (patchy - 0.5) * 1.25 + (mound - 0.5) * 0.28 + (0.18 - lum) * 0.25 + torn * 0.34;
+        // Little moss covers less of the stone; it is no thinner where it grows.
+        float grows = uMoss < 0.01 ? -1.0 : over - mix(0.72, 0.21, uMoss);
+        float moss = smoothstep(-0.012, 0.022, grows);
+        float deepIn = smoothstep(0.02, 0.26, grows);
+        // Dark at the rim and between the mounds, fresh on top, dry and golden where it stands proudest.
+        vec3 piles = T2 * 4.6 + off;
+        const vec4 PILE = vec4(0.0, 0.4, 0.35, 0.25); // tufts of 2 cm, 1 cm and half that
+        float pile = dot(texture(uNoiseTexture, piles), PILE);
+        float lit = clamp(0.10 + deepIn * 0.30 + (mound - 0.5) * 0.7 + (pile - 0.5) * 3.2 + (rag.g - 0.5) * 0.4, 0.0, 1.0);
+        vec3 green = mix(vec3(0.010, 0.013, 0.004), vec3(0.056, 0.064, 0.011), lit);
+        green = mix(green, vec3(0.100, 0.082, 0.017), smoothstep(0.46, 0.70, broad * 0.6 + mid * 0.4) * deepIn * lit * 0.8);
+        col *= 1.0 - 0.4 * smoothstep(-0.07, -0.01, grows) * (1.0 - moss); // the stone is dark and damp beside it
+        col = mix(col, green, moss * 0.97);
+        // How it swells, and its pile, read from above.
+        vec2 swell = vec2(texture(uNoiseTexture, mounds + vec3(0.05, 0.0, 0.0)).r, texture(uNoiseTexture, mounds + vec3(0.0, 0.0, 0.05)).r) - mound;
+        vec2 sprig = vec2(dot(texture(uNoiseTexture, piles + vec3(0.02, 0.0, 0.0)), PILE), dot(texture(uNoiseTexture, piles + vec3(0.0, 0.0, 0.02)), PILE)) - pile;
+        lean = mix(lean, tilt(vOwn.xz, swell * -1.5 - sprig * 4.6), moss * smoothstep(0.1, 0.5, geo.y));
+        csm_AO = moss * (0.12 + 0.42 * (1.0 - smoothstep(0.38, 0.56, pile)));
         float soil = uEarthed * (1.0 - smoothstep(-0.055, 0.035, vFoot.x + (fine - 0.5) * 0.04));
         col = mix(col, vec3(0.060, 0.046, 0.032), soil * 0.75);
 
