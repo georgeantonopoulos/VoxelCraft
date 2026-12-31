@@ -243,4 +243,17 @@ describe('what the simulation may ask of a body', () => {
     const sits = ear(0), back = (q: number[]) => 2 * Math.acos(Math.min(1, Math.abs(q.reduce((n, v, k) => n + v * sits[k], 0)))), hops = back(ear(1.5)), runs = back(ear(11));
     expect(hops).toBeGreaterThan(0.4); expect(runs).toBeGreaterThan(hops + 0.3);
   });
+  it('the body goes down for a landing leg before it lands, never by a drop when it has', () => {
+    for (const name of ['doe', 'boar', 'fox', 'wolf'] as const) for (const speed of SPEEDS[name].slice(1, 3)) {
+      const file = load(name), pose = new Pose(file), species: Species = SPECIES[name], agent = makeAgent(0, 0, 0, 0, () => 0.5), walker = new Walker(file, species.frame!, 0.5);
+      agent.yaw = 0; agent.seed = 0.5; agent.vx = 0; agent.vz = speed;
+      let was = NaN, most = 0;
+      for (let t = 0; t < 6; t += DT) {
+        agent.z += speed * DT; walker.step(agent, DT, 1, () => 0);
+        species.move(pose, { agent, state: 'walk', dt: DT, time: t, speed, watch: { distance: 99, angle: 0, up: 0 }, walker }); walker.carry(pose);
+        const y = pose.now[walker.legs[0]!.bones[0] * 7 + 1]; if (t > 3) most = Math.max(most, Math.abs(y - was)); was = y;
+      }
+      expect(most / walker.height, `${name} at ${speed}`).toBeLessThan(0.018);
+    }
+  });
 });

@@ -20,6 +20,8 @@ export interface Frame {
   lies?: 'cattle' | 'dog' | 'hare';
   /** How far it reaches for its legs (1: as deer and dogs do). */
   reach?: number;
+  /** How far the shoulder joint swings with the blade, each way (share of the leg's height). */
+  blade?: number;
   /** Sits as its clips say, on no planted feet, when it stands still. */
   sits?: boolean;
 }
@@ -222,6 +224,9 @@ export class Walker {
     }
   }
 
+  /** How far a shoulder joint goes along with its foot, `dz` before its stand: the blade swings on the ribs, half of a dog's step. */
+  private blade(dz: number): number { const most = (this.frame.blade ?? 0.09) * this.height; return most * Math.tanh((dz * (this.frame.blade ? 0.42 : 0.14)) / most); }
+
   /** How far leg `i` is from the middle of its stand, as an angle of the round. */
   private beat(i: number): number { return TAU * (this.round.foot(i) - this.round.duty / 2); }
 
@@ -232,7 +237,7 @@ export class Walker {
 
     // ---- the back: bent into the turn, and at a gallop folded and opened ----
     const loin = pose.bone(frame.spine[0]) * STRIDE, n = frame.spine.length;
-    const bend = this.bend + 0.05 * go * (1 - this.running) * Math.cos(this.beat(0));
+    const bend = this.bend + (this.frame.blade ? 0.085 : 0.05) * go * (1 - this.running) * Math.cos(this.beat(0));
     pose.turnAll(0, 1, 0, -bend / 2, 0, 0, this.midZ);
     for (const j of frame.spine) pose.turn(j, 0, 1, 0, bend / n);
     if (round.flex > 0.01 && go > 0) {
@@ -265,6 +270,8 @@ export class Walker {
     if (this.swing) pose.turnAll(0, 1, 0, this.swing, 0, 0, this.midZ);
     if (this.curl) for (const j of frame.spine) pose.turn(j, 0, 1, 0, (1.6 * this.curl) / n);
     pose.turnAll(0, 0, 1, -lean, 0, 0, 0);
+    // The hip of the leg in the air hangs a little, and the shoulders the other way.
+    if (four && this.frame.blade && go > 0) { const roll = 0.045 * go * (1 - 0.6 * this.running) * Math.sin(this.beat(0) + 0.6); pose.turnAll(0, 0, 1, roll, 0, 0.85 * h, 0); for (const j of frame.spine) pose.turn(j, 0, 0, 1, (-1.8 * roll) / n); }
     if (this.shake) {
       pose.turnAll(0, 0, 1, this.shake, 0, 0.8 * h, 0);
       for (const j of frame.spine) pose.turn(j, 0, 0, 1, (-1.7 * this.shake) / n);
@@ -276,16 +283,22 @@ export class Walker {
     // ---- the ground it stands on, and low enough for every foot that stands ----
     const { out } = this, cy = Math.cos(this.yaw), sy = Math.sin(this.yaw), loose = Math.abs(this.air) > 0.02;
     out.x = this.x; out.z = this.z; out.yaw = this.yaw; out.size = size; out.y = this.groundY + this.air; out.afloat = this.air > 0.05;
+    // The body goes down for the leg that is about to land before it lands. Asked only once it stood, it fell by
+    // a hand's breadth at every step and climbed back: the whole animal jerked.
     let sink = 0;
     if (!loose) for (let i = 0; i < 4; i++) {
-      const l = legs[i], f = feet[i]; if (!l || !f.down || t > 0.1 || (l.fore && this.rear > 0.05)) continue;
-      const k = l.bones[0] * STRIDE, dx = (f.x - out.x) / size, dz = (f.z - out.z) / size;
-      const ax = dx * cy - dz * sy + l.ankle[0] - l.sole[0], az = dx * sy + dz * cy + l.ankle[2] - l.sole[2], behind = az < now[k + 2] ? Math.min(0.07 * h, 0.8 * Math.max(0, l.sole[2] + l.toe - l.ankle[2])) : 0; // what a rising heel gives
-      const across = Math.max(0, Math.hypot(now[k] - ax, now[k + 2] - az) - behind);
-      sink = Math.max(sink, now[k + 1] - (f.y - out.y) / size - (l.ankle[1] - l.sole[1]) - behind - Math.sqrt(Math.max(0.1 * l.longest ** 2, l.longest ** 2 * 0.985 - across * across)));
+      const l = legs[i], f = feet[i]; if (!l || t > 0.1 || (l.fore && this.rear > 0.05)) continue;
+      const soon = f.down ? 1 : ramp(f.s, 0.35, 0.95); if (soon <= 0) continue;
+      const k = l.bones[0] * STRIDE, on = f.down ? 0 : (1 - f.s) * (1 - f.from) * (1 - round.duty) * round.seconds * this.speed;
+      const dx = ((f.down ? f.x : f.tx) - out.x - sy * on) / size, dz = ((f.down ? f.z : f.tz) - out.z - cy * on) / size, y = f.down ? f.y : f.ty;
+      const ax = dx * cy - dz * sy + l.ankle[0] - l.sole[0], az = dx * sy + dz * cy + l.ankle[2] - l.sole[2];
+      const hz = now[k + 2] + (l.fore && four ? this.blade(az - l.ankle[2]) : 0);
+      const behind = az < hz ? Math.min(0.07 * h, 0.8 * Math.max(0, l.sole[2] + l.toe - l.ankle[2])) : 0; // what a rising heel gives
+      const across = Math.max(0, Math.hypot(now[k] - ax, hz - az) - behind);
+      sink = Math.max(sink, soon * (now[k + 1] - (y - out.y) / size - (l.ankle[1] - l.sole[1]) - behind - Math.sqrt(Math.max(0.1 * l.longest ** 2, l.longest ** 2 * 0.985 - across * across))));
     }
     const low = Math.min(sink, 0.3 * h) * this.planted;
-    this.sink += (low - this.sink) * (low > this.sink ? Math.sqrt(this.eased) : this.eased);
+    this.sink += (low - this.sink) * (1 - (1 - this.eased) ** (low > this.sink ? 1 : 0.22));
     if (this.sink > 1e-4) pose.moveAll(0, -this.sink, 0);
 
     // ---- the legs ----
@@ -294,7 +307,7 @@ export class Walker {
       const l = legs[i], f = feet[i]; if (!l) continue;
       if (l.fore && four) { // the shoulder blade glides on the ribs: the leg swings from higher up than its joint
         const dz = ((f.x - out.x) * sy + (f.z - out.z) * cy) / size - l.sole[2];
-        const glide = clamp(dz * 0.14, -0.09 * h, 0.09 * h) * (loose ? 0 : 1 - t);
+        const glide = this.blade(dz) * (loose ? 0 : 1 - t);
         now[l.bones[0] * STRIDE + 2] += glide;
       }
       // Folded under it, thigh and elbow sink into the flank.
@@ -304,7 +317,7 @@ export class Walker {
       to.turn = nearest(f.yaw - this.yaw); to.swing = 0; to.heel = 0; to.free = !f.down || loose;
       if (!f.down) {
         const s = f.s, fast = Math.min(1, 0.35 + this.speed / (4 * h * size));
-        to.swing = ramp(s, 0, 0.3) * (1 - ramp(s, 0.8, 1));
+        to.swing = ramp(s, 0, frame.blade ? 0.5 : 0.3) * (1 - ramp(s, frame.blade ? 0.6 : 0.8, 1));
         // Off the toe, folded under, and open again before it lands.
         to.heel = (0.5 * (1 - s) ** 2 + 1.35 * Math.sin(Math.PI * Math.min(1, s * 1.15)) * (1 - 0.55 * s)) * fast * (l.fore ? 1.1 : 0.8) - 0.16 * fast * ramp(s, 0.75, 0.95) * (1 - ramp(s, 0.95, 1));
       } else {

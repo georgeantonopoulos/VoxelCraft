@@ -152,8 +152,8 @@ const DOG: Parts = {
 };
 const WOLF: Parts = { ...DOG, notices: [16, 75], rests: { head: 0.45, tail: 1.8 } };
 const DOG_FRAME: Frame = {
-  legs: (['Left', 'Right'] as const).flatMap((s) => [hind(`b_${s}Leg01`, `b_${s}Leg02`, `b_${s}Foot01`, `b_${s}Foot02`), { ...fore(`b_${s}UpperArm`, `b_${s}ForeArm`, `b_${s}Hand01`, `b_${s}Hand02`), stands: [0.7, -0.7, -0.2], swings: [0.5, -0.85, 0.9] }]),
-  gait: 'canine', spine: ['b_Spine01', 'b_Spine02', 'b_Spine03'], chest: 'b_Spine03', lies: 'dog',
+  legs: (['Left', 'Right'] as const).flatMap((s) => [{ ...hind(`b_${s}Leg01`, `b_${s}Leg02`, `b_${s}Foot01`, `b_${s}Foot02`), stands: [-0.7, 1, -0.5], swings: [-1, 1, -0.3] }, { ...fore(`b_${s}UpperArm`, `b_${s}ForeArm`, `b_${s}Hand01`, `b_${s}Hand02`), stands: [0.7, -0.7, -0.2], swings: [0.5, -0.85, 0.9] }]),
+  gait: 'canine', blade: 0.15, spine: ['b_Spine01', 'b_Spine02', 'b_Spine03'], chest: 'b_Spine03', lies: 'dog',
 };
 
 const GUIDE: Parts = { neck: ['chest'], head: 'head', chest: 'chest', breath: [0.25, 0.8], deep: 0.02, notices: [30, 30] };
@@ -246,7 +246,7 @@ export const SPECIES = {
     },
   },
   wolf: {
-    file: wolfFile, colours: wolfColours, capacity: 9, size: [0.9, 1.08], look: { hair: 0.003, grizzle: 0.6 }, frame: DOG_FRAME, mouth: [0, 0.803, 0.705],
+    file: wolfFile, colours: wolfColours, capacity: 9, size: [0.9, 1.08], look: { hair: 0.0022, grizzle: 0.35 }, frame: DOG_FRAME, mouth: [0, 0.803, 0.705],
     move: (pose, m) => {
       const { speed, dt, agent, time, state } = m, feeds = mannerOf(agent).feeds(m);
       pose.play('stand', dt, { fade: 0.3 });

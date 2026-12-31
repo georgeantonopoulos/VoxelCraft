@@ -133,15 +133,18 @@ const VOICE_GLSL = /* glsl */ `
 `;
 
 /**
- * Real trees dissolve into their cards (farTrees.ts) over a few metres: both read
- * the same noise, so every pixel shows exactly one of them. Needs the air block.
+ * Real trees go over into their cards (farTrees.ts) within a few metres: first the card fills in
+ * behind the leaves, a patch the size of a leaf at a time, then the tree loses leaf after leaf before it.
+ * Nothing here goes by the pixel: leaves in the wind have too short a memory in the built-up
+ * picture to average a grain, and it stood in every wood as a weave. Needs the air block.
  */
 export const TREE_SWAP_BAND = 8;
 export const TREE_SWAP_GLSL = /* glsl */ `
-  // Another pattern every frame, the same for all in it: the built-up picture averages it to a
-  // smooth fade. Standing still it showed as a screen of dots.
-  float swapNoise() { return fract(52.9829189 * fract(dot(gl_FragCoord.xy + 5.588238 * mod(airSky.w, 32.0), vec2(0.06711056, 0.00583715)))); }
-  float treeSwap(float d) { return smoothstep(airEye.w, airEye.w + ${TREE_SWAP_BAND}.0, d); }
+  float swapHash(vec3 p) { p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
+  // For what is half there close by: another grain every frame, with no weave in it.
+  float swapNoise() { return swapHash(vec3(floor(gl_FragCoord.xy), mod(airSky.w, 32.0) * 7.0 + 3.0)); }
+  float cardComes(float d) { return smoothstep(airEye.w, airEye.w + ${TREE_SWAP_BAND / 2}.0, d); }
+  float treeGoes(float d) { return smoothstep(airEye.w + ${TREE_SWAP_BAND / 2}.0, airEye.w + ${TREE_SWAP_BAND}.0, d); }
 `;
 
 /** Bark colour (sRGB) per tree type: what planks, chips and logs cut from it are tinted with. */
@@ -276,7 +279,7 @@ const WOOD_FRAGMENT = /* glsl */ `
   vec3 treeToWorld(vec3 v) { return vec3(vTurn.x * v.x - vTurn.y * v.z, v.y, vTurn.y * v.x + vTurn.x * v.z); }
 
   void main() {
-    if (swapNoise() < treeSwap(vTreeIs.y)) discard;
+    if (vTreeIs.y > airEye.w && swapHash(floor(vPos * 7.0) + 90.0) < treeGoes(vTreeIs.y)) discard;
     vec3 geo = normalize(vWoodNormal);
     vec3 N = geo;
     float broad = texture(uNoiseTexture, vPos * 0.32 + vec3(7.0) + vTreeIs.x * 5.0).r;
@@ -425,9 +428,13 @@ function createWood(type: number, { moss = 1, around = 0, fade = 0, lumina }: Wo
   });
 }
 
+/** The same as in TREE_SWAP_GLSL, where there are no pixels yet. */
+const LEAF_GOES = /* glsl */ `float treeGoes(float d) { return smoothstep(airEye.w + ${TREE_SWAP_BAND / 2}.0, airEye.w + ${TREE_SWAP_BAND}.0, d); }`;
+
 const LEAF_VERTEX = /* glsl */ `
   #define SWAYS
   ${AIR_BLOCK_GLSL}
+  ${LEAF_GOES}
   attribute float aLeafRand;
   attribute float aLeafAo;
   varying vec2 vLeafUv;
@@ -470,7 +477,7 @@ const LEAF_VERTEX = /* glsl */ `
     vStands = vec4((toWorld * vec4(here, 1.0)).xyz - airEye.xyz, winterAt(toWorld[3].xz));
     csm_Position = treeSway(here, 1.0, 1.0, uTime);
     csm_LocalLast = treeSwayLast(was, 1.0, 1.0);
-    if (vLeafIs.w > airEye.w + ${TREE_SWAP_BAND}.0) csm_Position = vec3(0.0, -9999.0, 0.0);
+    if (vLeafIs.w > airEye.w && fract(aLeafRand * 7.31) * 0.998 < treeGoes(vLeafIs.w)) csm_Position = vec3(0.0, -9999.0, 0.0);
   }
 `;
 
@@ -501,7 +508,6 @@ const LEAF_FRAGMENT = /* glsl */ `
     uniform highp sampler3D uNoiseTexture;
   #endif
   void main() {
-    if (swapNoise() < treeSwap(vLeafIs.w)) discard;
     #ifdef LUMINA
       if (vOpen < 0.02) discard;
     #endif
