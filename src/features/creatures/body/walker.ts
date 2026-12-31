@@ -288,9 +288,9 @@ export class Walker {
     let sink = 0;
     if (!loose) for (let i = 0; i < 4; i++) {
       const l = legs[i], f = feet[i]; if (!l || t > 0.1 || (l.fore && this.rear > 0.05)) continue;
-      const soon = f.down ? 1 : ramp(f.s, 0.35, 0.95); if (soon <= 0) continue;
+      const soon = f.down ? 1 : ramp(f.s, 0.55, 0.95); if (soon <= 0) continue;
       const k = l.bones[0] * STRIDE, on = f.down ? 0 : (1 - f.s) * (1 - f.from) * (1 - round.duty) * round.seconds * this.speed;
-      const dx = ((f.down ? f.x : f.tx) - out.x - sy * on) / size, dz = ((f.down ? f.z : f.tz) - out.z - cy * on) / size, y = f.down ? f.y : f.ty;
+      const dx = ((f.down ? f.x : f.tx) - out.x - sy * on) / size, dz = ((f.down ? f.z : f.tz) - out.z - cy * on) / size, y = f.down ? f.y : f.ty - Math.tan(this.slope) * on; // the body will have gone up or down with the land by then
       const ax = dx * cy - dz * sy + l.ankle[0] - l.sole[0], az = dx * sy + dz * cy + l.ankle[2] - l.sole[2];
       const hz = now[k + 2] + (l.fore && four ? this.blade(az - l.ankle[2]) : 0);
       const behind = az < hz ? Math.min(0.07 * h, 0.8 * Math.max(0, l.sole[2] + l.toe - l.ankle[2])) : 0; // what a rising heel gives
@@ -298,7 +298,7 @@ export class Walker {
       sink = Math.max(sink, soon * (now[k + 1] - (y - out.y) / size - (l.ankle[1] - l.sole[1]) - behind - Math.sqrt(Math.max(0.1 * l.longest ** 2, l.longest ** 2 * 0.985 - across * across))));
     }
     const low = Math.min(sink, 0.3 * h) * this.planted;
-    this.sink += (low - this.sink) * (1 - (1 - this.eased) ** (low > this.sink ? 1 : 0.22));
+    this.sink += (low - this.sink) * (1 - (1 - this.eased) ** (low > this.sink ? 0.6 : 0.5));
     if (this.sink > 1e-4) pose.moveAll(0, -this.sink, 0);
 
     // ---- the legs ----

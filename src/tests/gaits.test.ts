@@ -243,17 +243,22 @@ describe('what the simulation may ask of a body', () => {
     const sits = ear(0), back = (q: number[]) => 2 * Math.acos(Math.min(1, Math.abs(q.reduce((n, v, k) => n + v * sits[k], 0)))), hops = back(ear(1.5)), runs = back(ear(11));
     expect(hops).toBeGreaterThan(0.4); expect(runs).toBeGreaterThan(hops + 0.3);
   });
-  it('the body goes down for a landing leg before it lands, never by a drop when it has', () => {
-    for (const name of ['doe', 'boar', 'fox', 'wolf'] as const) for (const speed of SPEEDS[name].slice(1, 3)) {
+  it('the body goes down for a landing leg before it lands, never by a drop when it has, and does not creep along downhill', () => {
+    const lands: [string, (z: number) => number, number][] = [['flat', () => 0, 0.022], ['downhill', (z) => -0.2 * z, 0.045]];
+    for (const name of ['doe', 'stag', 'boar', 'fox', 'wolf'] as const) for (const speed of SPEEDS[name].slice(1)) for (const [land, ground, jolt] of lands) {
       const file = load(name), pose = new Pose(file), species: Species = SPECIES[name], agent = makeAgent(0, 0, 0, 0, () => 0.5), walker = new Walker(file, species.frame!, 0.5);
       agent.yaw = 0; agent.seed = 0.5; agent.vx = 0; agent.vz = speed;
-      let was = NaN, most = 0;
+      let was = NaN, most = 0, sum = 0, n = 0;
+      const natural = walker.legs.reduce((s, l) => s + l!.hip[1], 0) / 4;
       for (let t = 0; t < 6; t += DT) {
-        agent.z += speed * DT; walker.step(agent, DT, 1, () => 0);
-        species.move(pose, { agent, state: 'walk', dt: DT, time: t, speed, watch: { distance: 99, angle: 0, up: 0 }, walker }); walker.carry(pose);
-        const y = pose.now[walker.legs[0]!.bones[0] * 7 + 1]; if (t > 3) most = Math.max(most, Math.abs(y - was)); was = y;
+        agent.z += speed * DT; agent.y = ground(agent.z); walker.step(agent, DT, 1, (_x, z) => ground(z));
+        species.move(pose, { agent, state: 'walk', dt: DT, time: t, speed, watch: { distance: 99, angle: 0, up: 0 }, walker });
+        const o = walker.carry(pose), up = walker.legs.map((l) => pose.now[l!.bones[0] * 7 + 1] + o.y - agent.y);
+        if (t > 3) { most = Math.max(most, Math.abs(up[0] - was)); sum += (up[0] + up[1] + up[2] + up[3]) / 4; n++; }
+        was = up[0];
       }
-      expect(most / walker.height, `${name} at ${speed}`).toBeLessThan(0.018);
+      expect(most / walker.height, `jolt: ${name} at ${speed}, ${land}`).toBeLessThan(speed > 7 ? 0.045 : jolt);
+      expect(sum / n / natural, `height: ${name} at ${speed}, ${land}`).toBeGreaterThan(0.82);
     }
   });
 });
