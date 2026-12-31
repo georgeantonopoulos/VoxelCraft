@@ -190,12 +190,11 @@ const tube = (m: Mesh, nodes: Node[], voice: number, depth: number, sides: numbe
   const first = m.count, ring = sides + 1, give = Math.max(0, (depth - 1) / 3);
   let dir = nodes[1].p.clone().sub(nodes[0].p).normalize();
   const a = goesOn ? outwardOf(nodes[0].p.x, nodes[0].p.z, dir) : (Math.abs(dir.y) < 0.95 ? UP : new THREE.Vector3(1, 0, 0)).clone().cross(dir).normalize(), b = new THREE.Vector3(), n = new THREE.Vector3(), p = new THREE.Vector3();
-  const around = Math.max(1, Math.round((TAU * nodes[0].r) / TILE));
+  // (Asked of the thickest place: one that comes out of the bole begins thin.)
+  const around = Math.max(1, Math.round((TAU * Math.max(...nodes.map((q) => q.r))) / TILE));
   const sense = goesOn || 1;
   let v = goesOn ? nodes[0].s / TILE : voice * 0.37 + depth * 0.21;
   nodes.forEach((q, i) => {
-    // A bough begins thin in the middle of the wood it grows from, or the rim of its first ring stands out of that like a sawn pipe.
-    const r = q.r * (!goesOn && i === 0 && nodes.length > 2 ? 0.45 : 1);
     if (i) {
       const nd = (i < nodes.length - 1 ? nodes[i + 1].p.clone().sub(nodes[i - 1].p) : q.p.clone().sub(nodes[i - 1].p)).normalize();
       a.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(dir, nd));
@@ -209,7 +208,7 @@ const tube = (m: Mesh, nodes: Node[], voice: number, depth: number, sides: numbe
       // Thick wood is not turned on a lathe.
       const at = (f: number, g: number, o: number) => noise(q.p.x * f + n.x * g + o, q.p.y * f + n.y * g + o, q.p.z * f + n.z * g + o) - 0.5;
       const uneven = q.r > 0.1 ? 1 + (0.55 * at(0.75, 0.8, 5) + 0.3 * at(1.9, 1.3, 31)) * smooth(0.1, 0.35, q.r) : 1;
-      m.add(p.copy(q.p).addScaledVector(n, r * uneven), n, sense * (s / sides) * around, v, give, voice, 1, q.s);
+      m.add(p.copy(q.p).addScaledVector(n, q.r * uneven), n, sense * (s / sides) * around, v, give, voice, 1, q.s);
     }
   });
   for (let i = 0; i < nodes.length - 1; i++) for (let s = 0; s < sides; s++) { const c = first + i * ring + s; m.idx.push(c, c + 1, c + ring, c + 1, c + ring + 1, c + ring); }
