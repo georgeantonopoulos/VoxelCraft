@@ -9,6 +9,7 @@
  * A takes file exports TAKES: { name: { scenario, query?: {time, weather, seed..}, seconds,
  *   lead?: seconds played before the camera runs, setup?: 'js with t', eye: 'js: (s) => ({ at, look, fov, roll })',
  *   speed?: how much faster than life, cues?: [[second, 'js with t']] } }. `setup` runs in real time; what it returns is `took` in eye and cues.
+ * `page: true` films the whole window, menus and all, instead of the canvas. `hands: [[second, async (page) => ..]]` are real clicks and keys.
  * --still writes single pictures at those seconds, to look at a take before filming it.
  */
 import { spawn } from 'node:child_process';
@@ -69,7 +70,7 @@ for (const [name, take] of Object.entries(TAKES)) {
   page.on('pageerror', (e) => errors.push(e.message));
   await page.addInitScript(clock);
   try {
-    await page.goto(`${url}/?${new URLSearchParams({ test: take.scenario, hud: 'hidden', ...take.query })}`);
+    await page.goto(`${url}/?${new URLSearchParams({ test: take.scenario, ...(take.page ? {} : { hud: 'hidden' }), ...take.query })}`);
     await page.waitForFunction(() => !!window.__vcTest, null, { timeout: 60000 });
     const ready = await page.evaluate(() => window.__vcTest.ready());
     if (!ready.ok) throw new Error(`not ready: ${ready.failed}`);
@@ -103,9 +104,12 @@ for (const [name, take] of Object.entries(TAKES)) {
       encoded = new Promise((done, broke) => { ff.on('error', broke); ff.stdin.on('error', broke); ff.on('close', (code) => (code ? broke(new Error(`ffmpeg ended with ${code}`)) : done())); });
       encoded.catch(() => {}); // told where it is waited for
     }
+    const hands = [...(take.hands ?? [])], eyes = take.page ? await page.context().newCDPSession(page) : null;
     for (let i = 0; i < frames; i++) {
+      while (hands.length && hands[0][0] <= i / fps) await hands.shift()[1](page);
       const want = !stills || stills.some((s) => Math.round(s * fps) === i);
-      const jpg = await step(want);
+      let jpg = await step(want && !eyes);
+      if (want && eyes) jpg = (await eyes.send('Page.captureScreenshot', { format: 'jpeg', quality: 96 })).data;
       if (!want || !jpg) continue;
       const bytes = Buffer.from(jpg, 'base64');
       if (stills) fs.writeFileSync(path.join(out, `${name}-${(i / fps).toFixed(1)}.jpg`), bytes);
