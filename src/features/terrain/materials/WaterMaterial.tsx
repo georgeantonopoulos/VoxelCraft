@@ -50,6 +50,7 @@ const createWaterMaterial = (uniforms: Record<string, THREE.IUniform>, far: bool
       uTime: sharedUniforms.uTime,
       uRain: sharedUniforms.uRain,
       uOvercast: sharedUniforms.uOvercast,
+      uEyeWet: sharedUniforms.uEyeWet,
       uKeyLight: sharedUniforms.uKeyLight,
       uSkyTop: sharedUniforms.uSkyTop,
       uNoiseTexture: { value: getNoiseTexture() },

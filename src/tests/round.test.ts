@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { updateFox } from '@features/creatures/wildlife/hunting';
 import type { Solid } from '@features/creatures/wildlife/going';
 import { dryWay } from '@features/creatures/wildlife/needs';
-import { layRound, type Round } from '@features/creatures/wildlife/round';
+import { endLeg, layRound, type Round } from '@features/creatures/wildlife/round';
 import { WAYS } from '@features/creatures/wildlife/ways';
 import { makeAgent, type Group, type PlayerInfo, type WildlifeWorld } from '@features/creatures/wildlife/wildlifeSim';
 import { makeWood } from './goingWood';
@@ -63,6 +63,12 @@ describe("the fox's round", () => {
       let toAndFro = 0, most = 0;
       for (let i = 2; i < order.length; i++) most = Math.max(most, toAndFro = order[i] === order[i - 2] ? toAndFro + 1 : 0);
       expect(most, `seed ${seed}: ${order.join(' ')}`).toBeLessThan(4); expect(early, `seed ${seed}`).toBe(false);
+    }
+  });
+  it('counts a round when it has gone one, whatever the number of places', () => {
+    for (const n of [4, 5, 6]) {
+      const o: Round = { at: Array.from({ length: n }, (_, k) => ({ x: k * 10, z: 0 })), next: 1, been: Array.from({ length: n }, (_, k) => !k), missed: Array(n).fill(0), legs: 1, laps: 0, vain: 0 };
+      for (let leg = 1; leg <= n * 4; leg++) { endLeg(o, true); expect(o.laps, `${n} places, ${leg} legs`).toBe(Math.floor((leg + 1) / n)); }
     }
   });
   it('gives up a place that has been walled in', () => {
