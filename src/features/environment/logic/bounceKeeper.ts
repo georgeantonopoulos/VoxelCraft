@@ -36,8 +36,8 @@ export interface BounceScene {
   wide?: THREE.DirectionalLight['shadow'];
 }
 
-/** For looking at it: `__bounce.set(0)` shows the plain light, `set(1)` the nets; `strips = n` fills so many a frame, 0 none (to time it); `stats()`; `await ask(x, y, z, net?)` reads the probe there. */
-const debug = { strength: 1, strips: null as number | null, stats: (): unknown => null, ask: (_x: number, _y: number, _z: number, _net?: number): unknown => null, set(v: number): void { debug.strength = v; } };
+/** For looking at it: `__bounce.set(0)` shows the plain light, `set(1)` the nets; `strips = n` fills so many a frame, 0 none (to time it); `stats()`; `await time(n)` the ms of n strips, alone; `await ask(x, y, z, net?)` reads the probe there. */
+const debug = { strength: 1, strips: null as number | null, stats: (): unknown => null, time: (_n: number): Promise<unknown> | null => null, ask: (_x: number, _y: number, _z: number, _net?: number): unknown => null, set(v: number): void { debug.strength = v; } };
 if (typeof window !== 'undefined') (window as unknown as { __bounce: typeof debug }).__bounce = debug;
 
 const bounceSun = new THREE.Vector3();
@@ -156,6 +156,15 @@ export class BounceKeeper {
     const world: BounceWorld = {
       near: this.near, far: this.far, sunMap, sunView: s.wide!.matrix, sunBias: s.wide!.bias * 2,
       sunWay: s.way, sunLight: this.sunLight, skyLight: this.skyLight, ground: this.ground,
+    };
+    debug.time = async (n) => {
+      const queue = (renderer as unknown as { backend: { device: { queue: { onSubmittedWorkDone(): Promise<void> } } } }).backend.device.queue;
+      await queue.onSubmittedWorkDone();
+      const t = performance.now();
+      this.bounce?.update(renderer, world, n);
+      const cpu = performance.now() - t;
+      await queue.onSubmittedWorkDone();
+      return { each: (performance.now() - t) / n, cpu: cpu / n };
     };
     // At first, and after a jump in time, faster: nobody should see the light come in.
     const { laid } = this.bounce, young = laid[1] < NET.high * 3;
