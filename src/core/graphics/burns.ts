@@ -14,9 +14,12 @@ export const burnUniform = { value: Array.from({ length: BURNS }, () => new THRE
 
 export const setBurn = (id: string, at: THREE.Vector4 | null): void => { if (at) places.set(id, at); else places.delete(id); };
 
+/** Before a hearth things still grow close by: only its very threshold is dead ground, never more than what was so when it was built. */
+const THRESHOLD = 0.5;
+
 /** Whether a fire has burnt this place bare (for what lives there; the shaders draw a ragged edge around it). */
 export const burntAt = (x: number, y: number, z: number): boolean => {
-  for (const b of places.values()) if (Math.abs(y - b.y) < 1.2 && Math.hypot(x - b.x, z - b.z) < Math.abs(b.w) * 1.2) return true;
+  for (const b of places.values()) if (Math.abs(y - b.y) < 1.2 && Math.hypot(x - b.x, z - b.z) < (b.w < 0 ? THRESHOLD : b.w) * 1.2) return true;
   return false;
 };
 

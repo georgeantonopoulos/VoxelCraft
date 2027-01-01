@@ -18,7 +18,8 @@ const REDUCE = /* glsl */ `
       vec3 c = texture2D(uScene, vUv + o / vec2(32.0, 18.0)).rgb;
       float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
       l = l >= 0.0 ? min(l, 30.0) : 0.0; // also drops NaN
-      sum += log2(l + 1e-4); all += l;
+      sum += log2(l + 1e-4);
+      all += l * smoothstep(1.6, 3.2, c.r / max(c.b, 1e-4)); // only what has the colour of fire: the day at the mouth of a cave is no flame
     }
     gl_FragColor = vec4(sum / 16.0, all / 16.0, 0.0, 1.0);
   }
@@ -38,7 +39,7 @@ const ADAPT = /* glsl */ `
       vec2 seen = texture2D(uMap, uv).rg;
       sum += seen.r * k; all += seen.g * k; w += k;
     }
-    // y: how far the light there is outdoes what the eye has settled on (stops): a flame in the dark.
+    // y: how far the firelight there is outdoes what the eye has settled on (stops): a flame in the dark.
     vec2 now = vec2(sum / w, max(log2(all / w + 1e-4) - sum / w, 0.0)), last = texture2D(uLast, vec2(0.5)).rg;
     // Eyes take longer to open up in the dark than to close in bright light.
     float blend = now.x > last.x ? uBlendUp : uBlendDown;

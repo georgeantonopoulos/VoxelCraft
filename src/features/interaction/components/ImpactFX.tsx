@@ -60,7 +60,7 @@ const PROFILES: Record<Exclude<ImpactKind, 'water'>, KindProfile> = {
   stone: { chips: 7, size: [0.018, 0.04], shape: [1.0, 0.35, 0.8], speed: [2.2, 4.2], life: [1.6, 2.4], dust: 0.35, dustTint: 0.35, gravity: GRAVITY },
   earth: { chips: 8, size: [0.03, 0.06], shape: [1.0, 0.8, 0.9], speed: [1.6, 3.2], life: [1.2, 1.8], dust: 1, dustTint: 0.25, gravity: GRAVITY },
   sand: { chips: 5, size: [0.015, 0.03], shape: [1.0, 0.9, 1.0], speed: [1.4, 2.6], life: [0.8, 1.2], dust: 1.4, dustTint: 0.2, gravity: GRAVITY },
-  wood: { chips: 13, size: [0.008, 0.026], shape: [0.5, 0.14, 1.3], speed: [2.4, 4.4], life: [1.8, 2.6], dust: 0, dustTint: 0, gravity: GRAVITY },
+  wood: { chips: 13, size: [0.007, 0.021], shape: [0.6, 0.17, 1.6], speed: [2.4, 4.4], life: [1.8, 2.6], dust: 0, dustTint: 0, gravity: GRAVITY },
   leaf: { chips: 8, size: [0.035, 0.055], shape: [1.0, 0.06, 0.7], speed: [0.4, 1.2], life: [3.2, 4.4], dust: 0, dustTint: 0, gravity: 1.6 },
   snow: { chips: 6, size: [0.025, 0.05], shape: [1.0, 0.9, 1.0], speed: [1.2, 2.4], life: [0.8, 1.2], dust: 1, dustTint: 0.1, gravity: GRAVITY },
   // Lumps that slide off a bough, and the powder that hangs in the air behind them.

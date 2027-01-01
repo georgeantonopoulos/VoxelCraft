@@ -51,12 +51,13 @@ export const LiveFire: React.FC = () => {
     const allowed = useSettingsStore.getState().qualityPreset !== 'low' && boxes.open.on && boxes.close.on;
     const next = allowed ? burners.nearest(eye.x, eye.y, eye.z, REACH, t.id) : null;
     // Which of the two works is settled when a fire is taken up, and holds until it is let go.
-    if (!t.on && next) t.box = next.id !== null && burners.hearths.get(next.id)?.walled ? boxes.close : boxes.open;
+    const fits = next && next.id !== null && burners.hearths.get(next.id)?.walled ? boxes.close : boxes.open;
+    if (!t.on && next) t.box = fits;
     const { box } = t, c = box.corner, sx = box.size.x / 2, sz = box.size.z / 2;
     // Another fire, or this one out of sight: over into the plain flames first. A fire that goes out keeps its air.
-    // (One that has taken another's place is met a little further on: a hearth round a campfire.)
+    // (One that has taken another's place is met a little further on. A hearth built round a campfire wants the finer box: it begins anew.)
     const beside = next && (next.id === t.id || next.id === null) ? 0.5 : 0.06;
-    const same = next && t.on && Math.abs(next.x - c.x - sx) < beside && Math.abs(next.z - c.z - sz) < beside && Math.abs(next.y - c.y) < 0.8;
+    const same = next && t.on && (next.id === null || t.box === fits) && Math.abs(next.x - c.x - sx) < beside && Math.abs(next.z - c.z - sz) < beside && Math.abs(next.y - c.y) < 0.8;
     if (same) { t.id = next.id; t.empty = 0; }
     else if (t.on && t.id !== null && !burners.hearths.has(t.id)) t.id = null;
     if (t.on && !same) t.empty += dt;

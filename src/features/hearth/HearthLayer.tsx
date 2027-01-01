@@ -47,7 +47,7 @@ const looks = (() => {
       uniforms: { ...stoneUniforms({ color: '#8b8578', zoom: 0.9, moss: 0.12 }), uTime: sharedUniforms.uTime },
     }) as THREE.Material,
     log: billet(),
-    wood: litMaterial({ baseMaterial: THREE.MeshStandardMaterial, metalness: 0, vertexShader: STICK_SHADER.vertex, fragmentShader: STICK_SHADER.fragment, uniforms: woodUniforms({ skin: 'oak', color: '#3c2f22', seed: 4.2, burnt: [-2, -1.9, 0.9] }) }) as THREE.Material,
+    wood: litMaterial({ baseMaterial: THREE.MeshStandardMaterial, metalness: 0, vertexShader: STICK_SHADER.vertex, fragmentShader: STICK_SHADER.fragment, uniforms: woodUniforms({ skin: 'oak', color: '#3c2f22', seed: 4.2, burnt: [-2, -1.9, -0.9] }) }) as THREE.Material,
   });
 })();
 
@@ -176,7 +176,8 @@ const One: React.FC<{ hearth: Hearth }> = ({ hearth }) => {
   const { state: s, at, id } = hearth, on = burning(s), done = finished(s);
   const light = useRef<VirtualPointLight>(null), heart = useRef<VirtualPointLight>(null), slow = useRef(1), glow = useRef(0), fire = useRef<THREE.Group>(null);
   const look = useMemo(() => () => [glow.current, s.roof] as const, [s]);
-  useEffect(() => { setBurn(id, new THREE.Vector4(at.x, at.y, at.z, -1.5)); return () => setBurn(id, null); }, [id, at]);
+  // The swept floor lies before its mouth, not behind it, where the wall of a house may stand.
+  useEffect(() => { setBurn(id, new THREE.Vector4(at.x + Math.sin(hearth.turn) * 0.45, at.y, at.z + Math.cos(hearth.turn) * 0.45, -1.1)); return () => setBurn(id, null); }, [id, at, hearth.turn]);
   const walled = useMemo(() => {
     const c = Math.cos(hearth.turn), n = Math.sin(hearth.turn);
     return { gas: 0.7, radius: BED.radius, x: at.x + n * BED.z, z: at.z + c * BED.z,

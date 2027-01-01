@@ -90,11 +90,13 @@ describe('the box of air', () => {
 
 describe('a chimney', () => {
   it('has stone all round its flue, in every column of air and however it is turned', () => {
-    const body = { throat: 0.3, back: -0.26, front: 0.06, from: 0.7 }, cell = 0.08;
+    const body = { throat: 0.3, back: -0.26, front: 0.06, from: 0.7 };
+    // Two cells of air to a column: of an open fire, and of the finer box a hearth gets (LiveFire).
+    for (const [cell, thick] of [[0.08, undefined], [0.044, 0.066]] as const)
     for (let turn = 0; turn < 6.3; turn += 0.35) for (const [ox, oz] of [[0, 0], [0.03, 0.05], [0.04, 0.01]]) {
-      const { at, top } = chimneyOf({ x: 5, y: 10, z: 7 }, turn, body, 3), part = (i: number, j: number) => at(5 + ox + i * cell, 7 + oz + j * cell); let open = 0;
+      const { at, top } = chimneyOf({ x: 5, y: 10, z: 7 }, turn, body, 3, thick), part = (i: number, j: number) => at(5 + ox + i * cell, 7 + oz + j * cell); let open = 0;
       expect(top).toBe(13);
-      for (let i = -12; i <= 12; i++) for (let j = -12; j <= 12; j++) if (part(i, j) === 'flue') {
+      const n = Math.ceil(0.96 / cell); for (let i = -n; i <= n; i++) for (let j = -n; j <= n; j++) if (part(i, j) === 'flue') {
         open++;
         for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]) if (part(i + di, j + dj) === null) {
           // Nothing said about it: then it lies behind, where the back of the hearth stands.

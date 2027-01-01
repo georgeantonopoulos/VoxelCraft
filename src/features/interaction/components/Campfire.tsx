@@ -132,7 +132,7 @@ const looks = (() => {
     coal: coal(1), ash: coal(0.22),
     // Sooty: darker than stones in the field.
     stones: [3.7, 21.4, 48.9].map((seed, i) => litMaterial({ ...base, vertexShader: ROCK_SHADER.vertex, fragmentShader: ROCK_SHADER.fragment, uniforms: stoneUniforms({ color: ['#565448', '#48463b', '#5c594c'][i], seed, zoom: 0.8 }) })),
-    branches: [1.3, 8.6].map((seed) => litMaterial({ ...base, vertexShader: STICK_SHADER.vertex, fragmentShader: STICK_SHADER.fragment, uniforms: woodUniforms({ skin: 'oak', color: '#54432f', seed, spin: true, zoom: 0.32, burnt: [-0.16, 0.12, 0.9] }) })),
+    branches: [1.3, 8.6].map((seed) => litMaterial({ ...base, vertexShader: STICK_SHADER.vertex, fragmentShader: STICK_SHADER.fragment, uniforms: woodUniforms({ skin: 'oak', color: '#54432f', seed, spin: true, zoom: 0.32, burnt: [-0.16, 0.12, -0.9] }) })),
   });
 })();
 

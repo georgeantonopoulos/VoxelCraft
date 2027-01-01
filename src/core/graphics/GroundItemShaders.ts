@@ -207,7 +207,8 @@ export const STICK_SHADER = {
           vec3 char1 = mix(vec3(0.016, 0.0145, 0.013) * mix(0.6, 1.9, own1), vec3(0.16, 0.15, 0.14) * mix(0.5, 1.2, fine), ashy * 0.55) * (1.0 - 0.9 * gape);
           col = mix(col, char1, burnt);
           rough = mix(rough, mix(0.74, 0.95, ashy), burnt);
-          float glow = burnt * uBurnt.z * gape * smoothstep(0.50, 0.72, broad + 0.16 * max(-geo.y, 0.0)) * (1.0 - smoothstep(-0.55, 0.05, geo.y)) * (0.65 + 0.35 * sin(uTime * 2.3 + broad * 30.0));
+          // Wood that lies in a fire (below 0) glows from under, where the coals are; the head of a torch all round.
+          float glow = burnt * abs(uBurnt.z) * gape * smoothstep(0.50, 0.72, broad + 0.16 * max(-geo.y, 0.0)) * (uBurnt.z < 0.0 ? 1.0 - smoothstep(-0.55, 0.05, geo.y) : 1.0) * (0.65 + 0.35 * sin(uTime * 2.3 + broad * 30.0));
           csm_Emissive = vec3(1.0, 0.13, 0.008) * glow * 0.7;
         }
 
@@ -221,7 +222,7 @@ export const STICK_SHADER = {
           float h = -swells * 0.0045;
           vec3 r1 = cross(dy, N), r2 = cross(N, dx);
           float det = dot(dx, r1);
-          N = normalize(abs(det) * N - sign(det) * (dFdx(h) * r1 + dFdy(h) * r2) * burnt);
+          N = normalize(max(abs(det), 1e-12) * N - sign(det) * (dFdx(h) * r1 + dFdy(h) * r2) * burnt);
         }
         csm_FragNormal = normalize((viewMatrix * vec4(N, 0.0)).xyz);
     }
