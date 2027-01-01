@@ -174,6 +174,19 @@ export class TerrainRuntime {
     return WATER_LEVEL;
   }
 
+  /**
+   * Metres of water over feet that stand here; 0 on dry land. `isLiquidAtWorld` asks a whole cell and says no wherever the
+   * bed is in it, which is everywhere from the shore to the hips. The sheet of water reaches a cell past the wet ones,
+   * so beside one of them, whatever lies lower than the water has it over it.
+   */
+  waterOverFeet(wx: number, feet: number, wz: number): number {
+    const deep = WATER_LEVEL - feet;
+    if (deep <= 0) return 0;
+    if (deep > 1.4) return this.getSeaSurfaceYAtWorld(wx, wz) !== null && this.depthOfEye(wx, feet + 0.3, wz) > 0 ? deep : 0;
+    for (let x = -1; x <= 1; x++) for (let z = -1; z <= 1; z++) if (this.getSeaSurfaceYAtWorld(wx + x, wz + z) !== null) return deep;
+    return 0;
+  }
+
   /** How far an eye here is under water (metres); below 0 in the air, also in a dry cave with a lake over it. */
   depthOfEye(wx: number, wy: number, wz: number): number {
     const top = this.getSeaSurfaceYAtWorld(wx, wz);

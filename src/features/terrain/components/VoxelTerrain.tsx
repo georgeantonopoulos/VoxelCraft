@@ -26,6 +26,7 @@ import { SwardWearDirector } from './SwardWearDirector';
 import { BrushDirector } from '@features/flora/components/BrushDirector';
 import { LooseThings } from './LooseThings';
 import { YoungTreeField } from './YoungTreeField';
+import { GardenField } from '@features/garden/GardenField';
 import { woodShade } from '../logic/woodShade';
 import { youngTrees } from '@features/flora/trees/youngTrees';
 import { emitGroveEvent } from '@features/grove/groveEvents';
@@ -49,6 +50,7 @@ import { filterRemovedTrees, removedTreeEntries, addFelledStumps } from '@state/
 import { BiomeManager, WorldType, getFogSettings, BiomeFogSettings } from '@features/terrain/logic/BiomeManager';
 
 // Extracted modules
+import { lyingAfterDig } from '@features/terrain/logic/lying';
 import { buildFloraHotspots, buildChunkLocalHotspots } from '@features/terrain/logic/raycastUtils';
 import {
   useTerrainInteraction,
@@ -1206,7 +1208,7 @@ export const VoxelTerrain: React.FC<VoxelTerrainProps> = React.memo(({
       const { key, version } = payload;
       // A chunk unloaded while its remesh was in flight must stay unloaded
       // (re-adding it left an invisible, collider-less hole).
-      const current = chunkDataRef.current.has(key) ? chunkDataManager.getChunk(key) : undefined;
+      let current = chunkDataRef.current.has(key) ? chunkDataManager.getChunk(key) : undefined;
       if (!current) return;
       const wanted = current.terrainVersion ?? 0, shown = shownShape.current.get(key) ?? 0;
       if (payload.materialOnly) {
@@ -1215,6 +1217,9 @@ export const VoxelTerrain: React.FC<VoxelTerrainProps> = React.memo(({
       } else {
         if (version < shown) return;
         shownShape.current.set(key, version);
+        // Sticks and stones come down with the ground they lay on.
+        const fell = lyingAfterDig(current);
+        if (fell) chunkDataManager.replaceChunk(key, current = { ...current, ...fell });
       }
       const updatedChunk = {
         ...current,
@@ -1667,6 +1672,7 @@ export const VoxelTerrain: React.FC<VoxelTerrainProps> = React.memo(({
       <Brooks seed={seed} worldType={worldType} />
       <HeartTree seed={seed} worldType={worldType} />
       <YoungTreeField seed={seed} worldType={worldType} showChunk={showChunk} />
+      <GardenField />
       {worldType !== WorldType.SKY_ISLANDS && <FarLand seed={seed} worldType={worldType as WorldType} />}
       {Object.keys(chunkVersions).map(key => {
         // Use chunkDataRef instead of chunkDataManager to get NEW object references

@@ -15,7 +15,7 @@
  * - under:  moving underwater: a muffled swirl and a trail of bubbles;
  * - plunge: falling into water (strength 0..2 with the fall speed).
  */
-export type WaterSoundKind = 'wade' | 'stroke' | 'tread' | 'under' | 'plunge';
+export type WaterSoundKind = 'wade' | 'stroke' | 'tread' | 'under' | 'plunge' | 'skim';
 
 type Rand = () => number;
 
@@ -145,6 +145,13 @@ export function playWaterSound(v: WaterVoice, kind: WaterSoundKind, depth: numbe
       // Heard through the underwater muffle: the swirl of the stroke and a bubble trail.
       wash(t, 0.65, 'lowpass', 420, 180, 1.2, 0.07 * L, 0.18, between(-0.3, 0.3));
       bubbles(6 + Math.round(6 * rand()), 0.05, 0.6, 180, 700, 0.03 * L);
+      break;
+    }
+    case 'skim': {
+      // A flat stone slaps the water and is off again; `depth` is how far on it is: shorter, higher, lighter.
+      wash(t, 0.035, 'bandpass', 2300 + 1500 * d, 1500 + 900 * d, 0.9, 0.12 * (1 - 0.45 * d) * L, 0.001);
+      thump(t, 330 + 260 * d, 170 + 120 * d, 0.07, 0.07 * (1 - 0.4 * d) * L);
+      bubbles(2 + Math.round(3 * rand()), 0.02, 0.16, 1500, 3800, 0.012 * L);
       break;
     }
     case 'plunge': {

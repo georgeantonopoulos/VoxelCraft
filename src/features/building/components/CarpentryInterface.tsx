@@ -12,6 +12,9 @@ import { emitImpact } from '@features/interaction/components/ImpactFX';
 import { cutsFor, missingFor, applyCut, needsSawFor, type Cut, type CutId, type CarpentryTools, type PieceTemplate } from '../logic/carpentry';
 import { workpieceOn } from '../logic/benches';
 import { frameOf, lyingQuat } from '../logic/pieceFrame';
+import { NestBoxMesh } from '@features/making/NestBoxMesh';
+import { MADE, sawnLine } from '@features/making/makings';
+import { tellOnce } from '@features/making/atHand';
 import { PieceMesh } from './PieceMeshes';
 import { pieceName } from '../buildModeStore';
 import { isBoard, ruleOf } from '../logic/pieces';
@@ -39,7 +42,9 @@ const CutGlyph: React.FC<{ id: CutId }> = ({ id }) => {
     case 'bed': body = (<g {...common}><path d="M5 27 V8 M27 27 V15 M5 22 H27 M5 17 H27" /><path d="M7 17 C9 13,12 15,14 14 C18 12,22 15,26 15" stroke="#c9b26a" /></g>); break;
     case 'table': body = (<g {...common}><path d="M4 11 H28 V14 H4 Z M7 14 V27 M25 14 V27" /><path d="M7 21 H25" opacity={0.6} /></g>); break;
     case 'stools': body = (<g {...common}><path d="M3 14 H14 C13 18,4 18,3 14 M5 17 L4 26 M12 17 L13 26" /><path d="M18 14 H29 C28 18,19 18,18 14 M20 17 L19 26 M27 17 L28 26" /></g>); break;
+    case 'stairs': body = (<g {...common}><path d="M4 27 H10 V21 H16 V15 H22 V9 H28" /><path d="M7 28 L28 12" opacity={0.6} /></g>); break;
     case 'shelf': body = (<g {...common}><path d="M4 12 H28 V15 H4 Z" /><path d="M9 15 V25 L16 15 M23 15 V25 L27 15" opacity={0.7} /></g>); break;
+    case 'nestbox': body = (<g {...common}><path d="M9 12 V27 H23 V12 M6 13 L16 6 L26 13" /><circle cx="16" cy="17" r="3" /><path d="M16 23 V22" /></g>); break;
     case 'window': body = (<g {...common}><path d="M7 6 H25 V26 H7 Z M5 26 H27" /><path d="M16 6 V26 M7 16 H25" stroke="#9fc3a4" /></g>); break;
     case 'cut': body = (<g {...common}><path d="M4 16 H28" /><path d="M16 8 V24" strokeDasharray="2 2" /></g>); break;
     case 'apart': body = (<g {...common}><path d="M8 6 V26 M16 6 V26 M24 6 V26" /><path d="M5 16 H27" opacity={0.4} /></g>); break;
@@ -48,6 +53,7 @@ const CutGlyph: React.FC<{ id: CutId }> = ({ id }) => {
 };
 
 const describe = (p: Pick<LogData, 'kind' | 'length' | 'radius' | 'notches'>): string => {
+  if (p.kind === 'stairs') return `${pieceName(p.kind)}, made to measure`;
   const size = ruleOf(p.kind).upright ? `${p.length.toFixed(2)} m tall` : `${p.length.toFixed(1)} m`;
   return `${pieceName(p.kind, p.notches)}, ${size}`;
 };
@@ -55,7 +61,7 @@ const describe = (p: Pick<LogData, 'kind' | 'length' | 'radius' | 'notches'>): s
 /** Pieces laid out for the preview: lying across the view, one above another (a door stands). */
 const PreviewPieces: React.FC<{ pieces: PieceTemplate[] }> = ({ pieces }) => {
   const shown = pieces.slice(0, 8);
-  const gap = (p: PieceTemplate) => ruleOf(p.kind).furniture?.height ?? (isBoard(p.kind) ? 0.1 : p.radius * 2 + 0.08);
+  const gap = (p: PieceTemplate) => ruleOf(p.kind).furniture?.height ?? p.rise ?? (isBoard(p.kind) ? 0.1 : p.radius * 2 + 0.08);
   // Furniture stands side by side, everything else lies one above another.
   const standing = shown.filter((p) => ruleOf(p.kind).furniture), row = standing.length ? standing[0].length + 0.25 : 0;
   const total = shown.reduce((h, p) => h + (standing.indexOf(p) > 0 ? 0 : gap(p)), 0);
@@ -69,6 +75,8 @@ const PreviewPieces: React.FC<{ pieces: PieceTemplate[] }> = ({ pieces }) => {
         const h = gap(p), beside = standing.indexOf(p);
         if (beside <= 0) y -= h;
         if (ruleOf(p.kind).upright) return <group key={i}><PieceMesh piece={p} seed={i + 1} /></group>;
+        // Stairs climb away from the viewer, seen a little from the side.
+        if (p.rise) return <group key={i} rotation={[0, 0.75, 0]}><group rotation={[-Math.PI / 2, 0, 0]}><PieceMesh piece={p} seed={i + 1} /></group></group>;
         return (
           // Furniture stands; boards lie face up, tilted toward the viewer so their faces show.
           <group key={i} position={[beside < 0 ? 0 : (beside - (standing.length - 1) / 2) * row, y + h / 2, 0]} rotation={[ruleOf(p.kind).furniture ? -1.45 : isBoard(p.kind) ? -1.1 : 0, 0, Math.PI / 2]}>
@@ -169,11 +177,15 @@ export const CarpentryInterface: React.FC = () => {
     });
     store.removeLog(piece.id);
     if (made.length) store.addLogs(made);
-    // Furniture and shelves go straight into the arms, as much of it as they hold: it would only tumble off the bench.
-    for (const m of made) if (ruleOf(m.kind).furniture || m.kind === 'shelf') store.pickUp(m.id);
+    // Furniture, shelves and stairs go straight into the arms, as much of it as they hold: it would only tumble off the bench.
+    for (const m of made) if (ruleOf(m.kind).furniture || ruleOf(m.kind).toArms) store.pickUp(m.id);
     const mats = useMaterialsStore.getState();
     for (const [k, v] of Object.entries(result.materials) as [keyof typeof result.materials, number][]) {
       if (v < 0) mats.spend(k, -v); else if (v > 0) mats.add(k, v);
+    }
+    if (result.item) {
+      useInventoryStore.getState().addItem(result.item, 1);
+      tellOnce(`sawn-${result.item}`, sawnLine(result.item)!);
     }
     const sawn = needsSawFor(cut, effOpts);
     window.dispatchEvent(new CustomEvent('vc-audio-woodwork', { detail: { kind: sawn ? 'sawDone' : 'splitDone' } }));
@@ -209,7 +221,7 @@ export const CarpentryInterface: React.FC = () => {
 
       <div className="absolute inset-0 pointer-events-auto">
         <ItemStage camera={{ position: [0, 0.9, 4.6], fov: 40 }} near={1.6} far={7} spin={0.25} shadow={{ y: -1.1, size: 4 }}>
-          <PreviewPieces pieces={result?.pieces.length ? result.pieces : [piece]} />
+          {result?.item ? <group scale={5}><NestBoxMesh /></group> : <PreviewPieces pieces={result?.pieces.length ? result.pieces : [piece]} />}
         </ItemStage>
       </div>
 
@@ -225,7 +237,7 @@ export const CarpentryInterface: React.FC = () => {
                 key={c.id}
                 onClick={() => setCutId(c.id)}
                 data-on={c.id === cut.id}
-                className="grove-choice flex items-center gap-3 rounded-lg px-3 py-2 text-left"
+                className={`grove-choice flex items-center gap-3 rounded-lg px-3 ${cuts.length > 9 ? 'py-1' : 'py-2'} text-left`}
                 style={why && c.id !== cut.id ? { opacity: 0.55 } : undefined}
               >
                 <CutGlyph id={c.id} />
@@ -268,6 +280,7 @@ export const CarpentryInterface: React.FC = () => {
 
         <div className="mt-4 border-t border-lichen/15 pt-3">
           <div className="grove-eyebrow mb-1.5">Comes off the bench</div>
+          {result?.item && <p className="text-[16px]">1 × {MADE[result.item].name.toLowerCase()}, into your pack</p>}
           {[...counts].map(([label, k]) => <p key={label} className="text-[16px]">{k} × {label}</p>)}
         </div>
 

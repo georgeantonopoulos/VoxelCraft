@@ -1,7 +1,11 @@
 import { FORAGE, MADE, foundLine, isMade, isTorch, type ForageKind, type MadeItem } from '@features/making/makings';
+import { flowerAhead, liftFlower } from '@features/garden/gardening';
 import { fruitAhead, pick } from '@features/food/brambles';
+import { friends } from '@features/creatures/wildlife/friends';
+import { mount } from '@features/riding/riding';
 import { forageAhead, forageLying } from '@features/making/ForageLying';
 import { gain, tellOnce } from '@features/making/atHand';
+import { LEFT, nestIn, setNest } from '@features/making/nestBox';
 import { setThingAhead } from '@features/making/setting';
 import { furnitureInSight } from '@features/building/logic/furniture';
 import { furnitureOf } from '@features/building/logic/pieces';
@@ -32,6 +36,7 @@ import {
 } from '@features/terrain/logic/raycastUtils';
 import { ChunkState, ItemType, CustomTool, MaterialType } from '@/types';
 import { useLogStore, pieceHalfDepth } from '@/state/LogStore';
+import { reachBelow } from '@features/building/logic/pieces';
 import { loadSummary } from '@features/building/buildModeStore';
 import { collapseUnsupportedNear } from '@features/building/collapse';
 import { makeGroundProbe } from '@features/building/groundProbe';
@@ -71,7 +76,7 @@ interface UseItemPickupArgs {
 /** A look this near a loose thing still means it (m). */
 const NEAR_IT = 0.05;
 /** What a small old thing cannot be taken up through. */
-const BEFORE_IT = new Set(['terrain', 'standing_stone', 'log', 'flora_tree', 'fallen_tree']);
+const BEFORE_IT = new Set(['terrain', 'standing_stone', 'geode', 'log', 'flora_tree', 'fallen_tree']);
 const standing = (position: THREE.Vector3, quaternion = new THREE.Quaternion()): Lying => ({ position, quaternion, scale: new THREE.Vector3(1, 1, 1) });
 
 type Physics = ReturnType<typeof useRapier>;
@@ -120,7 +125,7 @@ export function useItemPickup({
   useEffect(() => {
     let lastPickupMs = 0;
 
-    const attemptPickup = () => {
+    const attemptPickup = (again = false) => {
       const now = performance.now();
       if (now - lastPickupMs < 160) return; // Debounce to avoid repeats on key hold
       lastPickupMs = now;
@@ -136,6 +141,9 @@ export function useItemPickup({
         if (mine) ropes.takeBack(mine.rope);
         return;
       }
+
+      // Onto the back of a stag, and down again; with wood in the arms Q is for the wood.
+      if ((mount.on || !useLogStore.getState().carriedId) && !again && friends.ride(origin, dir)) return;
 
       const packed = useInventoryStore.getState();
       const heldBefore = packed.inventorySlots[packed.selectedSlotIndex] ?? null;
@@ -176,6 +184,17 @@ export function useItemPickup({
       const nearer = !!set && [loose && { t: loose.t, off: NEAR_IT }, stood].some((o) => !!o && o.off < set.off - 0.03 && Math.abs(o.t - set.t) < 0.5 && !(wall && wall.timeOfImpact < o.t - 0.05));
       if (set && !nearer && isMade(set.thing.type) && !(wall && wall.timeOfImpact < set.t - 0.25)) {
         const { id, type, position, rotation } = set.thing as { id: string; type: MadeItem; position: THREE.Vector3; rotation?: THREE.Quaternion };
+        if (type === ItemType.NESTBOX) {
+          const nest = nestIn(set.thing);
+          if (nest === 'lived') { window.dispatchEvent(new CustomEvent('vc-hud-note', { detail: { text: 'Somebody lives in it. Leave it until the young have flown' } })); return; }
+          if (nest === 'old') {
+            for (const [kind, n] of Object.entries(LEFT) as [keyof typeof LEFT, number][]) gain(kind, n);
+            setNest(id, undefined);
+            window.dispatchEvent(new CustomEvent('vc-audio-gather', { detail: { what: 'fibre', fromGround: false } }));
+            window.dispatchEvent(new CustomEvent('vc-hud-note', { detail: { text: 'The old nest is out: three feathers and some grass. The next pair can move in' } }));
+            return;
+          }
+        }
         useWorldStore.getState().removeEntity(id);
         packed.addItem(type, 1);
         take(standing(position.clone(), rotation?.clone()), type, MADE[type].name, MADE[type].color);
@@ -238,7 +257,7 @@ export function useItemPickup({
         const room = roomToSetDown(world, rapier, origin, flat, {
           width: Math.max(...load.map((l) => l.radius)),
           length: Math.max(...load.map((l) => l.length)) / 2,
-          height: load.reduce((sum, l) => sum + pieceHalfDepth(l) * 2 + 0.03, 0),
+          height: load.reduce((sum, l) => sum + pieceHalfDepth(l) + reachBelow(l) + 0.03, 0),
         });
         if (!room) {
           window.dispatchEvent(new CustomEvent('vc-hud-note', { detail: { text: 'No room to set it down here' } }));
@@ -249,10 +268,10 @@ export function useItemPickup({
         for (const id of [...logs.carried]) {
           const piece = logs.logs[id];
           if (!piece) continue;
-          const half = pieceHalfDepth(piece);
-          logs.updateLog(id, { state: 'loose', position: [at.x, at.y + lift + half, at.z], rotation: [q.x, q.y, q.z, q.w] });
+          const half = pieceHalfDepth(piece), below = reachBelow(piece);
+          logs.updateLog(id, { state: 'loose', position: [at.x, at.y + lift + below, at.z], rotation: [q.x, q.y, q.z, q.w] });
           logs.release(id);
-          lift += half * 2 + 0.03;
+          lift += below + half + 0.03;
         }
         window.dispatchEvent(new CustomEvent('vc-audio-play', { detail: { soundId: 'wood_hit', options: { pitch: 0.6, volume: 0.5 } } }));
         return;
@@ -420,11 +439,11 @@ export function useItemPickup({
         const { place: { key, kind }, at } = forage.lies;
         forageLying.take(key);
         hand.stoop = THREE.MathUtils.clamp((origin.y - at.position.y - 0.4) / 1.4, 0, 1) * 0.6;
-        // Too great for the pouch: it goes into the pack, and into the hand.
-        if (kind === ItemType.CONCH) {
+        // The great shell and the seeds: into the pack, and into the hand.
+        if (isMade(kind)) {
           packed.addItem(kind, 1);
           take(at, kind, MADE[kind].name, MADE[kind].color, true);
-          tellOnce('conch', foundLine(kind)!);
+          tellOnce(kind, foundLine(kind)!);
           return;
         }
         setPickupEffects((prev) => [...prev, { id: `${key}-${Date.now()}`, from: at, forage: kind }]);
@@ -443,6 +462,17 @@ export function useItemPickup({
         take(standing(fruit.at), ItemType.BERRIES, MADE[ItemType.BERRIES].name, MADE[ItemType.BERRIES].color);
         window.dispatchEvent(new CustomEvent('vc-audio-woodwork', { detail: { kind: 'leaves', loudness: 0.5 } }));
         tellOnce('berries', foundLine(ItemType.BERRIES)!);
+        return;
+      }
+
+      // A flower comes up with its root; whatever else lies there is meant first.
+      const flower = flowerAhead(origin, dir);
+      if (flower && (nearest === Infinity || (flower.off < 0.05 && flower.t < nearest)) && open(flower.at)) {
+        const { item, flower: { x, y, z } } = flower;
+        liftFlower(flower);
+        packed.addItem(item, 1);
+        take(standing(new THREE.Vector3(x, y + 0.05, z)), item, MADE[item].name, MADE[item].color, true);
+        tellOnce('lifted', foundLine(item)!);
         return;
       }
 
@@ -523,7 +553,9 @@ export function useItemPickup({
       // Keyboard pickup is only active during pointer-locked gameplay.
       if (!isPointerCaptured()) return;
       e.preventDefault();
-      attemptPickup();
+      // Held down, it goes on gathering, but gets on and off nobody's back.
+      if (e.repeat && mount.on) return;
+      attemptPickup(e.repeat);
     };
 
     const handleTouchPickup = () => attemptPickup();

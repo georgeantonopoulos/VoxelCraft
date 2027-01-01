@@ -1,3 +1,9 @@
+import { floorAt, geodes } from '@features/caves/geodes';
+import { RiverCurrent } from '@features/terrain/logic/waterFlow';
+import { standing } from '@features/creatures/wildlife/trout';
+import type { Group, WildlifeWorld } from '@features/creatures/wildlife/wildlifeSim';
+import { YOUNG } from '@features/creatures/wildlife/young';
+import type { Agent } from '@features/creatures/wildlife/wildlifeSim';
 import { bedOfBrook } from '@features/terrain/logic/brookBed';
 import { findBrooks, STRIDE } from '@features/terrain/logic/brooks';
 import { mouthsNear } from '@features/terrain/logic/caveMouths';
@@ -15,12 +21,16 @@ import { findRing, treesRound, type StoneRing } from '@features/terrain/logic/st
 import { findNearestGroveCenter } from '@features/grove/hollowSense';
 import { chunkDataManager } from '@core/terrain/ChunkDataManager';
 import { terrainRuntime } from '@features/terrain/logic/TerrainRuntime';
-import { CHUNK_SIZE_XZ, WATER_LEVEL } from '@/constants';
+import { CHUNK_SIZE_XZ, GEN_VERSION, WATER_LEVEL } from '@/constants';
+import { sownFlowers } from '@features/flora/flowers/sownFlowers';
+import { youngTrees } from '@features/flora/trees/youngTrees';
 import { useLogStore, type LogData } from '@/state/LogStore';
 import { usePhysicsItemStore } from '@/state/PhysicsItemStore';
 import { ItemType } from '@/types';
 import { useWorldStore } from '@/state/WorldStore';
 import { newKiln } from '@features/kiln/kiln';
+import { chimneyFor, newHearth } from '@features/hearth/hearth';
+import { Hearth, hearthsBuilt, useHearths } from '@features/hearth/hearths';
 import { Kiln, kilns, useKilns } from '@features/kiln/kilns';
 import { HOOK, type ForageKind } from '@features/making/makings';
 import { lyingQuat, uprightQuat } from '@features/building/logic/pieceFrame';
@@ -261,11 +271,25 @@ const placeAnimals = (t: VcTestApi, cast: Cast[]): void => {
   if (!life) throw new Error('no wildlife in this scene');
   life.hold(cast.map(({ who, speed = 0, ahead, right = 0, turn = 1.9, state = 'alert', pose = {} }) => {
     const p = at(ahead, right);
-    const kind = who === 'doe' || who === 'stag' ? 'deer' : who.replace(/^butterfly.*/, 'butterfly');
+    const kind = who === 'doe' || who === 'stag' || who === 'fawn' ? 'deer' : who === 'piglet' ? 'boar' : who.replace(/^(butterfly|bird).*/, '$1');
     const yaw = Math.atan2(fwd.x, fwd.z) + turn;
     return { kind, x: p.x, z: p.z, yaw, state, pose: { amp: 0, head: 0, species: who, vx: Math.sin(yaw) * speed, vz: Math.cos(yaw) * speed, ...pose } };
   }));
   cast.forEach((c, i) => { if (c.up !== undefined) life.groups[i].members[0].y = t.player().y + c.up; });
+};
+
+/** A mother and her young, living on from there. Whoever stands nearer than they like has them run. */
+const placeFamily = (t: VcTestApi, kind: 'deer' | 'boar', metres: number, count: number, right: number): void => {
+  const { at, fwd } = frameAt(t), yaw = Math.atan2(fwd.x, fwd.z) - Math.PI / 2, Y = YOUNG[kind]!;
+  const life = (window as unknown as { __wildlife?: { hold: Hold; release: () => void; groups: { members: Partial<Agent>[]; timer: number; tires?: number }[] } }).__wildlife;
+  if (!life) throw new Error('no wildlife in this scene');
+  life.hold(Array.from({ length: count + 1 }, (_, i) => { const p = i ? at(metres - 0.8 + (i % 2) * 0.5, right - 0.8 + i * 0.55) : at(metres, right); return { kind, x: p.x, z: p.z, yaw, state: 'graze', pose: { species: i ? Y.species : Y.of, seed: (i * 0.37 + 0.2) % 1 } }; }));
+  const [g] = life.groups;
+  g.members = life.groups.flatMap((o) => o.members);
+  for (const a of g.members.slice(1)) a.mother = g.members[0] as Agent;
+  life.groups.length = 1;
+  life.release();
+  Object.assign(g, { timer: 300, tires: 999 });
 };
 
 /** A pack across the view, on its way from left to right, and living on from there. */
@@ -323,6 +347,28 @@ export const SCENARIOS: Record<string, Scenario> = {
       await t.wait(1200); // their files
       placeAnimals(t, [{ who: 'stag', ahead: 5.5, right: -1.2, turn: 1.8 }, { who: 'doe', ahead: 6.5, right: 2, turn: -2.1, state: 'graze' }, { who: 'doe', ahead: 9, right: 0.6, turn: 1.2 }, { who: 'hare', ahead: 2.6, right: 0.9, turn: 2.2 }]);
       await t.wait(800);
+    },
+  },
+  family: {
+    description: 'Open ground, a doe with her fawn 26 m off, living (`__family(\'boar\', metres, count)` for a sow and piglets).',
+    spawn: () => SCENARIOS.animals.spawn!() as SpawnSpot | null,
+    setup: async (t) => {
+      const put = (kind: 'deer' | 'boar' = 'deer', metres = 26, count = YOUNG[kind]!.litter[1], right = 0) => placeFamily(t, kind, metres, count, right);
+      (window as unknown as { __family: typeof put }).__family = put;
+      await t.wait(1200); // their files
+      put();
+      await t.wait(1500);
+    },
+  },
+  friends: {
+    description: 'Open ground, berries and roast fish in the pack, a doe 12 m ahead with another behind it (`__animals`, then `__wildlife.release()` for others).',
+    give: ['berries:9', 'roast:9', 'whistle'],
+    spawn: () => SCENARIOS.animals.spawn!() as SpawnSpot | null,
+    setup: async (t) => {
+      (window as unknown as { __animals: (cast: Cast[]) => void }).__animals = (cast) => placeAnimals(t, cast);
+      await t.wait(1200);
+      placeAnimals(t, [{ who: 'doe', ahead: 12, right: 0.5, turn: 1.2, state: 'graze' }, { who: 'doe', ahead: 17, right: 4, turn: -2, state: 'graze' }]);
+      (window as unknown as { __wildlife: { release: () => void } }).__wildlife.release();
     },
   },
   yard: {
@@ -459,6 +505,85 @@ export const SCENARIOS: Record<string, Scenario> = {
       };
       (window as unknown as { __pike: typeof put }).__pike = put;
       put();
+    },
+  },
+  frogs: {
+    description: 'On a river bank, five frogs sitting before you. `__frogs.all`, `.song = 1` makes them sing, `.hold = true` stops them, `__frogsHere(metres)` puts them down again.',
+    spawn: () => shoreSpot(true, (x, z) => !treesNear(x, z, 3).length),
+    setup: async (t) => {
+      type Debug = { all: unknown[]; put: (x: number, z: number, yaw?: number) => { x: number; z: number }; seat: (x: number, z: number) => boolean };
+      const frogs = (window as unknown as { __frogs?: Debug }).__frogs;
+      if (!frogs) return;
+      const p = t.player();
+      let first: { x: number; z: number } | null = null;
+      for (let d = 3; d < 26 && !first; d += 0.5) for (let i = 0; i < 40 && !first; i++) { const a = (i / 40) * Math.PI * 2, x = p.x + Math.sin(a) * d, z = p.z + Math.cos(a) * d; if (frogs.seat(x, z)) first = { x, z }; }
+      if (!first) return;
+      const at = first, l = Math.hypot(p.x - at.x, p.z - at.z);
+      const put = (metres = 1.6) => {
+        frogs.all.length = 0;
+        for (let i = 0, n = 0; i < 300 && n < 5; i++) { const x = at.x + (Math.random() - 0.5) * 2.4, z = at.z + (Math.random() - 0.5) * 2.4; if (frogs.seat(x, z)) { frogs.put(x, z, Math.random() * 6.28); n++; } }
+        t.teleport(at.x + ((p.x - at.x) / l) * metres, TerrainService.getHeightAt(at.x + ((p.x - at.x) / l) * metres, at.z + ((p.z - at.z) / l) * metres) + 1.2, at.z + ((p.z - at.z) / l) * metres);
+      };
+      (window as unknown as { __frogsHere: typeof put }).__frogsHere = put;
+      put(4);
+      await t.settle();
+      put(4);
+      t.lookAt(at.x, TerrainService.getHeightAt(at.x, at.z), at.z);
+    },
+  },
+  demoiselles: {
+    description: 'On a river bank by day, a rod in hand, five demoiselles on the flowers before you. `__demoiselles.all`, `.put(x, z, male)`, `.hold = true` stops them, `await __demoiselleHere(metres)` goes up to one.',
+    spawn: () => shoreSpot(true, (x, z) => !treesNear(x, z, 3).length),
+    setup: async (t) => {
+      type One = { x: number; y: number; z: number; left: number };
+      type Debug = { all: One[]; put: (x: number, z: number, male?: boolean) => One | null };
+      const flies = (window as unknown as { __demoiselles?: Debug }).__demoiselles;
+      if (!flies) return;
+      const p = t.player();
+      flies.all.length = 0;
+      for (let d = 2; d < 28 && flies.all.length < 5; d += 0.5) for (let i = 0; i < 24 && flies.all.length < 5; i++) {
+        const a = (i / 24) * Math.PI * 2, by = flies.all[0], x = by ? by.x + Math.sin(a) * 2 : p.x + Math.sin(a) * d, z = by ? by.z + Math.cos(a) * 2 : p.z + Math.cos(a) * d;
+        flies.put(x, z, flies.all.length !== 1);
+      }
+      const here = async (metres = 1.4): Promise<One | undefined> => {
+        const f = flies.all[0]; if (!f) return undefined;
+        // From the land's side, so that the water lies behind it.
+        let best = 0, most = -99;
+        for (let i = 0; i < 24; i++) { const a = (i / 24) * Math.PI * 2, h = TerrainService.getHeightAt(f.x + Math.sin(a) * metres, f.z + Math.cos(a) * metres) - TerrainService.getHeightAt(f.x - Math.sin(a) * 3, f.z - Math.cos(a) * 3); if (h > most) { most = h; best = a; } }
+        const x = f.x + Math.sin(best) * metres, z = f.z + Math.cos(best) * metres;
+        t.teleport(x, TerrainService.getHeightAt(x, z) + 1.2, z);
+        await t.wait(500);
+        t.lookAt(f.x, f.y, f.z);
+        return f;
+      };
+      (window as unknown as { __demoiselleHere: typeof here }).__demoiselleHere = here;
+      await here(1.6);
+    },
+  },
+  trout: {
+    description: 'On a river bank, two trout living in their places before it (`__trout()` = where they are, `__trout(metres)` puts them down again).',
+    spawn: () => shoreSpot(true, (x, z) => !treesNear(x, z, 3).length),
+    setup: async (t) => {
+      const life = (window as unknown as { __wildlife?: { hold: Hold; release: () => void; groups: Group[] } }).__wildlife;
+      if (!life) throw new Error('no wildlife in this scene');
+      const river = new RiverCurrent(), pull = { vx: 0, vz: 0 };
+      const world = { groundAt: (x: number, z: number) => TerrainService.getHeightAt(x, z), waterAt: (x: number, z: number) => (TerrainService.getHeightAt(x, z) < WATER_LEVEL ? WATER_LEVEL : null), current: (x: number, z: number) => { river.at(x, z, pull); return { x: pull.vx, z: pull.vz }; } } as unknown as WildlifeWorld;
+      const put = (metres?: number) => {
+        if (metres !== undefined) {
+          // The best places within a cast, from where one stands.
+          const f = frameAt(t), found: { x: number; z: number; worth: number }[] = [];
+          for (let side = -5; side <= 5; side += 0.5) for (let d = metres - 1.5; d <= metres + 1.5; d += 0.5) { const p = f.at(d, side); found.push({ x: p.x, z: p.z, worth: standing(p.x, p.z, world) }); }
+          found.sort((a, b) => b.worth - a.worth);
+          const a = found[0], b = found.find((o) => Math.hypot(o.x - a.x, o.z - a.z) > 2.5) ?? a;
+          life.hold([a, b].map((p) => { const c = world.current!(p.x, p.z); return { kind: 'trout', x: p.x, z: p.z, yaw: Math.atan2(-c.x, -c.z), state: 'swim', pose: {} }; }));
+          for (const g of life.groups) for (const m of g.members) { m.y = world.groundAt(m.x, m.z) + 0.5; m.home = { x: m.x, z: m.z }; }
+          life.release();
+        }
+        return life.groups.filter((g) => g.kind === 'trout').flatMap((g) => g.members).map((m) => ({ x: m.x, y: m.y, z: m.z, yaw: m.yaw, home: m.home, acts: m.acts, rose: m.rose, lured: m.lured, wait: m.wait, v: Math.hypot(m.vx, m.vz) }));
+      };
+      (window as unknown as { __trout: typeof put }).__trout = put;
+      // As near as there is water for them.
+      for (const metres of [7, 10, 13, 16, 19]) { const [a] = put(metres); if (standing(a.x, a.z, world) > 0) { t.lookAt(a.x, WATER_LEVEL, a.z); break; } }
     },
   },
   heart: {
@@ -644,6 +769,34 @@ export const SCENARIOS: Record<string, Scenario> = {
       await go();
     },
   },
+  geode: {
+    description: 'Before the nearest geode in a deep cave, a bronze pick and a torch in the pack (__geodes.all, `await __atGeode(n, metres)` goes to the n-th).',
+    give: ['torch:3'],
+    time: 14,
+    setup: async (t) => {
+      const p = t.player();
+      for (let i = 0; i < 80 && !geodes.all.length; i++) await t.wait(250);
+      const go = async (n = 0, away = 1.9): Promise<void> => {
+        const g = [...geodes.all].sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z))[n];
+        if (!g) throw new Error('no geode near the start');
+        // Where the halves will open to, if there is room.
+        for (const r of [away, away * 0.75]) for (let k = 0; k < 16; k++) {
+          const a = g.turn + Math.PI / 2 + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * 0.39, x = g.x + Math.cos(a) * r, z = g.z - Math.sin(a) * r, y = floorAt(x, g.y + 0.3, z, 2);
+          if (y === null || terrainRuntime.isSolidAtWorld(x, y + 1.7, z) !== false) continue;
+          t.fly(true);
+          t.teleport(x, y + 1.0, z);
+          await t.settle();
+          t.fly(false);
+          await t.wait(500);
+          t.lookAt(g.x, g.y + g.size * 0.7, g.z);
+          return;
+        }
+        throw new Error('no room beside the geode');
+      };
+      (window as unknown as { __atGeode: typeof go }).__atGeode = go;
+      await go();
+    },
+  },
   crack: {
     description: 'Standing over the split rock the bats come out of, looking down into it.',
     time: 14,
@@ -714,6 +867,28 @@ export const SCENARIOS: Record<string, Scenario> = {
       await t.wait(1500);
     },
   },
+  garden: {
+    description: 'A garden before a wall of logs: a bed of flowers set by hand, oaks and pines planted one minute to an hour ago, brambles from new to bearing. Acorn, cone, berries, flowers and a shovel in the pack',
+    time: 15.5,
+    give: ['shovel', 'acorn:5', 'pinecone:3', 'berries:4', 'poppy:3', 'daisy:3'],
+    spawn: () => searchOut(400, 6, (x, z) => (BiomeManager.getBiomeAt(x, z) === 'THE_GROVE' || BiomeManager.getBiomeAt(x, z) === 'PLAINS') && TerrainService.getHeightAt(x, z) > WATER_LEVEL + 2
+      && DIRS.every((a) => Math.abs(TerrainService.getHeightAt(x + Math.cos(a) * 5, z + Math.sin(a) * 5) - TerrainService.getHeightAt(x, z)) < 0.5) && sees(x, z, x, z - 6) ? { x, z, yaw: 0, pitch: -0.2 } : null),
+    setup: async (t) => {
+      const p = t.player(), y = (dx: number, dz: number) => t.groundAt(p.x + dx, p.z + dz), now = Date.now(), minute = 60_000;
+      const along = lyingQuat(new THREE.Vector3(1, 0, 0)), low = Math.max(y(-2, -5), y(0, -5), y(2, -5));
+      if (!useLogStore.getState().logs['gd-0']) useLogStore.getState().addLogs([0, 1, 2].map((k): LogData => ({ id: `gd-${k}`, kind: 'log', state: 'placed', length: 4.4, radius: 0.16, bark: '#5b4a38', position: [p.x, low + 0.12 + k * 0.32, p.z - 5], rotation: [along.x, along.y, along.z, along.w] })));
+      const flowers = (['poppy', 'cornflower', 'daisy', 'knapweed', 'buttercup'] as const).flatMap((kind, k) => Array.from({ length: 4 }, (_, i) => ({ kind, dx: -1.75 + k * 0.72 + (i % 2) * 0.3 + 0.07 * Math.sin(k * 5 + i * 3), dz: -4.45 + Math.floor(i / 2) * 0.36 + 0.06 * Math.sin(k * 3 + i * 7) })));
+      sownFlowers.load([
+        ...flowers.map((f) => ({ x: p.x + f.dx, z: p.z + f.dz, kind: f.kind, born: now - 60 * minute, hand: now - 2 * minute, y: y(f.dx, f.dz), gen: GEN_VERSION })),
+        ...[0.3, 4, 8, 13].map((m, k) => ({ x: p.x + 3.3 + k * 1.0, z: p.z - 4.4 + k * 0.8, kind: 'bramble', born: now - m * minute, hand: now - m * minute, y: y(3.3 + k * 1.0, -4.4 + k * 0.8), gen: GEN_VERSION })),
+      ]);
+      youngTrees.kept.load([[0, 1], [0, 5], [0, 15], [0, 58], [1, 1], [1, 5], [1, 15], [1, 58]].map(([type, m], k) => {
+        const dx = -3.4 - (k % 4) * 1.75, dz = k < 4 ? -4.8 : -2.6;
+        return { x: Math.round((p.x + dx) * 16) / 16, y: y(dx, dz), z: Math.round((p.z + dz) * 16) / 16, type, born: now - m * minute, hand: now - m * minute, gen: GEN_VERSION };
+      }));
+      await t.wait(2500);
+    },
+  },
   kiln: {
     description: 'Three kilns side by side: one round of wall, two, and a closed one that burns white hot with sand in it (the kiln in the middle of the view is the closed one). A bag of sand and earth, sticks.',
     time: 17.5,
@@ -725,9 +900,48 @@ export const SCENARIOS: Record<string, Scenario> = {
       const { all } = kilns;
       if (!all.length) useKilns.setState({ list: [
         new Kiln('k-one', at(-2.1, -3.4), 0.5, { ...newKiln(), built: 1 }), new Kiln('k-two', at(2.2, -3.6), -0.5, { ...newKiln(), built: 2, heat: 0.3 }),
-        new Kiln('k-hot', at(0, -2.9), 0.15, { built: 3, fuel: 400, heat: 1, sand: 4, melt: 0.3, glass: 0 }),
+        new Kiln('k-hot', at(0, -2.9), 0.15, { built: 3, fuel: 400, heat: 1, sand: 4, melt: 0.3, glass: 0, ore: 0, bronze: 0 }),
       ] });
       await t.wait(1200);
+    },
+  },
+  home: {
+    description: 'The log cabin with a finished hearth in it, its chimney up through the roof, seen from inside; `__home` is the hearth. Go out of the door (south) to see its smoke.',
+    time: 17.8,
+    give: ['stone:16', 'stick:8'],
+    spawn: () => SCENARIOS.hut.spawn!(),
+    setup: async (t) => {
+      (window as unknown as { __animals: (cast: Cast[]) => void }).__animals = (cast) => placeAnimals(t, cast);
+      const center = clearOfTrees(t.player());
+      await buildLogHut(t, center);
+      const y = t.groundAt(center.x, center.z), at = new THREE.Vector3(center.x, y, center.z - 0.45);
+      const home = new Hearth('h-home', at, 0, { ...newHearth(), built: 3, fuel: 1200, top: chimneyFor(3.1)!, roof: 3.1 });
+      useHearths.setState({ list: [home] });
+      (window as unknown as { __home: Hearth }).__home = home;
+      // Instead of it a plain campfire, a step from the wall, for whoever wants to lay the stones.
+      (window as unknown as { __homeFire: () => void }).__homeFire = () => { useHearths.setState({ list: [] }); usePhysicsItemStore.getState().spawnItem(ItemType.FIRE, [center.x + 0.1, y + 0.05, center.z - 0.35], [0, 0, 0]); };
+      useCommandStore.setState({ flying: false });
+      // Down from the roof: a walk ends on whatever is highest there.
+      t.teleport(center.x + 0.35, y + 1.2, center.z + 0.95);
+      await t.wait(600);
+      t.lookAt(at.x, y + 0.7, at.z);
+      await t.wait(1500);
+    },
+  },
+  hearth: {
+    description: 'A finished hearth that burns, straight ahead in the open; the two rounds before it on either side. Stones, sticks and a pickaxe in the pack. `__hearths`.',
+    time: 18.2,
+    give: ['stone:16', 'stick:8', 'pickaxe'],
+    spawn: () => searchOut(400, 6, (x, z) => (BiomeManager.getBiomeAt(x, z) === 'THE_GROVE' || BiomeManager.getBiomeAt(x, z) === 'PLAINS') && TerrainService.getHeightAt(x, z) > WATER_LEVEL + 2
+      && DIRS.every((a) => Math.abs(TerrainService.getHeightAt(x + Math.cos(a) * 4, z + Math.sin(a) * 4) - TerrainService.getHeightAt(x, z)) < 0.4) && sees(x, z, x, z - 5) ? { x, z, yaw: 0, pitch: -0.05 } : null),
+    setup: async (t) => {
+      const p = t.player(), at = (dx: number, dz: number) => new THREE.Vector3(p.x + dx, t.groundAt(p.x + dx, p.z + dz), p.z + dz);
+      (window as unknown as { __animals: (cast: Cast[]) => void }).__animals = (cast) => placeAnimals(t, cast);
+      if (!hearthsBuilt.all.length) useHearths.setState({ list: [
+        new Hearth('h-one', at(-2.5, -4), 0.35, newHearth()), new Hearth('h-two', at(2.5, -4), -0.35, { ...newHearth(), built: 2 }),
+        new Hearth('h-done', at(0, -4), 0, { ...newHearth(), built: 3, fuel: 900 }),
+      ] });
+      await t.wait(1500);
     },
   },
   fire: {
@@ -828,6 +1042,30 @@ export const SCENARIOS: Record<string, Scenario> = {
       const mid = at(2.6, 0);
       (window as unknown as { __wb?: unknown }).__wb = { fwd: [fwd.x, fwd.z], right: [right.x, right.z], site: [mid.x, mid.z] };
       t.lookAt(mid.x, t.groundAt(mid.x, mid.z), mid.z);
+    },
+  },
+  owl: {
+    description: 'At the edge of a wood at dusk, a tawny owl on a bough before you, living (`__owl(metres)` puts it on one that far off; `__wildlife.unseen(true)` and it minds nobody; `--time 11` and it sleeps).',
+    time: 18.6,
+    setup: async (t) => {
+      const life = (window as unknown as { __wildlife?: { hold: Hold; release: () => void; roosts: (x: number, z: number, n?: number) => { x: number; y: number; z: number; yaw: number }[]; groups: Group[] } }).__wildlife;
+      if (!life) throw new Error('no wildlife in this scene');
+      const put = (metres = 11) => {
+        const { at } = frameAt(t), p = at(metres, 0), me = t.player();
+        const seats = [0, 6, 12].flatMap((d) => [-8, 0, 8].flatMap((s) => { const q = at(metres + d, s); return life.roosts(q.x, q.z, 10); }));
+        const [seat] = seats.filter((s) => s.y - TerrainService.getHeightAt(s.x, s.z) > 2.6 && Math.hypot(s.x - me.x, s.z - me.z) > 6).sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) + a.y - Math.hypot(b.x - p.x, b.z - p.z) - b.y);
+        if (!seat) throw new Error('no bough here');
+        life.hold([{ kind: 'owl', x: seat.x, z: seat.z, yaw: seat.yaw, state: 'ground', pose: { species: 'owl', y: seat.y, sat: true, spot: { ...seat, high: true } } }]);
+        life.release();
+        const g = life.groups.find((o) => o.kind === 'owl')!;
+        Object.assign(g, { timer: 30, sure: 1 });
+        t.lookAt(seat.x, seat.y + 0.2, seat.z);
+        return seat;
+      };
+      (window as unknown as { __owl: typeof put }).__owl = put;
+      await t.wait(1200); // its file
+      put();
+      await t.wait(1500);
     },
   },
   wolves: {

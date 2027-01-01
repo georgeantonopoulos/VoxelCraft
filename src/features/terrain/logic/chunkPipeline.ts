@@ -10,12 +10,16 @@ import { MeshData } from '@/types';
 import type { ChunkModification } from '@/state/WorldDB';
 import { buildTreeBatches } from '@features/flora/logic/treeInstance';
 import { BiomeManager } from './BiomeManager';
+import { buildRockData, buildStickData, laySticks, layStones } from './lying';
 import { BARREN, BIOME_IDS } from './biomeIds';
 import { getVegetationForBiome } from './VegetationConfig';
 import { noise, noiseToUniform } from '@core/math/noise';
 import { CHUNK_SIZE_XZ, TOTAL_SIZE_XZ, TOTAL_SIZE_Y, ISO_LEVEL } from '@/constants';
 import { generateLightGrid, extractLuminaLights, getSkyLightConfig } from '@core/lighting/lightPropagation';
 
+
+/** Ground this much off the land's own height (m) was dug or poured; untouched, the two agree to the centimetre. */
+const DISTURBED = 0.1;
 
 export interface PipelineResult {
     payload: Record<string, unknown>;
@@ -45,67 +49,6 @@ const buildFloraHotspotsPacked = (floraPositions: Float32Array): Float32Array =>
         packed.push(floraPositions[i], floraPositions[i + 2]);
     }
     return new Float32Array(packed);
-};
-
-const buildStickData = (stickPositions: Float32Array, cx: number, cz: number) => {
-    const packedHotspots: number[] = [];
-    const drySticks: number[] = [];
-    const jungleSticks: number[] = [];
-
-    for (let i = 0; i < stickPositions.length; i += 8) {
-        if (stickPositions[i + 1] < -9999) continue;
-        const wx = stickPositions[i] + cx * CHUNK_SIZE_XZ;
-        const wz = stickPositions[i + 2] + cz * CHUNK_SIZE_XZ;
-        packedHotspots.push(wx, wz);
-
-        const variant = stickPositions[i + 6];
-        const target = variant === 0 ? drySticks : jungleSticks;
-        target.push(
-            stickPositions[i + 0], stickPositions[i + 1], stickPositions[i + 2],
-            stickPositions[i + 3], stickPositions[i + 4], stickPositions[i + 5],
-            stickPositions[i + 7] // seed
-        );
-    }
-
-    return {
-        stickHotspots: new Float32Array(packedHotspots),
-        drySticks: new Float32Array(drySticks),
-        jungleSticks: new Float32Array(jungleSticks)
-    };
-};
-
-const buildRockData = (rockPositions: Float32Array, cx: number, cz: number) => {
-    const packedHotspots: number[] = [];
-    const rockBuckets: Record<number, number[]> = {};
-
-    for (let i = 0; i < rockPositions.length; i += 8) {
-        if (rockPositions[i + 1] < -9999) continue;
-        const wx = rockPositions[i] + cx * CHUNK_SIZE_XZ;
-        const wz = rockPositions[i + 2] + cz * CHUNK_SIZE_XZ;
-        packedHotspots.push(wx, wz);
-
-        const variant = rockPositions[i + 6];
-        if (!rockBuckets[variant]) rockBuckets[variant] = [];
-        rockBuckets[variant].push(
-            rockPositions[i + 0], rockPositions[i + 1], rockPositions[i + 2],
-            rockPositions[i + 3], rockPositions[i + 4], rockPositions[i + 5],
-            rockPositions[i + 7] // seed
-        );
-    }
-
-    const rockDataBuckets: Record<number, Float32Array> = {};
-    const rockBuffers: ArrayBuffer[] = [];
-    for (const [rKey, points] of Object.entries(rockBuckets)) {
-        const f32 = new Float32Array(points);
-        rockDataBuckets[parseInt(rKey)] = f32;
-        rockBuffers.push(f32.buffer);
-    }
-
-    return {
-        rockHotspots: new Float32Array(packedHotspots),
-        rockDataBuckets,
-        rockBuffers
-    };
 };
 
 // ============================================================================
@@ -156,6 +99,7 @@ const generateSurfaceHeightTexture = (
  * Generate 32x32 material mask texture.
  * 255 = grass can grow here (GRASS, DIRT, JUNGLE_GRASS materials)
  * 0 = no grass (stone, sand, snow, water, etc.)
+ * between = drained ground round a Root Hollow: even as it always lay, odd where somebody dug or poured (`isBaked`).
  */
 const generateMaterialMaskTexture = (
     material: Uint8Array,
@@ -164,7 +108,8 @@ const generateMaterialMaskTexture = (
     sizeY: number,
     pad: number,
     cx: number,
-    cz: number
+    cz: number,
+    heights: Float32Array
 ): Uint8Array => {
     const tex = new Uint8Array(32 * 32);
     // Grass-friendly materials: GRASS=4, DIRT=3, JUNGLE_GRASS=14, MOSSY_STONE=10
@@ -176,7 +121,9 @@ const generateMaterialMaskTexture = (
         for (let x = 0; x < 32; x++) {
             // The drained ground around a Root Hollow: grass thins out toward it, then bare earth. Never quite 0 or 255, so it is known to be able to heal (groundAtlas).
             const grove = BiomeManager.getSacredGroveInfo(cx * CHUNK_SIZE_XZ + x, cz * CHUNK_SIZE_XZ + z);
-            const grass = grove.inGrove ? Math.round(1 + 253 * Math.max(0, 1 - grove.intensity / 0.3)) : 255;
+            const wx = cx * CHUNK_SIZE_XZ + x, wz = cz * CHUNK_SIZE_XZ + z;
+            const asLaid = grove.inGrove && Math.abs(heights[x + z * 32] - TerrainService.getHeightAt(wx, wz)) < DISTURBED;
+            const grass = grove.inGrove ? 2 * Math.round(1 + 126 * Math.max(0, 1 - grove.intensity / 0.3)) - (asLaid ? 0 : 1) : 255;
             const dx = x + pad;
             const dz = z + pad;
 
@@ -328,6 +275,8 @@ export function buildGeneratedChunk(
     modifications: ChunkModification[]
 ): PipelineResult {
     const { density, material, metadata, mouths, floraPositions, treePositions, stickPositions, rockPositions, largeRockPositions, rootHollowPositions, fireflyPositions } = TerrainService.generateChunk(cx, cz, modifications);
+    laySticks(density, stickPositions, treePositions);
+    layStones(density, rockPositions);
     let isEmpty = true;
     for (let i = 0; i < density.length; i++) { if (density[i] > ISO_LEVEL) { isEmpty = false; break; } }
     if (isEmpty) {
@@ -427,7 +376,7 @@ export function buildGeneratedChunk(
     // Generate procedural grass textures (GPU-friendly replacement for vegetationData)
     const pad = 2, sizeX = TOTAL_SIZE_XZ, sizeY = TOTAL_SIZE_Y;
     const grassHeightTex = generateSurfaceHeightTexture(density, sizeX, sizeY, pad), waterBedTex = waterBedHeights(density, material);
-    const grassMaterialTex = generateMaterialMaskTexture(material, density, sizeX, sizeY, pad, cx, cz);
+    const grassMaterialTex = generateMaterialMaskTexture(material, density, sizeX, sizeY, pad, cx, cz, grassHeightTex);
     const grassNormalTex = generateNormalTexture(density, sizeX, sizeY, pad);
     const grassBiomeTex = generateBiomeTexture(cx, cz);
     const grassCaveTex = generateCaveMaskTexture(density, sizeX, sizeY, pad);
@@ -474,7 +423,7 @@ export function buildRemeshedChunk(request: RemeshRequest): PipelineResult {
 
     const pad = 2, sizeX = TOTAL_SIZE_XZ, sizeY = TOTAL_SIZE_Y;
     // The grass material mask follows material edits in both modes.
-    const grassMaterialTex = generateMaterialMaskTexture(material, density, sizeX, sizeY, pad, cx, cz);
+    const grassMaterialTex = generateMaterialMaskTexture(material, density, sizeX, sizeY, pad, cx, cz, generateSurfaceHeightTexture(density, sizeX, sizeY, pad));
     response.grassMaterialTex = grassMaterialTex;
     transfers.push(grassMaterialTex.buffer);
 

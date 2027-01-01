@@ -1,3 +1,4 @@
+import { isSeed } from '@features/garden/garden';
 import { existsSync, readFileSync } from 'node:fs';
 import * as THREE from 'three';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -11,8 +12,9 @@ import { AGAINST_WATER } from '@features/terrain/logic/buoyancy';
 import { weightOf } from '@features/interaction/logic/pickup';
 import { COUNT_KEYS, getItemMetadata } from '@features/interaction/logic/ItemRegistry';
 import { TreeType } from '@features/terrain/logic/VegetationConfig';
+import { KILN } from '@features/kiln/kiln';
 import { FORAGE_TUNING, placesIn, type ForageLand } from '@features/making/forage';
-import { FORAGE, FORAGE_KINDS, MADE, MADE_ITEMS, MAKINGS, isSet, madeKey, missing, oneOf, type AtHand, foundLine } from '@features/making/makings';
+import { FORAGE, FORAGE_KINDS, MADE, MADE_ITEMS, MAKINGS, isSet, madeKey, missing, oneOf, type AtHand, foundLine, sawnLine } from '@features/making/makings';
 import { placeOn, setThingAhead } from '@features/making/setting';
 import { Wounds, WOUND } from '@features/making/resin';
 import { pull } from '@features/making/wind';
@@ -25,7 +27,7 @@ describe('the table of finds and makings', () => {
     for (const kind of FORAGE_KINDS) {
       expect(MATERIAL_IDS).toContain(kind);
       expect(savedMaterials(useMaterialsStore.getState())).toHaveProperty(kind);
-      expect(MAKINGS.some((m) => kind in m.of), `${kind} makes nothing`).toBe(true);
+      expect(MAKINGS.some((m) => kind in m.of) || kind in KILN.bar, `${kind} makes nothing`).toBe(true);
       expect(FORAGE[kind].first.length).toBeLessThan(90);
       expect(existsSync(new URL(`../assets/items/${kind}.webp`, import.meta.url)), `picture of ${kind}: node scripts/hyperreal/item-pictures.mjs ${kind}`).toBe(true);
     }
@@ -39,9 +41,11 @@ describe('the table of finds and makings', () => {
       expect(AGAINST_WATER).toHaveProperty(item);
       expect(weightOf(item)).toBe(MADE[item].weight);
       // What grows is found, everything else is made in one way, and says what to do next.
-      const found = foundLine(item), ways = MAKINGS.filter((m) => m.gives === item);
+      const found = foundLine(item) ?? sawnLine(item), ways = MAKINGS.filter((m) => m.gives === item);
       expect(ways, item).toHaveLength(found ? 0 : 1);
-      expect(found ?? ways[0].next, `${item} does not say what to do next`).toContain('{use}');
+      const next = found ?? ways[0].next;
+      if (MADE[item].use === 'tie') expect(next, item).toMatch(/^Tie it to a stick/);
+      else expect(next, `${item} does not say what to do next`).toContain('{use}');
       expect(existsSync(new URL(`../assets/items/${item}.webp`, import.meta.url)), `picture of ${item}: node scripts/hyperreal/item-pictures.mjs ${item}`).toBe(true);
     }
   });
@@ -111,10 +115,10 @@ describe('where finds lie', () => {
     expect(antlers.length).toBe(16); // one in each block of nine chunks
     expect(found.some((p) => p.kind === 'shell')).toBe(false);
   });
-  it('nothing falls where no bird or deer lives; mushrooms ask for neither, only for a tree', () => {
+  it('nothing falls where no bird or deer lives; mushrooms and seeds ask for neither, only for a tree', () => {
     const left = all({ ...wood, birds: () => 0, deer: () => 0 });
     expect(left.length).toBeGreaterThan(5);
-    expect(left.every((p) => p.kind === 'mushroom')).toBe(true);
+    expect(left.every((p) => p.kind === 'mushroom' || isSeed(p.kind))).toBe(true);
   });
   it('shells lie by the water, together', () => {
     const shore: ForageLand = { trees: undefined, height: (x) => WATER_LEVEL + (x - 5) * 0.12, birds: () => 1, deer: () => 1, sea: () => 0 };
@@ -130,6 +134,17 @@ describe('where finds lie', () => {
     expect(great.length).toBeLessThan(36);
     for (const p of great) { const h = shore.height(p.x, 0) - WATER_LEVEL; expect(h).toBeGreaterThan(0.19); expect(h).toBeLessThan(1.31); }
     expect(all({ ...shore, sea: () => 0 }).some((p) => p.kind === ItemType.CONCH)).toBe(false);
+  });
+  it('tinstones lie in the shallows of a brook, now and then by a river, never by the sea', () => {
+    const shallows = [{ x: 4, z: 5 }, { x: 9, z: 7 }, { x: 14, z: 11 }], tin = (land: ForageLand) => all(land).filter((p) => p.kind === 'tinstone');
+    const brook = tin({ ...wood, shallows });
+    expect(brook.length).toBeGreaterThan(144);
+    for (const p of brook) expect(shallows).toContainEqual({ x: p.x, z: p.z });
+    expect(tin(wood)).toHaveLength(0);
+    const river: ForageLand = { trees: undefined, height: (x) => WATER_LEVEL + (((x % 32) + 32) % 32 - 5) * 0.12, birds: () => 0, deer: () => 0, sea: () => 0 };
+    expect(tin(river).length).toBeGreaterThan(20);
+    expect(tin(river).length).toBeLessThan(brook.length / 2);
+    expect(tin({ ...river, sea: () => 1 })).toHaveLength(0);
   });
   it('an emptied place gets something new, elsewhere; the others stay', () => {
     const before = all(wood), one = before.find((p) => p.kind === 'feather')!;

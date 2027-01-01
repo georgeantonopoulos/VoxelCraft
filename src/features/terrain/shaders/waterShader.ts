@@ -71,6 +71,7 @@ export const WATER_FRAGMENT = /* glsl */ `
   uniform float uTime;
   uniform float uRain;
   uniform float uOvercast;
+  uniform float uEyeWet;       // 1: seen by an eye in the water
   uniform vec3 uKeyLight;      // light of the sun (or moon) on a surface facing it
   uniform vec3 uSkyTop;
   uniform sampler3D uNoiseTexture;
@@ -169,6 +170,7 @@ export const WATER_FRAGMENT = /* glsl */ `
       return vec3(slope * (1.0 - smoothstep(10.0, 60.0, dist) * 0.7), white);
     }
   #endif
+  ${BEACH_MAP_GLSL}
   #ifndef FAR_WATER
     uniform sampler2D uSeabed;
     uniform float uHasSeabed;
@@ -176,7 +178,6 @@ export const WATER_FRAGMENT = /* glsl */ `
     uniform vec4 uRipples[${MAX_WATER_RIPPLES}];
     uniform sampler2D uFlow; // rg river direction, b strength
     uniform float uHasFlow;
-    ${BEACH_MAP_GLSL}
     ${SWASH_GLSL}
     ${LIVE_GLSL}
     float bedDepth(vec2 local) { return ${WATER_LEVEL.toFixed(2)} - texture2D(uSeabed, (local + 0.5) / uChunkSize).r; }
@@ -207,7 +208,7 @@ export const WATER_FRAGMENT = /* glsl */ `
       for (int i = 0; i < ${MAX_WATER_RIPPLES}; i++) {
         vec4 s = uRipples[i];
         float age = t - s.z;
-        if (age > 0.0 && age < 4.0) {
+        if (s.w > 0.0 && age > 0.0 && age < 4.0) {
           vec2 d = p - s.xy;
           float r = length(d), w = r - age * 0.9;
           g += d / max(r, 1e-3) * sin(w * 11.0) * exp(-w * w * 4.0) * exp(-age * 0.7) / (1.0 + r * 0.5) * s.w * 1.2;
@@ -215,6 +216,25 @@ export const WATER_FRAGMENT = /* glsl */ `
       }
       // Held back softly: cut off at a steepness, a whole patch leant the same way and threw the sun back as one white blotch.
       return g / sqrt(1.0 + dot(g, g) * 5.0);
+    }
+    // Where a fish came up (a strength below 0): clean rings widening, and the water within them slick. That is what
+    // one sees of it from the bank; its waves alone are lost among the river's own. xy: slope, z: how slick.
+    vec3 risenAt(vec2 p, float t) {
+      vec3 g = vec3(0.0);
+      for (int i = 0; i < ${MAX_WATER_RIPPLES}; i++) {
+        vec4 s = uRipples[i];
+        float age = t - s.z;
+        if (s.w < 0.0 && age > 0.0 && age < 5.0) {
+          vec2 d = p - s.xy;
+          float r = length(d), front = 0.12 + 0.46 * age, back = front - r, fade = 1.0 - smoothstep(1.6, 5.0, age);
+          if (back > -0.12) {
+            float crests = sin(back * 26.0) * smoothstep(-0.12, 0.03, back) * exp(-max(back, 0.0) * 2.4);
+            g.xy += d / max(r, 0.05) * crests * 0.34 * fade * -s.w;
+            g.z = max(g.z, smoothstep(-0.06, 0.12, back) * fade);
+          }
+        }
+      }
+      return g;
     }
     // Ripples stretched along the current and carried by it: two copies half a
     // cycle apart take turns, so the drift never jumps back. Each point of the
@@ -310,20 +330,32 @@ export const WATER_FRAGMENT = /* glsl */ `
     vec3 V = -ray / max(dist, 1e-4);
     float grain = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
 
+    // How much the look goes down into it: metres of depth for each metre of the way.
+    float facing = V.y;
+    #ifdef BROOK
+      facing = dot(V, vec3(vRun.z, 1.0, vRun.w));
+    #endif
+    float openSea = 1.0; // 0: a river, a lake, a brook
     #ifdef FAR_WATER
       vec2 off = abs(vWorldPos.xz - airEye.xz);
       if (max(off.x, off.y) < 124.0 && groundTexel(ivec2(floor(vWorldPos.xz))).x > -900.0) discard;
       float depth = 40.0, water = 40.0, flecks = 0.0, current = 0.0;
+      // (The map of the beaches ends half a kilometre out.)
+      openSea = mix(beachAt(vWorldPos.xz).w, 1.0, smoothstep(400.0, 480.0, max(off.x, off.y)));
     #else
       float depth = 40.0;
       if (uHasSeabed > 0.5) depth = bedDepth(vLocal);
       #ifdef BROOK
         depth = vBrook.z;
         if (dist > 125.0 || vWorldPos.y < -100.0) discard;
+        // Looked at from below a fall it has no underside: a film over its bed, and the eye is in the air.
+        // (It lies on the slope: uphill it is higher than the eye and still shows its upper side.)
+        if (uEyeWet < 0.5 && facing <= 0.0) discard;
       #endif
       // Land, or a roofed cave: no water sheet. The map is coarser than the ground, so the last hand's breadth is left
       // to the ground itself, which hides the sheet where it rises out of it.
-      if (depth <= -0.3) discard;
+      // From below it goes on under the land: at a border the map knows no lower ground next door, and the sky would show through.
+      if (depth <= (uEyeWet > 0.5 ? -1.6 : -0.3)) discard;
       // Where waves break the bed is read from the map of all the ground: the chunk's own stops at its edge, and the crest broke off there.
       vec2 toDeep = vec2(0.0);
       float sea = beachAt(vWorldPos.xz).w;
@@ -336,32 +368,50 @@ export const WATER_FRAGMENT = /* glsl */ `
         if (bed.w > 0.5) { depth = ${WATER_LEVEL.toFixed(2)} - bed.x; toDeep = bedUp.xz / max(bedUp.y, 0.05); }
       }
       depth = max(depth, 0.0);
+      openSea = sea;
       float water = depth;
       float flecks = 0.0, current = 0.0;
+      vec2 risen = vec2(0.0);
     #endif
     if (uDebugMode == 1) { gl_FragColor = vec4(vec3(clamp(depth / 8.0, 0.0, 1.0)), 1.0); return; }
 
     // --- The surface ---
     vec2 xz = vWorldPos.xz;
+    bool under = cameraPosition.y < vWorldPos.y;
+    #ifdef BROOK
+      under = under && uEyeWet > 0.5;
+    #endif
+    float px = length(fwidth(xz));
+    #if !defined(FAR_WATER) && !defined(BROOK)
+      // Waves stand up from the sheet: a lip hides what lies behind it.
+      if (dist < 13.0 && !under && liveShare(xz) > 0.0) xz = mix(xz, liveMeets(xz, -V), 1.0 - smoothstep(9.0, 13.0, dist));
+    #endif
     // Sheltered and shallow water is calmer; gusts roughen it in patches.
-    float open = smoothstep(0.1, 5.0, depth);
+    // (The swell of the open sea runs in to where it breaks.)
+    float open = smoothstep(0.1, mix(5.0, 2.2, openSea), depth);
     float gust = texture(uNoiseTexture, vec3(xz * 0.009 + uTime * 0.012, uTime * 0.004).xzy).g;
-    float wind = mix(0.30, 1.0, open) * mix(0.65, 1.3, smoothstep(0.3, 0.75, gust)) * (1.0 + 0.5 * uOvercast);
+    float wind = mix(mix(0.30, 0.72, openSea), 1.0, open) * mix(0.65, 1.3, smoothstep(0.3, 0.75, gust)) * (1.0 + 0.5 * uOvercast);
     const mat2 TURN = mat2(0.788, 0.616, -0.616, 0.788);
     vec2 uv1 = xz / ${RIPPLE_TILE.toFixed(1)}, uv2 = TURN * xz / ${(RIPPLE_TILE * 2.37).toFixed(2)}, uv3 = xz / ${SWELL_TILE.toFixed(1)};
     vec2 s1 = texture(uWaves, uv1).xy, s2 = texture(uWaves, uv2).xy * TURN, s3 = texture(uWaves, uv3).zw;
+    // On open water the wind draws them into long crests, one behind the other: in them the sky lies in streaks.
+    const vec2 WINDWARD = vec2(0.924, 0.383), ALONG = vec2(-0.383, 0.924);
+    vec2 uvL = vec2(dot(xz, WINDWARD), dot(xz, ALONG) * 0.30 + 0.35 * sin(dot(xz, WINDWARD) * 0.23)) / ${(RIPPLE_TILE * 1.45).toFixed(2)};
+    vec2 sL = texture(uWaves, uvL).xy;
     // From below the surface is a lens over your head: its rim would show the squares of the waves' map.
-    bool under = cameraPosition.y < vWorldPos.y;
-    if (under) { s1 = smoothWaves(uv1).xy; s2 = smoothWaves(uv2).xy * TURN; s3 = smoothWaves(uv3).zw; }
+    if (under) { s1 = smoothWaves(uv1).xy; s2 = smoothWaves(uv2).xy * TURN; s3 = smoothWaves(uv3).zw; sL = smoothWaves(uvL).xy; }
+    s2 = mix(s2, (WINDWARD * sL.x + ALONG * sL.y * 0.30) * 1.75, openSea);
     vec2 slope = (s1 * 0.8 + s2 * 0.75) * wind + s3 * wind * open;
     // Waves too small to see from here become roughness.
-    float px = length(fwidth(xz));
     float lost = smoothstep(0.05, 1.6, px), lostSwell = smoothstep(1.0, 14.0, px);
     float rough = wind * wind * (${RIPPLE_VARIANCE.toFixed(4)} * 1.2 * lost + ${SWELL_VARIANCE.toFixed(4)} * lostSwell * open)
       // Close by, calm water mirrors the sun as small as it is, not as a white pool.
       + mix(0.00002, 0.0003, smoothstep(0.006, 0.05, px));
 
+    float swayed = wind; // how much of the slope is the wind's own waves
     float silt = 0.0;
+    vec2 heaved = vec2(0.0); // what of it is left out there: steep short waves close by would tear it to pieces
+    vec2 fine = vec2(0.0); // what of the slope is too small to move the picture of the bed about
     #ifndef FAR_WATER
       float near = 1.0 - smoothstep(14.0, 40.0, dist);
       if (uRain > 0.01) slope += rainSlope(xz, uTime) * uRain * near;
@@ -375,12 +425,19 @@ export const WATER_FRAGMENT = /* glsl */ `
         if (current > 0.01) {
           vec3 cs = currentSlope(vLocal, uTime, under);
           slope = mix(slope, slope * 0.45 + cs.xy * 1.1, current);
+          swayed *= 1.0 - 0.55 * current;
           flecks = cs.z * current * near;
         }
       }
       #ifdef BROOK
         vec3 bs = brookSlope(uTime, dist);
-        slope = bs.xy; flecks = bs.z * (1.0 - smoothstep(30.0, 90.0, dist)); silt = 0.35; rough += mix(0.0009, 0.0003, vCalm);
+        slope = bs.xy; swayed = 0.0; flecks = bs.z * (1.0 - smoothstep(30.0, 90.0, dist)); silt = 0.35; rough += mix(0.0009, 0.0003, vCalm);
+        // Down a steep bank it runs in threads, white only here and there: whole and white it was a board laid on the slope.
+        float chute = smoothstep(0.32, 0.75, vBrook.w), threads = 0.0;
+        if (chute > 0.0) {
+          threads = surfNoise(vec2(vBrook.x * 11.0 + 0.6 * surfNoise(vec2(vBrook.y * 1.3, vBrook.x * 2.0)), vBrook.y * 0.9 - uTime * 0.25)) * 0.65 + surfNoise(vec2(vBrook.x * 27.0, vBrook.y * 2.6 - uTime * 2.2)) * 0.35;
+          flecks *= mix(1.0, smoothstep(0.50, 0.78, threads) * 0.75, chute);
+        }
         // Where a fall comes down it boils white, and the froth drifts off and thins out.
         if (vFall.x < 4.0) {
           float lands = 0.43 * sqrt(max(vFall.y, 0.01)), past = vFall.x - lands, aside = vBrook.x * 1.1;
@@ -400,19 +457,45 @@ export const WATER_FRAGMENT = /* glsl */ `
       vec4 live = vec4(0.0);
       if (alive > 0.0) { 
         live = liveAt(xz) * alive;
-        // Drawn steeper than it is, and through calmer water: beside the river's own ripples true rings are hardly seen.
-        live.xy *= 1.9 / sqrt(1.0 + dot(live.xy, live.xy) * 2.5);
-        slope *= 1.0 - 0.55 * smoothstep(0.02, 0.22, length(live.xy));
+        // A little steeper than it is, or true rings are lost beside the river's own ripples.
+        float stirred = length(live.xy);
+        live.xy *= 1.3 / sqrt(1.0 + stirred * stirred * 1.6);
+        // Waves too small for its map ride on what is stirred (drawn without them it looked like poured glass). They
+        // are the wind's own, finer, and strongest where it is steep or has just been churned.
+        float broken = min(1.3 * smoothstep(0.012, 0.16, stirred) + min(live.w, 1.0), 1.6) * near * (under ? 0.0 : 1.0);
+        // A little of them always: on water without any the sun lay as one white oval.
+        if (!under) broken = max(broken, 0.24 * alive);
+        if (broken > 0.0) {
+          vec2 drift = vec2(uTime * 0.11, -uTime * 0.09);
+          vec2 f1 = texture(uWaves, uv1 * 5.3 + drift).xy, f2 = texture(uWaves, uv2 * 23.0 - drift.yx * 2.0).xy * TURN;
+          fine = (f1 * 1.1 + f2 * 1.2) * broken;
+          slope += fine;
+          rough += 0.0012 * broken;
+        }
       }
       if (uDebugMode == 5) { gl_FragColor = vec4(live.z * 8.0 + 0.5, live.xy * 1.5 + 0.5, 1.0); return; }
       vec2 touched = live.xy;
+      heaved = live.xy * (1.0 - 1.0 / (1.0 + 7.0 * length(live.xy)));
       if (alive < 1.0) touched += touchSlope(xz, uTime) * (1.0 - alive);
+      #if !defined(BROOK) && !defined(FAR_WATER)
+        if (dist < 45.0) {
+          vec3 rise = risenAt(xz, uTime);
+          if (rise.z > 0.0) {
+            float still = 1.0 - 0.72 * rise.z;
+            slope *= still; heaved *= still; fine *= still; swayed *= still;
+            slope += rise.xy;
+            risen = rise.xy;
+          }
+        }
+      #endif
       slope += touched;
       rough += dot(touched, touched) * mix(0.07, 0.002, alive); // stirred water is finely broken up as well
       #ifdef BROOK
         slope = slope * 0.8 - vRun.zw; // the whole of it leans down the hill
+        heaved *= 0.8; fine *= 0.8;
       #else
-      slope *= smoothstep(0.0, 0.5, water) * 0.75 + 0.25;
+      float calmed = smoothstep(0.0, 0.5, water) * 0.75 + 0.25;
+      slope *= calmed; heaved *= calmed; fine *= calmed; swayed *= calmed; // all alike: they are taken out of the slope again below
       #endif
       // The wave coming in to the beach (what runs up the sand is drawn by the ground: beachGround).
       vec3 breaker = vec3(0.0);
@@ -464,19 +547,23 @@ export const WATER_FRAGMENT = /* glsl */ `
       return;
     }
     vec3 behind = vec3(0.0);
-    float path = water / max(V.y, 0.12), drop = water, exact = water;
+    float path = water / max(facing, 0.12), drop = water, exact = water;
     if (uHasBehind > 0.5) {
       float zBed = viewZ(textureLod(uBehindDepth, screen, 0.0).r);
       float thick = max(zBed - zHere, 0.0);
-      exact = thick * dist / zHere * V.y; // straight down to the ground as drawn
+      exact = thick * dist / zHere * facing; // straight down to the ground as drawn
       #ifndef FAR_WATER
         exact += live.z; // a crest runs up the bank a little, a hollow bares it
       #endif
       #ifdef BROOK
         // No ruler drew its edge: it ends sooner here and later there.
-        if (abs(vBrook.x) > 0.2 && vBrook.z < 0.07 * surfNoise(xz * 1.7) + 0.035 * surfNoise(xz * 6.0) - 0.022) discard;
+        if (abs(vBrook.x) > 0.2 && vBrook.z < 0.07 * surfNoise(xz * 1.7) + 0.035 * surfNoise(xz * 6.0) - 0.022 + chute * (0.115 * (1.0 - threads) - 0.012 + 0.05 * abs(vBrook.x))) discard;
       #endif
-      vec2 bend = (viewMatrix * vec4(N.x, 0.0, N.z, 0.0)).xy * min(thick, 2.5) * 0.42 / max(zHere, 1.0);
+      // (N leans against the slope: adding fine and heaved takes them out of it.) A slope of 1 throws it aside by a quarter of the depth. (More than that folded the picture over: weed in shreds.)
+      // Only the longer waves move it: every ripple told, the picture would be cut to strips. It sways.
+      vec2 lean = N.xz + fine * 0.92 + heaved;
+      if (dist < 30.0 && thick > 0.05) lean += (s1 * 0.8 + s2 * 0.75 - textureLod(uWaves, uv1, 3.6).xy * 0.8 - mix(textureLod(uWaves, uv2, 3.0).xy * TURN, (WINDWARD * textureLod(uWaves, uvL, 3.4).x) * 1.75, openSea) * 0.75) * swayed * (1.0 - smoothstep(18.0, 30.0, dist));
+      vec2 bend = (viewMatrix * vec4(lean.x, 0.0, lean.y, 0.0)).xy * min(thick, 2.5) * 0.25 / max(zHere, 1.0);
       bend.y = -bend.y;
       // Steep waves do not throw the picture about without end, and at its rim there is nothing more to see: it bends less there.
       bend /= 1.0 + length(bend) * 9.0;
@@ -487,7 +574,7 @@ export const WATER_FRAGMENT = /* glsl */ `
       if (zBent < zHere) { uv = screen; zBent = zBed; } // something in front of the water: not seen through it
       behind = textureLod(uBehind, uv, 0.0).rgb;
       path = max(zBent - zHere, 0.0) * dist / zHere;
-      drop = path * V.y;
+      drop = path * facing;
       #ifndef FAR_WATER
         if (dist < 40.0 && drop < 6.0) behind *= mix(webOn(behind, uKeyLight * daylight, skyLight, xz - V.xz * path, sun, drop, smoothstep(6.0, 25.0, dist), uOvercast), 1.0, smoothstep(25.0, 40.0, dist));
         if (alive > 0.0 && dist < 20.0) behind *= mix(1.0, liveLens(xz - V.xz * path + sun.xz / max(sun.y, 0.25) * drop * 0.75, drop), alive * daylight * (1.0 - 0.85 * uOvercast) * smoothstep(0.05, 0.4, sun.y) * exp(-drop * 0.5));
@@ -509,26 +596,49 @@ export const WATER_FRAGMENT = /* glsl */ `
     float F = 0.02 + 0.98 * pow(1.0 - cosV, 5.0 * exp(-2.69 * sigma)) / (1.0 + 22.7 * pow(sigma, 1.5));
     vec3 R = reflect(-V, N);
     // Rough water far away mirrors, on average, a higher piece of sky.
-    R.y = abs(R.y) + sigma * 0.55;
+    // (Those of its slopes that lean towards the eye fill most of the view.)
+    R.y = abs(R.y) + sigma * mix(0.55, 1.25, lost);
     R = normalize(R);
+    // Waves too small to see draw the picture of the sky out into streaks, up and down it.
+    float draws = 0.025 + sigma * 1.1;
     vec3 mirror = skyIn(R) * daylight;
+    // (Looking down into it there is too little of the sky in it to tell.)
+    if (F > 0.035) mirror = mix(mirror, skyIn(normalize(vec3(R.x, max(R.y + draws * (1.5 * grain - 0.45), 0.02), R.z))) * daylight, 0.5);
     vec4 bank = uHasBehind > 0.5 ? mirrored(vWorldPos + vec3(0.0, 0.03, 0.0), R, grain) : vec4(0.0);
     mirror = mix(mirror, bank.rgb, bank.a);
 
     // --- Sun on the waves ---
+    // The finest wrinkles break its picture into sparks: on water without them it lay in white pools. Right before the eye they are still large, and so held back.
+    float held = min(dist * dist / 25.0, 1.0);
+    vec3 G = N;
+    #ifdef BROOK
+      held = 1.0; // small and weak as they are there
+    #else
+      if (dist < 30.0 && dot(normalize(V + sun), N) > 0.86) {
+        vec2 run = vec2(uTime * 0.21, uTime * 0.17);
+        vec2 w = texture(uWaves, uv1 * 9.0 + run).xy * 1.5 + texture(uWaves, uv2 * 31.0 - run.yx * 2.0).xy * TURN * 1.2;
+        G = normalize(N - vec3(w.x, 0.0, w.y) * mix(0.5, 1.0, openSea) * (1.0 - smoothstep(12.0, 30.0, dist)));
+      }
+    #endif
     vec3 H = normalize(V + sun);
-    float hn = max(dot(H, N), 1e-3);
+    float hn = max(dot(H, G), 1e-3);
     float hn2 = hn * hn;
     float spread = rough + mix(0.00003, 0.00015, smoothstep(0.006, 0.05, px));
     float D = exp((hn2 - 1.0) / (hn2 * 2.0 * spread)) / (2.0 * PI * spread * hn2 * hn2);
     float Fh = 0.02 + 0.98 * pow(1.0 - max(dot(V, H), 0.0), 5.0);
-    vec3 glitter = uKeyLight * daylight * min(D * Fh / (4.0 * max(cosV, 0.12)), GLINT) * smoothstep(-0.01, 0.04, sun.y) * (1.0 - bank.a) * (1.0 - 0.97 * uOvercast); // no disc to mirror behind clouds
+    vec3 glitter = uKeyLight * daylight * min(D * Fh / (4.0 * max(cosV, 0.12)), GLINT * held * held) * smoothstep(-0.01, 0.04, sun.y) * (1.0 - bank.a) * (1.0 - 0.97 * uOvercast); // no disc to mirror behind clouds
 
     #ifdef BROOK
       water = min(water, exact) - 0.045 * surfNoise(xz * 3.1) + 0.018 * surfNoise(xz * 9.0) - 0.012; // ragged at its edge
     #endif
     float film = smoothstep(0.0, 0.05, min(water + 0.02, exact)); // a film a few millimetres thin hardly mirrors
     vec3 col = mix(below, mirror, F * film) + glitter * film;
+    #if !defined(BROOK) && !defined(FAR_WATER)
+      // The side of a ring turned from the eye mirrors the low bright sky, the side towards it shows the dark below.
+      float tilt = dot(risen, V.xz) / max(length(V.xz), 0.05);
+      col = mix(col, skyIn(normalize(vec3(-V.x, 0.35, -V.z))) * daylight, clamp(tilt * 2.0, 0.0, 0.5));
+      col *= 1.0 - clamp(-tilt * 1.5, 0.0, 0.4);
+    #endif
 
     #ifndef FAR_WATER
       // --- Foam: of the wave coming in, and of the one drawing back; a faint edge on still water ---
@@ -538,14 +648,24 @@ export const WATER_FRAGMENT = /* glsl */ `
       #endif
       if (density > 0.02 && sea > 0.0) density *= foamSpread(xz, length(toDeep));
       density = max(density, flecks * 0.8);
-      density = max(density, live.w);
-      float foam = density > 0.02 ? foamShows(clamp(density, 0.0, 1.0), foamLace(xz + uTime * 0.013)) * (1.0 - smoothstep(90.0, 150.0, dist)) : 0.0;
+      // Froth of what stirs it: bubbles from the start, never a smooth patch, and torn to nothing at its end.
+      float churned = live.w > 0.02 ? clamp(live.w * (0.55 + 1.1 * surfNoise(xz * 34.0)) + 0.35 * (surfNoise(xz * 90.0) - 0.5) - 0.08, 0.0, 1.0) : 0.0;
+      // Seen from a hand above, a patch of it is no white cloud but heaps and threads of bubbles.
+      float close = 1.0 - smoothstep(1.2, 4.5, dist);
+      if (churned > 0.0 && close > 0.0) {
+        float thread = 1.0 - abs(surfNoise(xz * 19.0 + 3.0) * 2.0 - 1.0), bubbles = surfNoise(xz * 210.0);
+        churned *= mix(1.0, smoothstep(0.50, 0.92, thread + 0.35 * (bubbles - 0.5) + 0.35 * churned) * (0.6 + 0.7 * bubbles), close);
+      }
+      density = max(density, churned);
+      bool finer = churned > 0.02 && close > 0.0;
+      float foam = density > 0.02 && !(finer && close >= 1.0) ? foamShows(clamp(density, 0.0, 1.0), foamLace(xz + uTime * 0.013)) * (1.0 - smoothstep(90.0, 150.0, dist)) : 0.0;
+      if (finer) foam = mix(foam, foamShows(clamp(density, 0.0, 1.0), foamLace(xz * 3.7 + 5.0)), close);
       if (foam > 0.0) {
         // Froth has a body: heaped and hollow, and thin enough in places for the water to show.
         vec2 q = xz + uTime * 0.013, toSun = sun.xz * 0.035;
         float heap = surfNoise(q * 8.0) * 0.6 + surfNoise(q * 21.0) * 0.4;
         float lee = heap - surfNoise((q + toSun) * 8.0) * 0.6 - surfNoise((q + toSun) * 21.0) * 0.4;
-        col = mix(col, lit * clamp(0.52 + 0.30 * (heap - 0.5) + 0.55 * lee, 0.26, 0.80), clamp(foam * mix(0.62, 1.0, smoothstep(0.25, 0.6, heap)), 0.0, 0.9));
+        col = mix(col, lit * clamp(0.52 + 0.22 * min(churned * 2.0, 1.0) + 0.30 * (heap - 0.5) + 0.55 * lee, 0.26, 0.92), clamp(foam * mix(0.62, 1.0, smoothstep(0.25, 0.6, heap)), 0.0, 0.9));
       }
     #endif
 

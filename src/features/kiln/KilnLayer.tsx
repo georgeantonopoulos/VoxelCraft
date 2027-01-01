@@ -25,8 +25,8 @@ const material = (() => {
   }) as THREE.Material);
 })();
 
-/** Heat, fire, melted, damp. */
-type Look = readonly [number, number, number, number];
+/** Heat, fire, melted, damp, and whether metal lies in the pan. */
+type Look = readonly [number, number, number, number, number?];
 
 /** Clay and pan. `look` is asked every frame, and so is `full`: whether anything lies in the pan. */
 export const KilnBody: React.FC<{ rounds: number; look: () => Look; full: () => boolean }> = ({ rounds, look, full }) => {
@@ -34,8 +34,9 @@ export const KilnBody: React.FC<{ rounds: number; look: () => Look; full: () => 
   const pan = useMemo(() => withState(panGeometry()), []);
   const inPan = useRef<THREE.Mesh>(null);
   useFrame(() => {
-    const now = look();
+    const [heat, fire, melted, damp, metal = 0] = look();
     for (const { state } of [wall, pan]) {
+      const now = [heat, fire, melted, state === pan.state ? metal : damp];
       if (now.every((v, i) => Math.abs(state.array[i] - v) < 0.004)) continue;
       state.set(now);
       state.needsUpdate = true;
@@ -60,8 +61,8 @@ const One: React.FC<{ kiln: Kiln }> = ({ kiln }) => {
   const { state: s, at, id } = kiln, shut = closed(s);
   const light = useRef<VirtualPointLight>(null), slow = useRef(1);
   const [burns, setBurns] = useState(alight(s)), [roars, setRoars] = useState(false);
-  const look = useMemo(() => (): Look => [s.heat, alight(s) ? 1 : 0.12, s.glass > 0 ? 1 : s.melt, Math.max(0, 1 - kiln.fresh / DRIES)], [s, kiln]);
-  const full = useMemo(() => () => s.sand > 0 || s.glass > 0, [s]);
+  const look = useMemo(() => (): Look => [s.heat, alight(s) ? 1 : 0.12, s.glass > 0 || s.bronze > 0 ? 1 : s.melt, Math.max(0, 1 - kiln.fresh / DRIES), s.ore > 0 || s.bronze > 0 ? 1 : 0], [s, kiln]);
+  const full = useMemo(() => () => s.sand + s.glass + s.ore + s.bronze > 0, [s]);
   useEffect(() => { setBurn(id, new THREE.Vector4(at.x, at.y, at.z, 1.0)); return () => setBurn(id, null); }, [id, at]);
   useFrame(({ clock, camera }, delta) => {
     const on = alight(s), hard = on && shut && s.heat > 0.55;

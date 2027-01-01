@@ -3,16 +3,13 @@ import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
 import { playerState } from '@core/player/PlayerState';
 import { sharedUniforms } from '@core/graphics/SharedUniforms';
-import { chunkDataManager } from '@core/terrain/ChunkDataManager';
 import { emitImpact } from '@features/interaction/components/ImpactFX';
-import { TreeGeometryFactory } from '../logic/TreeGeometryFactory';
 import { shedSnow } from '../logic/snowShed';
-import { amongLeaves, leavesRound } from '../logic/foliage';
+import { amongLeaves } from '../logic/foliage';
+import { leavesBetween } from '../logic/leavesAt';
 
-const treesOf = (cx: number, cz: number) => chunkDataManager.getChunk(`${cx},${cz}`)?.treePositions;
-const crownOf = (type: number, variant: number) => TreeGeometryFactory.crown(type, variant);
 /** Debug: `__brush.hold = [x, y, z, stir]` puts a body among the leaves to look at from outside; `at(x, y, z)` how thick they are there. */
-const debug = { hold: null as [number, number, number, number] | null, at: (x: number, y: number, z: number) => leavesRound(x, y - FEET, y + HEAD, z, treesOf, crownOf), now: amongLeaves };
+const debug = { hold: null as [number, number, number, number] | null, at: (x: number, y: number, z: number) => leavesBetween(x, y - FEET, y + HEAD, z), now: amongLeaves };
 /** Metres between rustles, and between leaves that come loose. */
 const RUSTLE = 0.75, LOOSE = 6;
 /** From the middle of the body to the feet and to over the head. */
@@ -38,7 +35,7 @@ export const BrushDirector: React.FC = () => {
     a.x = x; a.y = y; a.z = z; a.ready = true;
     // Where the leaves are is asked a few times a second.
     a.look -= dt;
-    if (a.look < 0 || jumped) { a.look = 0.09; a.thick = leavesRound(x, y - FEET, y + HEAD, z, treesOf, crownOf); }
+    if (a.look < 0 || jumped) { a.look = 0.09; a.thick = leavesBetween(x, y - FEET, y + HEAD, z); }
     amongLeaves.thick += (a.thick - amongLeaves.thick) * (1 - Math.exp(-dt * 9));
     // Set going by the pace, and a good second to die down.
     const wanted = Math.min(1, speed / 5);

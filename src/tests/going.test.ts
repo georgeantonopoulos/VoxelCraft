@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { freeSpot, gapTo, gaveUp, isFree, isLeaping, move, MOVERS, wayFrom, type Mover, type Solid, type Wish } from '@features/creatures/wildlife/going';
+import { freeSpot, gapTo, gaveUp, isFree, isLeaping, leap, move, MOVERS, wayFrom, type Mover, type Solid, type Wish } from '@features/creatures/wildlife/going';
 import { makeAgent, updateBirds, updateFish, type Agent, type Group, type WildlifeWorld } from '@features/creatures/wildlife/wildlifeSim';
 import { makeWood, runThrough } from './goingWood';
 import { mulberry32 } from './random';
@@ -66,6 +66,20 @@ describe('how an animal gets about', () => {
     expect(boar.there).toBe(true); expect(boar.high).toBe(0);
   });
 
+  it('leaps up a steep slope without sinking into it', () => {
+    const world = land([], { groundAt: (_x, z) => Math.max(0, z) * 0.7 }), a = at(0, 0.5);
+    a.y = 0.35; a.vz = 4;
+    leap(a, 2.2, 4);
+    let low = 0, was = a.y, jumped = 0;
+    for (let t = 0; t < 1.5; t += 1 / 60) {
+      move(a, MOVERS.deer, { way: 0, far: 20, speed: 4 }, 1 / 60, world);
+      const high = a.y + (a.air ?? 0);
+      low = Math.min(low, a.air ?? 0); jumped = Math.max(jumped, Math.abs(high - was)); was = high;
+    }
+    expect(low).toBeGreaterThan(-0.05);
+    expect(jumped).toBeLessThan(0.12);
+    expect(a.air).toBeUndefined();
+  });
   it('lands again when a leap ends at the water, and is never left hanging', () => {
     const a = at(0, 0), world = land([bar(-3, 4, 3, 4, 0.2, 0.5)], { waterAt: (_x, z) => (z > 7 ? 0 : null) });
     for (let i = 0; i < 900; i++) { move(a, MOVERS.deer, { way: 0, speed: 8, quick: true }, 1 / 60, world); expect(a.z).toBeLessThan(7.01); }

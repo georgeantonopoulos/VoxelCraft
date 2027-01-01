@@ -6,7 +6,7 @@
 export const KILN_SHADER = {
   vertex: /* glsl */ `
     attribute vec4 aLook;  // part (0 clay, 1 what melts), how far inside, soot, how open
-    attribute vec4 aState; // heat, fire, melted, damp
+    attribute vec4 aState; // heat, fire, melted, damp (in the pan: metal instead of sand)
     varying vec3 vAt;
     varying vec3 vN;
     varying vec4 vLook;
@@ -66,10 +66,16 @@ export const KILN_SHADER = {
         float gone = smoothstep(0.0, 0.85, vState.z + (broad - 0.5) * 0.25 - vLook.y * 0.15);
         vec3 grain = mix(vec3(0.19, 0.145, 0.085), vec3(0.36, 0.29, 0.19), fine) * mix(0.8, 1.1, grit);
         csm_DiffuseColor = vec4(mix(grain, vec3(0.05, 0.06, 0.03), gone), 1.0);
-        csm_Roughness = mix(0.95, 0.12, gone);
-        csm_Metalness = 0.0;
+        // Or metal: red nuggets with black stones between them.
+        float ore = vState.w, stone = smoothstep(0.50, 0.56, texture(uNoiseTexture, vAt * 4.3 + 0.4).g);
+        vec3 lump = mix(mix(vec3(0.26, 0.085, 0.04), vec3(0.62, 0.25, 0.12), fine), vec3(0.018, 0.014, 0.012), stone) * mix(0.6, 1.1, grit);
+        csm_DiffuseColor.rgb = mix(csm_DiffuseColor.rgb, mix(lump, vec3(0.05, 0.03, 0.01), gone), ore);
+        csm_Roughness = mix(mix(0.95, 0.45, ore), 0.12, gone);
+        csm_Metalness = 0.7 * ore * (1.0 - stone) * (1.0 - gone);
         float skin = texture(uNoiseTexture, vec3(vAt.xz * 5.0, uTime * 0.03)).r;
         vec3 pool = mix(vec3(0.85, 0.17, 0.01), vec3(1.0, 0.46, 0.09), smoothstep(0.35, 0.65, skin));
+        // Molten bronze shines brighter, under a darker skin that breaks up.
+        pool = mix(pool, mix(vec3(0.30, 0.05, 0.004), vec3(1.0, 0.48, 0.085), smoothstep(0.40, 0.60, skin)), ore);
         csm_Emissive = (pool * gone * mix(0.35, 0.8, skin) + vec3(0.5, 0.07, 0.004) * (1.0 - gone) * smoothstep(0.3, 0.8, heat)) * smoothstep(0.25, 0.9, heat);
         csm_AO = 0.0;
       } else {

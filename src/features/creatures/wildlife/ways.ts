@@ -1,6 +1,7 @@
 import type { Habit } from '../body/doings';
 import { STAMP } from '../body/doings';
 import { gapTo, isFree, openWay, type Solid } from './going';
+import { followsHer, grownOf, motherOf } from './young';
 import type { Agent, Group, GroupKind, WildlifeWorld } from './wildlifeSim';
 
 /**
@@ -24,6 +25,9 @@ export interface Small {
   after?: 'lying' | 'wet';
 }
 
+/** So many places, so near and so far from the middle (m); its pace between them when it is fed (m/s; hungry, it walks and listens), and the short stops at some of them: how long (s), and how often. */
+export interface Rounds { places: number; wide: Span; pace: number; stops: Span; often: number }
+
 export interface Ways {
   /** Feeding, it looks up now and then: seconds with the head down and up, alone also; nobody looks up while more than this share are looking. */
   watch?: { down: Span; up: Span; alone: Span; most: number; /** Whoever stands at the edge looks up so much sooner. */ edge?: number };
@@ -33,6 +37,8 @@ export interface Ways {
   looksBack?: { looks: Span; pace: number; times: number; jumpy: number };
   /** Where it runs to. */
   runsTo?: 'cover' | 'open' | 'edge';
+  /** It has a round it goes, always the same (`round.ts`). */
+  round?: Rounds;
   /** One leads: it looks the way it will go for so long, the next sets off so much later, and they keep so far apart. */
   follows?: { looks: Span; later: Span; apart: Span };
   /** It lies down: after so many seconds of feeding, for so many; this share of them; and lets one come nearer then (share of the usual distance). `byDay`: the chance that it is met lying, by day. */
@@ -65,6 +71,7 @@ export const WAYS: Record<GroupKind, Ways> = {
     every: EVERY, small: { scratch: { often: 1, lasts: [2, 2.4] }, shake: SHAKE, wash: { often: 2, lasts: [5, 5] } },
   },
   fox: {
+    round: { places: 6, wide: [14, 30], pace: 2.4, stops: [1.2, 2.4], often: 0.5 },
     runsTo: 'edge', lies: { after: [90, 150], lasts: [60, 120], share: 1, wary: 0.7 },
     every: EVERY, small: { scratch: { often: 2, lasts: [3.6, 4.4] }, shake: SHAKE, stretch: { often: 0, lasts: [2.6, 2.6], after: 'lying' } },
   },
@@ -74,7 +81,7 @@ export const WAYS: Record<GroupKind, Ways> = {
   },
   bird: { watch: { down: [0.5, 1.5], up: [0.4, 1], alone: [0.4, 1], most: 1, edge: 0.5 }, alarm: { notice: [0.2, 0.45], speed: 40 } },
   // These have no head to lift: what they do stands in their own rules.
-  butterfly: {}, fish: {}, pike: {},
+  butterfly: {}, fish: {}, pike: {}, trout: {}, owl: {},
 };
 
 export const within = ([a, b]: Span, rand: Rand): number => a + (b - a) * rand();
@@ -110,7 +117,8 @@ export const takeNotice = (g: Group, from: Spot & { y?: number }, rand: Rand, la
   for (const a of g.members) { const d = apart(a, from) * ((a.watch ?? 0) < 0 ? 0.6 : 1); if (d < near) { near = d; first = a; } }
   for (const a of g.members) a.lag = a === first || !heeds ? late : late + within(heeds.notice, rand) + apart(a, first) / heeds.speed;
   g.source = { x: from.x, y: from.y ?? first.y + 1.6, z: from.z };
-  g.first = first; g.was = g.state;
+  // (It may be a child that saw it: the word is its mother's.)
+  g.first = motherOf(first, g) ?? first; g.was = g.state;
   // Who does not know yet goes on, from this very frame: the news may come after their own turn, and one frame of a raised head is a twitch.
   if (g.kind !== 'bird') for (const a of g.members) if (a.lag) a.acts ??= g.was;
   return first;
@@ -158,6 +166,7 @@ export const setOff = (g: Group, rand: Rand): void => {
     at += within(i ? f.later : f.looks, rand); back += i ? within(f.apart, rand) : 0;
     a.wait = at; a.behind = back;
   });
+  followsHer(g);
   g.trail = [{ x: g.members[0].x, z: g.members[0].z }];
 };
 
@@ -165,7 +174,7 @@ export const setOff = (g: Group, rand: Rand): void => {
 
 /** Who lies down now, each a while after the other, and which way: apart, so that somebody looks everywhere. More than one: never all. */
 export const settle = (g: Group, rand: Rand): void => {
-  const l = WAYS[g.kind].lies, m = g.members, n = m.length;
+  const l = WAYS[g.kind].lies, m = grownOf(g), n = m.length;
   if (!l) return;
   let left = n === 1 || l.share === 1 ? n : Math.min(n - 1, Math.max(1, Math.round(n * l.share)));
   const cx = m.reduce((s, a) => s + a.x, 0) / n, cz = m.reduce((s, a) => s + a.z, 0) / n, by = rand() * n;
@@ -175,6 +184,7 @@ export const settle = (g: Group, rand: Rand): void => {
     a.wait = 1 + rand() * 9;
     a.turn = n === 1 ? a.yaw : Math.atan2(a.x - cx, a.z - cz);
   }
+  for (const a of g.members) { const by = motherOf(a, g); if (by) { a.lies = by.lies; a.turn = by.turn; a.wait = (by.wait ?? 0) + 1 + rand() * 3; } } // when she does
 };
 /** Lies down or gets up, in the time its body takes (`body/walker.ts`). True while its legs are not under it. */
 export const lying = (a: Agent, want: boolean, dt: number, hurry = false, takes = 3.2): boolean => {

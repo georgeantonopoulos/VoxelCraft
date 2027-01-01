@@ -115,7 +115,7 @@ export const PhysicsItem: React.FC<PhysicsItemProps> = ({ item }) => {
     if (t.y < MESH_Y_OFFSET - 20) {
       if (item.customToolData) useInventoryStore.getState().addCustomTool(item.customToolData);
       else if (item.type === ItemType.PICKAXE) useInventoryStore.getState().setHasPickaxe(true);
-      else if (item.type === ItemType.BLADE || isMade(item.type)) useInventoryStore.getState().addItem(item.type, 1);
+      else if (isMade(item.type)) useInventoryStore.getState().addItem(item.type, 1);
       removeItem(item.id);
       return;
     }
@@ -136,7 +136,7 @@ export const PhysicsItem: React.FC<PhysicsItemProps> = ({ item }) => {
 
   const onCollisionEnter = (e: any) => {
     // Grass and earth hold back what rolls: round things ran on down the gentlest slope.
-    rigidBody.current?.setAngularDamping(onHandle ? 12 : 1.6);
+    rigidBody.current?.setAngularDamping(onHandle ? 12 : item.type === ItemType.BERRIES ? 20 : 1.6);
     const impactSpeed = lastVel.current.length();
     const other = e.other.rigidBodyObject;
     const isTerrain = other?.userData?.type === 'terrain';
@@ -328,9 +328,9 @@ export const PhysicsItem: React.FC<PhysicsItemProps> = ({ item }) => {
           {saws && <CuboidCollider args={[0.04, 0.19, 0.012]} density={STONE_WEIGHT} position={[-0.075, 0.01, 0]} />}
           {/* Matches the flake (22 x 10 x 4 cm), so it lies flat instead of half-sunk. */}
           {item.type === ItemType.SHARD && <CuboidCollider args={[0.045, 0.11, 0.02]} density={STONE_WEIGHT} />}
-          {item.type === ItemType.BLADE && <CuboidCollider args={[0.045, 0.1, 0.008]} density={STONE_WEIGHT * 3} />}
           {item.type === ItemType.FLORA && <CuboidCollider args={[0.2, 0.2, 0.2]} />}
-          {isMade(item.type) && <CuboidCollider args={[...MADE[item.type].body]} />}
+          {/* Soft berries on their leaf stay on the back of a log. */}
+          {isMade(item.type) && <CuboidCollider args={[...MADE[item.type].body]} {...(item.type === ItemType.BERRIES ? { friction: 3 } : {})} density={MADE[item.type].use === 'tie' ? STONE_WEIGHT * 3 : 1} />}
 
           <UniversalTool item={item.customToolData || item.type} />
           {item.type === ItemType.GLASSLAMP && <PooledPointLight {...LAMP_LIGHT} castShadow={false} />}

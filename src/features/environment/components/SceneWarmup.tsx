@@ -28,7 +28,10 @@ import { LuminaPlant } from '@features/flora/components/LuminaFlora';
 import { LuminaTree } from '@features/flora/components/LuminaTree';
 import { gpuEngine } from '@core/gpu/gpu';
 import type { Picture } from '@core/render/picture';
+import { SpotsSample } from '@features/making/SunSpots';
+import { GeodeSample } from '@features/caves/GeodeLayer';
 import { KilnSample } from '@features/kiln/KilnLayer';
+import { HearthSample } from '@features/hearth/HearthLayer';
 import { RopeSample } from '@features/rope/RopeLayer';
 import { ItemType } from '@/types';
 
@@ -85,11 +88,14 @@ const Prototypes: React.FC = React.memo(() => (
     <WindowMesh height={0.8} halfWidth={0.45} />
     <RopeSample />
     <KilnSample />
+    <HearthSample />
+    <GeodeSample />
+    <SpotsSample />
     <UniversalTool item={ItemType.ROPE} />
     {MADE_ITEMS.map((t) => <UniversalTool key={t} item={t} isThumbnail />)}
     <FishMesh />
     {FORAGE_KINDS.map((k) => <ForageMesh key={k} kind={k} />)}
-    {[ItemType.STICK, ItemType.STONE, ItemType.SHARD, ItemType.BLADE, ItemType.FLORA].map((t) => <UniversalTool key={t} item={t} />)}
+    {[ItemType.STICK, ItemType.STONE, ItemType.SHARD, ItemType.FLORA].map((t) => <UniversalTool key={t} item={t} />)}
     <TreeLayer data={ONE_OF_EACH_TREE} collidersEnabled={false} chunkKey="warmup" corner={BELOW} />
     <FelledStumpLayer data={ONE_OF_EACH_TREE} collidersEnabled={false} />
     <StumpLayer positions={ONE_HOLLOW} chunkKey="warmup" />

@@ -13,7 +13,19 @@ export interface Pusher { x: number; y: number; z: number; radius: number; half:
 export const HEARTH = { radius: 0.27, gas: 1, smoke: 0.06, steam: 0, sparks: 1, flat: 2.2 } as const;
 
 /** `fed`: seconds it still flares; `struck`: how freshly something fell into the coals (1..0); `wet`: how near the rain is to putting it out (0..1). */
-interface Hearth { x: number; y: number; z: number; since: number; fed: number; struck: number; wet: number }
+interface Hearth { x: number; y: number; z: number; since: number; fed: number; struck: number; wet: number; walled?: Walled }
+/** A fire between walls: how strongly it burns, how wide its bed is, and its chimney: walls too thin for rays to find. */
+export interface Walled { gas: number; radius: number; chimney?: { top: number; at(x: number, z: number): 'flue' | 'wall' | null; /** Under this the walls are open to the mouth (heights in the world, m). */ from: number } }
+/** The chimney of a hearth: its flue, and a wall round it no thinner than the columns the air is worked out in, corner to corner. */
+export const chimneyOf = (at: { x: number; y: number; z: number }, turn: number, body: { throat: number; back: number; front: number; from: number }, top: number, column = 0.115): NonNullable<Walled['chimney']> => {
+  const c = Math.cos(turn), n = Math.sin(turn);
+  return { top: at.y + top, from: at.y + body.from, at: (x, z) => {
+    const dx = x - at.x, dz = z - at.z, lx = Math.abs(dx * c - dz * n), lz = dx * n + dz * c;
+    if (lx > body.throat + column || lz > body.front + column || lz <= body.back - column) return null;
+    if (lz <= body.back) return lx < body.throat ? null : 'wall'; // right behind it stands stone that rays do find
+    return lx < body.throat && lz < body.front ? 'flue' : 'wall';
+  } };
+};
 interface Puff extends Burner { left: number; lasts: number }
 
 export class Burners {
@@ -22,9 +34,9 @@ export class Burners {
   private shares = new Map<string, number>();
   time = 0;
 
-  light(id: string, x: number, y: number, z: number): void {
+  light(id: string, x: number, y: number, z: number, walled?: Walled): void {
     const h = this.hearths.get(id);
-    if (h) { h.x = x; h.y = y; h.z = z; } else this.hearths.set(id, { x, y, z, since: this.time, fed: 0, struck: 0, wet: 0 });
+    if (h) { h.x = x; h.y = y; h.z = z; h.walled = walled; } else this.hearths.set(id, { x, y, z, since: this.time, fed: 0, struck: 0, wet: 0, walled });
   }
   out(id: string): void { this.hearths.delete(id); this.shares.delete(id); }
   /** Something thrown on it: it flares up, for so many seconds. */
@@ -45,6 +57,7 @@ export class Burners {
   inSight(from: { x: number; y: number; z: number }, way: { x: number; y: number; z: number }, reach: number): { id: string; far: number } | null {
     let best: { id: string; far: number } | null = null;
     for (const [id, h] of this.hearths) {
+      if (h.walled) continue; // its stones are what one looks at
       const x = h.x - from.x, y = h.y + 0.2 - from.y, z = h.z - from.z, far = x * way.x + y * way.y + z * way.z;
       if (far < 0 || far > (best?.far ?? reach)) continue;
       if (Math.hypot(x - way.x * far, y - way.y * far, z - way.z * far) < 0.36) best = { id, far };
@@ -79,7 +92,7 @@ export class Burners {
     const inside = (p: { x: number; y: number; z: number }) => p.x > min.x && p.x < max.x && p.y > min.y - 0.5 && p.y < max.y && p.z > min.z && p.z < max.z, out: Burner[] = [];
     for (const h of this.hearths.values()) if (inside(h)) {
       const fresh = Math.min(1, 0.35 + (this.time - h.since) * 0.5), more = Math.min(1, h.fed / 2), dry = 1 - h.wet;
-      out.push({ x: h.x, y: h.y, z: h.z, ...HEARTH, gas: HEARTH.gas * fresh * (1 + 0.35 * more) * (0.45 + 0.55 * dry), radius: HEARTH.radius * (1 + 0.15 * more), sparks: HEARTH.sparks * dry * (1 + 3 * more) + 26 * h.struck, smoke: HEARTH.smoke * (1 + 4 * more + 8 * h.wet), steam: 0.35 * h.wet });
+      out.push({ x: h.x, y: h.y, z: h.z, ...HEARTH, gas: (h.walled?.gas ?? HEARTH.gas) * fresh * (1 + 0.35 * more) * (0.45 + 0.55 * dry), radius: (h.walled?.radius ?? HEARTH.radius) * (1 + 0.15 * more), sparks: HEARTH.sparks * dry * (1 + 3 * more) + 26 * h.struck, smoke: HEARTH.smoke * (1 + 4 * more + 8 * h.wet), steam: 0.35 * h.wet });
     }
     for (const p of this.puffs) if (inside(p)) {
       const k = p.left / p.lasts;
