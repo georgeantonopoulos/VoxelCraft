@@ -2,7 +2,8 @@ import React, { useEffect, useMemo } from 'react';
 import * as THREE from 'three';
 import { LitMaterial } from '@core/render/LitMaterial';
 import { ROCK_SHADER, STICK_SHADER } from '@core/graphics/GroundItemShaders';
-import { getCutWoodMaterial, stoneUniforms, woodUniforms, type WoodLook } from '@core/graphics/scans';
+import { getLogEndMaterial, stoneUniforms, woodUniforms, type WoodLook } from '@core/graphics/scans';
+import { seedOf } from '../logic/pieceFrame';
 import { barkOf } from '@features/flora/trees/treeMaterials';
 import { PLANK_THICKNESS, ROOF_THICKNESS, DOOR_THICKNESS, type LogData, type NotchFormation, type PieceKind } from '@/state/LogStore';
 import { buildNotchedLogGeometry } from '../logic/pieceGeometry';
@@ -32,7 +33,7 @@ export const SAWN_WOOD = '#7c674b';
 const HEWN_WOOD = '#7f6547';
 /** Axe-cut faces in the notches: paler than bark, duller than a sawn board. */
 const NOTCH_WOOD = '#866b4c';
-const ROOF_WOOD = '#6f6150';
+const ROOF_WOOD = '#574d40';
 const DOOR_WOOD = '#6b5740';
 
 /** Bark dries dark once the tree is down. */
@@ -40,7 +41,7 @@ const LOG_SHADE = 0.62;
 
 /** Scanned wood; pass the look's parts, they are compared one by one. */
 export const Wood: React.FC<Omit<WoodLook, 'pith' | 'shade'> & { pithX?: number; pithZ?: number; attach?: string }> = ({ skin, color, seed, spin, zoom = skin === 'timber' ? TIMBER_ZOOM : 1, pithX = 0, pithZ = 0, attach }) => {
-  const uniforms = useMemo(() => woodUniforms({ skin, color, seed, spin, zoom, shade: skin === 'timber' ? 1 : LOG_SHADE, pith: [pithX, pithZ] }), [skin, color, seed, spin, zoom, pithX, pithZ]);
+  const uniforms = useMemo(() => woodUniforms({ skin, color, seed, spin, zoom, shade: skin === 'timber' ? 1 : LOG_SHADE, aged: 1, pith: [pithX, pithZ] }), [skin, color, seed, spin, zoom, pithX, pithZ]);
   return (
     <LitMaterial attach={attach} baseMaterial={THREE.MeshStandardMaterial} vertexShader={STICK_SHADER.vertex} fragmentShader={STICK_SHADER.fragment} uniforms={uniforms} metalness={0} />
   );
@@ -62,7 +63,7 @@ const useDisposable = <T extends { dispose: () => void }>(make: () => T, deps: R
 export const LogMesh: React.FC<{ length: number; radius: number; bark: string; seed?: number; notches?: NotchFormation }> = ({ length, radius, bark, seed = 1, notches = 'none' }) => {
   const side = useDisposable(() => buildNotchedLogGeometry(length, radius, notches), [length, radius, notches]);
   const cap = useDisposable(() => new THREE.CircleGeometry(radius * 0.995, 28), [radius]);
-  const capMaterial = getCutWoodMaterial();
+  const capMaterial = getLogEndMaterial(seed);
   const skin = barkOf(bark);
   const notched = notches !== 'none';
   return (
@@ -77,8 +78,8 @@ export const LogMesh: React.FC<{ length: number; radius: number; bark: string; s
           <Wood skin={skin} seed={seed} spin />
         )}
       </mesh>
-      <mesh geometry={cap} material={capMaterial} position={[0, length / 2, 0]} rotation={[-Math.PI / 2, 0, 0]} />
-      <mesh geometry={cap} material={capMaterial} position={[0, -length / 2, 0]} rotation={[Math.PI / 2, 0, 0]} />
+      <mesh geometry={cap} material={capMaterial} position={[0, length / 2, 0]} rotation={[-Math.PI / 2, 0, seed * 2.4]} />
+      <mesh geometry={cap} material={capMaterial} position={[0, -length / 2, 0]} rotation={[Math.PI / 2, 0, seed * 3.7]} />
     </group>
   );
 };
@@ -170,7 +171,7 @@ export const DoorMesh: React.FC<{ height: number; halfWidth: number; seed?: numb
   );
 };
 
-type Look = Pick<LogData, 'kind' | 'length' | 'radius' | 'bark' | 'notches' | 'feet' | 'peak' | 'rise'> & Partial<Pick<LogData, 'state' | 'position'>>;
+type Look = Pick<LogData, 'kind' | 'length' | 'radius' | 'bark' | 'notches' | 'feet' | 'peak' | 'rise'> & Partial<Pick<LogData, 'id' | 'state' | 'position'>>;
 
 /** What each kind looks like, in its own frame (long axis +Y). */
 const PIECE_MESHES: Record<PieceKind, (piece: Look, seed: number, fresh?: boolean) => React.ReactElement> = {
@@ -189,6 +190,6 @@ const PIECE_MESHES: Record<PieceKind, (piece: Look, seed: number, fresh?: boolea
   stool: (p, seed) => <StoolMesh bark={p.bark} feet={p.feet} seed={seed} />,
 };
 
-/** Any building piece. */
-export const PieceMesh: React.FC<{ piece: Look; seed?: number; fresh?: boolean }> = ({ piece, seed = 1, fresh }) =>
+/** Any building piece: it looks the same in the arms and where it stands. */
+export const PieceMesh: React.FC<{ piece: Look; seed?: number; fresh?: boolean }> = ({ piece, seed = piece.id ? seedOf(piece.id) : 1, fresh }) =>
   (PIECE_MESHES[piece.kind ?? 'log'] ?? PIECE_MESHES.log)(piece, seed, fresh);

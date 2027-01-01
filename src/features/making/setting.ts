@@ -10,6 +10,7 @@ import { emitGroveEvent } from '@features/grove/groveEvents';
 import { BiomeManager } from '@features/terrain/logic/BiomeManager';
 import { healedLand } from '@features/terrain/logic/healedLand';
 import { TerrainService } from '@features/terrain/logic/terrainService';
+import { type Clear, badPlace, noPair } from './nestBox';
 import { CAGE_FOOT, FLAT_ROOM, HOOK, MADE, WALL_ROOM, type SetItem } from './makings';
 
 type Rapier = ReturnType<typeof useRapier>['rapier'];
@@ -17,7 +18,7 @@ type Rapier = ReturnType<typeof useRapier>['rapier'];
 export type Held = 'under' | 'side' | 'ground';
 const UP = new THREE.Vector3(0, 1, 0);
 /** What it can stand on or hang from. */
-const FIXED = new Set(['terrain', 'log', 'flora_tree', 'fallen_tree', 'standing_stone']);
+const FIXED = new Set(['terrain', 'log', 'flora_tree', 'fallen_tree', 'standing_stone', 'geode', 'hearth']);
 const REACH = 3.6;
 /** Steeper than this a round log is met from above or below, not from the side. */
 const ROUND = 0.85, STANDS = 0.5;
@@ -44,6 +45,7 @@ export const placeOn = (item: SetItem, point: THREE.Vector3, normal: THREE.Vecto
     return { position: point.clone(), rotation: lean, held: 'ground' };
   }
   if (normal.y < -0.5 && item === ItemType.ANTLERS) return 'Hang them on the side of a wall';
+  if (item === ItemType.NESTBOX && Math.abs(normal.y) > 0.5) return 'Hang it on a trunk or the side of a wall';
   if (normal.y < -0.5) return { position: point.clone().addScaledVector(UP, -HOOK), rotation: turned(facing), held: 'under' };
   if (normal.y <= 0.5) {
     const out = normal.clone().setY(0).normalize();
@@ -69,8 +71,8 @@ export const woodAhead = (world: World, rapier: Rapier, eye: THREE.Vector3, look
 
 const typeOf = (c: { parent: () => { userData?: unknown } | null }): string => (c.parent()?.userData as { type?: string } | undefined)?.type ?? '';
 
-/** The thing in the hand is set where the player looks. A word is given where it cannot be. */
-export const setInPlace = (item: SetItem, world: World, rapier: Rapier, eye: THREE.Vector3, look: THREE.Vector3): boolean => {
+/** The thing in the hand is set where the player looks (`wood`: how far it is to a bough as it is drawn). A word is given where it cannot be. */
+export const setInPlace = (item: SetItem, world: World, rapier: Rapier, eye: THREE.Vector3, look: THREE.Vector3, wood?: Clear): boolean => {
   const say = (text: string) => window.dispatchEvent(new CustomEvent('vc-hud-note', { detail: { text } }));
   const hit = world.castRayAndGetNormal(new rapier.Ray(eye, look), REACH, true, undefined, undefined, undefined, undefined, (c) => FIXED.has(typeOf(c)));
   if (!hit) { say(MADE[item].use === 'hang' ? 'Hang it from a beam, a wall or a trunk within reach' : 'Look at the ground within reach'); return false; }
@@ -90,10 +92,15 @@ export const setInPlace = (item: SetItem, world: World, rapier: Rapier, eye: THR
   }
   const place = placeOn(item, point, normal, look);
   if (typeof place === 'string') { say(place); return false; }
+  if (item === ItemType.NESTBOX) {
+    const bad = badPlace(place.position, place.rotation, (from, way, reach) => world.castRay(new rapier.Ray(from, way), reach, true, undefined, undefined, undefined, undefined, (c) => FIXED.has(typeOf(c)))?.timeOfImpact ?? reach, wood);
+    if (bad) { say(bad); return false; }
+  }
   const pack = useInventoryStore.getState();
   if (pack.getItemCount(item) < 1) return false;
   useWorldStore.getState().addEntity({ id: Math.random().toString(36).slice(2, 11), type: item, ...place });
   pack.removeItem(item, 1);
+  if (item === ItemType.NESTBOX) say(noPair(place.position) ?? 'Now keep a few steps away. By day a pair will find it');
   if (item === ItemType.LANTERN) { const none = noFireflies(place.position); if (none) say(none); }
   if (item === ItemType.PITCH) emitGroveEvent({ type: 'torch-placed' });
   window.dispatchEvent(new CustomEvent('vc-audio-play', { detail: { soundId: 'wood_hit', options: { pitch: 1.35, volume: 0.3 } } }));
@@ -123,7 +130,7 @@ export const setThingAhead = (eye: THREE.Vector3, look: THREE.Vector3, reach: nu
     if (use === 'hang' && thing.held === 'side' && thing.rotation && a.copy(eye).sub(thing.position).dot(axis.set(0, 0, 1).applyQuaternion(thing.rotation)) < 0) continue;
     // Long things are looked at anywhere along them.
     axis.copy(UP); if (thing.rotation) axis.applyQuaternion(thing.rotation);
-    for (const along of thing.type === ItemType.ANTLERS ? [0.2, 0.4, 0.6] : use === 'hang' ? [-0.1, 0.05] : use === 'stand' ? [0.2, 0.5, 0.8] : [0.1, 0.35, 0.55]) {
+    for (const along of thing.type === ItemType.ANTLERS ? [0.2, 0.4, 0.6] : thing.type === ItemType.NESTBOX ? [0.1, 0.2, 0.3] : use === 'hang' ? [-0.1, 0.05] : use === 'stand' ? [0.2, 0.5, 0.8] : [0.1, 0.35, 0.55]) {
       const t = a.copy(thing.position).addScaledVector(axis, along).sub(eye).dot(look);
       if (t < 0 || t > reach) continue;
       const off = a.addScaledVector(look, -t).length();

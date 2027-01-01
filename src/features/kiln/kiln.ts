@@ -18,7 +18,9 @@ export const KILN = {
   first: 45,
   /** Seconds from cold to full heat, and back. */
   heats: 45, cools: 140,
-  /** From this heat on sand melts, in this many seconds. */
+  /** One bar of bronze is made of this much, and so many bars fit in. */
+  bar: { copper: 3, tinstone: 1 }, bars: 2,
+  /** From this heat on sand and metal melt, in this many seconds. */
   melts: 0.8, melting: 35,
   /** Blows until it breaks down. */
   /** What each round of wall withstands: a closed kiln falls to six blows of a pickaxe. */
@@ -44,9 +46,12 @@ export interface KilnState {
   sand: number;
   melt: number;
   glass: number;
+  /** Copper and tinstone for so many bars, and bars to take out. Sand and metal never lie in it together. */
+  ore: number;
+  bronze: number;
 }
 
-export const newKiln = (): KilnState => ({ built: 1, fuel: KILN.first, heat: 0.1, sand: 0, melt: 0, glass: 0 });
+export const newKiln = (): KilnState => ({ built: 1, fuel: KILN.first, heat: 0.1, sand: 0, melt: 0, glass: 0, ore: 0, bronze: 0 });
 export const closed = (k: KilnState): boolean => k.built >= KILN.rounds;
 export const alight = (k: KilnState): boolean => !closed(k) || k.fuel > 0;
 export const hot = (k: KilnState): boolean => k.heat >= KILN.melts;
@@ -71,19 +76,26 @@ export const feed = (k: KilnState, seconds: number): void => { k.fuel = Math.min
 
 /** Takes as much sand as fits, of `has`. Cold sand sets back what was melting. */
 export const fill = (k: KilnState, has: number): number => {
+  if (k.ore || k.bronze) return 0;
   const n = Math.max(0, Math.min(has, KILN.sand - k.sand - k.glass));
   if (n > 0) { k.melt *= k.sand / (k.sand + n); k.sand += n; }
   return n;
 };
 
+/** Bars this much copper and tinstone make, as many as fit. */
+export const barsFrom = (k: KilnState, copper: number, tinstone: number): number =>
+  (k.sand || k.glass || k.bronze ? 0 : Math.max(0, Math.min(KILN.bars - k.ore, Math.floor(copper / KILN.bar.copper), Math.floor(tinstone / KILN.bar.tinstone))));
+export const charge = (k: KilnState, bars: number): void => { if (bars > 0) { k.melt *= k.ore / (k.ore + bars); k.ore += bars; } };
+
 /** Time passes. Says what has just come about. */
-export const burn = (k: KilnState, dt: number): 'hot' | 'glass' | 'out' | null => {
+export const burn = (k: KilnState, dt: number): 'hot' | 'glass' | 'bronze' | 'out' | null => {
   if (!closed(k)) return null;
   const was = hot(k), fed = k.fuel > 0;
   k.fuel = Math.max(0, k.fuel - dt);
   k.heat = Math.max(0, Math.min(1, k.heat + (fed ? dt / KILN.heats : -dt / KILN.cools)));
-  if (hot(k) && k.sand > 0) {
+  if (hot(k) && (k.sand > 0 || k.ore > 0)) {
     k.melt += dt / KILN.melting;
+    if (k.melt >= 1 && k.ore) { k.bronze += k.ore; k.ore = 0; k.melt = 0; return 'bronze'; }
     if (k.melt >= 1) { k.glass += k.sand; k.sand = 0; k.melt = 0; return 'glass'; }
   }
   if (fed && k.fuel === 0) return 'out';

@@ -1,12 +1,10 @@
 import React, { useEffect, useRef, useMemo } from 'react';
 import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
-import { useGLTF } from '@react-three/drei';
-import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { TerrainService } from '@features/terrain/logic/terrainService';
 
-// Import model as URL (Vite will handle bundling)
-import lumabeeUrl from '@/assets/models/lumabee.glb?url';
+import { beeShape } from './beeShape';
+import { beeMaterial } from './beePicture';
 import { PooledPointLight, type VirtualPointLight } from '@core/graphics/PointLightPool';
 
 /*
@@ -34,11 +32,7 @@ import { PooledPointLight, type VirtualPointLight } from '@core/graphics/PointLi
  *    - getHeightAt(x, z) returns terrain height at world position
  *    - Used for height clamping to keep bees above ground
  *
- * 5. lumabee.glb (src/assets/models/lumabee.glb)
- *    - Static mesh model (NO ANIMATIONS, NO SKELETON)
- *    - Original name: demo_textured.obj
- *    - 28,164 vertices, ~2x1.7x2 unit bounding box
- *    - PBR material with embedded textures (base color + metallic/roughness)
+ * 5. beeShape.ts and beePicture.ts: its body (head to +Z, the way it flies) and its material
  *
  * ===========================================================================
  */
@@ -66,11 +60,6 @@ export interface LumabeeProps {
   onStateChange?: (state: BeeState) => void;
 }
 
-interface LumabeeGLTF extends GLTF {
-  nodes: Record<string, THREE.Object3D>;
-  materials: Record<string, THREE.Material>;
-}
-
 // Profile mode check - gate debug logs behind ?profile to avoid dev perf overhead
 const shouldProfile = () =>
   import.meta.env.DEV &&
@@ -81,13 +70,11 @@ const shouldProfile = () =>
  * LumabeeCharacter - Single bee instance with AI and animation
  *
  * Features:
- * - GLB model loading with animations
  * - State machine AI (approach, idle, patrol, harvest, return, flee, wander)
  * - Smooth flight physics with banking and momentum
  * - Tree-seeking behavior for nectar extraction at canopy level
  * - Player avoidance with flee behavior
  * - Emissive glow effects
- * - Material cleanup to prevent memory leaks
  * - Terrain-aware height clamping
  */
 export const LumabeeCharacter: React.FC<LumabeeProps> = ({
@@ -101,9 +88,6 @@ export const LumabeeCharacter: React.FC<LumabeeProps> = ({
 }) => {
   const groupRef = useRef<THREE.Group>(null);
   const harvestLightRef = useRef<VirtualPointLight>(null);
-  const { scene } = useGLTF(lumabeeUrl) as unknown as LumabeeGLTF;
-  // NOTE: This GLB has NO embedded animations - it's a static mesh
-  // We'll use procedural animation (rotation/bobbing) instead
 
   // AI State - use ref instead of useState to avoid reconciliation in useFrame
   const stateRef = useRef<BeeState>(BeeState.APPROACH);
@@ -158,47 +142,6 @@ export const LumabeeCharacter: React.FC<LumabeeProps> = ({
     };
   }, [seed]);
 
-  // Clone model for this instance
-  // NOTE: This GLB has NO animations - it's a static textured mesh (demo_textured.obj)
-  // The model has embedded textures for base color and metallic/roughness
-  const modelClone = useMemo(() => {
-    const clone = scene.clone();
-    clone.traverse((child) => {
-      if ((child as THREE.Mesh).isMesh) {
-        const mesh = child as THREE.Mesh;
-        // Enable shadow casting and receiving
-        mesh.castShadow = true;
-        mesh.receiveShadow = true;
-
-        // Clone materials to avoid shared state between instances
-        // IMPORTANT: Don't modify the material properties - the GLB has proper
-        // PBR textures that provide the bee's appearance
-        if (Array.isArray(mesh.material)) {
-          mesh.material = mesh.material.map((mat) => mat.clone());
-        } else {
-          mesh.material = mesh.material.clone();
-        }
-      }
-    });
-    return clone;
-  }, [scene]);
-
-  // Cleanup materials on unmount to prevent memory leak
-  useEffect(() => {
-    return () => {
-      modelClone.traverse((child) => {
-        if ((child as THREE.Mesh).isMesh) {
-          const mesh = child as THREE.Mesh;
-          if (Array.isArray(mesh.material)) {
-            mesh.material.forEach(mat => mat.dispose());
-          } else {
-            mesh.material.dispose();
-          }
-        }
-      });
-    };
-  }, [modelClone]);
-
   // Initialize position
   useEffect(() => {
     if (groupRef.current) {
@@ -206,43 +149,6 @@ export const LumabeeCharacter: React.FC<LumabeeProps> = ({
       targetRef.current.copy(initialPosition);
     }
   }, [initialPosition]);
-
-  // Log model structure once on mount (only first bee in dev mode)
-  const hasLoggedModel = useRef(false);
-  useEffect(() => {
-    if (shouldProfile() && scene && !hasLoggedModel.current && id === 'bee-0') {
-      hasLoggedModel.current = true;
-
-      console.log(`\n========== LUMABEE MODEL INSPECTION ==========`);
-      console.log(`[Lumabee] NOTE: This is a STATIC mesh with NO animations`);
-
-      // Log scene hierarchy
-      console.log(`[Lumabee] Scene hierarchy:`);
-      const logNode = (node: THREE.Object3D, depth: number = 0) => {
-        const indent = '  '.repeat(depth);
-        const mesh = node as THREE.Mesh;
-        let info = `${indent}${node.name || '(unnamed)'} [${node.type}]`;
-        if (mesh.isMesh) {
-          info += ` - MESH (${mesh.geometry?.attributes?.position?.count || 0} verts)`;
-        }
-        console.log(info);
-        node.children.forEach(child => logNode(child, depth + 1));
-      };
-      logNode(scene);
-
-      // Log bounding box to understand model scale and orientation
-      const box = new THREE.Box3().setFromObject(scene);
-      const size = new THREE.Vector3();
-      box.getSize(size);
-      console.log(`[Lumabee] Model bounds:`, {
-        min: { x: box.min.x.toFixed(2), y: box.min.y.toFixed(2), z: box.min.z.toFixed(2) },
-        max: { x: box.max.x.toFixed(2), y: box.max.y.toFixed(2), z: box.max.z.toFixed(2) },
-        size: { x: size.x.toFixed(2), y: size.y.toFixed(2), z: size.z.toFixed(2) }
-      });
-
-      console.log(`==========================================\n`);
-    }
-  }, [id, scene]);
 
   // State machine transitions with cached thresholds
   const transitionState = (newState: BeeState) => {
@@ -521,9 +427,6 @@ export const LumabeeCharacter: React.FC<LumabeeProps> = ({
     );
 
     // Rotation - use quaternion slerp for smooth transitions
-    // TODO: ASSUMPTION - model forward is -Z (Three.js convention)
-    // TODO: If bee faces wrong direction, adjust MODEL_YAW_OFFSET at bottom of file
-    // TODO: GLB inspection showed nearly cubic mesh (~2x1.7x2) - forward axis is unclear
     if (velocityRef.current.lengthSq() > 0.01) {
       // Smoothly update look direction
       lookDirRef.current.lerp(
@@ -555,22 +458,11 @@ export const LumabeeCharacter: React.FC<LumabeeProps> = ({
     if (harvestLightRef.current) {
       harvestLightRef.current.visible = stateRef.current === BeeState.HARVEST;
     }
-    // NOTE: No mixer/animation speed update - model has no embedded animations
   });
-
-  // Model orientation offset - GLB model was authored with +Z forward (Blender convention)
-  // Math.PI rotates 180° so the model faces -Z (Three.js forward direction)
-  // Tuned via ?debug=bee interface on 2026-01-10
-  const MODEL_YAW_OFFSET = Math.PI; // Radians - rotate model to face -Z (flight direction)
 
   return (
     <group ref={groupRef}>
-      {/* Inner group for model base rotation offset */}
-      <group rotation={[0, MODEL_YAW_OFFSET, 0]}>
-        {/* TODO: ASSUMPTION - 0.15 scale is arbitrary, based on model being ~2 units
-             TODO: Adjust if bees are too big or too small relative to trees */}
-        <primitive object={modelClone} scale={0.15} />
-      </group>
+      <mesh geometry={beeShape()} material={beeMaterial()} castShadow receiveShadow />
 
       {/* Glow effect for nectar trail - visibility controlled imperatively in useFrame */}
       <PooledPointLight
@@ -584,6 +476,3 @@ export const LumabeeCharacter: React.FC<LumabeeProps> = ({
     </group>
   );
 };
-
-// Preload the model
-useGLTF.preload(lumabeeUrl);

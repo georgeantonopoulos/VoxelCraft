@@ -91,7 +91,6 @@ const Log: React.FC<{ log: LogData }> = ({ log }) => {
     return () => { logBodies.delete(log.id); };
   }, [log.id, log.state]);
   useDoorSwing(log, body);
-  const seed = useMemo(() => (parseInt(log.id.replace(/\D/g, '').slice(-6) || '1', 10) % 997) / 97, [log.id]);
   const fresh = useMemo(() => lastPlaced.made && lastPlaced.id === log.id && performance.now() - lastPlaced.at < 1000, [log.id]);
   const type = log.state !== 'placed' ? 'dynamic' : log.kind === 'door' ? 'kinematicPosition' : 'fixed';
   return (
@@ -110,7 +109,7 @@ const Log: React.FC<{ log: LogData }> = ({ log }) => {
       ccd={type === 'dynamic'}
     >
       <PieceCollider log={log} />
-      <PieceMesh piece={log} seed={seed} fresh={fresh} />
+      <PieceMesh piece={log} fresh={fresh} />
     </RigidBody>
   );
 };

@@ -1,5 +1,6 @@
 import type { LogData, NotchFormation, PieceKind } from '@/state/LogStore';
 import type { Materials } from '@/state/MaterialsStore';
+import { ItemType } from '@/types';
 import { WINDOW } from './window';
 import { GABLE } from './gable';
 import { SHELF } from './shelf';
@@ -16,7 +17,7 @@ export interface CarpentryTools { saw: boolean; axe: boolean }
 
 export interface CutChoice<T extends string = string> { id: T; label: string }
 
-export type CutId = 'wall' | 'post' | 'tall' | 'short' | 'roof' | 'gable' | 'door' | 'bed' | 'table' | 'stools' | 'stairs' | 'shelf' | 'window' | 'cut' | 'apart';
+export type CutId = 'wall' | 'post' | 'tall' | 'short' | 'roof' | 'gable' | 'door' | 'bed' | 'table' | 'stools' | 'stairs' | 'shelf' | 'nestbox' | 'window' | 'cut' | 'apart';
 
 export interface Cut {
   id: CutId;
@@ -38,6 +39,8 @@ export interface CutResult {
   pieces: PieceTemplate[];
   /** Pouch changes (negative = spent). */
   materials: Partial<Materials>;
+  /** Goes straight into the pack. */
+  item?: ItemType.NESTBOX;
 }
 
 /** Door size (m): tall and wide enough to walk through (player capsule 1.6 x 0.8). */
@@ -47,6 +50,8 @@ export const DOOR_HALF_WIDTH = 0.46;
 export const BED_FIBRE = 8;
 /** Shortest piece worth cutting. */
 const MIN_PIECE = 0.45;
+/** So much of a board goes into a nest box (m). */
+export const NESTBOX_BOARD = 0.8;
 /** Saw kerf between cut pieces. */
 const KERF = 0.02;
 
@@ -145,6 +150,11 @@ export function cutsFor(piece: LogData): Cut[] {
           needs: { saw: true, minLength: SHELF.least },
         },
         {
+          id: 'nestbox', title: 'Nest box',
+          blurb: 'Six short boards and a round hole. Hang it on a trunk or the wall of your house: a pair of birds moves in and raises its young.',
+          needs: { saw: true, minLength: NESTBOX_BOARD },
+        },
+        {
           id: 'window', title: 'Window',
           blurb: 'Sawn into a frame and bars, with panes of glass let in. Leave a hole in a wall and aim at its edge: the frame takes the size of the hole.',
           needs: { saw: true, glass: WINDOW.glass, minLength: WINDOW.board },
@@ -227,6 +237,8 @@ export function applyCut(piece: LogData, cut: Cut, opts: CutOptions = {}): CutRe
       const length = Math.min(piece.length, SHELF.longest), rest = piece.length - length;
       return { pieces: [{ kind: 'shelf', length, radius: Math.min(piece.radius, SHELF.halfDepth), bark }, ...(rest >= OFFCUT ? [{ kind: 'plank' as const, length: rest, radius: piece.radius, bark }] : [])], materials: {} };
     }
+    case 'nestbox':
+      return { pieces: piece.length - NESTBOX_BOARD >= OFFCUT ? [{ kind: 'plank', length: piece.length - NESTBOX_BOARD, radius: piece.radius, bark }] : [], materials: {}, item: ItemType.NESTBOX };
     case 'table':
       return { pieces: [{ kind: 'table', length: TABLE_SIZE.length, radius: TABLE_SIZE.halfWidth, bark }], materials: {} };
     case 'stools': {

@@ -18,7 +18,7 @@ export const FireFeeding: React.FC = () => {
     if ((since.current += delta) < 0.3) return;
     since.current = 0;
     const { items, removeItem } = usePhysicsItemStore.getState();
-    const at = (type: ItemType) => items.filter((it) => it.type === type && !it.customToolData).map((it) => ({ id: it.id, ...pick(liesAt(it)) }));
+    const at = (type: ItemType) => items.filter((it) => it.type === type && !it.customToolData && !it.carried).map((it) => ({ id: it.id, ...pick(liesAt(it)) }));
     const fires = at(ItemType.FIRE);
     if (!fires.length) return;
     const pack = useInventoryStore.getState();

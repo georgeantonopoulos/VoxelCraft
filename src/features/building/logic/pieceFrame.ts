@@ -94,3 +94,11 @@ export const snapYaw = (yaw: number, frameYaw: number): number => {
   const q = Math.PI / 2;
   return frameYaw + Math.round((yaw - frameYaw) / q) * q;
 };
+
+/** What makes a piece look like itself, 0 to 10. Logs of one tree are numbered in a row, and must not come out alike. */
+export const seedOf = (id: string): number => {
+  let h = 2166136261;
+  for (let i = 0; i < id.length; i++) h = Math.imul(h ^ id.charCodeAt(i), 16777619);
+  h = Math.imul(h ^ (h >>> 15), 2246822507);
+  return ((h ^ (h >>> 13)) >>> 0) / 4294967296 * 10;
+};

@@ -2,6 +2,7 @@ import { Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { createBladeGeometry } from '@core/items/ItemGeometry';
 import { AGAINST_WATER } from '@features/terrain/logic/buoyancy';
+import { EDGES, EDGE_ITEMS, hardest, isEdge } from '@features/crafting/CraftingData';
 import { ItemType, type CustomTool } from '@/types';
 import { getToolCapabilities, toolDisplayName } from '@features/interaction/logic/ToolCapabilities';
 
@@ -20,8 +21,26 @@ describe('a copper blade', () => {
     expect(toolDisplayName(tool({ edge_1: F, edge_2: F, edge_3: F, tip_center: C }))).toBe('Flint saw');
   });
 
-  it('the blade is a closed body with its outside out', () => {
-    const g = createBladeGeometry(), p = g.attributes.position, i = g.index!, at = (k: number) => new Vector3().fromBufferAttribute(p, i.getX(k));
+  it('every edge in the table cuts, breaks and chops better than the one before it, and only bronze opens crystal rock', () => {
+    const tool = (attachments: CustomTool['attachments']): CustomTool => ({ id: 'tool_x', baseType: ItemType.STICK, attachments });
+    let last = { digPower: 0, woodDamage: 0, stoneDamage: 0 };
+    for (const e of EDGE_ITEMS) {
+      const pick = getToolCapabilities(tool({ side_left: e, side_right: e })), axe = getToolCapabilities(tool({ side_left: e, tip_center: e }));
+      const now = { digPower: pick.digPower, woodDamage: axe.woodDamage, stoneDamage: pick.stoneDamage };
+      expect(now.digPower, e).toBeGreaterThan(last.digPower);
+      expect(now.woodDamage, e).toBeGreaterThan(last.woodDamage);
+      expect(now.stoneDamage, e).toBeGreaterThan(last.stoneDamage);
+      expect(toolDisplayName(tool({ side_left: e, side_right: e }))).toBe(`${EDGES[e].of} pick`);
+      expect(!!pick.opens).toBe(e === ItemType.BRONZE);
+      expect(AGAINST_WATER).toHaveProperty(e);
+      last = now;
+    }
+    expect(hardest([ItemType.SHARD, ItemType.BRONZE, ItemType.BLADE])).toBe(ItemType.BRONZE);
+    expect(isEdge('toString')).toBe(false);
+  });
+
+  it.each([false, true])('the blade is a closed body with its outside out (cast: %s)', (cast) => {
+    const g = createBladeGeometry(cast), p = g.attributes.position, i = g.index!, at = (k: number) => new Vector3().fromBufferAttribute(p, i.getX(k));
     let volume = 0;
     for (let k = 0; k < i.count; k += 3) volume += at(k).dot(at(k + 1).cross(at(k + 2))) / 6;
     expect(volume).toBeGreaterThan(5e-5);

@@ -18,6 +18,9 @@ import { CHUNK_SIZE_XZ, TOTAL_SIZE_XZ, TOTAL_SIZE_Y, ISO_LEVEL } from '@/constan
 import { generateLightGrid, extractLuminaLights, getSkyLightConfig } from '@core/lighting/lightPropagation';
 
 
+/** Ground this much off the land's own height (m) was dug or poured; untouched, the two agree to the centimetre. */
+const DISTURBED = 0.1;
+
 export interface PipelineResult {
     payload: Record<string, unknown>;
     transfers: Transferable[];
@@ -96,6 +99,7 @@ const generateSurfaceHeightTexture = (
  * Generate 32x32 material mask texture.
  * 255 = grass can grow here (GRASS, DIRT, JUNGLE_GRASS materials)
  * 0 = no grass (stone, sand, snow, water, etc.)
+ * between = drained ground round a Root Hollow: even as it always lay, odd where somebody dug or poured (`isBaked`).
  */
 const generateMaterialMaskTexture = (
     material: Uint8Array,
@@ -104,7 +108,8 @@ const generateMaterialMaskTexture = (
     sizeY: number,
     pad: number,
     cx: number,
-    cz: number
+    cz: number,
+    heights: Float32Array
 ): Uint8Array => {
     const tex = new Uint8Array(32 * 32);
     // Grass-friendly materials: GRASS=4, DIRT=3, JUNGLE_GRASS=14, MOSSY_STONE=10
@@ -116,7 +121,9 @@ const generateMaterialMaskTexture = (
         for (let x = 0; x < 32; x++) {
             // The drained ground around a Root Hollow: grass thins out toward it, then bare earth. Never quite 0 or 255, so it is known to be able to heal (groundAtlas).
             const grove = BiomeManager.getSacredGroveInfo(cx * CHUNK_SIZE_XZ + x, cz * CHUNK_SIZE_XZ + z);
-            const grass = grove.inGrove ? Math.round(1 + 253 * Math.max(0, 1 - grove.intensity / 0.3)) : 255;
+            const wx = cx * CHUNK_SIZE_XZ + x, wz = cz * CHUNK_SIZE_XZ + z;
+            const asLaid = grove.inGrove && Math.abs(heights[x + z * 32] - TerrainService.getHeightAt(wx, wz)) < DISTURBED;
+            const grass = grove.inGrove ? 2 * Math.round(1 + 126 * Math.max(0, 1 - grove.intensity / 0.3)) - (asLaid ? 0 : 1) : 255;
             const dx = x + pad;
             const dz = z + pad;
 
@@ -369,7 +376,7 @@ export function buildGeneratedChunk(
     // Generate procedural grass textures (GPU-friendly replacement for vegetationData)
     const pad = 2, sizeX = TOTAL_SIZE_XZ, sizeY = TOTAL_SIZE_Y;
     const grassHeightTex = generateSurfaceHeightTexture(density, sizeX, sizeY, pad), waterBedTex = waterBedHeights(density, material);
-    const grassMaterialTex = generateMaterialMaskTexture(material, density, sizeX, sizeY, pad, cx, cz);
+    const grassMaterialTex = generateMaterialMaskTexture(material, density, sizeX, sizeY, pad, cx, cz, grassHeightTex);
     const grassNormalTex = generateNormalTexture(density, sizeX, sizeY, pad);
     const grassBiomeTex = generateBiomeTexture(cx, cz);
     const grassCaveTex = generateCaveMaskTexture(density, sizeX, sizeY, pad);
@@ -416,7 +423,7 @@ export function buildRemeshedChunk(request: RemeshRequest): PipelineResult {
 
     const pad = 2, sizeX = TOTAL_SIZE_XZ, sizeY = TOTAL_SIZE_Y;
     // The grass material mask follows material edits in both modes.
-    const grassMaterialTex = generateMaterialMaskTexture(material, density, sizeX, sizeY, pad, cx, cz);
+    const grassMaterialTex = generateMaterialMaskTexture(material, density, sizeX, sizeY, pad, cx, cz, generateSurfaceHeightTexture(density, sizeX, sizeY, pad));
     response.grassMaterialTex = grassMaterialTex;
     transfers.push(grassMaterialTex.buffer);
 
