@@ -142,6 +142,13 @@ export class BounceKeeper {
     return { version: chunk?.terrainVersion ?? 0, rows: chunk?.treePositions };
   }
 
+  /** Is the land round this place loaded? Where none is yet the nets hold empty air, and would call that finished. */
+  private landRound(x: number, z: number): boolean {
+    const cx = Math.floor(x / CHUNK_SIZE_XZ), cz = Math.floor(z / CHUNK_SIZE_XZ);
+    for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) if (!terrainRuntime.voxels(cx + dx, cz + dz)) return false;
+    return true;
+  }
+
   /** Land that is no longer there is let go: each chunk holds close to a megabyte. */
   forgetLand(): void {
     for (const key of this.lands.keys()) { const [cx, cz] = key.split(',').map(Number); if (!terrainRuntime.voxels(cx, cz)) this.lands.delete(key); }
@@ -164,14 +171,16 @@ export class BounceKeeper {
     // One chunk a frame is enough, and never felt.
     const key = this.changed.values().next().value as string, [cx, cz] = key.split(',').map(Number);
     this.changed.delete(key);
+    let anew = false;
     for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) {
       const k = keyOf(cx + dx, cz + dz), land = this.lands.get(k), own = dx === 0 && dz === 0;
       if (!land) continue;
       if (own) Object.assign(land, this.asOf(k));
       const { shapes, told } = this.shapesOf(cx + dx, cz + dz);
-      if (own || told !== land.trees) { land.shapes = shapes; land.trees = told; land.stamp = ++this.stamps; }
+      if (own || told !== land.trees) { land.shapes = shapes; land.trees = told; land.stamp = ++this.stamps; anew = true; }
     }
-    this.near.look(); this.far.look();
+    // Land no net knew of may have come where a net holds nothing yet.
+    if (anew || !this.lands.has(key)) { this.near.look(); this.far.look(); }
   }
 
   update(renderer: THREE.WebGLRenderer, s: BounceScene): void {
@@ -179,7 +188,7 @@ export class BounceKeeper {
     const settings = useSettingsStore.getState(), on = settings.bounce && settings.shadows && bounceFits(renderer) && !!sunMap;
     const { near, far } = bounceBlock;
     bounceHere.fits = bounceFits(renderer);
-    if (!on) { this.shown = near.w = far.w = 0; this.enough = Infinity; this.waited = 0; this.lands.clear(); this.bounce?.forget(); return; }
+    if (!on) { this.shown = near.w = far.w = 0; this.enough = Infinity; this.waited = 0; this.lands.clear(); this.changed.clear(); this.near.look(); this.far.look(); this.bounce?.forget(); return; }
     if (debug.layers === 0) { far.w = this.shown * debug.strength; return; }
     const from = performance.now();
     this.bounce ??= new Bounce();
@@ -213,9 +222,9 @@ export class BounceKeeper {
     near.set((this.near.middle.x) * NET.near, this.near.middle.y * NET.near, this.near.middle.z * NET.near, 0);
     far.set(this.far.middle.x * NET.far, this.far.middle.y * NET.far, this.far.middle.z * NET.far, 0);
     this.waited += s.dt;
-    if (this.enough === Infinity && ((this.near.settled && this.far.settled) || this.waited > PATIENCE)) this.enough = laid[1] + NET.high;
+    if (this.enough === Infinity && ((this.near.settled && this.far.settled && this.landRound(s.at.x, s.at.z)) || this.waited > PATIENCE)) this.enough = laid[1] + NET.high;
     const ready = laid[1] >= this.enough;
-    this.shown = ready || this.shown === 1 ? Math.min(1, this.shown + s.dt) : 0;
+    this.shown = ready || this.shown > 0 ? Math.min(1, this.shown + s.dt) : 0;
     near.w = this.shown; far.w = this.shown * debug.strength;
     bounceBlock.ground.set(this.held.r, this.held.g, this.held.b, 1 / s.dimmed).multiplyScalar(1);
     bounceBlock.least.x = NIGHT_LEAST * s.night;
