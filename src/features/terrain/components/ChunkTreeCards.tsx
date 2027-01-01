@@ -7,6 +7,7 @@ import { useThree } from '@react-three/fiber';
 import { CHUNK_SIZE_XZ } from '@/constants';
 import { treeRotationY, treeVariant } from '@features/flora/logic/treeInstance';
 import { CARD_ROWS, cardTroop, createFarTreeMaterial, farTreeQuad, getFarTreeSheet } from '@features/flora/trees/farTrees';
+import { standing } from '../logic/standing';
 import { FAR_TREE_STRIDE, farTreeRow } from '../logic/farLand';
 
 /** Shared by every loaded chunk. */
@@ -35,7 +36,7 @@ export const ChunkTreeCards: React.FC<{ cx: number; cz: number; trees?: Float32A
       const [x, y, z, type, scale] = trees.subarray(i * 5, i * 5 + 5);
       list.set([cx * CHUNK_SIZE_XZ + x, y, cz * CHUNK_SIZE_XZ + z, scale, farTreeRow(type, treeVariant(type, x, z)), treeRotationY(x, z)], i * FAR_TREE_STRIDE);
     }
-    return crowds.join('cards', () => ({ within: () => [airBlock.eye.w - 1, 140], layout: CARD_ROWS, cost: 'far trees', parts: [{ geometry: farTreeQuad, material, order: DRAW_ORDER.farTrees }] }), cardTroop(list));
+    return crowds.join('cards', () => ({ within: () => [airBlock.eye.w - 1, standing.reach], layout: CARD_ROWS, cost: 'far trees', parts: [{ geometry: farTreeQuad, material, order: DRAW_ORDER.farTrees }] }), cardTroop(list));
   }, [cx, cz, trees, material]);
 
   return null;

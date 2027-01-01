@@ -102,7 +102,7 @@ const VERTEX = /* glsl */ `
     float keep = mix(uDense.x, uDense.y, k);
     float grow = (1.0 - smoothstep(keep - 0.08, keep, aBlade.z)) * step(0.5, g.w);
     grow *= smoothstep(mix(0.08, 0.6, r.x), mix(0.35, 0.95, r.x), g.y);
-    grow *= smoothstep(r.y * 0.6, r.y * 0.6 + 0.4, standsHere(xz)); // goes with the ground it stands on
+    grow *= smoothstep(r.y * 0.6, r.y * 0.6 + 0.4, standsHere(xz) * (1.0 - smoothstep(86.0, 103.0, dist))); // goes with the ground it stands on, and before its ring ends
     grow *= 1.0 - burnAt(vec3(xz.x, g.x, xz.y), r.y - 0.5);
     // Too steep to hold turf.
     grow *= smoothstep(0.48, 0.66, up.y + (r.y - 0.5) * 0.16);

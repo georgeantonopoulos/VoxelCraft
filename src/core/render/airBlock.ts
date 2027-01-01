@@ -36,3 +36,5 @@ export class AirBlock {
 }
 
 export const airBlock = new AirBlock();
+// In the built game too: films and checks set how far off trees turn into cards (`eye.w`).
+(globalThis as unknown as { __airBlock?: AirBlock }).__airBlock = airBlock;

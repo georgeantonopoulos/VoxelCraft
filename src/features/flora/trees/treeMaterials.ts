@@ -7,6 +7,7 @@ import { SNOW_ON_GLSL, WINTER_GLSL, uWinter } from '@features/terrain/logic/wint
 import { sharedUniforms } from '@core/graphics/SharedUniforms';
 import { TreeType } from '@features/terrain/logic/VegetationConfig';
 import { getLeafTexture } from './leafAtlas';
+import { STANDS_GLSL, uStands } from '@features/terrain/logic/standing';
 import { scanTexture, type WoodSkin } from '@core/graphics/scans';
 
 /**
@@ -141,6 +142,14 @@ const VOICE_GLSL = /* glsl */ `
 export const TREE_SWAP_BAND = 16;
 /** How far a tree's card has come, for texts that have no pixels yet. Needs the air block. */
 export const CARD_COMES = /* glsl */ `float cardComes(float d) { return smoothstep(airEye.w, airEye.w + ${TREE_SWAP_BAND / 2}.0, d); }`;
+/** How far off a tree counts as standing: while its chunk is still coming it is as good as far away, and the far land's card of it fills the rest. */
+const TREE_AWAY = /* glsl */ `
+  ${STANDS_GLSL}
+  float treeAway(vec2 foot) {
+    float here = standsHere(foot);
+    return here < 1.0 ? max(distance(airEye.xz, foot), airEye.w + ${TREE_SWAP_BAND}.0 * (1.0 - 0.5 * here)) : distance(airEye.xz, foot);
+  }
+`;
 export const TREE_SWAP_GLSL = /* glsl */ `
   float swapHash(vec3 p) { p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
   // For what is half there close by: another grain every frame, with no weave in it.
@@ -182,6 +191,7 @@ export const getBarkTexture = (name: string, kind: 'color' | 'surface'): THREE.T
 const WOOD_VERTEX = /* glsl */ `
   #define SWAYS
   ${AIR_BLOCK_GLSL}
+  ${TREE_AWAY}
   attribute float aBranchDepth;
   attribute vec3 aBranchAxis;
   attribute vec3 aBranchOrigin;
@@ -235,7 +245,7 @@ const WOOD_VERTEX = /* glsl */ `
     csm_Position = treeSway(here, aBranchDepth * aBranchDepth, 0.0, uTime);
     csm_LocalLast = treeSwayLast(was, aBranchDepth * aBranchDepth, 0.0);
     #if defined(USE_INSTANCING) && !defined(LUMINA)
-      vTreeIs.y = distance(airEye.xz, (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xz);
+      vTreeIs.y = treeAway((modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xz);
       if (vTreeIs.y > airEye.w + ${TREE_SWAP_BAND}.0) csm_Position = vec3(0.0, -9999.0, 0.0);
     #else
       vTreeIs.y = 0.0;
@@ -389,6 +399,7 @@ const WOOD_FRAGMENT = /* glsl */ `
 type Uniforms = Record<string, THREE.IUniform>;
 
 const motionUniforms = (): Uniforms => ({
+  uStands,
   uTime: sharedUniforms.uTime,
   uTimeLast: sharedUniforms.uTimeLast,
   uTreeHitPos: sharedUniforms.uTreeHitPos,
@@ -435,6 +446,7 @@ const LEAF_GOES = /* glsl */ `float treeGoes(float d) { return smoothstep(airEye
 const LEAF_VERTEX = /* glsl */ `
   #define SWAYS
   ${AIR_BLOCK_GLSL}
+  ${TREE_AWAY}
   ${LEAF_GOES}
   attribute float aLeafRand;
   attribute float aLeafAo;
@@ -471,7 +483,7 @@ const LEAF_VERTEX = /* glsl */ `
       mat4 toWorld = modelMatrix;
     #endif
     #if defined(USE_INSTANCING) && !defined(LUMINA)
-      vLeafIs.w = distance(airEye.xz, toWorld[3].xz);
+      vLeafIs.w = treeAway(toWorld[3].xz);
     #else
       vLeafIs.w = 0.0;
     #endif
@@ -567,6 +579,7 @@ const LEAF_FRAGMENT = /* glsl */ `
 
 const LEAF_DEPTH_VERTEX = /* glsl */ `
   ${AIR_BLOCK_GLSL}
+  ${TREE_AWAY}
   ${LEAF_GOES}
   varying vec2 vLeafUv;
   attribute float aLeafRand;
@@ -584,7 +597,7 @@ const LEAF_DEPTH_VERTEX = /* glsl */ `
     #if defined(USE_INSTANCING) && !defined(LUMINA)
       // Its shadow goes leaf by leaf too, while that of its card comes.
       vec4 foot = modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
-      if (fract(aLeafRand * 7.31) * 0.998 < treeGoes(distance(airEye.xz, foot.xz))) csm_Position = vec3(0.0, -9999.0, 0.0);
+      if (fract(aLeafRand * 7.31) * 0.998 < treeGoes(treeAway(foot.xz))) csm_Position = vec3(0.0, -9999.0, 0.0);
     #endif
   }
 `;

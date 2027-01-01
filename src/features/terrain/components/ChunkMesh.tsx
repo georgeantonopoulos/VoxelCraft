@@ -1,5 +1,5 @@
 import { DRAW_ORDER } from '@core/render/drawOrder';
-import React, { useRef, useMemo, useEffect } from 'react';
+import React, { useRef, useMemo, useEffect, useLayoutEffect } from 'react';
 import * as THREE from 'three';
 import { packAttributes } from '@core/render/packAttributes';
 import { useRapier } from '@react-three/rapier';
@@ -197,7 +197,8 @@ export const ChunkMesh: React.FC<ChunkMeshProps> = React.memo(({
 
   // Takes the place of the far land little by little.
   const plain = normalsMode || terrainChunkTintEnabled, hasGround = !!terrainGeometry, hasWater = !!waterGeometry;
-  useEffect(() => standing.come(chunk.key, chunk.cx, chunk.cz, { ground: meshRef.current, water: waterRef.current, ...(plain ? {} : terrainMaterials()) }), [chunk.key, chunk.cx, chunk.cz, plain, hasGround, hasWater]);
+  // Before it is first drawn, or it would stand there whole for one picture.
+  useLayoutEffect(() => standing.come(chunk.key, chunk.cx, chunk.cz, { ground: meshRef.current, water: waterRef.current, ...(plain ? {} : terrainMaterials()) }), [chunk.key, chunk.cx, chunk.cz, plain, hasGround, hasWater]);
 
   if (!terrainGeometry && !waterGeometry) return null;
 

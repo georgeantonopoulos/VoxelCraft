@@ -20,6 +20,15 @@ describe('what stands near and what stands far', () => {
     expect(s.whole).toBe(EDGE.from);
   });
 
+  it('reaches further the way one walks, where more is loaded', () => {
+    const s = new Standing();
+    for (let x = -2; x <= 4; x++) for (let z = -3; z <= 3; z++) s.come(`${x},${z}`, x, z);
+    for (let t = 0; t < 4; t += 1 / 60) s.step({ x: 1, z: 16 }, 1 / 60, { x: 1, z: 0 });
+    expect(s.at(1 + EDGE.to, 16)).toBe(1);
+    expect(s.at(1 + EDGE.to + EDGE.ahead + 1, 16)).toBe(0);
+    expect(s.at(1, 16 + EDGE.to + 1)).toBe(0);
+  });
+
   it('leaves a late chunk to the far land, however near it is', () => {
     const s = new Standing();
     around(s, '1,0');
@@ -49,6 +58,21 @@ describe('what stands near and what stands far', () => {
     s.come('0,0', 0, 0);
     s.step({ x: 16, z: 16 }, 1 / 60);
     expect(s.at(16, 16)).toBe(1);
+  });
+});
+
+describe('islands in the sky, with no far land behind them', () => {
+  it('stand whole for as far as they are loaded', () => {
+    const s = new Standing();
+    s.hasFarLand(false);
+    around(s);
+    run(s, 2);
+    expect(s.at(110, 110)).toBe(1);
+    expect(s.reach).toBe(Infinity);
+    expect(s.leave('3,3')).toBe(false); // it can still be seen there
+    s.hasFarLand(true);
+    expect(s.leave('3,3')).toBe(false); // 80 m off: the edge runs through it
+    expect(s.reach).toBeGreaterThan(EDGE.to * Math.SQRT2);
   });
 });
 

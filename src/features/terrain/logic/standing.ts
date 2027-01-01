@@ -14,6 +14,8 @@ export const EDGE = {
   /** Metres from the player, along x or z, whichever is more. What is loaded reaches 96 m wherever one stands in a chunk. */
   from: 72, to: 92,
   seconds: 0.9,
+  /** So much further (m) the way the player is going, where one more row of chunks is loaded, and how fast that turns with them (m/s). */
+  ahead: 32, turn: 14,
 } as const;
 /** Chunks along the map; it wraps. */
 const SIZE = 8;
@@ -23,9 +25,10 @@ export const STANDS_GLSL = /* glsl */ `
 #define STANDS
   ${AIR_BLOCK_GLSL}
   uniform highp sampler2D uStands;
-  // x: how far this chunk has come, y: 1 in lands with no far land behind them.
+  // x: how far this chunk has come, y: 1 in lands with no far land behind them, zw: how much further the edge lies on its side.
   float standsHere(vec2 xz) {
-    vec2 off = abs(xz - airEye.xz), c = texelFetch(uStands, ivec2(floor(xz / ${CHUNK_SIZE_XZ}.0)) & ivec2(${SIZE - 1}), 0).xy;
+    vec4 c = texelFetch(uStands, ivec2(floor(xz / ${CHUNK_SIZE_XZ}.0)) & ivec2(${SIZE - 1}), 0);
+    vec2 off = abs(xz - airEye.xz) - c.zw;
     return c.x * max(c.y, 1.0 - smoothstep(${EDGE.from}.0, ${EDGE.to}.0, max(off.x, off.y)));
   }
   // The grain of this pixel, another one every frame: the picture that is built up over time makes an even mix of it.
@@ -65,11 +68,20 @@ export class Standing {
 
   private static slot(cx: number, cz: number): number { return (((cz % SIZE) + SIZE) % SIZE) * SIZE + (((cx % SIZE) + SIZE) % SIZE); }
 
-  /** Metres to the nearest and the farthest of a chunk, along x or z. */
-  private reach(cx: number, cz: number): [number, number] {
+  /** How much further the edge lies east, west, south and north. */
+  private readonly more = [0, 0, 0, 0];
+  private moreX(cx: number): number { return this.more[(cx + 0.5) * CHUNK_SIZE_XZ >= this.x ? 0 : 1]; }
+  private moreZ(cz: number): number { return this.more[(cz + 0.5) * CHUNK_SIZE_XZ >= this.z ? 2 : 3]; }
+
+  /** Metres to the nearest and the farthest of a chunk, along x or z, as the edge counts them. */
+  private span(cx: number, cz: number): [number, number] {
     const near = (c: number, p: number) => Math.max(c * CHUNK_SIZE_XZ - p, p - (c + 1) * CHUNK_SIZE_XZ, 0), far = (c: number, p: number) => Math.max(Math.abs(c * CHUNK_SIZE_XZ - p), Math.abs((c + 1) * CHUNK_SIZE_XZ - p));
-    return [Math.max(near(cx, this.x), near(cz, this.z)), Math.max(far(cx, this.x), far(cz, this.z))];
+    const mx = this.moreX(cx), mz = this.moreZ(cz);
+    return [Math.max(near(cx, this.x) - mx, near(cz, this.z) - mz), Math.max(far(cx, this.x) - mx, far(cz, this.z) - mz)];
   }
+
+  /** Metres past which nothing that stands on a chunk is seen any more. */
+  get reach() { return this.endless ? Infinity : (EDGE.to + EDGE.ahead) * Math.SQRT2 + 8; }
 
   hasFarLand(has: boolean): void { this.endless = !has; }
 
@@ -86,22 +98,24 @@ export class Standing {
     const p = this.pieces.get(key);
     if (!p) return true;
     p.leaving = true;
-    return p.come <= 0 || this.owners.get(Standing.slot(p.cx, p.cz)) !== key || (!this.endless && this.reach(p.cx, p.cz)[0] >= EDGE.to);
+    return p.come <= 0 || this.owners.get(Standing.slot(p.cx, p.cz)) !== key || (!this.endless && this.span(p.cx, p.cz)[0] >= EDGE.to);
   }
   stay(key: string): void { const p = this.pieces.get(key); if (p) p.leaving = false; }
 
-  /** Once a frame, after the player has moved. */
-  step(eye: { x: number; z: number }, delta: number): void {
+  /** Once a frame, after the player has moved. `ahead`: on which sides one more row of chunks is loaded (-1, 0, 1 along x and z). */
+  step(eye: { x: number; z: number }, delta: number, ahead = { x: 0, z: 0 }): void {
     this.x = eye.x; this.z = eye.z;
     this.downs.clear();
+    const turn = EDGE.turn * Math.min(delta, 0.1);
+    [ahead.x > 0, ahead.x < 0, ahead.z > 0, ahead.z < 0].forEach((on, i) => { this.more[i] = THREE.MathUtils.clamp(this.more[i] + (on ? turn : -turn), 0, EDGE.ahead); });
     const d = Math.min(delta, 0.1) / EDGE.seconds, { data, before } = this;
     before.set(data);
     data.fill(0);
     for (const [key, p] of this.pieces) {
       p.come = THREE.MathUtils.clamp(p.come + (p.leaving ? -d : d), 0, 1);
       const slot = Standing.slot(p.cx, p.cz), ours = this.owners.get(slot) === key;
-      if (ours) { this.data[slot * 4] = p.come * p.come * (3 - 2 * p.come); this.data[slot * 4 + 1] = this.endless ? 1 : 0; }
-      const [near, far] = this.reach(p.cx, p.cz), seen = ours && p.come > 0 && (this.endless || near < EDGE.to);
+      if (ours) { this.data[slot * 4] = p.come * p.come * (3 - 2 * p.come); this.data[slot * 4 + 1] = this.endless ? 1 : 0; this.data[slot * 4 + 2] = this.moreX(p.cx); this.data[slot * 4 + 3] = this.moreZ(p.cz); }
+      const [near, far] = this.span(p.cx, p.cz), seen = ours && p.come > 0 && (this.endless || near < EDGE.to);
       // Past the edge it is there for the sun alone, whose shadows reach further than that.
       for (const o of [p.ground, p.water]) o?.layers.set(seen ? 0 : SHADOW_LAYER);
       if (p.ground && p.whole && p.edge) p.ground.material = seen && p.come >= 1 && (this.endless || far <= EDGE.from) ? p.whole : p.edge;
@@ -111,14 +125,14 @@ export class Standing {
     this.whole = EDGE.from;
     const cx = Math.floor(eye.x / CHUNK_SIZE_XZ), cz = Math.floor(eye.z / CHUNK_SIZE_XZ);
     for (let j = -3; j <= 3; j++) for (let i = -3; i <= 3; i++) {
-      if (data[Standing.slot(cx + i, cz + j) * 4] < 1) this.whole = Math.min(this.whole, this.reach(cx + i, cz + j)[0]);
+      if (data[Standing.slot(cx + i, cz + j) * 4] < 1) this.whole = Math.min(this.whole, this.span(cx + i, cz + j)[0]);
     }
   }
 
   /** As the shaders see it. */
   at(x: number, z: number): number {
     const s = Standing.slot(Math.floor(x / CHUNK_SIZE_XZ), Math.floor(z / CHUNK_SIZE_XZ)) * 4;
-    return this.data[s] * (this.data[s + 1] || 1 - THREE.MathUtils.smoothstep(Math.max(Math.abs(x - this.x), Math.abs(z - this.z)), EDGE.from, EDGE.to));
+    return this.data[s] * (this.data[s + 1] || 1 - THREE.MathUtils.smoothstep(Math.max(Math.abs(x - this.x) - this.data[s + 2], Math.abs(z - this.z) - this.data[s + 3]), EDGE.from, EDGE.to));
   }
 }
 

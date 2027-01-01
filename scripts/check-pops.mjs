@@ -28,7 +28,7 @@ const takes = Object.fromEntries(names.map((n) => {
   return [n, {
     scenario, query: { weather: 'clear', time: 15 }, seconds: metres / SPEED, lead: 3,
     // At 30 pictures a second each would count for two: the shadows keep the pace they have in play.
-    setup: '__shadowPace.most = 9; window.__wildlife?.unseen?.(true); if (window.__wildlife) __wildlife.groups.length = 0; const p = t.player(); return { x: p.x, y: p.y, z: p.z };',
+    setup: '__shadowPace.most = 9; if (window.__airBlock) __airBlock.eye.w = 36; window.__wildlife?.unseen?.(true); if (window.__wildlife) __wildlife.groups.length = 0; const p = t.player(); return { x: p.x, y: p.y, z: p.z };',
     eye: `(s) => { const x = Math.sin(${turn}), z = Math.cos(${turn}), d = s * ${SPEED} - ${metres / 2}; __focus.hold(took.x + x * d, took.y + ${up}, took.z + z * d);
       return { at: [took.x, took.y + ${up}, took.z], look: [took.x + x * 60, took.y + ${up} - 9, took.z + z * 60], fov: 60, roll: 0 }; }`,
   }];

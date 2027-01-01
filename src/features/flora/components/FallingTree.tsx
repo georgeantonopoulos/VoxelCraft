@@ -5,6 +5,7 @@ import { useFrame } from '@react-three/fiber';
 import { RigidBody, CylinderCollider, useBeforePhysicsStep, useRapier, type RapierRigidBody } from '@react-three/rapier';
 import { getTreeLeafMaterial, getTreeWoodMaterial, treeBarkColor } from '@features/flora/trees/treeMaterials';
 import { getFelledTrunk } from '@features/flora/trees/felledTrunk';
+import { standsSolid } from '@core/physics/staticBodies';
 import { crownTips, groundLost, groundUnder, pressCrown } from '../logic/crownRests';
 import { shedSnow } from '../logic/snowShed';
 import { emitImpact } from '@features/interaction/components/ImpactFX';
@@ -78,6 +79,7 @@ export const FallingTree: React.FC<FelledTree> = React.memo(({ id, position, typ
         const hit = world.castRay(down, 2.5, true, undefined, undefined, undefined, bodyRef.current ?? undefined, (c) => c.parent()?.isFixed() === true && (c.parent()?.userData as { type?: string } | undefined)?.type === 'terrain');
         return hit ? v.y + 2.5 - hit.timeOfImpact : null;
     };
+    const standsAt = (v: THREE.Vector3): boolean => standsSolid(`${Math.floor(v.x / 32)},${Math.floor(v.z / 32)}`);
     useBeforePhysicsStep((w) => {
         const body = bodyRef.current;
         if (!landed || !tips.length || !body?.isValid() || !body.isDynamic()) return;
@@ -86,7 +88,7 @@ export const FallingTree: React.FC<FelledTree> = React.memo(({ id, position, typ
             asleep.current.next -= w.timestep;
             if (asleep.current.next > 0) return;
             asleep.current.next = 0.5;
-            const q = body.rotation(), p = body.translation(), lost = groundLost(tips, asleep.current.ground, groundAt, q, p);
+            const q = body.rotation(), p = body.translation(), lost = groundLost(tips, asleep.current.ground, groundAt, standsAt, q, p);
             if (lost) { asleep.current.ground = null; body.wakeUp(); } else asleep.current.ground ??= groundUnder(tips, groundAt, q, p);
             return;
         }

@@ -61,11 +61,12 @@ export const groundUnder = (tips: readonly THREE.Vector3[], ground: (at: THREE.V
   const y = ground(R);
   return y !== null && y > R.y ? y : null;
 });
-/** Whether ground an end lay on when the tree came to rest (`was`) has been taken away since. */
-export const groundLost = (tips: readonly THREE.Vector3[], was: readonly (number | null)[] | null, ground: (at: THREE.Vector3) => number | null, turn: Turn, spot: Spot): boolean => !!was && tips.some((tip, i) => {
+/** Whether ground an end lay on when the tree came to rest (`was`) has been taken away since. Land that is not `solid` just now (the player is far off) is still there. */
+export const groundLost = (tips: readonly THREE.Vector3[], was: readonly (number | null)[] | null, ground: (at: THREE.Vector3) => number | null, solid: (at: THREE.Vector3) => boolean, turn: Turn, spot: Spot): boolean => !!was && tips.some((tip, i) => {
   const before = was[i];
   if (before === null) return false;
   R.copy(tip).applyQuaternion(turn as THREE.Quaternion).add(spot as THREE.Vector3);
+  if (!solid(R)) return false;
   const y = ground(R);
   return y === null || y < before - 0.2;
 });

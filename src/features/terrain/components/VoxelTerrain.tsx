@@ -458,6 +458,8 @@ export const VoxelTerrain: React.FC<VoxelTerrainProps> = React.memo(({
   const prevCamPos = useRef(new THREE.Vector3());
   const tmpMoveDir = useRef(new THREE.Vector3());
   const streamForward = useRef(new THREE.Vector3(0, 0, 1));
+  /** On which sides one more row of chunks is loaded. */
+  const ahead = useRef({ x: 0, z: 0 });
   const streamCenter = useRef<{ cx: number; cz: number }>({ cx: 0, cz: 0 });
   const playerChunk = useRef<{ px: number; pz: number }>({ px: 0, pz: 0 });
 
@@ -984,7 +986,9 @@ export const VoxelTerrain: React.FC<VoxelTerrainProps> = React.memo(({
     const pz = Math.floor(streamZ / CHUNK_SIZE_XZ);
 
     standing.hasFarLand(worldType !== WorldType.SKY_ISLANDS);
-    standing.step(near, delta);
+    ahead.current.x = streamCenter.current.cx - playerChunk.current.px;
+    ahead.current.z = streamCenter.current.cz - playerChunk.current.pz;
+    standing.step(near, delta, ahead.current);
 
     frameProfiler.begin('terrain-streaming');
     // 1. STREAMING WINDOW & QUEUE UPDATES (Only on chunk crossing)

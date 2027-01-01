@@ -56,12 +56,15 @@ describe('a felled tree comes to rest on its crown', () => {
 describe('ground taken away under a tree that lies still', () => {
   const tips = [new THREE.Vector3(0, 0, 0), new THREE.Vector3(3, 0, 0), new THREE.Vector3(0, 4, 0)];
   const turn = { x: 0, y: 0, z: 0, w: 1 }, spot = { x: 0, y: 0, z: 0 };
+  const there = () => true;
   const flat = (v: THREE.Vector3) => (v.y < 0.5 ? 0.5 : null);
   it('counts only where an end lay on it', () => {
     const was = groundUnder(tips, flat, turn, spot);
     expect(was).toEqual([0.5, 0.5, null]);
-    expect(groundLost(tips, was, flat, turn, spot)).toBe(false);
-    expect(groundLost(tips, was, (v) => (v.x > 2 ? null : flat(v)), turn, spot)).toBe(true);
-    expect(groundLost(tips, null, () => null, turn, spot)).toBe(false);
+    expect(groundLost(tips, was, flat, there, turn, spot)).toBe(false);
+    expect(groundLost(tips, was, (v) => (v.x > 2 ? null : flat(v)), there, turn, spot)).toBe(true);
+    expect(groundLost(tips, null, () => null, there, turn, spot)).toBe(false);
+    // The player has walked off and the land there is not solid any more: nobody dug.
+    expect(groundLost(tips, was, () => null, () => false, turn, spot)).toBe(false);
   });
 });
