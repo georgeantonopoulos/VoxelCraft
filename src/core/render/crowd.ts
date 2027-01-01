@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { airBlock } from './airBlock';
 
 /**
  * Many alike things, drawn in one go. Every chunk used to draw its own three
@@ -35,11 +36,21 @@ export const troop = (all: Float32Array, stride: number, ball: (i: number, out: 
 };
 
 /** Copies what `sight` holds to the front of `out`; returns how many. No sight: all of them. */
-export const gather = (troops: Iterable<Troop>, stride: number, sight: THREE.Frustum | null, out: Float32Array): number => {
+export const gather = (troops: Iterable<Troop>, stride: number, sight: THREE.Frustum | null, out: Float32Array, within?: { x: number; z: number; from: number; to: number }): number => {
   let n = 0;
+  // Where a thing stands: the last column of its place, or its first numbers.
+  const at = stride === 16 ? 12 : 0;
   for (const { rows, balls, count, whole } of troops) {
     if (sight && !sight.intersectsSphere(whole)) continue;
+    if (within) {
+      const d = Math.hypot(whole.center.x - within.x, whole.center.z - within.z);
+      if (d - whole.radius > within.to || d + whole.radius < within.from) continue;
+    }
     for (let i = 0; i < count; i++) {
+      if (within) {
+        const d = Math.hypot(rows[i * stride + at] - within.x, rows[i * stride + at + 2] - within.z);
+        if (d < within.from || d >= within.to) continue;
+      }
       if (sight) {
         const x = balls[i * 4], y = balls[i * 4 + 1], z = balls[i * 4 + 2], r = balls[i * 4 + 3];
         let out = false;
@@ -60,7 +71,9 @@ export const gather = (troops: Iterable<Troop>, stride: number, sight: THREE.Fru
 /** How a row is read: a place (`instanceMatrix`, 16 numbers), or numbers with names. */
 export type RowLayout = 'matrix' | { [name: string]: number };
 export interface CrowdPart { geometry: THREE.BufferGeometry; material: THREE.Material; order?: number }
-export interface CrowdKind { layout: RowLayout; parts: CrowdPart[]; /** For `__vcTest.cost()`. */ cost: string; /** Throws and takes no shadow. */ glows?: boolean }
+/** Metres from the player's eye, level: nearer or farther than this none of the kind are drawn. */
+export type Within = () => readonly [number, number];
+export interface CrowdKind { within?: Within; layout: RowLayout; parts: CrowdPart[]; /** For `__vcTest.cost()`. */ cost: string; /** Throws and takes no shadow. */ glows?: boolean }
 
 /** Only the sun's cameras see this layer. */
 export const SHADOW_LAYER = 7;
@@ -110,7 +123,7 @@ class Rank {
   fill(troops: Iterable<Troop>, all: number, sight: THREE.Frustum | null): void {
     if (all > this.room) this.grow(Math.ceil(all * 1.5) + 8);
     if (!this.buffer) return;
-    const n = gather(troops, this.stride, sight, this.buffer.array as Float32Array);
+    const reach = sight && this.kind.within?.(), n = gather(troops, this.stride, sight, this.buffer.array as Float32Array, reach ? { x: airBlock.eye.x, z: airBlock.eye.z, from: reach[0], to: reach[1] } : undefined);
     if (n) {
       this.buffer.clearUpdateRanges();
       this.buffer.addUpdateRange(0, n * this.stride);

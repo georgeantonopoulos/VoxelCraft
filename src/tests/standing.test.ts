@@ -1,0 +1,64 @@
+import { describe, expect, it } from 'vitest';
+import { EDGE, Standing } from '@features/terrain/logic/standing';
+import { gather, troop } from '@core/render/crowd';
+
+const around = (s: Standing, skip?: string) => {
+  for (let x = -3; x <= 3; x++) for (let z = -3; z <= 3; z++) if (`${x},${z}` !== skip) s.come(`${x},${z}`, x, z);
+};
+const run = (s: Standing, seconds: number, x = 16, z = 16) => { for (let t = 0; t < seconds; t += 1 / 60) s.step({ x, z }, 1 / 60); };
+
+describe('what stands near and what stands far', () => {
+  it('comes in over a while, and is whole near the player', () => {
+    const s = new Standing();
+    around(s);
+    run(s, EDGE.seconds / 2);
+    expect(s.at(16, 16)).toBeGreaterThan(0.2);
+    expect(s.at(16, 16)).toBeLessThan(0.8);
+    run(s, EDGE.seconds);
+    expect(s.at(16, 16)).toBe(1);
+    expect(s.at(16 + EDGE.to + 1, 16)).toBe(0);
+    expect(s.whole).toBe(EDGE.from);
+  });
+
+  it('leaves a late chunk to the far land, however near it is', () => {
+    const s = new Standing();
+    around(s, '1,0');
+    run(s, 2);
+    expect(s.at(40, 16)).toBe(0);
+    expect(s.whole).toBe(16); // it begins 16 m from the player
+    s.come('1,0', 1, 0);
+    run(s, 2);
+    expect(s.whole).toBe(EDGE.from);
+  });
+
+  it('keeps a chunk that leaves until it has gone from the picture', () => {
+    const s = new Standing();
+    around(s);
+    run(s, 2);
+    expect(s.leave('0,0')).toBe(false);
+    run(s, EDGE.seconds + 0.1);
+    expect(s.leave('0,0')).toBe(true);
+    expect(s.at(16, 16)).toBe(0);
+  });
+
+  it('starts new ground after a blow where the old one was', () => {
+    const s = new Standing();
+    const down = s.come('0,0', 0, 0);
+    run(s, 2);
+    down();
+    s.come('0,0', 0, 0);
+    s.step({ x: 16, z: 16 }, 1 / 60);
+    expect(s.at(16, 16)).toBe(1);
+  });
+});
+
+describe('a kind drawn only within some distance', () => {
+  it('asks each thing for its own', () => {
+    const rows = new Float32Array([10, 0, 0, 1, 50, 0, 0, 1, 90, 0, 0, 1]);
+    const t = troop(rows, 4, (i, out, o) => { out.set([rows[i * 4], 0, 0, 2], o); });
+    const out = new Float32Array(12);
+    expect(gather([t], 4, null, out, { x: 0, z: 0, from: 20, to: 80 })).toBe(1);
+    expect(out[0]).toBe(50);
+    expect(gather([t], 4, null, out)).toBe(3);
+  });
+});

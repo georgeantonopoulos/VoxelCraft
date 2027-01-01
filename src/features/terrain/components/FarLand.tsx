@@ -6,9 +6,10 @@ import { shutHere } from '@/state/openMouths';
 import { useFrame, useThree } from '@react-three/fiber';
 import { litMaterial } from '@core/render/materials';
 import { WATER_LEVEL } from '@/constants';
-import { AIR_BLOCK_GLSL } from '@core/render/airBlock';
+import { focusOf } from '@core/render/focus';
+import { STANDS_GLSL, standing, uStands } from '../logic/standing';
 import { sharedUniforms } from '@core/graphics/SharedUniforms';
-import { CARD_ROWS, cardTroop, createFarTreeMaterial, farTreeQuad, getFarTreeSheet } from '@features/flora/trees/farTrees';
+import { CARD_ROWS, SINGLE_TREES, cardTroop, createFarTreeMaterial, farTreeQuad, getFarTreeSheet } from '@features/flora/trees/farTrees';
 import { beforeWater, createFarWaterMaterial } from '../materials/WaterMaterial';
 import type { WorldType } from '../logic/BiomeManager';
 import { FAR_TILE, healTile, type FarTile } from '../logic/farLand';
@@ -36,7 +37,10 @@ const VERTEX = /* glsl */ `
   varying vec3 vAt;
   varying vec3 vUp;
   varying float vBiomeId;
+  attribute vec3 aTile; // place on the map of swaps, and which make of the tile this is
+  flat varying vec3 vTile;
   void main() {
+    vTile = aTile;
     vTint = aTint;
     vBiomeId = aBiome;
     vUp = normal;
@@ -51,19 +55,20 @@ const FRAGMENT = /* glsl */ `
   varying vec3 vAt;
   varying vec3 vUp;
   varying float vBiomeId;
-  ${AIR_BLOCK_GLSL}
+  flat varying vec3 vTile;
+  uniform highp sampler2D uSwaps; // per tile: how far its newest make has come, and which of the two that is
+  ${STANDS_GLSL}
   ${GROUND_ATLAS_GLSL}
   ${MEADOW_TINT_GLSL}
   uniform highp sampler3D uNoiseTexture;
   ${ROCK_GLSL}
   void main() {
-    vec2 off = abs(vAt.xz - airEye.xz);
+    float grain = standsGrain(gl_FragCoord.xy);
     // Give way to real ground, but reach two metres under its edge so no gap shows.
-    if (max(off.x, off.y) < 124.0) {
-      ivec2 p = ivec2(floor(vAt.xz));
-      float near = min(min(groundTexel(p + ivec2(2, 0)).x, groundTexel(p - ivec2(2, 0)).x), min(groundTexel(p + ivec2(0, 2)).x, groundTexel(p - ivec2(0, 2)).x));
-      if (near > -900.0) discard;
-    }
+    if (grain < min(min(standsHere(vAt.xz + vec2(2.0, 0.0)), standsHere(vAt.xz - vec2(2.0, 0.0))), min(standsHere(vAt.xz + vec2(0.0, 2.0)), standsHere(vAt.xz - vec2(0.0, 2.0))))) discard;
+    // And to the same land drawn finer or coarser, when a tile changes.
+    vec2 swap = texelFetch(uSwaps, ivec2(vTile.xy + 0.5), 0).xy;
+    if (swap.x < 1.0 && (abs(vTile.z - swap.y) < 0.5 ? grain >= swap.x : grain < swap.x)) discard;
     float dist = length(vAt - cameraPosition);
     vec3 N = normalize(vUp);
     float a = texture(uMeadowMap, vAt.xz / 61.0).g;
@@ -90,18 +95,25 @@ const FRAGMENT = /* glsl */ `
   }
 `;
 
-interface Slot { step: number; tile: FarTile; leave: () => void; /** Greens what woken hollows gave life; none where no hollow drained the ground. */ heal: (() => void) | null }
+/** Tiles along the map of swaps (it wraps), and seconds a tile takes to go over from one make to the next. */
+const SWAPS = 32, SWAP_SECONDS = 1.2;
+const swapSlot = (x: number, z: number): number => (z & (SWAPS - 1)) * SWAPS + (x & (SWAPS - 1));
+
+interface Slot { step: number; tile: FarTile; turn: number; leave: () => void; /** Greens what woken hollows gave life; none where no hollow drained the ground. */ heal: (() => void) | null }
 /** Seconds between looks at the far ground while a hollow's life spreads. */
 const HEAL_EVERY = 15;
 /** So many tiles along each side are drawn as one piece of land. */
 const PIECE = 4;
 
 /** One geometry of all these tiles. */
-const joined = (tiles: FarTile[]): THREE.BufferGeometry => {
+const joined = (slots: Slot[]): THREE.BufferGeometry => {
+  const tiles = slots.map((s) => s.tile), own = new Float32Array(tiles.reduce((n, t) => n + t.biome.length, 0) * 3);
   const verts = tiles.reduce((n, t) => n + t.biome.length, 0), corners = tiles.reduce((n, t) => n + t.indices.length, 0);
   const position = new Float32Array(verts * 3), normal = new Float32Array(verts * 3), tint = new Float32Array(verts * 4), biome = new Float32Array(verts), index = new Uint32Array(corners);
   let v = 0, c = 0;
-  for (const t of tiles) {
+  for (const { tile: t, turn } of slots) {
+    const at = swapSlot(Math.round(t.positions[0] / FAR_TILE), Math.round(t.positions[2] / FAR_TILE));
+    for (let i = v; i < v + t.biome.length; i++) { own[i * 3] = at % SWAPS; own[i * 3 + 1] = Math.floor(at / SWAPS); own[i * 3 + 2] = turn; }
     position.set(t.positions, v * 3); normal.set(t.normals, v * 3); tint.set(t.tint, v * 4); biome.set(t.biome, v);
     for (let i = 0; i < t.indices.length; i++) index[c + i] = t.indices[i] + v;
     v += t.biome.length; c += t.indices.length;
@@ -111,6 +123,7 @@ const joined = (tiles: FarTile[]): THREE.BufferGeometry => {
   g.setAttribute('normal', new THREE.BufferAttribute(normal, 3));
   g.setAttribute('aTint', new THREE.BufferAttribute(tint, 4));
   g.setAttribute('aBiome', new THREE.BufferAttribute(biome, 1));
+  g.setAttribute('aTile', new THREE.BufferAttribute(own, 3));
   g.setIndex(new THREE.BufferAttribute(index, 1));
   g.computeBoundingSphere();
   return g;
@@ -144,10 +157,18 @@ export const FarLand: React.FC<{ seed?: number; worldType: WorldType }> = ({ see
   const group = useRef<THREE.Group>(null);
   const [treeMaterial, setTreeMaterial] = useState<THREE.Material | null>(null);
 
+  const swaps = useMemo(() => {
+    const data = new Float32Array(SWAPS * SWAPS * 4), texture = new THREE.DataTexture(data, SWAPS, SWAPS, THREE.RGBAFormat, THREE.FloatType);
+    for (let i = 0; i < data.length; i += 4) data[i] = 1;
+    texture.minFilter = texture.magFilter = THREE.NearestFilter;
+    texture.needsUpdate = true;
+    return { data, texture };
+  }, []);
+  useEffect(() => () => swaps.texture.dispose(), [swaps]);
   const material = useMemo(() => litMaterial({
     baseMaterial: THREE.MeshStandardMaterial, vertexShader: VERTEX, fragmentShader: FRAGMENT, metalness: 0,
-    uniforms: { uGround: { value: groundAtlas.texture }, uMeadowMap: { value: getMeadowMap() }, uRain: sharedUniforms.uRain, uNoiseTexture: { value: getNoiseTexture() } },
-  }), []);
+    uniforms: { uStands, uSwaps: { value: swaps.texture }, uGround: { value: groundAtlas.texture }, uMeadowMap: { value: getMeadowMap() }, uRain: sharedUniforms.uRain, uNoiseTexture: { value: getNoiseTexture() } },
+  }), [swaps]);
   useEffect(() => () => material.dispose(), [material]);
   const water = useMemo(() => createFarWaterMaterial(), []);
   useEffect(() => () => water.dispose(), [water]);
@@ -159,7 +180,7 @@ export const FarLand: React.FC<{ seed?: number; worldType: WorldType }> = ({ see
   }, [gl]);
   useEffect(() => () => { treeMaterial?.dispose(); }, [treeMaterial]);
 
-  const work = useMemo(() => ({ slots: new Map<string, Slot>(), asked: new Map<string, number>(), inFlight: 0, tile: '', worker: null as Worker | null, healed: -1, healWait: 0, healing: false, pieces: new Map<string, THREE.Mesh>(), stale: new Set<string>(), sea: null as THREE.Mesh | null, seaStale: false, seaWait: 0, queue: [] as { x: number; z: number; d: number }[] }), []);
+  const work = useMemo(() => ({ slots: new Map<string, Slot>(), asked: new Map<string, number>(), inFlight: 0, tile: '', worker: null as Worker | null, healed: -1, healWait: 0, healing: false, pieces: new Map<string, { mesh: THREE.Mesh; /** What its tiles were made like. */ turns: Map<string, number>; /** Its last make, until this one has come. */ old: THREE.Mesh | null; come: number; coming: number[] }>(), stale: new Set<string>(), sea: null as THREE.Mesh | null, seaStale: false, seaWait: 0, queue: [] as { x: number; z: number; d: number }[] }), []);
 
   useEffect(() => {
     if (!treeMaterial) return;
@@ -174,22 +195,22 @@ export const FarLand: React.FC<{ seed?: number; worldType: WorldType }> = ({ see
       if (!tile || !group.current || work.asked.get(key) !== request.step) return;
       const old = work.slots.get(key);
       old?.leave();
-      work.slots.set(key, build(key, tile, request.step));
+      work.slots.set(key, build(key, tile, request.step, old ? (old.step === request.step ? old.turn : 1 - old.turn) : 0));
     };
-    const build = (key: string, tile: FarTile, step: number): Slot => {
+    const build = (key: string, tile: FarTile, step: number, turn: number): Slot => {
       const lifeAt = (x: number, z: number) => healedLand.at(x, z), drained = healTile(tile, lifeAt);
       const { trees } = tile;
       work.stale.add(pieceKey(key));
       work.seaStale = true;
-      const leave = trees.length === 0 ? () => {} : crowds.join('cards far', () => ({ layout: CARD_ROWS, cost: 'far trees', parts: [{ geometry: farTreeQuad, material: treeMaterial, order: DRAW_ORDER.farTrees }] }), cardTroop(trees));
-      return { step, tile, leave, heal: drained ? () => { healTile(tile, lifeAt); work.stale.add(pieceKey(key)); } : null };
+      const leave = trees.length === 0 ? () => {} : crowds.join('cards far', () => ({ within: () => [standing.whole, SINGLE_TREES], layout: CARD_ROWS, cost: 'far trees', parts: [{ geometry: farTreeQuad, material: treeMaterial, order: DRAW_ORDER.farTrees }] }), cardTroop(trees));
+      return { step, tile, turn, leave, heal: drained ? () => { healTile(tile, lifeAt); work.stale.add(pieceKey(key)); } : null };
     };
     return () => {
       worker.terminate();
       work.worker = null;
       work.slots.forEach((slot) => slot.leave());
       work.slots.clear();
-      [...work.pieces.values(), ...(work.sea ? [work.sea] : [])].forEach((m) => { m.removeFromParent(); m.geometry.dispose(); });
+      [...[...work.pieces.values()].flatMap((p) => (p.old ? [p.mesh, p.old] : [p.mesh])), ...(work.sea ? [work.sea] : [])].forEach((m) => { m.removeFromParent(); m.geometry.dispose(); });
       work.pieces.clear();
       work.stale.clear();
       work.sea = null;
@@ -211,7 +232,7 @@ export const FarLand: React.FC<{ seed?: number; worldType: WorldType }> = ({ see
       work.healing = spreading;
       work.healed = healedLand.version; work.healWait = HEAL_EVERY;
     }
-    const px = Math.floor(camera.position.x / FAR_TILE), pz = Math.floor(camera.position.z / FAR_TILE);
+    const from = focusOf(camera), px = Math.floor(from.x / FAR_TILE), pz = Math.floor(from.z / FAR_TILE);
     const here = tileKey(px, pz);
     if (here !== work.tile) {
       work.tile = here;
@@ -232,28 +253,41 @@ export const FarLand: React.FC<{ seed?: number; worldType: WorldType }> = ({ see
       });
     }
     // One piece a frame, and while tiles keep coming in only when no more are on their way to it.
+    for (const piece of work.pieces.values()) {
+      if (piece.come >= 1) continue;
+      piece.come = Math.min(1, piece.come + Math.min(delta, 0.1) / SWAP_SECONDS);
+      for (const at of piece.coming) swaps.data[at * 4] = piece.come;
+      swaps.texture.needsUpdate = true;
+      if (piece.come < 1) continue;
+      piece.old?.removeFromParent();
+      piece.old?.geometry.dispose();
+      piece.old = null;
+    }
     for (const key of work.stale) {
-      const tiles: FarTile[] = [];
+      if ((work.pieces.get(key)?.come ?? 1) < 1) continue; // it goes over from one make to the next, not to two
+      const tiles: Slot[] = [], turns = new Map<string, number>();
       let waits = false;
       const [bx, bz] = key.split(',').map(Number);
       for (let z = bz * PIECE; z < (bz + 1) * PIECE; z++) for (let x = bx * PIECE; x < (bx + 1) * PIECE; x++) {
         const slot = work.slots.get(tileKey(x, z)), asked = work.asked.get(tileKey(x, z));
-        if (slot) tiles.push(slot.tile);
+        if (slot) { tiles.push(slot); turns.set(tileKey(x, z), slot.turn); }
         waits ||= asked !== undefined && asked !== slot?.step;
       }
       if (waits) continue;
       work.stale.delete(key);
-      let piece = work.pieces.get(key);
-      piece?.geometry.dispose();
-      if (!tiles.length) { piece?.removeFromParent(); work.pieces.delete(key); break; }
-      if (!piece) {
-        work.pieces.set(key, piece = new THREE.Mesh(undefined, material));
-        piece.receiveShadow = true;
-        piece.userData.cost = 'far land';
-        piece.renderOrder = DRAW_ORDER.farLand;
-        group.current?.add(piece);
-      }
-      piece.geometry = joined(tiles);
+      const was = work.pieces.get(key);
+      if (!tiles.length) { was?.mesh.removeFromParent(); was?.mesh.geometry.dispose(); work.pieces.delete(key); break; }
+      const mesh = new THREE.Mesh(joined(tiles), material);
+      mesh.receiveShadow = true;
+      mesh.userData.cost = 'far land';
+      mesh.renderOrder = DRAW_ORDER.farLand;
+      group.current?.add(mesh);
+      // Tiles made finer or coarser than they were, and new ones beside them.
+      const coming = was ? [...turns].filter(([k, turn]) => was.turns.get(k) !== turn).map(([k]) => { const [x, z] = k.split(',').map(Number); return swapSlot(x, z); }) : [];
+      [...turns].forEach(([k, turn]) => { const [x, z] = k.split(',').map(Number), at = swapSlot(x, z) * 4; swaps.data[at + 1] = turn; if (coming.includes(at / 4)) swaps.data[at] = 0; else swaps.data[at] = 1; });
+      swaps.texture.needsUpdate = true;
+      if (was && !coming.length) { was.mesh.removeFromParent(); was.mesh.geometry.dispose(); }
+      work.pieces.set(key, { mesh, turns, old: was && coming.length ? was.mesh : null, come: coming.length ? 0 : 1, coming });
       break;
     }
     // While land keeps coming in, twice a second is often enough.

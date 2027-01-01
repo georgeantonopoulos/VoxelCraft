@@ -1,3 +1,4 @@
+import { STANDS_GLSL } from '@features/terrain/logic/standing';
 import { WEAR_GLSL } from '@features/terrain/logic/swardWear';
 import { SHADE_GLSL } from '@features/terrain/logic/woodShade';
 import { GROUND_ATLAS_GLSL } from '@features/terrain/logic/groundAtlas';
@@ -510,7 +511,14 @@ export const triplanarFragmentShader = `
       return mix(vec3(luma), color, sat);
   }
 
+  #ifdef EDGE
+    ${STANDS_GLSL}
+  #endif
+
   void main() {
+    #ifdef EDGE
+      if (standsGrain(gl_FragCoord.xy) >= standsHere(vWorldPosition.xz)) discard;
+    #endif
     vec3 N = safeNormalize(vWorldNormal);
     float distSq = dot(vWorldPosition - cameraPosition, vWorldPosition - cameraPosition);
     bool lowDetail = distSq > 1024.0; // Beyond 32 units (1 chunk)

@@ -25,7 +25,7 @@ type Scope = Record<string, Nd>;
 export type Uniforms = Record<string, { value: unknown }>;
 
 /** Values a shader hands to the lighting: `#define NAME expression`. */
-const HOOKS: Record<string, string> = { AIR_LIGHT: 'float', SUN_PUSH: 'float', LEAF_TRANSMIT: 'vec3', LEAF_COVERED: 'float', LEAF_GLOSS: 'float' };
+const HOOKS: Record<string, string> = { AIR_LIGHT: 'float', SUN_PUSH: 'float', SUN_KEPT: 'float', SKY_KEPT: 'float', LEAF_TRANSMIT: 'vec3', LEAF_COVERED: 'float', LEAF_GLOSS: 'float' };
 
 // ---- preprocessor ----
 

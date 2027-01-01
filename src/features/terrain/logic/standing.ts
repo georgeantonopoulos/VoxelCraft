@@ -1,0 +1,128 @@
+import * as THREE from 'three';
+import { CHUNK_SIZE_XZ } from '@/constants';
+import { SHADOW_LAYER } from '@core/render/crowd';
+import { AIR_BLOCK_GLSL } from '@core/render/airBlock';
+
+/**
+ * How far the loaded land has taken the place of the far land (`FarLand.tsx`), everywhere: 1 near the
+ * player, 0 past `EDGE.to`, and in between both stand in the picture at once, each in the grains the
+ * other leaves out. A chunk that comes late, or has to leave while it can still be seen, goes over in
+ * `EDGE.seconds`. Everything of a chunk and everything of the far land asks the same function
+ * (`standsHere`), or there would be two of a thing, or none.
+ */
+export const EDGE = {
+  /** Metres from the player, along x or z, whichever is more. What is loaded reaches 96 m wherever one stands in a chunk. */
+  from: 72, to: 92,
+  seconds: 0.9,
+} as const;
+/** Chunks along the map; it wraps. */
+const SIZE = 8;
+
+export const STANDS_GLSL = /* glsl */ `
+#ifndef STANDS
+#define STANDS
+  ${AIR_BLOCK_GLSL}
+  uniform highp sampler2D uStands;
+  // x: how far this chunk has come, y: 1 in lands with no far land behind them.
+  float standsHere(vec2 xz) {
+    vec2 off = abs(xz - airEye.xz), c = texelFetch(uStands, ivec2(floor(xz / ${CHUNK_SIZE_XZ}.0)) & ivec2(${SIZE - 1}), 0).xy;
+    return c.x * max(c.y, 1.0 - smoothstep(${EDGE.from}.0, ${EDGE.to}.0, max(off.x, off.y)));
+  }
+  // The grain of this pixel, another one every frame: the picture that is built up over time makes an even mix of it.
+  float standsGrain(vec2 px) {
+    vec3 p = fract(vec3(floor(px), mod(airSky.w, 32.0) * 7.0 + 3.0) * 0.1031);
+    p += dot(p, p.zyx + 31.32);
+    return fract((p.x + p.y) * p.z);
+  }
+#endif
+`;
+
+interface Piece {
+  cx: number; cz: number; come: number; leaving: boolean;
+  /** What is drawn of it, and the two materials of its ground: whole, and with the edge in it. */
+  ground: THREE.Mesh | null; water: THREE.Object3D | null; whole: THREE.Material | null; edge: THREE.Material | null;
+}
+
+export class Standing {
+  private readonly data = new Float32Array(SIZE * SIZE * 4);
+  readonly texture = new THREE.DataTexture(this.data, SIZE, SIZE, THREE.RGBAFormat, THREE.FloatType);
+  private readonly before = new Float32Array(SIZE * SIZE * 4);
+  private readonly pieces = new Map<string, Piece>();
+  private readonly owners = new Map<number, string>();
+  /** How far those had come that were put down this frame, to be taken up again at once (new ground after a blow). */
+  private readonly downs = new Map<string, number>();
+  private x = 0;
+  private z = 0;
+  /** No far land takes over (islands in the sky): then only coming and leaving are drawn out. */
+  private endless = false;
+  /** Nearer than this (metres, level) all the land is there, and nothing of the far land is needed. */
+  whole = 0;
+
+  constructor() {
+    this.texture.minFilter = this.texture.magFilter = THREE.NearestFilter;
+    this.texture.needsUpdate = true;
+  }
+
+  private static slot(cx: number, cz: number): number { return (((cz % SIZE) + SIZE) % SIZE) * SIZE + (((cx % SIZE) + SIZE) % SIZE); }
+
+  /** Metres to the nearest and the farthest of a chunk, along x or z. */
+  private reach(cx: number, cz: number): [number, number] {
+    const near = (c: number, p: number) => Math.max(c * CHUNK_SIZE_XZ - p, p - (c + 1) * CHUNK_SIZE_XZ, 0), far = (c: number, p: number) => Math.max(Math.abs(c * CHUNK_SIZE_XZ - p), Math.abs((c + 1) * CHUNK_SIZE_XZ - p));
+    return [Math.max(near(cx, this.x), near(cz, this.z)), Math.max(far(cx, this.x), far(cz, this.z))];
+  }
+
+  hasFarLand(has: boolean): void { this.endless = !has; }
+
+  /** The chunk is there to be drawn. Call what it returns when it is not any more. */
+  come(key: string, cx: number, cz: number, shown: Partial<Pick<Piece, 'ground' | 'water' | 'whole' | 'edge'>> = {}): () => void {
+    const piece: Piece = { cx, cz, come: this.pieces.get(key)?.come ?? this.downs.get(key) ?? 0, leaving: false, ground: null, water: null, whole: null, edge: null, ...shown };
+    this.pieces.set(key, piece);
+    this.owners.set(Standing.slot(cx, cz), key);
+    return () => { if (this.pieces.get(key) === piece) { this.downs.set(key, piece.come); this.pieces.delete(key); if (this.owners.get(Standing.slot(cx, cz)) === key) this.owners.delete(Standing.slot(cx, cz)); } };
+  }
+
+  /** Asks a chunk to go. True once nobody can see it any more, and it may be taken away. */
+  leave(key: string): boolean {
+    const p = this.pieces.get(key);
+    if (!p) return true;
+    p.leaving = true;
+    return p.come <= 0 || this.owners.get(Standing.slot(p.cx, p.cz)) !== key || (!this.endless && this.reach(p.cx, p.cz)[0] >= EDGE.to);
+  }
+  stay(key: string): void { const p = this.pieces.get(key); if (p) p.leaving = false; }
+
+  /** Once a frame, after the player has moved. */
+  step(eye: { x: number; z: number }, delta: number): void {
+    this.x = eye.x; this.z = eye.z;
+    this.downs.clear();
+    const d = Math.min(delta, 0.1) / EDGE.seconds, { data, before } = this;
+    before.set(data);
+    data.fill(0);
+    for (const [key, p] of this.pieces) {
+      p.come = THREE.MathUtils.clamp(p.come + (p.leaving ? -d : d), 0, 1);
+      const slot = Standing.slot(p.cx, p.cz), ours = this.owners.get(slot) === key;
+      if (ours) { this.data[slot * 4] = p.come * p.come * (3 - 2 * p.come); this.data[slot * 4 + 1] = this.endless ? 1 : 0; }
+      const [near, far] = this.reach(p.cx, p.cz), seen = ours && p.come > 0 && (this.endless || near < EDGE.to);
+      // Past the edge it is there for the sun alone, whose shadows reach further than that.
+      for (const o of [p.ground, p.water]) o?.layers.set(seen ? 0 : SHADOW_LAYER);
+      if (p.ground && p.whole && p.edge) p.ground.material = seen && p.come >= 1 && (this.endless || far <= EDGE.from) ? p.whole : p.edge;
+    }
+    for (let i = 0; i < data.length; i++) if (before[i] !== data[i]) { this.texture.needsUpdate = true; break; }
+    // A chunk that comes late is still the far land's, however near it is.
+    this.whole = EDGE.from;
+    const cx = Math.floor(eye.x / CHUNK_SIZE_XZ), cz = Math.floor(eye.z / CHUNK_SIZE_XZ);
+    for (let j = -3; j <= 3; j++) for (let i = -3; i <= 3; i++) {
+      if (data[Standing.slot(cx + i, cz + j) * 4] < 1) this.whole = Math.min(this.whole, this.reach(cx + i, cz + j)[0]);
+    }
+  }
+
+  /** As the shaders see it. */
+  at(x: number, z: number): number {
+    const s = Standing.slot(Math.floor(x / CHUNK_SIZE_XZ), Math.floor(z / CHUNK_SIZE_XZ)) * 4;
+    return this.data[s] * (this.data[s + 1] || 1 - THREE.MathUtils.smoothstep(Math.max(Math.abs(x - this.x), Math.abs(z - this.z)), EDGE.from, EDGE.to));
+  }
+}
+
+export const standing = new Standing();
+export const uStands = { value: standing.texture };
+// In the built game too: the release checks ask it.
+(globalThis as unknown as { __standing?: Standing }).__standing = standing;

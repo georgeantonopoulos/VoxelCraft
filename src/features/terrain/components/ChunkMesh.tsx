@@ -4,11 +4,12 @@ import * as THREE from 'three';
 import { packAttributes } from '@core/render/packAttributes';
 import { useRapier } from '@react-three/rapier';
 import { tiles, useStaticBodies } from '@core/physics/staticBodies';
-import { TriplanarMaterial } from '@core/graphics/TriplanarMaterial';
+import { TriplanarMaterial, terrainMaterials } from '@core/graphics/TriplanarMaterial';
+import { standing } from '../logic/standing';
 import { beforeWater, WaterMaterial } from '@features/terrain/materials/WaterMaterial';
 import {
   VOXEL_SCALE, CHUNK_SIZE_XZ,
-  LOD_DISTANCE_VEGETATION_ANY, LOD_DISTANCE_PHYSICS, LOD_DISTANCE_TREES_ANY, LOD_DISTANCE_TREES_REAL
+  LOD_DISTANCE_PHYSICS, LOD_DISTANCE_TREES_ANY
 } from '@/constants';
 import { ChunkState } from '@/types';
 import { groundAtlas } from '../logic/groundAtlas';
@@ -70,7 +71,7 @@ export const ChunkMesh: React.FC<ChunkMeshProps> = React.memo(({
   // Debug modes
   terrainChunkTintEnabled = false,
 }) => {
-  const meshRef = useRef<THREE.Mesh>(null);
+  const meshRef = useRef<THREE.Mesh>(null), waterRef = useRef<THREE.Mesh>(null);
 
   const normalsMode = useMemo(() => {
     if (typeof window === 'undefined') return false;
@@ -194,6 +195,10 @@ export const ChunkMesh: React.FC<ChunkMeshProps> = React.memo(({
   useEffect(() => () => terrainGeometry?.dispose(), [terrainGeometry]);
   useEffect(() => () => waterGeometry?.dispose(), [waterGeometry]);
 
+  // Takes the place of the far land little by little.
+  const plain = normalsMode || terrainChunkTintEnabled, hasGround = !!terrainGeometry, hasWater = !!waterGeometry;
+  useEffect(() => standing.come(chunk.key, chunk.cx, chunk.cz, { ground: meshRef.current, water: waterRef.current, ...(plain ? {} : terrainMaterials()) }), [chunk.key, chunk.cx, chunk.cz, plain, hasGround, hasWater]);
+
   if (!terrainGeometry && !waterGeometry) return null;
 
   return (
@@ -227,6 +232,7 @@ export const ChunkMesh: React.FC<ChunkMeshProps> = React.memo(({
 
       {waterGeometry && (
         <mesh
+          ref={waterRef}
           geometry={waterGeometry}
           scale={[VOXEL_SCALE, VOXEL_SCALE, VOXEL_SCALE]}
           renderOrder={DRAW_ORDER.water}
@@ -240,13 +246,12 @@ export const ChunkMesh: React.FC<ChunkMeshProps> = React.memo(({
       {showLayers && (
         <>
 
-          {lodLevel <= LOD_DISTANCE_TREES_REAL && chunk.treePositions && chunk.treePositions.length > 0 && (
+          {chunk.treePositions && chunk.treePositions.length > 0 && (
             <TreeLayer
               data={chunk.treePositions}
               treeInstanceBatches={chunk.treeInstanceBatches}
               collidersEnabled={colliderEnabled}
               chunkKey={chunk.key}
-              simplified={lodLevel > 0}
             />
           )}
 
@@ -254,7 +259,7 @@ export const ChunkMesh: React.FC<ChunkMeshProps> = React.memo(({
             <FelledStumpLayer data={chunk.felledStumps} collidersEnabled={colliderEnabled} />
           )}
 
-          {lodLevel <= LOD_DISTANCE_VEGETATION_ANY && (chunk.drySticks?.length || chunk.jungleSticks?.length || chunk.rockDataBuckets || chunk.largeRockPositions?.length) ? (
+          {(chunk.drySticks?.length || chunk.jungleSticks?.length || chunk.rockDataBuckets || chunk.largeRockPositions?.length) ? (
             <GroundItemsLayer
               drySticks={chunk.drySticks}
               jungleSticks={chunk.jungleSticks}

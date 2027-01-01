@@ -1,3 +1,5 @@
+import { AIR_BLOCK_GLSL } from '@core/render/airBlock';
+import { STANDS_GLSL } from '@features/terrain/logic/standing';
 import { GROUND_ATLAS_GLSL } from '@features/terrain/logic/groundAtlas';
 import { SNOW_ON_GLSL, WINTER_GLSL } from '@features/terrain/logic/winterMap';
 /**
@@ -43,6 +45,13 @@ const SCAN_UNIFORMS = /* glsl */ `
   uniform vec3 uTint;
 `;
 
+/** Metres from the eye within which sticks and small stones lie about; over the last third they get smaller, each in its own time. */
+export const SMALL_THINGS = 62;
+const SMALL_GLSL = /* glsl */ `
+  ${AIR_BLOCK_GLSL}
+  float smallAt(vec2 xz, float seed) { float d = distance(xz, airEye.xz) + fract(seed * 7.77) * 10.0; return 1.0 - smoothstep(${SMALL_THINGS - 20}.0, ${SMALL_THINGS}.0, d); }
+`;
+
 /** Moves a thing lying on the ground to its place: up is the ground's own way up. */
 const LAY_GLSL = /* glsl */ `
   mat3 groundFrame(vec3 n) {
@@ -78,6 +87,7 @@ export const STICK_SHADER = {
     attribute vec3 aInstanceNormal;
     attribute float aSeed;
     uniform float uSeed;
+    ${SMALL_GLSL}
     uniform bool uInstancing;
     // 1 = turn each piece a random amount about its length (round sticks and
     // logs); 0 = keep it square (planks: a turned board left its bark edge
@@ -99,7 +109,7 @@ export const STICK_SHADER = {
             vOwn = position * size;
             mat3 frame = groundFrame(aInstanceNormal);
             // Rest on the ground (lifted by about its radius).
-            pos = aInstancePos + frame * vec3(0.0, radius * 0.7, 0.0) + frame * (turn * (lie * vOwn));
+            pos = aInstancePos + frame * vec3(0.0, radius * 0.7, 0.0) + frame * (turn * (lie * vOwn)) * smallAt(aInstancePos.xz, seed);
             vCut = normalize(normal / size);
             n = frame * (turn * (lie * vCut));
         } else {
@@ -280,8 +290,10 @@ export const ROCK_SHADER = {
     attribute float aSeed;
     uniform float uSeed;
     uniform bool uInstancing;
+    ${SMALL_GLSL}
+    ${STANDS_GLSL}
     uniform float uVary; // 1: every stone its own size, proportions and turn
-    varying vec2 vFoot; // height over its own underside, in stones; how deep in snow it lies
+    varying vec3 vFoot; // height over its own underside, in stones; how deep in snow it lies; how far its ground has come (standing.ts)
     uniform float uEarthed;
     ${WINTER_GLSL}
     ${GROUND_ATLAS_GLSL}
@@ -303,13 +315,16 @@ export const ROCK_SHADER = {
         shape = mix(vec3(1.0), shape, uVary);
         vec3 pos = position * shape;
         vCut = normalize(normal / shape);
-        vFoot = vec2(pos.y, 0.0);
+        vFoot = vec3(pos.y, 0.0, 1.0);
+        #ifdef USE_INSTANCING
+          if (!uInstancing) vFoot.z = standsHere((modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xz);
+        #endif
         vec3 n = vCut;
         if (uInstancing) {
             vOwn = pos;
             pos.y -= 0.06 * shape.y;
             mat3 frame = groundFrame(aInstanceNormal);
-            pos = aInstancePos + frame * (turn * pos);
+            pos = aInstancePos + frame * (turn * pos) * smallAt(aInstancePos.xz, seed);
             n = frame * (turn * n);
         } else {
             vOwn = pos * drawnSize();
@@ -333,9 +348,11 @@ export const ROCK_SHADER = {
     ${SCAN_UNIFORMS}
     uniform float uMoss;
     uniform float uEarthed;
-    varying vec2 vFoot;
+    varying vec3 vFoot;
+    ${STANDS_GLSL}
     ${SNOW_ON_GLSL}
     void main() {
+        if (vFoot.z < 0.999 && standsGrain(gl_FragCoord.xy) >= vFoot.z) discard;
         vec3 geo = normalize(vFacing) * (gl_FrontFacing ? 1.0 : -1.0);
         vec3 w = pow(abs(normalize(vCut)) + 1e-4, vec3(6.0));
         w /= w.x + w.y + w.z;

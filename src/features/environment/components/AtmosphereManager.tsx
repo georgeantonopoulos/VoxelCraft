@@ -16,6 +16,7 @@ import type { Dressed } from '@features/visitors/visitor';
 import { WANDERERS, wandererAt, wanderersFor, type Wanderer } from '@features/environment/logic/wanderers';
 import { BiomeManager } from '@features/terrain/logic/BiomeManager';
 import { canopyAt } from '@features/environment/logic/canopy';
+import { focusOf } from '@core/render/focus';
 import { airBlock } from '@core/render/airBlock';
 import { SUN_ILLUMINANCE, skyRadiance, sunTransmittance } from '@core/render/atmosphereModel';
 import { shaderMaterial } from '@core/render/materials';
@@ -455,7 +456,8 @@ export const AtmosphereManager: React.FC<AtmosphereProps> = ({ sunDirection, sun
       });
       airBlock.cascade.fromArray(CASCADES.map((c) => (2 * c.half) / c.size));
     }
-    airBlock.eye.set(camera.position.x, camera.position.y, camera.position.z, airBlock.eye.w);
+    const near = focusOf(camera);
+    airBlock.eye.set(near.x, near.y, near.z, airBlock.eye.w);
     waterWaves.update(gl, t);
     w.frame++;
     frameProfiler.end('atmosphere');

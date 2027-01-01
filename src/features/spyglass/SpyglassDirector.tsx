@@ -8,6 +8,8 @@ import { useInventoryStore } from '@/state/InventoryStore';
 import { useLogStore } from '@/state/LogStore';
 import { isSketchbookOpen } from '@/state/SketchbookStore';
 import { airBlock } from '@core/render/airBlock';
+import { EDGE } from '@features/terrain/logic/standing';
+import { TREE_SWAP_BAND } from '@features/flora/trees/treeMaterials';
 import { ropes } from '@features/rope/ropes';
 import { drawnMap } from '@features/map/drawnMap';
 import { tellOnce } from '@features/making/atHand';
@@ -55,7 +57,7 @@ export const SpyglassDirector: React.FC<{ worldType: WorldType }> = ({ worldType
     if (power !== glass.power) {
       glass.power = power;
       camera.fov = lensOf(bare.current, power);
-      airBlock.eye.w = TREES_NEAR * power; // trees stay trees for as far as they are there; the loaded land beyond has its cards alone
+      airBlock.eye.w = Math.min(TREES_NEAR * power, EDGE.from - TREE_SWAP_BAND); // trees stay trees for as far as the loaded land is whole
       camera.updateProjectionMatrix();
     }
     if (glass.raised < 1 || worldType === WorldType.SKY_ISLANDS) { look.current = null; return; }

@@ -9,7 +9,8 @@ import { FAR_TREE_ROWS, FAR_TREE_STRIDE } from '@features/terrain/logic/farLand'
 import { TreeType } from '@features/terrain/logic/VegetationConfig';
 import { GROUND_ATLAS_GLSL, groundAtlas } from '@features/terrain/logic/groundAtlas';
 import { getLeafTexture } from './leafAtlas';
-import { BARK_FILES, TREE_SWAP_GLSL, getBarkTexture, treeBarkColor } from './treeMaterials';
+import { STANDS_GLSL, uStands } from '@features/terrain/logic/standing';
+import { BARK_FILES, CARD_COMES, TREE_SWAP_GLSL, getBarkTexture, treeBarkColor } from './treeMaterials';
 
 /**
  * Distant trees: each kind of tree is photographed once from eight sides
@@ -17,6 +18,8 @@ import { BARK_FILES, TREE_SWAP_GLSL, getBarkTexture, treeBarkColor } from './tre
  * see, lit by the real sun. Two triangles instead of thousands.
  */
 const VIEWS = 8;
+/** Past this the wood is only a colour of the far land (m). The tiles that have single trees reach 768. */
+export const SINGLE_TREES = 760;
 const CELL = 256;
 
 export interface FarTreeSheet { color: THREE.Texture; shape: THREE.Texture; frames: THREE.Vector4[] }
@@ -158,17 +161,16 @@ const CARD_VERTEX = /* glsl */ `
   attribute vec2 aKind;  // sheet row, turn
   uniform vec4 uFrames[${FAR_TREE_ROWS.length}];
   uniform float uSurvey; // 1: trees from the far survey, hidden where the real chunk is loaded
-  uniform float uAlone;  // 1: no real tree stands there to take over near by
   varying vec2 vCard;
-  flat varying float vRow;
-  flat varying float vViewA;
-  flat varying float vViewB;
-  flat varying float vBlend;
+  flat varying vec4 vLook; // row of the sheet, the two sides shown, how much of the second
   flat varying vec3 vYaw; // its turn (cos, sin); how deep in snow it stands
   flat varying float vSeed;
   flat varying float vPush;
   varying float vTreeDist;
-  ${AIR_BLOCK_GLSL}
+  flat varying vec2 vPart; // from .. to: which of its patches are drawn
+  #define SINGLE_TREES ${SINGLE_TREES}.0
+  ${STANDS_GLSL}
+  ${CARD_COMES}
   ${GROUND_ATLAS_GLSL}
   ${WINTER_GLSL}
   void main() {
@@ -176,8 +178,10 @@ const CARD_VERTEX = /* glsl */ `
     vec2 off = aTree.xz - airEye.xz;
     vTreeDist = length(off);
     float hide = 0.0;
-    if (uSurvey > 0.5 && max(abs(off.x), abs(off.y)) < 124.0 && groundTexel(ivec2(floor(aTree.xz))).x > -900.0) hide = 1.0;
-    if (uAlone < 0.5 && vTreeDist < airEye.w - 1.0) hide = 1.0;
+    // A tree stands as far as its ground does (standing.ts): the chunk's own and the survey's are one tree, in two halves of its patches.
+    float stands = standsHere(aTree.xz);
+    vPart = uSurvey > 0.5 ? vec2(stands, 1.0 - smoothstep(SINGLE_TREES - 150.0, SINGLE_TREES, vTreeDist)) : vec2(0.0, min(stands, cardComes(vTreeDist)));
+    if (vPart.x >= vPart.y) hide = 1.0;
     // Toward the eye; in the shadow maps, toward the light.
     #ifdef CARD_SHADOW
       vec3 back = vec3(viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2]);
@@ -188,10 +192,7 @@ const CARD_VERTEX = /* glsl */ `
     float c = cos(aKind.y), s = sin(aKind.y);
     float turn = atan(s * d.x + c * d.y, c * d.x - s * d.y) / 6.2831853 * ${VIEWS}.0;
     float at = floor(turn);
-    vViewA = mod(at + ${VIEWS}.0, ${VIEWS}.0);
-    vViewB = mod(at + ${VIEWS + 1}.0, ${VIEWS}.0);
-    vBlend = turn - at;
-    vRow = aKind.x;
+    vLook = vec4(aKind.x, mod(at + ${VIEWS}.0, ${VIEWS}.0), mod(at + ${VIEWS + 1}.0, ${VIEWS}.0), turn - at);
     vYaw = vec3(c, s, winterAt(aTree.xz));
     vSeed = fract(aTree.x * 0.137 + aTree.z * 0.071);
     vPush = f.z * aTree.w;
@@ -209,18 +210,21 @@ const CARD_SAMPLE = /* glsl */ `
   uniform sampler2D uSheetColor;
   uniform sampler2D uSheetShape;
   varying vec2 vCard;
-  flat varying float vRow;
-  flat varying float vViewA;
-  flat varying float vViewB;
-  flat varying float vBlend;
+  flat varying vec4 vLook; // row of the sheet, the two sides shown, how much of the second
   flat varying vec3 vYaw; // its turn (cos, sin); how deep in snow it stands
   flat varying float vSeed;
   flat varying float vPush;
   varying float vTreeDist;
+  flat varying vec2 vPart;
+  // By patches the size of a leaf, fixed to the tree: by the pixel it was a weave over every wood.
+  float patchNumber() {
+    vec2 patchAt = vCard * 30.0 + sin(vCard.yx * vec2(67.0, 83.0) + vSeed * 40.0) * 0.55 + sin(vCard.yx * vec2(211.0, 173.0)) * 0.35; // ragged, not square
+    return swapHash(vec3(floor(patchAt) + 80.0, floor(vSeed * 97.0)));
+  }
   vec2 cardUv(float view) {
     vec2 in01 = clamp(vCard * 0.5 + 0.5, 0.012, 0.988);
     in01.y = 1.0 - in01.y; // drawn maps have their first row on top there
-    return (vec2(view, vRow) + in01) / vec2(${VIEWS}.0, ${FAR_TREE_ROWS.length}.0);
+    return (vec2(view, vLook.x) + in01) / vec2(${VIEWS}.0, ${FAR_TREE_ROWS.length}.0);
   }
 `;
 
@@ -229,8 +233,11 @@ const CARD_FRAGMENT = /* glsl */ `
   #define LEAF_CARD
   // A card is flat, the tree is not: look for shadow from the crown's sunny side.
   #define SUN_PUSH vPush
+  // The side of a crown away from the sun lies in the shade of the rest of it.
+  #define SUN_KEPT vKept.x
+  #define SKY_KEPT vKept.y
+  vec2 vKept;
   uniform float uRain;
-  uniform float uAlone;
   ${AIR_BLOCK_GLSL}
   ${TREE_SWAP_GLSL}
   ${CARD_SAMPLE}
@@ -241,11 +248,9 @@ const CARD_FRAGMENT = /* glsl */ `
   #define LEAF_COVERED vCardSnow
   #define LEAF_GLOSS mix(1.0, max(0.1 + uRain * 0.3, vCardSnow), step(0.001, vCardLeaf + vCardSnow))
   void main() {
-    // By patches the size of a leaf, fixed to the tree: by the pixel it was a weave over every wood.
-    vec2 patchAt = vCard * 30.0 + sin(vCard.yx * vec2(67.0, 83.0) + vSeed * 40.0) * 0.55 + sin(vCard.yx * vec2(211.0, 173.0)) * 0.35; // ragged, not square
-    float n = swapHash(vec3(floor(patchAt) + 80.0, floor(vSeed * 97.0)));
-    if (n >= max(cardComes(vTreeDist), uAlone)) discard;
-    vec2 uv = cardUv(fract(n * 7.7 + 0.3) < vBlend ? vViewB : vViewA);
+    float n = patchNumber();
+    if (n < vPart.x || n >= vPart.y) discard;
+    vec2 uv = cardUv(fract(n * 7.7 + 0.3) < vLook.w ? vLook.z : vLook.y);
     vec2 one = vec2(${VIEWS}.0, ${FAR_TREE_ROWS.length}.0);
     vec2 gx = dFdx(vCard) * 0.5 / one, gy = dFdy(vCard) * 0.5 / one;
     vec4 c = textureGrad(uSheetColor, uv, gx, gy);
@@ -261,6 +266,11 @@ const CARD_FRAGMENT = /* glsl */ `
     csm_AO = 1.0 - ao;
     vec3 local = normalize(s.xyz * 2.0 - 1.0);
     vec3 N = vec3(vYaw.x * local.x + vYaw.y * local.z, local.y, -vYaw.y * local.x + vYaw.x * local.z);
+    // As if it were a ball: how long the sun's way is through it to this place.
+    // What little light reaches (ao) lies deep in it.
+    vec3 inBall = N * mix(0.1, 0.96, ao);
+    float rest = 1.0 - dot(inBall, inBall), ahead = dot(inBall, airSun.xyz);
+    vKept = exp(-vec2(sqrt(ahead * ahead + rest) - ahead, sqrt(inBall.y * inBall.y + rest) - inBall.y) * vec2(2.2, 0.9));
     float pads = vYaw.z < 0.01 ? 0.0 : snowLumps(vCard * vec2(9.0, 17.0) + vSeed * 40.0) * 0.6 + snowLumps(vCard * vec2(23.0, 37.0) + vSeed * 70.0) * 0.4;
     float snow = snowOn(vYaw.z, 0.17 + N.y * 0.12 + ao * 0.3, pads * 1.3 - 0.25 + c.g * 0.9);
     csm_DiffuseColor = vec4(mix(col, SNOW_ON_THINGS, snow), 1.0);
@@ -271,22 +281,23 @@ const CARD_FRAGMENT = /* glsl */ `
 `;
 
 const CARD_DEPTH_FRAGMENT = /* glsl */ `
+  ${AIR_BLOCK_GLSL}
+  ${TREE_SWAP_GLSL}
   ${CARD_SAMPLE}
   void main() {
-    if (texture2D(uSheetColor, cardUv(vBlend > 0.5 ? vViewB : vViewA)).a < 0.35) discard;
+    float n = patchNumber();
+    if (n < vPart.x || n >= vPart.y) discard;
+    if (texture2D(uSheetColor, cardUv(vLook.w > 0.5 ? vLook.z : vLook.y)).a < 0.35) discard;
   }
 `;
 
-/**
- * `survey`: trees known only from the far survey (they give way to loaded chunks). `alone`: their real
- * trees are not mounted, so they are whole however near they stand.
- */
-export const createFarTreeMaterial = (from: FarTreeSheet, survey: boolean, alone = survey): THREE.Material => litMaterial({
+/** `survey`: trees known only from the far survey, which give way to those of loaded chunks. */
+export const createFarTreeMaterial = (from: FarTreeSheet, survey: boolean): THREE.Material => litMaterial({
   baseMaterial: THREE.MeshStandardMaterial, vertexShader: CARD_VERTEX, fragmentShader: CARD_FRAGMENT, side: THREE.DoubleSide, metalness: 0,
   shadow: { vertexShader: `#define CARD_SHADOW\n${CARD_VERTEX}`, fragmentShader: CARD_DEPTH_FRAGMENT },
   uniforms: {
     uSheetColor: { value: from.color }, uSheetShape: { value: from.shape }, uFrames: { value: from.frames },
-    uSurvey: { value: survey ? 1 : 0 }, uAlone: { value: alone ? 1 : 0 }, uGround: { value: groundAtlas.texture }, uRain: sharedUniforms.uRain, uWinter,
+    uSurvey: { value: survey ? 1 : 0 }, uStands, uGround: { value: groundAtlas.texture }, uRain: sharedUniforms.uRain, uWinter,
   },
 });
 

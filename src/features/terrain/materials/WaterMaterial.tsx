@@ -1,3 +1,4 @@
+import { uStands } from '../logic/standing';
 import * as THREE from 'three';
 import { shaderMaterial, type UniformMaterial } from '@core/render/materials';
 import React, { useEffect, useMemo } from 'react';
@@ -47,6 +48,7 @@ const createWaterMaterial = (uniforms: Record<string, THREE.IUniform>, far: bool
     uniforms: {
       ...skyUniforms,
       ...sceneBehind.uniforms,
+      uStands,
       uTime: sharedUniforms.uTime,
       uRain: sharedUniforms.uRain,
       uOvercast: sharedUniforms.uOvercast,

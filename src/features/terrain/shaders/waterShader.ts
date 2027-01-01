@@ -5,6 +5,7 @@ import { GATHERED_GLSL, WATER_BODY_GLSL } from '@core/render/underWater';
 import { MAX_WATER_RIPPLES } from '@core/graphics/waterRipples';
 import { FLOW_GRID, FLOW_STEP } from '../logic/waterFlow';
 import { GROUND_ATLAS_GLSL } from '../logic/groundAtlas';
+import { STANDS_GLSL } from '../logic/standing';
 import { WATER_LEVEL } from '@/constants';
 import { BEACH_MAP_GLSL } from '../logic/beachMap';
 import { SWASH_GLSL } from './swash';
@@ -273,6 +274,7 @@ export const WATER_FRAGMENT = /* glsl */ `
 
   ${GATHERED_GLSL}
   ${WATER_BODY_GLSL}
+  ${STANDS_GLSL}
 
   // Where a point of the view (-1..1, y up) lies on the copied picture.
   vec2 onPicture(vec2 ndc) {
@@ -338,11 +340,12 @@ export const WATER_FRAGMENT = /* glsl */ `
     float openSea = 1.0; // 0: a river, a lake, a brook
     #ifdef FAR_WATER
       vec2 off = abs(vWorldPos.xz - airEye.xz);
-      if (max(off.x, off.y) < 124.0 && groundTexel(ivec2(floor(vWorldPos.xz))).x > -900.0) discard;
+      if (standsGrain(gl_FragCoord.xy) < standsHere(vWorldPos.xz)) discard;
       float depth = 40.0, water = 40.0, flecks = 0.0, current = 0.0;
       // (The map of the beaches ends half a kilometre out.)
       openSea = mix(beachAt(vWorldPos.xz).w, 1.0, smoothstep(400.0, 480.0, max(off.x, off.y)));
     #else
+      if (standsGrain(gl_FragCoord.xy) >= standsHere(vWorldPos.xz)) discard;
       float depth = 40.0;
       if (uHasSeabed > 0.5) depth = bedDepth(vLocal);
       #ifdef BROOK

@@ -139,11 +139,12 @@ const VOICE_GLSL = /* glsl */ `
  * picture to average a grain, and it stood in every wood as a weave. Needs the air block.
  */
 export const TREE_SWAP_BAND = 8;
+/** How far a tree's card has come, for texts that have no pixels yet. Needs the air block. */
+export const CARD_COMES = /* glsl */ `float cardComes(float d) { return smoothstep(airEye.w, airEye.w + ${TREE_SWAP_BAND / 2}.0, d); }`;
 export const TREE_SWAP_GLSL = /* glsl */ `
   float swapHash(vec3 p) { p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
   // For what is half there close by: another grain every frame, with no weave in it.
   float swapNoise() { return swapHash(vec3(floor(gl_FragCoord.xy), mod(airSky.w, 32.0) * 7.0 + 3.0)); }
-  float cardComes(float d) { return smoothstep(airEye.w, airEye.w + ${TREE_SWAP_BAND / 2}.0, d); }
   float treeGoes(float d) { return smoothstep(airEye.w + ${TREE_SWAP_BAND / 2}.0, airEye.w + ${TREE_SWAP_BAND}.0, d); }
 `;
 
@@ -565,10 +566,12 @@ const LEAF_FRAGMENT = /* glsl */ `
 `;
 
 const LEAF_DEPTH_VERTEX = /* glsl */ `
+  ${AIR_BLOCK_GLSL}
+  ${LEAF_GOES}
   varying vec2 vLeafUv;
+  attribute float aLeafRand;
   ${TREE_MOTION_GLSL}
   #ifdef LUMINA
-    attribute float aLeafRand;
     ${LUMINA_GLSL}
   #endif
   void main() {
@@ -578,6 +581,11 @@ const LEAF_DEPTH_VERTEX = /* glsl */ `
       here = grownLeaf(position, aLeafRand, uGrowth);
     #endif
     csm_Position = treeSway(here, 1.0, 1.0, uTime);
+    #if defined(USE_INSTANCING) && !defined(LUMINA)
+      // Its shadow goes leaf by leaf too, while that of its card comes.
+      vec4 foot = modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
+      if (fract(aLeafRand * 7.31) * 0.998 < treeGoes(distance(airEye.xz, foot.xz))) csm_Position = vec3(0.0, -9999.0, 0.0);
+    #endif
   }
 `;
 

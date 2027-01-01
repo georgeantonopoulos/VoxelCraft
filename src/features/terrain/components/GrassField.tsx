@@ -1,3 +1,4 @@
+import { STANDS_GLSL, uStands } from '../logic/standing';
 import { DRAW_ORDER } from '@core/render/drawOrder';
 import React, { useEffect, useMemo } from 'react';
 import * as THREE from 'three';
@@ -33,11 +34,12 @@ interface Ring {
 const RINGS: Ring[] = [
   { patch: 2, from: 0, to: 15, dense: [900, 330], width: [0.0040, 0.0082], rows: 4, maxPatches: 260 },
   { patch: 4, from: 15, to: 42, dense: [330, 90], width: [0.0082, 0.022], rows: 2, maxPatches: 420 },
-  { patch: 8, from: 42, to: 112, dense: [90, 22], width: [0.022, 0.066], rows: 1, maxPatches: 640 },
+  { patch: 8, from: 42, to: 104, dense: [90, 22], width: [0.022, 0.066], rows: 1, maxPatches: 640 },
 ];
 
 const VERTEX = /* glsl */ `
   #define SWAYS
+  ${STANDS_GLSL}
   ${GROUND_ATLAS_GLSL}
   ${MEADOW_TINT_GLSL}
   ${BURN_GLSL}
@@ -100,7 +102,7 @@ const VERTEX = /* glsl */ `
     float keep = mix(uDense.x, uDense.y, k);
     float grow = (1.0 - smoothstep(keep - 0.08, keep, aBlade.z)) * step(0.5, g.w);
     grow *= smoothstep(mix(0.08, 0.6, r.x), mix(0.35, 0.95, r.x), g.y);
-    grow *= 1.0 - smoothstep(92.0, 111.0, dist);
+    grow *= smoothstep(r.y * 0.6, r.y * 0.6 + 0.4, standsHere(xz)); // goes with the ground it stands on
     grow *= 1.0 - burnAt(vec3(xz.x, g.x, xz.y), r.y - 0.5);
     // Too steep to hold turf.
     grow *= smoothstep(0.48, 0.66, up.y + (r.y - 0.5) * 0.16);
@@ -294,6 +296,7 @@ const makeMaterial = (ring: Ring) => litMaterial({
   roughness: 0.62,
   metalness: 0,
   uniforms: {
+    uStands,
     uGround: { value: groundAtlas.texture },
     uMeadowMap: { value: getMeadowMap() },
     uTime: sharedUniforms.uTime,

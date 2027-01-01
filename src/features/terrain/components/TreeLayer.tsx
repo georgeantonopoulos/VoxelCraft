@@ -1,6 +1,7 @@
 import { DRAW_ORDER } from '@core/render/drawOrder';
 import { crowds, troop } from '@core/render/crowd';
 import { ballOf, chunkCorner, placedAt, reachOf } from '@core/render/troops';
+import { airBlock } from '@core/render/airBlock';
 import React, { useEffect, useMemo } from 'react';
 import * as THREE from 'three';
 import { useRapier } from '@react-three/rapier';
@@ -8,20 +9,22 @@ import { useStaticBodies, type StaticThing } from '@core/physics/staticBodies';
 import { CHUNK_SIZE_XZ } from '@/constants';
 import { buildTreeBatches, type TreeInstanceBatch } from '@features/flora/logic/treeInstance';
 import { LIMB_RADIUS, TreeGeometryFactory } from '@features/flora/logic/TreeGeometryFactory';
-import { getTreeLeafMaterial, getTreeWoodMaterial } from '@features/flora/trees/treeMaterials';
+import { TREE_SWAP_BAND, getTreeLeafMaterial, getTreeWoodMaterial } from '@features/flora/trees/treeMaterials';
+
+/** Metres within which a tree wears its thinnest twigs: past it they are thinner than a pixel. */
+const TWIGS = 28;
 
 interface TreeLayerProps {
     data: Float32Array; // treePositions
     treeInstanceBatches?: Record<string, TreeInstanceBatch>; // Pre-computed from worker
     collidersEnabled: boolean;
     chunkKey: string;
-    simplified?: boolean;
     /** Where the chunk's corner lies; worked out from its key. */
     corner?: readonly [number, number, number];
 }
 
 
-export const TreeLayer: React.FC<TreeLayerProps> = React.memo(({ data, treeInstanceBatches, collidersEnabled, chunkKey, simplified, corner }) => {
+export const TreeLayer: React.FC<TreeLayerProps> = React.memo(({ data, treeInstanceBatches, collidersEnabled, chunkKey, corner }) => {
     const at = useMemo(() => corner ?? chunkCorner(chunkKey), [corner, chunkKey]);
 
     // From the worker; worked out here again once a tree has come or gone.
@@ -39,7 +42,6 @@ export const TreeLayer: React.FC<TreeLayerProps> = React.memo(({ data, treeInsta
                     count={batch.count}
                     collidersEnabled={collidersEnabled}
                     chunkKey={chunkKey}
-                    simplified={simplified}
                     at={at}
                 />
             ))}
@@ -55,22 +57,24 @@ const InstancedTreeBatch: React.FC<{
     count: number,
     collidersEnabled: boolean;
     chunkKey: string;
-    simplified?: boolean;
     at: readonly [number, number, number];
-}> = ({ type, variant, matrices, originalIndices, count, collidersEnabled, chunkKey, simplified, at }) => {
-    const { wood, leaves, collisionData } = useMemo(() => TreeGeometryFactory.getTreeGeometry(type, variant, simplified), [type, variant, simplified]);
+}> = ({ type, variant, matrices, originalIndices, count, collidersEnabled, chunkKey, at }) => {
+    const makes = useMemo(() => [false, true].map((simple) => TreeGeometryFactory.getTreeGeometry(type, variant, simple)), [type, variant]), { collisionData } = makes[0];
 
     useEffect(() => {
         if (!count) return;
-        const rows = placedAt(matrices, at), reach = reachOf(wood, leaves);
-        return crowds.join(`tree:${type}:${variant}:${simplified ? 'low' : 'high'}`, () => ({
+        const rows = placedAt(matrices, at), reach = reachOf(makes[0].wood, makes[0].leaves), stands = troop(rows, 16, (i, out, o) => ballOf(rows, i * 16, reach, out, o));
+        // Each tree by its own distance, never by its chunk's: twigs went off whole woods at once.
+        const leave = makes.map(({ wood, leaves }, simple) => crowds.join(`tree:${type}:${variant}:${simple ? 'low' : 'high'}`, () => ({
+            within: simple ? () => [TWIGS, airBlock.eye.w + TREE_SWAP_BAND] : () => [0, Math.min(TWIGS, airBlock.eye.w + TREE_SWAP_BAND)],
             layout: 'matrix', cost: 'trees',
             parts: [
                 { geometry: wood, material: getTreeWoodMaterial(type), order: DRAW_ORDER.wood },
                 ...(leaves.getAttribute('position') ? [{ geometry: leaves, material: getTreeLeafMaterial(type), order: DRAW_ORDER.leaves }] : []),
             ],
-        }), troop(rows, 16, (i, out, o) => ballOf(rows, i * 16, reach, out, o)));
-    }, [matrices, count, type, variant, simplified, wood, leaves, at]);
+        }), stands));
+        return () => leave.forEach((f) => f());
+    }, [matrices, count, type, variant, makes, at]);
 
     // Solid trunks and thick limbs: one body per tree, its limbs as shapes.
     const { rapier } = useRapier();

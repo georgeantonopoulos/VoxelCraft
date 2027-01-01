@@ -10,13 +10,15 @@ import { useFrame } from '@react-three/fiber';
 import { litMaterial, type UniformMaterial } from '@core/render/materials';
 import { getNoiseTexture } from '@core/memory/sharedResources';
 import { sharedUniforms } from './SharedUniforms';
+import { uStands } from '@features/terrain/logic/standing';
 import { burnUniform } from './burns';
 import { getTerrainTextureArrays } from './pbr/TerrainTextureArrays';
 
 import { triplanarVertexShader as vertexShader, triplanarFragmentShader as fragmentShader } from './TriplanarShader';
 
 // Shared material instance to avoid redundant shader compilation/patching per chunk.
-let sharedTerrainMaterial: (UniformMaterial & Partial<Pick<THREE.MeshStandardMaterial, 'fog' | 'wireframe'>>) | null = null;
+type TerrainMaterial = UniformMaterial & Partial<Pick<THREE.MeshStandardMaterial, 'fog' | 'wireframe'>>;
+let shared: { whole: TerrainMaterial; edge: TerrainMaterial } | null = null;
 let noiseTextureInitialized = false;
 
 const PLACEHOLDER_NOISE_3D = (() => {
@@ -35,8 +37,9 @@ const PLACEHOLDER_NOISE_3D = (() => {
  * by VoxelTerrain.tsx via updateSharedUniforms(). This eliminates prop drilling
  * and redundant uniform updates.
  */
-const getSharedTerrainMaterial = () => {
-  if (sharedTerrainMaterial) return sharedTerrainMaterial;
+/** `whole` for chunks close by; `edge` for those that give way to the far land somewhere (`standing.ts`): leaving pixels out costs more. */
+export const terrainMaterials = (): { whole: TerrainMaterial; edge: TerrainMaterial } => {
+  if (shared) return shared;
 
   // PBR texture arrays start as flat palette colours and fill in as layers are
   // synthesised (workers) or read from the IndexedDB cache.
@@ -83,10 +86,12 @@ const getSharedTerrainMaterial = () => {
   const uniforms = {
     ...sharedUniforms,
     uBurns: burnUniform,
+    uStands,
     ...materialUniforms,
   };
 
-  sharedTerrainMaterial = litMaterial({
+  const make = (defines: Record<string, string>): TerrainMaterial => litMaterial({
+    defines,
     baseMaterial: THREE.MeshStandardMaterial,
     roughness: 0.9,
     metalness: 0.0,
@@ -99,7 +104,7 @@ const getSharedTerrainMaterial = () => {
     shadow: {}, // the text does not move the ground
   });
 
-  return sharedTerrainMaterial;
+  return (shared = { whole: make({}), edge: make({ EDGE: '' }) });
 };
 
 /**
@@ -133,7 +138,7 @@ export const TriplanarMaterial: React.FC<TriplanarMaterialProps> = React.memo(({
   polygonOffsetUnits = -1.0,
   wireframe = false,
 }) => {
-  const mat = useMemo(() => getSharedTerrainMaterial(), []);
+  const mats = useMemo(() => terrainMaterials(), []), mat = mats.whole;
 
   useFrame((state) => {
     if (!mat) return;
@@ -149,11 +154,13 @@ export const TriplanarMaterial: React.FC<TriplanarMaterialProps> = React.memo(({
 
     // Update material properties that can't be uniforms
     // These are inexpensive property assignments, not uniform uploads
-    mat.polygonOffset = polygonOffsetEnabled;
-    mat.polygonOffsetFactor = polygonOffsetFactor;
-    mat.polygonOffsetUnits = polygonOffsetUnits;
-    mat.wireframe = wireframe;
-    mat.fog = threeFogEnabled;
+    for (const m of [mats.whole, mats.edge]) {
+      m.polygonOffset = polygonOffsetEnabled;
+      m.polygonOffsetFactor = polygonOffsetFactor;
+      m.polygonOffsetUnits = polygonOffsetUnits;
+      m.wireframe = wireframe;
+      m.fog = threeFogEnabled;
+    }
 
     // Sync fog color from scene (if scene fog exists)
     if (state.scene.fog && (state.scene.fog as any).color) {
