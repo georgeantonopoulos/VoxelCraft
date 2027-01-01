@@ -27,13 +27,15 @@ const THICK: Partial<Record<number, number>> = { [TreeType.OAK]: 0.16, [TreeType
 const REACH = 12;
 /** Seconds the nets are filled faster after a change. */
 const BUSY = 4;
+/** Of the plain light, what a place without any light keeps at night. */
+const NIGHT_LEAST = 0.5;
 
 export interface BounceScene {
   at: { x: number; y: number; z: number };
   /** The hour or the weather changed at a stroke. */
   jumped: boolean; dt: number;
   /** How far the sky's light is turned down for an eye underground, and what else it is scaled by. */
-  dimmed: number; skyGain: number;
+  dimmed: number; skyGain: number; /** 0 by day .. 1 at night. */ night: number;
   way: THREE.Vector3; sun: THREE.Color; sky: THREE.Color; ground: THREE.Color;
   wide?: THREE.DirectionalLight['shadow'];
 }
@@ -189,6 +191,7 @@ export class BounceKeeper {
     this.shown = ready || this.shown === 1 ? Math.min(1, this.shown + s.dt) : 0;
     near.w = this.shown; far.w = this.shown * debug.strength;
     bounceBlock.ground.set(this.held.r, this.held.g, this.held.b, 1 / s.dimmed).multiplyScalar(1);
+    bounceBlock.least.x = NIGHT_LEAST * s.night;
     const held = s.dimmed * s.skyGain;
     bounceBlock.ground.x *= held; bounceBlock.ground.y *= held; bounceBlock.ground.z *= held;
     this.spent += (performance.now() - from - this.spent) * 0.05;

@@ -27,6 +27,8 @@ export const bounceBlock = {
   far: new THREE.Vector4(0, 0, 0, 0),
   /** rgb: what the sky's own light map holds for the ground (taken out again, the probes know better); w: what gives back the sky dimmed for an eye underground. */
   ground: new THREE.Vector4(0, 0, 0, 1),
+  /** x: how much of the plain light stays at the least. None by day; by night the eye is wide open, and finds the walls of a dark hut. */
+  least: new THREE.Vector4(0, 0, 0, 0),
 };
 /** The nets, in one map: six directions side by side, first the fine net, then the coarse. Across: x; down: z; layers: height. */
 export const bounceMap = new THREE.RenderTarget3D(NET_WIDTH * 2, N, H, { type: THREE.HalfFloatType, depthBuffer: false });
@@ -62,15 +64,6 @@ export const BOUNCE_GLSL = /* glsl */ `
     vec3 g = p / mix(${real(NET.far)}, ${real(NET.near)}, fine), w = n * n, back = step(n, vec3(0.0));
     float first = (1.0 - fine) * ${NET_WIDTH}.0;
     return netFace(g, first, back.x) * w.x + netFace(g, first, 2.0 + back.y) * w.y + netFace(g, first, 4.0 + back.z) * w.z;
-  }
-`;
-
-/** The same from one direction, picked by grain as often as it counts: for grass and leaves, where the picture built up over time evens it out. */
-export const BOUNCE_BY_GRAIN_GLSL = /* glsl */ `
-  vec4 netGrain(vec3 p, vec3 n, float fine, float grain) {
-    vec3 g = p / mix(${real(NET.far)}, ${real(NET.near)}, fine), w = n * n, back = step(n, vec3(0.0));
-    float face = grain < w.y ? 2.0 + back.y : grain < w.y + w.x ? back.x : 4.0 + back.z;
-    return netFace(g, (1.0 - fine) * ${NET_WIDTH}.0, face);
   }
 `;
 

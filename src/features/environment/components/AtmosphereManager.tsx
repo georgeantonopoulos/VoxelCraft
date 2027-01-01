@@ -365,7 +365,8 @@ export const AtmosphereManager: React.FC<AtmosphereProps> = ({ sunDirection, sun
     }
     w.started = true;
     const dimmed = THREE.MathUtils.lerp(1, SKY_LIGHT_CAVE, THREE.MathUtils.smoothstep(undergroundBlend, 0.05, 0.95));
-    const skyGain = ambientIntensityMul * (1 - underwaterBlend * 0.35) * THREE.MathUtils.lerp(NIGHT_SHADE, 1, THREE.MathUtils.smoothstep(state.sun.y, -0.25, -0.03));
+    const wide = 1 - THREE.MathUtils.smoothstep(state.sun.y, -0.25, -0.03);
+    const skyGain = ambientIntensityMul * (1 - underwaterBlend * 0.35) * THREE.MathUtils.lerp(1, NIGHT_SHADE, wide);
     scene.environmentIntensity = dimmed * skyGain;
 
     // --- Dome ---
@@ -467,7 +468,7 @@ export const AtmosphereManager: React.FC<AtmosphereProps> = ({ sunDirection, sun
     const near = focusOf(camera);
     airBlock.eye.set(near.x, near.y, near.z, airBlock.eye.w);
     bounce.update(gl, {
-      at: near, jumped, dt: Math.min(delta, 0.1), dimmed, skyGain, way: w.snapped, sun: sharedUniforms.uKeyLight.value, sky: state.ambientTop, ground: state.ground,
+      at: near, jumped, dt: Math.min(delta, 0.1), dimmed, skyGain, night: wide, way: w.snapped, sun: sharedUniforms.uKeyLight.value, sky: state.ambientTop, ground: state.ground,
       wide: (group?.children[2] as THREE.DirectionalLight | undefined)?.shadow,
     });
     waterWaves.update(gl, t);

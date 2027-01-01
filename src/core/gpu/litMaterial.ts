@@ -132,6 +132,7 @@ class WorldLighting extends THREE.PhysicalLightingModel {
     // Ground carries a coarse sky light of its own, baked into it: the nets know better.
     const baked: Nd = stageOf(builder).hooks.SKY_BAKED?.();
     if (baked) now = now.div(baked.max(0.02));
+    now = now.max(plain.mul(shade).mul(net.least));
     iblIrradiance.assign(TSL.mix(plain.mul(shade), now, net.share).mul(Math.PI));
     const mirror: Nd = open.mul(open), within: Nd = leaf ? mirror : seen.mul(seen).mul(net.undim).div(baked ? baked.max(0.1) : 1);
     radiance.mulAssign((TSL.mix(mirror, within, net.share) as Nd).mul(leaf ? 0.22 : 1));
@@ -150,7 +151,8 @@ class WorldLighting extends THREE.PhysicalLightingModel {
       // Inside a crown the sky's blue is filtered to green, and leaves mirror each other more than the sky.
       if (leaf) shade = shade.mul(TSL.mix(TSL.vec3(0.92, 1.0, 0.62), TSL.vec3(1.0), covered));
       shade = shade.toVar();
-      const net = readBounce(builder, stageOf(builder).defines.has('SUN_CHEAP'));
+      // Not for blades, leaves and flowers: there it cost a fifth of the whole picture, and nobody saw it.
+      const net = stageOf(builder).defines.has('SUN_CHEAP') ? null : readBounce(builder);
       if (net) this.bounce(builder, net, open, shade, leaf);
       else iblIrradiance.mulAssign(shade);
       irradiance.mulAssign(shade);
