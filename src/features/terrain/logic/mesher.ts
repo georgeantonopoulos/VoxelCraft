@@ -339,19 +339,36 @@ export function generateWaterSurfaceMesh(density: Float32Array, material: Uint8A
     }
   }
 
+  // Water just over the border reaches a cell into this chunk too: without it a strip a metre wide was missing wherever
+  // a shore ran along a border, and from under water the sky showed through.
+  const fromNextDoor: number[] = [], beside: number[] = [];
+  for (let i = -1; i <= waterW; i++) {
+    for (const [lx, lz] of [[i, -1], [i, waterH], [-1, i], [waterW, i]]) {
+      if (!isLiquidCell(PAD + lx, seaGridY, PAD + lz) || isLiquidCell(PAD + lx, seaGridY + 1, PAD + lz)) continue;
+      for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+        const nx = lx + dx, nz = lz + dz;
+        if (nx < 0 || nz < 0 || nx >= waterW || nz >= waterH) continue;
+        fromNextDoor.push(nx + nz * waterW);
+        if (!dx || !dz) beside.push(nx + nz * waterW); // water runs in over a side, never through a corner
+      }
+    }
+  }
+
   // Emit water only over sea-level water cells (dilated so the sheet reaches
   // past the shoreline; the shader fades it by seabed depth), merged into
   // rectangles. A chunk-wide quad showed a water sheet inside caves and dug pits
   // that cross sea level, since the shader's shore mask cannot be applied
   // per chunk on the shared water material.
-  if (hasAnyWater) {
+  if (hasAnyWater || fromNextDoor.length) {
     // Wet area = sea cells plus every connected column whose terrain top is
     // below sea level (shallow flats between y 4.0 and 4.5 never get a water
     // voxel, which left a hard-edged dry patch). One cell of dilation lets the
     // sheet reach past the shoreline; the shader fades it by seabed depth.
-    const tops = waterBedHeights(density, material);
-    const wet = dropShallowPools(floodShallows(waterMask, tops, waterW, waterH, WATER_LEVEL), tops, waterW, waterH, WATER_LEVEL, 0.5);
+    const tops = waterBedHeights(density, material), waterMaskWide = waterMask.slice();
+    for (const i of beside) if (tops[i] < WATER_LEVEL) waterMaskWide[i] = 1; // and fills the shallows beyond
+    const wet = dropShallowPools(floodShallows(waterMaskWide, tops, waterW, waterH, WATER_LEVEL), tops, waterW, waterH, WATER_LEVEL, 0.5);
     const covered = dilateWaterMask(wet, waterW, waterH);
+    for (const i of fromNextDoor) covered[i] = 1;
     // Shared-vertex grid over covered cells: watertight (merged rectangles left
     // hairline cracks at T-junctions).
     const y = WATER_LEVEL;

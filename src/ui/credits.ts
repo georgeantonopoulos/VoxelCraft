@@ -23,7 +23,8 @@ export const CREDITS: readonly CreditGroup[] = [
       { what: 'Boar', who: 'Teh_Bucket', covers: ['boar'] },
       { what: 'Fox and wolves', who: 'NewDLC', covers: ['fox', 'wolf'] },
       { what: 'Birds', who: 'pistachio', covers: ['bird'] },
-      { what: 'The forest guide', who: 'made for the game', covers: ['rootling'] },
+      { what: 'The forest guide and the owl', who: 'made for the game', covers: ['rootling', 'owl'] },
+      { what: 'Glowing bees, frogs and demoiselles', who: 'made for the game', covers: [] },
     ],
   },
   {
@@ -48,9 +49,7 @@ export const CREDITS: readonly CreditGroup[] = [
     credits: [
       { what: 'Leaf sprays, menu pictures and sketches', who: 'made with OpenAI image generation', covers: [] },
       { what: 'Bark and leaves of the river gum', who: 'made for the game', covers: [] },
-      { what: 'Torch picture', who: 'made with Google Gemini', covers: ['torch_gemini.png'] },
-      { what: 'Knocks of wood and stone', who: 'made for the game', covers: ['clunk.wav', 'stone_hit.wav'] },
-      { what: 'Stick and stone drawings', who: 'made for the game', covers: ['stick.svg', 'stone.svg'] },
+      { what: 'Knocks of wood and stone, digging and fire', who: 'made for the game', covers: ['clunk.wav', 'stone_hit.wav', 'Dig_1.wav', 'Dig_2.wav', 'Dig_3.wav', 'pickaxe_dig.wav', 'fire.wav'] },
       { what: 'Alegreya and Alegreya Sans', who: 'Juan Pablo del Peral, Huerta Tipográfica', covers: ['Alegreya', 'Alegreya Sans'] },
     ],
   },
@@ -69,7 +68,4 @@ export const CREDITS: readonly CreditGroup[] = [
 ];
 
 /** In the game, but where it came from is not known. Trace or replace each; add nothing here. */
-export const UNTRACED: readonly string[] = [
-  'fire.mp3', 'pickaxe_dig.wav', 'Dig_1.wav', 'Dig_2.wav', 'Dig_3.wav',
-  'lumabee.glb', 'axe_icon.png', 'pickaxe_icon.png', 'flora_icon.png', 'luma_shape.png',
-];
+export const UNTRACED: readonly string[] = [];

@@ -7,13 +7,15 @@ import { sharedUniforms } from '@core/graphics/SharedUniforms';
 import { playerState } from '@core/player/PlayerState';
 import { useEnvironmentStore } from '@/state/EnvironmentStore';
 import { BiomeManager } from '@features/terrain/logic/BiomeManager';
-import { groundAtlas } from '@features/terrain/logic/groundAtlas';
+import { GROUND_ATLAS_GLSL, groundAtlas } from '@features/terrain/logic/groundAtlas';
+import { SHADE_GLSL, woodShade } from '@features/terrain/logic/woodShade';
 import { AIRBORNE, seedsInAir } from '../logic/airborne';
 
 /**
  * Seeds adrift on their tufts of hair: they go with the wind that runs through the grass, so one sees which way it carries what
  * animals smell. Made like the falling snow: at home in the world in a box that wraps round the eye, solid to the picture, and
- * they tell where they were a frame ago.
+ * they tell where they were a frame ago. They belong to the ground, not to the eye: each floats over the ground at its own place,
+ * many under trees and few in the open, and who stands or flies high above the land has none about them.
  */
 const COUNT = 700;
 const WIDE = 26, HIGH = 5;
@@ -25,7 +27,9 @@ const VERT = /* glsl */ `
   uniform vec3 uCam;
   uniform float uShare;
   uniform float uPixel;
-  uniform float uFloor;
+  uniform float uOpen; // how much of it there is away from trees
+  ${GROUND_ATLAS_GLSL}
+  ${SHADE_GLSL}
   varying vec2 vQ;
   varying float vA;
   varying float vOwn;
@@ -40,9 +44,17 @@ const VERT = /* glsl */ `
   void main() {
     float own = aSeedAt.w;
     vec3 box = vec3(${WIDE.toFixed(1)}, ${HIGH.toFixed(1)}, ${WIDE.toFixed(1)});
-    vec3 went = wentBy(uTime, own), middle = vec3(uCam.x, uFloor + ${(HIGH * 0.5).toFixed(2)}, uCam.z);
+    vec3 went = wentBy(uTime, own), middle = vec3(uCam.x, ${(HIGH * 0.5).toFixed(2)}, uCam.z);
     vec3 at = mod(aSeedAt.xyz * box + went - middle, box) - box * 0.5;
-    vec3 base = middle + at, toward = uCam - base;
+    vec3 base = middle + at;
+    // Over the ground there, blended between its texels, or they would hop from one to the next.
+    vec2 c = base.xz - 0.5, f = fract(c);
+    ivec2 i = ivec2(floor(c));
+    float a0 = groundTexel(i).x, b0 = groundTexel(i + ivec2(1, 0)).x, a1 = groundTexel(i + ivec2(0, 1)).x, b1 = groundTexel(i + ivec2(1, 1)).x;
+    float known = step(-900.0, min(min(a0, b0), min(a1, b1)));
+    base.y += mix(mix(a0, b0, f.x), mix(a1, b1, f.x), f.y);
+    float wood = mix(uOpen, 1.0, smoothstep(0.06, 0.45, shadeAt(base.xz).x));
+    vec3 toward = uCam - base;
     float away = length(toward), flat_ = length(at.xz);
     float real = mix(0.018, 0.028, fract(own * 11.7)), wide = max(real, away * uPixel * 1.3);
     vec3 look = toward / max(away, 0.001);
@@ -53,7 +65,7 @@ const VERT = /* glsl */ `
     csm_Position = base + (side * q.x + up * q.y) * wide * 2.0;
     csm_PositionLast = csm_Position - went + wentBy(uTimeLast, own);
     csm_Normal = look;
-    vA = step(fract(own * 7.31), uShare) * smoothstep(0.5, 1.3, away) * (1.0 - smoothstep(${(WIDE * 0.36).toFixed(2)}, ${(WIDE * 0.5).toFixed(2)}, flat_))
+    vA = known * step(fract(own * 7.31), uShare * wood) * smoothstep(1.0, 2.4, away) * (1.0 - smoothstep(${(WIDE * 0.36).toFixed(2)}, ${(WIDE * 0.5).toFixed(2)}, flat_))
        * (1.0 - smoothstep(${(HIGH * 0.38).toFixed(2)}, ${(HIGH * 0.5).toFixed(2)}, abs(at.y))) * sqrt(min(1.0, real / wide));
     vQ = position.xy * 2.0;
     vOwn = own;
@@ -92,7 +104,8 @@ export const DriftingSeeds: React.FC = () => {
     geo.instanceCount = COUNT;
     const own = {
       uTime: sharedUniforms.uTime, uTimeLast: sharedUniforms.uTimeLast, uCam: { value: new THREE.Vector3() },
-      uShare: { value: 0 }, uPixel: { value: 0.002 }, uFloor: { value: 0 }, uTint: { value: new THREE.Color() },
+      uShare: { value: 0 }, uPixel: { value: 0.002 }, uOpen: { value: AIRBORNE.open },
+      uGround: { value: groundAtlas.texture }, uShade: { value: woodShade.texture }, uTint: { value: new THREE.Color() },
     };
     const m = new THREE.Mesh(geo, litMaterial({
       baseMaterial: THREE.MeshStandardMaterial, vertexShader: VERT, fragmentShader: FRAG, uniforms: own, roughness: 1, metalness: 0, side: THREE.DoubleSide,
@@ -101,7 +114,7 @@ export const DriftingSeeds: React.FC = () => {
     m.name = 'seeds';
     return { mesh: m, uniforms: own };
   }, []);
-  const asked = useRef({ left: 0, biome: 'PLAINS' as ReturnType<typeof BiomeManager.getBiomeAt>, floor: NaN });
+  const asked = useRef({ left: 0, biome: 'PLAINS' as ReturnType<typeof BiomeManager.getBiomeAt> });
 
   useFrame((state, delta) => {
     const now = asked.current, { undergroundBlend: cave, underwaterBlend: wet } = useEnvironmentStore.getState(), eye = state.camera.position;
@@ -110,10 +123,7 @@ export const DriftingSeeds: React.FC = () => {
     uniforms.uShare.value += (wants - uniforms.uShare.value) * Math.min(1, delta / AIRBORNE.follows);
     mesh.visible = uniforms.uShare.value > 0.004;
     uniforms.uCam.value.copy(eye);
-    // The box rests on the ground about, and follows it slowly, so that going up a bank does not lift them all at once.
-    const texel = groundAtlas.at(eye.x, eye.z), ground = texel < 0 ? eye.y - 1.7 : groundAtlas.data[texel], floor = Math.max(ground, eye.y - 3);
-    now.floor = Math.abs(floor - now.floor) < 6 ? now.floor + (floor - now.floor) * Math.min(1, delta * 1.2) : floor;
-    uniforms.uFloor.value = now.floor;
+    uniforms.uOpen.value += ((playerState.low ? AIRBORNE.openLow : AIRBORNE.open) - uniforms.uOpen.value) * Math.min(1, delta / AIRBORNE.follows);
     const lens = state.camera as THREE.PerspectiveCamera;
     uniforms.uPixel.value = (2 * Math.tan(THREE.MathUtils.degToRad(lens.fov / 2))) / (state.size.height * state.viewport.dpr);
     const top = sharedUniforms.uSkyTop.value, low = sharedUniforms.uSkyBottom.value;

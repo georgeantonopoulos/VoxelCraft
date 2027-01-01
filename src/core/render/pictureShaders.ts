@@ -80,6 +80,7 @@ export const LIGHT_FRAGMENT = /* glsl */ `
   varying vec2 vUv;
   uniform sampler2D uScene;
   uniform sampler2D uAo;
+  uniform sampler2D uMotion; // z: how much of it is a flame
   uniform float uAoPower;
   uniform vec2 uSunUv;
   uniform float uShafts;
@@ -105,9 +106,15 @@ export const LIGHT_FRAGMENT = /* glsl */ `
         float k = 1.0 / (0.02 + abs(q.y - z) / z);
         sum += q.x * k; w += k;
       }
-      c *= pow(sum / w, uAoPower);
+      // A flame is not in the corner behind it.
+      c *= mix(pow(sum / w, uAoPower), 1.0, clamp(texelFetch(uMotion, p, 0).z, 0.0, 1.0));
     #endif
-    if (uWet > 0.001) c = mix(c, clean(underWater(c, eyeAt(gl_FragCoord.xy, z), grainAt(gl_FragCoord.xy))), uWet);
+    float wanders = 0.0;
+    if (uWet > 0.001) {
+      vec4 wet = underWater(c, eyeAt(gl_FragCoord.xy, z), grainAt(gl_FragCoord.xy));
+      c = mix(c, clean(wet.rgb), uWet);
+      wanders = wet.a * uWet;
+    }
     #ifdef SHAFTS
       if (uShafts > 0.001) {
         float aspect = uSize.x / uSize.y;
@@ -124,7 +131,8 @@ export const LIGHT_FRAGMENT = /* glsl */ `
         c += uShaftColor * (acc / 16.0 * exp(-length(delta * vec2(aspect, 1.0)) * 1.1) * uShafts);
       }
     #endif
-    gl_FragColor = vec4(c, 1.0);
+    // a: how much the light itself wanders here (the web the waves throw on a bed); see BUILD_FRAGMENT.
+    gl_FragColor = vec4(c, wanders);
   }
 `;
 
@@ -216,13 +224,19 @@ export const BUILD_FRAGMENT = /* glsl */ `
       // In what slides by, the leeway shrinks with the light: as large by night as by day, no old frame was ever thrown out
       // (stitches on a moonlit bed). What hardly moves keeps it, or things fading in by grain show their dots.
       float slides = clamp(moved * 0.1, 0.0, 1.0);
-      vec3 box = spread * mix(1.6, 1.0, slides) + mix(0.004, 0.0002 + min(mean.x * 0.05, 0.0038), slides);
+      // So does bare sky however slowly it slides: nothing fades in there, and lit leaves passing before the night left streaks on it.
+      float bare = step(0.99999, near) * step(0.02, moved);
+      vec3 box = spread * mix(1.6, 1.0, slides) + mix(0.004, 0.0002 + min(mean.x * 0.05, 0.0038), max(slides, bare));
       vec3 off = (last - mean) / box;
       float far = max(abs(off.x), max(abs(off.y), abs(off.z)));
       if (far > 1.0) last = mean + (last - mean) / far;
       trust *= 1.0 - 0.85 * flame;
+      // The web of light on a bed runs on in every frame: built up over many it was a dull blotch, and whatever passed
+      // before it left a string of dark dots, each a glimpse of the true picture.
+      float wanders = texelFetch(uNow, front, 0).a;
       // New samples weigh by how near this pixel they fell.
       float share = mix(1.0, mix(0.045, 0.11, clamp(moved * 0.08, 0.0, 1.0)) * mix(0.35, 1.0, best), trust);
+      share = max(share, 0.46 * wanders);
       result = mix(last, now, clamp(share, 0.0, 1.0));
       trust = min(trust + 0.14, 1.0);
       if (far > 4.0) trust *= 0.7;

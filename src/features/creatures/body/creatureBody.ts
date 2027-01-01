@@ -5,6 +5,9 @@ import { litMaterial } from '@core/render/materials';
 import { readCreature, type CreatureFile } from './creatureFile';
 import { writeBones, type Pose, type Stand } from './pose';
 
+/** So high the grass takes the light from what stands in it (m). */
+const SWARD = 0.17;
+
 /**
  * Draws every animal of one kind in one call. Bones come from a texture (one
  * row per animal, world space), and a coat is grown by drawing the skin again a
@@ -22,9 +25,21 @@ export interface CreatureLook {
   hair?: number;
   /** 0..1: how many of the long hairs have dark tips. */
   grizzle?: number;
+  /** How much its eyes throw back in the dark, 1 if not said: great eyes need less. */
+  eyeshine?: number;
   /** Wet, scaly shine. */
   scales?: boolean;
+  /** How much one of them differs from the next: lighter or darker (share, both ways), and redder or greyer (0..1). */
+  varies?: readonly [number, number];
 }
+
+const VARIES = [0.14, 0.5] as const, STEPS = 63;
+const roll = (seed: number, n: number): number => { const s = Math.sin(seed * 127.1 + n * 311.7) * 43758.5453; return s - Math.floor(s); };
+/** The coat an animal was born with: how light (a factor) and how warm (-1 grey .. 1 red). Always the same for the same seed. */
+export const coatOf = (seed: number, [light, warm]: readonly [number, number] = VARIES): { light: number; warm: number } =>
+  ({ light: (1 + light) ** (2 * roll(seed, 1) - 1), warm: warm * (2 * roll(seed, 2) - 1) });
+/** Both in one number beside "has it layers" (0 or 1): there is no room for another list per animal. The shader takes it apart. */
+export const packCoat = (c: { light: number; warm: number }): number => 2 * Math.round(Math.min(1, c.light / 2) * STEPS) + 128 * Math.round((c.warm * 0.5 + 0.5) * STEPS);
 
 const LAYERS = [{ within: 4, count: 22 }, { within: 8, count: 14 }, { within: 16, count: 8 }, { within: 30, count: 4 }];
 /** Room for the skins, and always a whole coat for the nearest two. */
@@ -42,9 +57,9 @@ const VERTEX = /* glsl */ `
   attribute vec3 aCoat;
   attribute vec4 aJoint;
   attribute vec4 aWeight;
-  attribute vec4 aOne; // row of its bones, layer 0..1, has it layers, height of the ground it stands on
+  attribute vec4 aOne; // row of its bones, layer 0..1, has it layers + its coat (packCoat), height of the ground it stands on
   uniform highp sampler2D uBones;
-  varying vec2 vSkin;
+  varying vec4 vSkin; // place in the picture, how light and how warm this one's coat is
   varying vec3 vCoat;
   varying vec4 vLayer; // layer, has it layers, sky seen, height above the ground
   varying vec3 vLie;
@@ -86,9 +101,10 @@ const VERTEX = /* glsl */ `
     #ifdef SHADOW_PASS
       if (layer > 0.0) at = vec3(0.0, -9999.0, 0.0);
     #endif
-    vSkin = aSkin;
+    float own = floor(aOne.z / 128.0), pale = floor((aOne.z - own * 128.0) / 2.0);
+    vSkin = vec4(aSkin, pale / 31.5, own / 31.5 - 1.0);
     vCoat = aCoat;
-    vLayer = vec4(layer, aOne.z, aFlow.w, at.y - aOne.w);
+    vLayer = vec4(layer, aOne.z - own * 128.0 - pale * 2.0, aFlow.w, at.y - aOne.w);
     vLie = lie;
     vAt = at;
     csm_Position = at;
@@ -106,7 +122,7 @@ const FRAGMENT = /* glsl */ `
     varying vec4 vFace;
   #endif
   varying vec3 vAt;
-  varying vec2 vSkin;
+  varying vec4 vSkin; // place in the picture, how light and how warm this one's coat is
   varying vec3 vCoat;
   varying vec4 vLayer;
   varying vec3 vLie;
@@ -118,7 +134,9 @@ const FRAGMENT = /* glsl */ `
   }
 
   void main() {
-    vec4 colour = texture2D(uColours, vSkin);
+    vec4 colour = texture2D(uColours, vSkin.xy);
+    // No two of a kind are quite the same colour.
+    vec3 born = vSkin.z * vec3(1.0 + 0.13 * vSkin.w, 1.0, 1.0 - 0.20 * vSkin.w);
     float layer = vLayer.x;
     vec3 n = csm_FragNormal;
     #ifdef CUTOUT
@@ -126,7 +144,8 @@ const FRAGMENT = /* glsl */ `
     #endif
     #ifdef COAT
       float hairs = vCoat.y / uHair;
-      vec2 where = vSkin * hairs;
+      vec2 where = vSkin.xy * hairs;
+      if (vCoat.z < 0.5) colour.rgb *= born;
       vec3 one = cell3(floor(where));
       vec2 off = fract(where) - (0.5 + (one.xy - 0.5) * 0.5);
       float tall = 0.42 + 0.58 * one.z;
@@ -149,17 +168,17 @@ const FRAGMENT = /* glsl */ `
       vec3 lie = (viewMatrix * vec4(vLie, 0.0)).xyz;
       n = normalize(n + ((one.xyz - 0.5) * 0.7 + lie * (0.25 + 0.35 * layer)) * furry);
       // Down among the blades little light arrives, and what does is green.
-      float sward = 1.0 - smoothstep(0.0, 0.17, vLayer.w);
+      float sward = 1.0 - smoothstep(0.0, ${SWARD.toFixed(2)}, vLayer.w);
       colour.rgb *= mix(vec3(1.0), vec3(0.42, 0.47, 0.34), sward);
       csm_AO = clamp(1.0 - vLayer.z * mix(1.0, 0.55 + 0.45 * layer, furry) * (1.0 - 0.75 * sward), 0.0, 1.0);
       csm_Roughness = mix(0.62, 0.7, furry) - 0.25 * uRain * furry;
-      if (vCoat.z > 0.5 && vCoat.z < 1.5) { csm_Roughness = 0.04; colour.rgb = vec3(0.012, 0.007, 0.004); csm_AO = 0.0; }
+      if (vCoat.z > 0.5 && vCoat.z < 1.5) { csm_Roughness = 0.04; colour.rgb = vec3(0.012, 0.007, 0.004); csm_AO = 0.72 * step(EYESHINE, 0.5); }
       if (vCoat.z > 1.5) csm_Roughness = 0.55;
       if (vCoat.z > 2.5) { csm_Roughness = 0.08; csm_AO = 0.0; }
       if (uEyeshine > 0.0 && (vCoat.z > 2.5 || (vCoat.z > 0.5 && vCoat.z < 1.5)) && vCoat.z < 3.5) {
         // In the dark an eye that looks at the light sends it straight back.
         vec3 to = normalize((viewMatrix * vec4(cameraPosition - vAt, 0.0)).xyz);
-        csm_Emissive = vec3(0.62, 0.95, 0.55) * uEyeshine * pow(clamp(dot(n, to), 0.0, 1.0), 5.0);
+        csm_Emissive = vec3(0.62, 0.95, 0.55) * EYESHINE * uEyeshine * pow(clamp(dot(n, to), 0.0, 1.0), 5.0);
       }
       if (vCoat.z > 3.5) csm_Emissive = colour.rgb * colour.rgb * 1.15;
       #ifdef STAG_FACE
@@ -167,6 +186,7 @@ const FRAGMENT = /* glsl */ `
       #endif
       colour.rgb *= 1.0 - 0.35 * uRain * furry;
     #else
+      colour.rgb *= born;
       csm_AO = 1.0 - vLayer.z;
     #endif
     csm_FragNormal = n;
@@ -174,12 +194,17 @@ const FRAGMENT = /* glsl */ `
   }
 `;
 
-interface Row { stand: Stand; pose: Pose; distance: number }
+/** Sizes of the smaller tables of bones (animals). */
+const TABLES = [4, 12];
+
+interface Row { stand: Stand; pose: Pose; distance: number; coat: number }
 
 export class CreatureBody {
   readonly mesh: THREE.Mesh;
-  private readonly bones: THREE.DataTexture;
-  private readonly bonesData: Float32Array;
+  /** Where the bones are handed over, small to large. The whole of a table goes to the graphics chip every frame: one for 48 birds cost 1.5 ms where three sat. */
+  private readonly tables: { rows: number; data: Float32Array; texture: THREE.DataTexture }[];
+  private readonly uBones: THREE.IUniform<THREE.DataTexture>;
+  private readonly uRows: THREE.IUniform<number>;
   private readonly ones: THREE.InstancedBufferAttribute;
   private readonly geometry = new THREE.InstancedBufferGeometry();
   private readonly faces?: THREE.InstancedBufferAttribute;
@@ -187,7 +212,7 @@ export class CreatureBody {
   /** Each animal's bones as last drawn. */
   private readonly last = new WeakMap<Pose, Float32Array>();
 
-  constructor(readonly file: CreatureFile, colours: THREE.Texture, readonly capacity: number, uniforms: Record<string, THREE.IUniform>, look: CreatureLook = {}) {
+  constructor(readonly file: CreatureFile, colours: THREE.Texture, readonly capacity: number, uniforms: Record<string, THREE.IUniform>, private readonly look: CreatureLook = {}) {
     const { arrays } = file, g = this.geometry;
     const plain = (name: string, key: keyof CreatureFile['arrays'], normalized = false) =>
       g.setAttribute(name, new THREE.BufferAttribute(arrays[key].data as Float32Array, arrays[key].size, normalized));
@@ -200,9 +225,12 @@ export class CreatureBody {
     g.instanceCount = 0;
 
     const width = file.bones.length * 3;
-    this.bonesData = new Float32Array(width * capacity * 2 * 4);
-    this.bones = new THREE.DataTexture(this.bonesData, width, capacity * 2, THREE.RGBAFormat, THREE.FloatType);
-    this.bones.needsUpdate = true;
+    this.tables = [...TABLES.filter((n) => n < capacity), capacity].map((rows) => {
+      const data = new Float32Array(width * rows * 2 * 4), texture = new THREE.DataTexture(data, width, rows * 2, THREE.RGBAFormat, THREE.FloatType);
+      texture.needsUpdate = true;
+      return { rows, data, texture };
+    });
+    this.uBones = { value: this.tables[0].texture }; this.uRows = { value: this.tables[0].rows };
 
     const defines: Record<string, string> = {};
     if (look.stagFace) {
@@ -216,13 +244,14 @@ export class CreatureBody {
       this.faces = new THREE.InstancedBufferAttribute(new Float32Array(this.ones.array.length), 4);
       g.setAttribute('aFace', this.faces.setUsage(THREE.DynamicDrawUsage));
     }
+    defines.EYESHINE = (look.eyeshine ?? 1).toFixed(2);
     if (coat) defines.COAT = '1'; else defines.CUTOUT = '1';
     const form = {
       baseMaterial: THREE.MeshStandardMaterial,
       roughness: look.roughness ?? 0.8, metalness: look.scales ? 0.35 : 0,
       side: look.cutout ? THREE.DoubleSide : THREE.FrontSide,
       vertexShader: VERTEX, fragmentShader: FRAGMENT,
-      uniforms: { uBones: { value: this.bones }, uRows: { value: capacity }, uColours: { value: colours }, uHair: { value: look.hair ?? 0.0016 }, uGrizzle: { value: look.grizzle ?? 0 }, uRain: uniforms.uRain, uEyeshine: uniforms.uEyeshine },
+      uniforms: { uBones: this.uBones, uRows: this.uRows, uColours: { value: colours }, uHair: { value: look.hair ?? 0.0016 }, uGrizzle: { value: look.grizzle ?? 0 }, uRain: uniforms.uRain, uEyeshine: uniforms.uEyeshine },
     };
     this.mesh = new THREE.Mesh(g, litMaterial({ ...form, defines: coat ? { ...defines, FOUND: '1' } : defines, ...(coat ? { depthFunc: THREE.EqualDepth, depthWrite: false } : {}) }));
     if (coat) {
@@ -239,18 +268,18 @@ export class CreatureBody {
 
   begin(): void { this.rows.length = 0; }
 
-  add(pose: Pose, stand: Stand, distance: number): void {
-    if (this.rows.length < this.capacity) this.rows.push({ pose, stand, distance });
+  add(pose: Pose, stand: Stand, distance: number, seed: number): void {
+    if (this.rows.length < this.capacity) this.rows.push({ pose, stand, distance, coat: packCoat(coatOf(seed, this.look.varies)) });
   }
 
   end(): void {
-    const { rows, ones, bonesData, file } = this, a = ones.array as Float32Array, most = a.length / 4;
+    const { rows, ones, file } = this, table = this.tables.find((t) => t.rows >= rows.length)!, bonesData = table.data, a = ones.array as Float32Array, most = a.length / 4;
     let i = 0;
     const put = (row: number, layer: number, layered: number, ground: number) => {
       if (i >= most) return;
       const face = rows[row].pose.face;
       if (this.faces && face) this.faces.array.set(face, i * 4);
-      a[i * 4] = row; a[i * 4 + 1] = layer; a[i * 4 + 2] = layered; a[i * 4 + 3] = ground; i++;
+      a[i * 4] = row; a[i * 4 + 1] = layer; a[i * 4 + 2] = layered + rows[row].coat; a[i * 4 + 3] = ground; i++;
     };
     rows.sort((p, q) => p.distance - q.distance); // the nearest get their layers first
     const coat = most > this.capacity;
@@ -260,21 +289,21 @@ export class CreatureBody {
       writeBones(file, r.pose.now, r.stand, bonesData, at, r.pose.swell);
       const now = bonesData.subarray(at, at + size);
       const last = this.last.get(r.pose);
-      bonesData.set(last ?? now, (n + this.capacity) * size);
+      bonesData.set(last ?? now, (n + table.rows) * size);
       if (last) last.set(now); else this.last.set(r.pose, now.slice());
-      put(n, 0, layers[n] ? 1 : 0, r.stand.afloat ? -1e4 : r.stand.y);
+      put(n, 0, layers[n] ? 1 : 0, r.stand.afloat ? -1e4 : r.stand.y - SWARD * (r.stand.bare ?? 0));
     });
-    rows.forEach((r, n) => { for (let l = layers[n]; l > 0; l--) put(n, l / layers[n], 1, r.stand.afloat ? -1e4 : r.stand.y); });
+    rows.forEach((r, n) => { for (let l = layers[n]; l > 0; l--) put(n, l / layers[n], 1, r.stand.afloat ? -1e4 : r.stand.y - SWARD * (r.stand.bare ?? 0)); });
     if (this.faces && i) this.faces.needsUpdate = true;
     this.geometry.instanceCount = i;
     this.mesh.visible = i > 0;
-    if (i > 0) { this.bones.needsUpdate = true; ones.needsUpdate = true; }
+    if (i > 0) { this.uBones.value = table.texture; this.uRows.value = table.rows; table.texture.needsUpdate = true; ones.needsUpdate = true; }
   }
 
   dispose(): void {
     this.geometry.dispose();
     for (const m of [this.mesh, ...this.mesh.children as THREE.Mesh[]]) (m.material as THREE.Material).dispose();
-    this.bones.dispose();
+    for (const t of this.tables) t.texture.dispose();
   }
 }
 

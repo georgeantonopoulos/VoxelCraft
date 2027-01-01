@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { pieceHalfDepth, type LogData } from '@/state/LogStore';
 import { reseat } from './furniture';
+import { refitStairs } from './stairs';
 import { furnitureOf } from './pieces';
 
 /**
@@ -117,11 +118,13 @@ export function settleLogs(logs: LogData[], groundAt: (x: number, z: number) => 
     return l;
   });
 
+  // Stairs reach down to the ground as it is now.
   // Furniture has legs of its own: they are cut again to the ground (or floor)
   // it stands on now, and what waits on it goes with it.
   const standing = moved.filter((l) => l.state === 'placed');
   const rise = new Map<string, number>();
   const seated = moved.map((l) => {
+    if (l.kind === 'stairs' && l.state === 'placed' && !l.onBench) return refitStairs(l, standing.filter((o) => o.id !== l.id), groundAt);
     if (!furnitureOf(l.kind) || l.state !== 'placed') return l;
     const next = reseat(l, standing, groundAt);
     rise.set(l.id, next.position[1] - l.position[1]);

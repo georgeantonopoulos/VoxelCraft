@@ -1,6 +1,7 @@
 import { isFree } from './going';
 import { bedtime, hourly } from './hours';
-import { lookUp } from './ways';
+import { layRound, nextOnRound, type Round } from './round';
+import { lookUp, WAYS } from './ways';
 import type { Group, GroupKind, PlayerInfo, WildlifeWorld } from './wildlifeSim';
 
 /**
@@ -10,7 +11,7 @@ import type { Group, GroupKind, PlayerInfo, WildlifeWorld } from './wildlifeSim'
  * of the behaviour.
  */
 
-export type Aim = 'eat' | 'drink' | 'shelter' | 'haven';
+export type Aim = 'eat' | 'drink' | 'shelter' | 'haven' | 'round';
 
 export interface Needs {
   /** 0 has just drunk .. 1 must drink. */
@@ -18,6 +19,8 @@ export interface Needs {
   aim: Aim;
   /** Drinking: the wet spot they face. */
   water?: { x: number; z: number };
+  /** The round it goes. */
+  round?: Round;
   /** Walks to water in vain, one after another, and seconds until they try again. */
   vain?: number; shut?: number;
   /** The search for water: from where, how far it has looked, and what it found. */
@@ -133,6 +136,16 @@ export const nextPlace = (kind: GroupKind, needs: Needs, x: number, z: number, b
       const a = straight + (rand() - 0.5) * (0.4 + i * 0.4), r = Math.min(26 + rand() * 8, d - haven.reach * 0.5), p = { x: x + Math.cos(a) * r, z: z + Math.sin(a) * r };
       if (free(p) && isFree(world, p.x, p.z) && dryWay(x, z, p.x, p.z, world)) return { ...p, aim: 'haven' };
     }
+  }
+  // Those that have a round go on with it.
+  const r = WAYS[kind].round;
+  if (r && !haven) {
+    const to = needs.round && nextOnRound(needs.round, r, x, z, free, world, dryWay);
+    if (to) return { ...to, aim: 'round' };
+    // (Down by the water there is often no straight way back: it feeds its way up, and goes on from there.)
+    if (!needs.round || needs.round.vain > 4) needs.round = layRound(r, x, z, free, world, dryWay, rand) ?? undefined;
+    const first = needs.round && !needs.round.vain && nextOnRound(needs.round, r, x, z, free, world, dryWay);
+    if (first) return { ...first, aim: 'round' };
   }
   // The best of a few places a short walk away: food there, and nobody near.
   let best: Place = { x, z, aim: 'eat' }, most = -1;

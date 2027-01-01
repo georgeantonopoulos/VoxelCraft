@@ -1,11 +1,12 @@
 import * as THREE from 'three';
 import type { LogData } from '@/state/LogStore';
-import { BENCH_SIZE, furnitureOf, isBoard, isFitted, pieceHalfDepth, type PlaceMode } from './pieces';
+import { BENCH_SIZE, furnitureOf, isBoard, isFitted, pieceHalfDepth, reachBelow, type PlaceMode } from './pieces';
 import { holeAt, WINDOW } from './window';
 import { GABLE, gableAt, type Peak } from './gable';
 import type { Bench } from './benches';
 import { placeFurniture } from './furniture';
 import { placeShelf } from './shelf';
+import { placeStairs } from './stairs';
 import {
   UP, frameOf, isUpright, isFlatFace, lyingQuat, uprightQuat, basisQuat, yawOf, dirOfYaw, buildYawOf, snapYaw,
   type PieceFrame,
@@ -31,6 +32,7 @@ import {
  *   ridge between that wall and the one opposite;
  * - a door stands in a doorway with its hinge against the nearest wall end;
  * - a shelf hangs on the side of a wall (shelf.ts);
+ * - stairs lead from the edge of a floor down to the ground (stairs.ts);
  * - any piece aimed at a free workbench top lies on it, ready to shape.
  */
 
@@ -60,12 +62,14 @@ export interface Placement {
   position: THREE.Vector3;
   rotation: THREE.Quaternion;
   valid: boolean;
+  /** Said when it is not, where that is not what the piece always says. */
+  why?: string;
   /** Set when the piece goes onto a workbench. */
   onBench?: string;
   /** Doors: which way it swings. */
   swing?: 1 | -1;
-  /** Windows and gables: made to measure (length is the height, radius half the width, `peak` a gable's outline). */
-  size?: { length: number; radius: number; peak?: Peak };
+  /** Windows, gables and stairs: made to measure (length is the height, radius half the width, `peak` a gable's outline; for stairs length is their reach and `rise` their height). */
+  size?: { length: number; radius: number; peak?: Peak; rise?: number };
   /** Benches: how far each leg reaches down. */
   feet?: [number, number, number, number];
   /** Other placed pieces moved to fit (a bench leg driven down to level). */
@@ -152,7 +156,7 @@ const placeOnBench = (i: SnapInput, bench: Bench): Placement => {
   const along = horizontal(f.axis);
   // Round and square pieces lie along the bench; boards lie face up.
   const rot = lyingQuat(along);
-  const lift = isBoard(i.carried.kind) ? pieceHalfDepth(i.carried) : i.carried.radius;
+  const lift = reachBelow(i.carried);
   const pos = new THREE.Vector3(bench.top[0], bench.top[1] + lift + 0.005, bench.top[2]);
   return { position: pos, rotation: rot, valid: !busy, onBench: bench.id };
 };
@@ -747,10 +751,13 @@ export function computePlacement(all: SnapInput): Placement {
   if (bench) return placeOnBench(all, bench);
   const i: SnapInput = { ...all, placed, target: furnitureOf(all.target?.kind) ? undefined : all.target };
   const kind = i.carried.kind ?? 'log';
-  if (kind === 'door') return placeDoor(i);
   if (kind === 'window') return placeWindow(i);
   if (kind === 'gable') return placeGable(i);
   if (kind === 'shelf') return placeShelf(all);
-  if (isBoard(kind)) return placeBoard(i);
-  return placeTimber(i);
+  if (kind === 'stairs') return placeStairs(all);
+  // Logs, boards and doors neither rest on what is fitted into a build nor line up with it.
+  const build: SnapInput = { ...i, placed: placed.filter((l) => !isFitted(l.kind)) };
+  if (kind === 'door') return placeDoor(build);
+  if (isBoard(kind)) return placeBoard(build);
+  return placeTimber(build);
 }

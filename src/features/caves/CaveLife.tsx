@@ -24,6 +24,7 @@ import { useStaticBodies, type StaticThing } from '@core/physics/staticBodies';
 import { rollTreeCell, TREE_CELL } from '@features/terrain/logic/treePlacement';
 import { growing, STRIDE, WORM_STRIDE, type CaveGrowth } from './caveGrowth';
 import { scanRows, type CaveSpot } from './caveSpots';
+import { geodeIn, geodes } from './geodes';
 import { alight, dripstoneMany, frighten, mushroomMany, wormMany, type Many } from './growthPicture';
 import { lampsNear } from './lamps';
 import { cavesInSight, type Seen } from '@features/grove/FieldNotes';
@@ -90,6 +91,12 @@ const insectsAt = (x: number, z: number): number => { const o = groundAtlas.at(x
 const natural = (x: number, y: number, z: number): boolean => {
   const { climate: c } = BiomeManager.getGround(x, z);
   return caveSdfAt(x, y, z, c.temp, c.humid, c.erosion) < 6;
+};
+
+/** Was there air right here? */
+const open = (x: number, y: number, z: number): boolean => {
+  const { climate: c } = BiomeManager.getGround(x, z);
+  return caveSdfAt(x, y, z, c.temp, c.humid, c.erosion) < 0.6;
 };
 
 /** Keeps of a list what still has rock behind it and air before it. */
@@ -202,6 +209,7 @@ export const CaveLife: React.FC<{ seed: number; worldType: string }> = ({ seed, 
           cx: s.chunk.cx, cz: s.chunk.cz, version: s.version, round: s.round, colony: s.colony, perches: s.perches, again: 0,
           growth: s.growth,
         });
+        if (s.growth) geodes.look(s.chunk.cx, s.chunk.cz, () => (s.spots.length ? geodeIn(s.chunk, s.spots, open) : null));
         work.scan = null; work.fresh = true;
       }
     } else for (let d = 0, looked = false; d <= BATS_AROUND && !looked; d++) for (let i = -d; i <= d && !looked; i++) for (let j = -d; j <= d && !looked; j++) {
@@ -215,6 +223,7 @@ export const CaveLife: React.FC<{ seed: number; worldType: string }> = ({ seed, 
         known.version = chunk.terrainVersion;
         const g = known.growth;
         known.again = 2.5;
+        geodes.settle(key);
         if (known.colony) known.colony.bats = known.colony.bats.filter((b) => terrainRuntime.isSolidAtWorld(b.perch.x - b.perch.nx * 0.3, b.perch.y - b.perch.ny * 0.3, b.perch.z - b.perch.nz * 0.3) !== false);
         if (g) known.growth = { hanging: stillThere(g.hanging, STRIDE), standing: stillThere(g.standing, STRIDE), worms: stillThere(g.worms, WORM_STRIDE), mushrooms: stillThere(g.mushrooms, STRIDE) };
         looked = work.fresh = true;
@@ -248,7 +257,7 @@ export const CaveLife: React.FC<{ seed: number; worldType: string }> = ({ seed, 
         }
       };
       for (const [key, { cx, cz, growth: g }] of work.known) {
-        if (Math.max(Math.abs(cx - pcx), Math.abs(cz - pcz)) > BATS_AROUND + 1) { work.known.delete(key); continue; }
+        if (Math.max(Math.abs(cx - pcx), Math.abs(cz - pcz)) > BATS_AROUND + 1) { work.known.delete(key); geodes.forget(key); continue; }
         if (!g) continue;
         for (const l of [g.hanging, g.standing]) for (let i = 0; i < l.length && n.close < MOST.close; i += STRIDE) {
           if (!isClose(l, i)) continue;
