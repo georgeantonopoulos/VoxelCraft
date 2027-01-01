@@ -1,5 +1,6 @@
+import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { EDGE, Standing } from '@features/terrain/logic/standing';
+import { EDGE, Standing, leanTo } from '@features/terrain/logic/standing';
 import { gather, troop } from '@core/render/crowd';
 
 const around = (s: Standing, skip?: string) => {
@@ -112,5 +113,15 @@ describe('a kind drawn only within some distance', () => {
     expect(gather([t], 4, null, out, { x: 0, z: 0, from: 20, to: 80 })).toBe(1);
     expect(out[0]).toBe(50);
     expect(gather([t], 4, null, out)).toBe(3);
+  });
+
+  it('leans with a turn by the second border, and not for a step over one and back', () => {
+    const way = new THREE.Vector3(1, 0, 0);
+    expect(leanTo(way, -1, 4)).toBe(false);
+    expect(way.toArray()).toEqual([1, 0, 0]);
+    leanTo(way, -32, 0);
+    expect(Math.abs(way.x)).toBeLessThan(0.35); // as much on both sides
+    leanTo(way, -32, 0);
+    expect(way.x).toBeLessThan(-0.35); // the row ahead
   });
 });

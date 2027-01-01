@@ -42,6 +42,18 @@ export const STANDS_GLSL = /* glsl */ `
 
 const near = (c: number, p: number) => Math.max(c * CHUNK_SIZE_XZ - p, p - (c + 1) * CHUNK_SIZE_XZ, 0);
 
+/**
+ * The way one walks, as the loaded land leans: turned half towards the last stretch (dx, dz). It is left as long as it
+ * comes out, so whoever turns round has as much before them as behind at the next border, and the row ahead at the one after.
+ * False, and nothing done, while the stretch is too short to say where anyone is going.
+ */
+export const leanTo = (way: THREE.Vector3, dx: number, dz: number): boolean => {
+  const far = Math.hypot(dx, dz);
+  if (far < CHUNK_SIZE_XZ / 2) return false;
+  way.x += (dx / far - way.x) * 0.5; way.z += (dz / far - way.z) * 0.5;
+  return true;
+};
+
 interface Piece {
   cx: number; cz: number; come: number; leaving: boolean;
   /** What is drawn of it, and the two materials of its ground: whole, and with the edge in it. */
