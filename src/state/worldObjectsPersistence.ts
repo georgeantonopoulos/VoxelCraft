@@ -38,7 +38,7 @@ const livePose = (item: ActivePhysicsItem): Pick<ActivePhysicsItem, 'position' |
 
 const snapshot = (): SavedWorldObjects => {
   const items = usePhysicsItemStore.getState().items
-    .map((it) => ({ ...it, ...livePose(it), velocity: [0, 0, 0] as [number, number, number] }))
+    .map((it) => ({ ...it, ...livePose(it), velocity: [0, 0, 0] as [number, number, number], carried: undefined }))
     .filter((it) => it.position[1] > -50);
   const entities: SavedEntity[] = [];
   for (const e of useWorldStore.getState().entities.values()) {

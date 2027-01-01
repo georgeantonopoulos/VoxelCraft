@@ -18,7 +18,7 @@ type Rapier = ReturnType<typeof useRapier>['rapier'];
 export type Held = 'under' | 'side' | 'ground';
 const UP = new THREE.Vector3(0, 1, 0);
 /** What it can stand on or hang from. */
-const FIXED = new Set(['terrain', 'log', 'flora_tree', 'fallen_tree', 'standing_stone']);
+const FIXED = new Set(['terrain', 'log', 'flora_tree', 'fallen_tree', 'standing_stone', 'geode', 'hearth']);
 const REACH = 3.6;
 /** Steeper than this a round log is met from above or below, not from the side. */
 const ROUND = 0.85, STANDS = 0.5;

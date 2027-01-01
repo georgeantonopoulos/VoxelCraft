@@ -4,6 +4,8 @@ import type { BiomeType } from '@features/terrain/logic/BiomeManager';
 export const AIRBORNE = {
   /** Always about, and while one goes crouched. */
   usual: 0.22, low: 1,
+  /** What share of them is away from trees: hardly any, but enough to read the wind by for one who creeps up on something. */
+  open: 0.08, openLow: 0.5,
   /** How much of it each land has: where nothing blooms, nothing flies. */
   lands: { THE_GROVE: 1, PLAINS: 1, SAVANNA: 0.8, MOUNTAINS: 0.5, JUNGLE: 0.6, BEACH: 0.5, SKY_ISLANDS: 0.8, DESERT: 0.3, RED_DESERT: 0.3 } as Partial<Record<BiomeType, number>>,
   /** Rain takes them down from here on, and by here there are none. */

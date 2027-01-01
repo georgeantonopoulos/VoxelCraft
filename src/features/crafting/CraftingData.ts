@@ -14,10 +14,22 @@ export interface CraftingRecipe {
   ingredients: string[];
 }
 
-/** What cuts: a flint, or a blade of copper. */
-export const isEdge = (item: unknown): boolean => item === ItemType.SHARD || item === ItemType.BLADE;
+/**
+ * What cuts, from the softest to the hardest: what a tool is called after, and what one of them bound to a stick adds to a
+ * blow into the ground, into wood and on stone. A new edge is an entry here and one in `MADE` (making/makings.ts).
+ */
+export const EDGES = {
+  [ItemType.SHARD]: { of: 'Flint', dig: 0.5, wood: 2, stone: 1.5 },
+  [ItemType.BLADE]: { of: 'Copper', dig: 1.1, wood: 4.5, stone: 3 },
+  [ItemType.BRONZE]: { of: 'Bronze', dig: 1.6, wood: 7, stone: 4.5 },
+} as const satisfies Partial<Record<ItemType, { of: string; dig: number; wood: number; stone: number }>>;
+export type EdgeItem = keyof typeof EDGES;
+export const EDGE_ITEMS = Object.keys(EDGES) as EdgeItem[];
+export const isEdge = (item: unknown): item is EdgeItem => typeof item === 'string' && Object.hasOwn(EDGES, item);
+/** The hardest edge among the parts of a tool. */
+export const hardest = (parts: readonly unknown[]): EdgeItem | null => [...EDGE_ITEMS].reverse().find((e) => parts.includes(e)) ?? null;
 
-const HEADS = [ItemType.SHARD, ItemType.BLADE, ItemType.STONE, ItemType.STICK, ItemType.FLORA];
+const HEADS = [...EDGE_ITEMS, ItemType.STONE, ItemType.STICK, ItemType.FLORA];
 
 export const STICK_SLOTS: AttachmentSlot[] = [
   // Left Side (for Pickaxe/Axe)

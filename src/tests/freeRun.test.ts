@@ -22,7 +22,7 @@ describe('left to themselves for six days', () => {
     }
   });
   it('every deed the field notes wait for comes up in play', () => {
-    for (const [kind, k] of Object.entries(all)) for (const d of ANIMAL_PAGES[kind as keyof typeof ANIMAL_PAGES].deeds as readonly Deed[]) if (!d.prints && !d.shared && d.id !== 'nest') expect(k.deeds.has(d.id), `${kind}: ${d.id}`).toBe(true);
+    for (const [kind, k] of Object.entries(all)) for (const d of ANIMAL_PAGES[kind as keyof typeof ANIMAL_PAGES].deeds as readonly Deed[]) if (!d.prints && !d.shared && d.id !== 'nest' && d.id !== 'feast' && d.id !== 'hand') expect(k.deeds.has(d.id), `${kind}: ${d.id}`).toBe(true);
     expect(Object.keys(all).length).toBe(Object.keys(ANIMAL_PAGES).length - 1);
     // The rootling, that goes with somebody.
     const { world } = makeWood(3), modes = new Set<string>(), r: RootlingState = { active: true, agent: makeAgent(0, 14, 0, 0, mulberry32(1)), mode: 'wait', targetX: -30, targetZ: 30, timer: 0 }, p = { x: 4, y: 14, z: 0, speed: 3 };
@@ -41,6 +41,7 @@ describe('left to themselves for six days', () => {
     expect(share('deer', 'walk')).toBeLessThan(0.35);
     expect(share('wolf', 'walk'), 'wolves cover ground').toBeGreaterThan(0.3);
     expect(share('pike', 'lurk'), 'a pike waits').toBeGreaterThan(0.5);
+    expect(share('owl', 'ground'), 'an owl sits most of the time').toBeGreaterThan(0.6);
     expect(share('bird', 'ground'), 'birds sit more than they fly').toBeGreaterThan(share('bird', 'fly'));
   });
 });

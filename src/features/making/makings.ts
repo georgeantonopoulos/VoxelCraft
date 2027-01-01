@@ -23,12 +23,13 @@ export const FORAGE = {
   shell: { name: 'Shell', color: '#9fb3b8', first: 'A mussel shell, left by the water. It rings when it knocks on another' },
   antler: { name: 'Antler', color: '#c7ab82', first: 'A stag has shed this antler. It is hard enough to carve' },
   mushroom: { name: 'Mushroom', color: '#a86a3a', first: 'A penny bun, from the foot of a tree. Good, once it has seen a fire' },
+  tinstone: { name: 'Tinstone', color: '#3a3331', first: 'Tinstone, black and far too heavy for its size. In a kiln it turns copper into bronze' },
 } as const satisfies Record<string, { name: string; color: string; first: string }>;
 export type ForageKind = keyof typeof FORAGE;
 export const FORAGE_KINDS = Object.keys(FORAGE) as ForageKind[];
 
-/** How a made thing is used: set on the ground, hung from something, burnt like a torch, let down from an edge, or used in the hand (blown, dug with, poured out, eaten, fished with, planted). */
-export type MadeUse = 'stand' | 'hang' | 'burn' | 'blow' | 'dig' | 'let' | 'pour' | 'eat' | 'fish' | 'plant';
+/** How a made thing is used: set on the ground, hung from something, burnt like a torch, let down from an edge, or used in the hand (blown, dug with, poured out, eaten, fished with, planted), or tied to a stick. */
+export type MadeUse = 'stand' | 'hang' | 'burn' | 'blow' | 'dig' | 'let' | 'pour' | 'eat' | 'fish' | 'plant' | 'tie' | 'look';
 
 interface Made {
   name: string;
@@ -57,6 +58,8 @@ interface Made {
 
 /** What can be made that is carried by number. */
 export const MADE = {
+  [ItemType.BLADE]: { name: 'Copper blade', color: '#c9764a', use: 'tie', heldLike: ItemType.SHARD, weight: 0.45, water: 8.9, body: [0.045, 0.1, 0.008] },
+  [ItemType.BRONZE]: { name: 'Bronze blade', color: '#c79a4e', use: 'tie', heldLike: ItemType.SHARD, weight: 0.45, water: 8.8, body: [0.05, 0.1, 0.01] },
   [ItemType.PITCH]: { name: 'Pitch torch', color: '#ffcf8f', use: 'burn', heldLike: ItemType.STICK, weight: 0.4, water: 0.6, body: [0.05, 0.3, 0.05] },
   [ItemType.MARKER]: { name: 'Way marker', color: '#c9b79a', use: 'stand', heldLike: ItemType.STICK, weight: 0.35, water: 0.6, body: [0.05, 0.45, 0.05] },
   [ItemType.CHIME]: { name: 'Shell chime', color: '#a9bcc0', use: 'hang', heldLike: ItemType.STONE, weight: 0.3, water: 0.9, body: [0.13, 0.12, 0.05] },
@@ -69,6 +72,8 @@ export const MADE = {
   [ItemType.HANGING]: { name: 'Knotted hanging', color: '#c9b288', use: 'hang', heldLike: ItemType.STONE, weight: 0.3, water: 0.8, body: [0.2, 0.1, 0.05], flat: true },
   [ItemType.ANTLERS]: { name: 'Antlers', color: '#c7ab82', use: 'hang', heldLike: ItemType.STONE, weight: 0.6, water: 1.3, body: [0.2, 0.18, 0.07], flat: true },
   [ItemType.NESTBOX]: { name: 'Nest box', color: '#a98a62', use: 'hang', heldLike: ItemType.STONE, weight: 0.5, water: 0.6, body: [0.09, 0.14, 0.09], flat: true, sawn: '{use} hangs it on a trunk or a wall, higher than a fox can reach. Then keep a few steps away' },
+  [ItemType.SUNCATCHER]: { name: 'Sun-catcher', color: '#b9a2e0', use: 'hang', heldLike: ItemType.STONE, weight: 0.3, water: 2.2, body: [0.13, 0.12, 0.05] },
+  [ItemType.SPYGLASS]: { name: 'Spyglass', color: '#c79a4e', use: 'look', heldLike: ItemType.STONE, weight: 0.4, water: 3, body: [0.026, 0.11, 0.026] },
   [ItemType.BELL]: { name: 'Copper bell', color: '#c9764a', use: 'hang', heldLike: ItemType.STONE, weight: 0.5, water: 3, body: [0.06, 0.08, 0.045] },
   [ItemType.BERRIES]: { name: 'Blackberries', color: '#4a2a4c', use: 'eat', heldLike: ItemType.STONE, weight: 0.15, water: 0.95, body: [0.05, 0.03, 0.05], feeds: 0.2, found: 'A handful of blackberries. {use} eats them, or plants a bush where the earth is bare' },
   [ItemType.SKEWER]: { name: 'Mushroom skewer', color: '#b9803f', use: 'eat', heldLike: ItemType.STICK, weight: 0.25, water: 0.7, body: [0.05, 0.28, 0.05], feeds: 0.45, hot: true },
@@ -157,6 +162,8 @@ export const MAKINGS: readonly Making[] = [
     does: 'The compass leads back to it', next: '{use} plants it. The compass will show the way back to it' },
   { gives: ItemType.CHIME, of: { shell: 4, fibre: 1 }, from: [{ item: ItemType.STICK, n: 1 }],
     does: 'It sounds with the wind, and louder before rain', next: '{use} hangs it from a beam, a wall or a trunk' },
+  { gives: ItemType.SUNCATCHER, of: { crystal: 3, fibre: 1 }, from: [{ item: ItemType.STICK, n: 1 }],
+    does: 'Throws coloured light about when the sun is on it', next: '{use} hangs it where the sun comes in: under the eaves, or beside a window' },
   { gives: ItemType.HANGING, of: { fibre: 5, feather: 3, shell: 2 }, from: [{ item: ItemType.STICK, n: 1 }],
     does: 'Makes a bare wall a home', next: '{use} hangs it on a wall, or from a beam' },
   { gives: ItemType.ANTLERS, of: { antler: 2, fibre: 1 }, from: [{ item: ItemType.STICK, n: 1 }],
@@ -167,6 +174,10 @@ export const MAKINGS: readonly Making[] = [
     does: 'A door hangs on them', next: 'The hinges are in your pouch. A long log on the bench makes the door' },
   { gives: ItemType.BLADE, of: { copper: 3 }, beaten: true,
     does: 'Cuts twice as well as a flint', next: 'Tie it to a stick where a flint would go: trees fall in half the blows' },
+  { gives: ItemType.BRONZE, of: { bronze: 1 }, beaten: true,
+    does: 'The hardest edge. It opens crystal rock', next: 'Tie it to a stick where a flint would go. A pick with bronze opens rock that rings hollow' },
+  { gives: ItemType.SPYGLASS, of: { bronze: 1, crystal: 2 }, beaten: true,
+    does: 'Brings far things near, and shy animals stay', next: '{use} puts it to your eye, and takes it down again. What you see through it counts for your field notes' },
   { gives: ItemType.BELL, of: { copper: 4 }, beaten: true,
     does: 'Keeps wolves away, and may call a rootling', next: '{use} hangs it from a beam, a wall or a trunk. Once more rings it' },
   { gives: ItemType.ROD, of: { feather: 1 }, from: [{ item: ItemType.STICK, n: 1 }, { item: ItemType.ROPE, n: 1 }],
@@ -180,7 +191,7 @@ export const MAKINGS: readonly Making[] = [
 /** What is in the pouch and the pack, as far as making goes. */
 export interface AtHand { pouch: (id: MaterialId) => number; pack: (item: ItemType) => number; edge: boolean; /** One burns close by. */ fire: boolean }
 
-const PLURAL: Partial<Record<MaterialId, string>> = { fibre: 'fibre', resin: 'resin', feather: 'feathers', shell: 'shells', antler: 'antlers', copper: 'copper', hinges: 'hinges', sand: 'sand', earth: 'earth', glass: 'glass', fish: 'fish', mushroom: 'mushrooms' };
+const PLURAL: Partial<Record<MaterialId, string>> = { fibre: 'fibre', resin: 'resin', feather: 'feathers', shell: 'shells', antler: 'antlers', copper: 'copper', hinges: 'hinges', sand: 'sand', earth: 'earth', glass: 'glass', crystal: 'crystals', fish: 'fish', mushroom: 'mushrooms', tinstone: 'tinstones', bronze: 'bronze' };
 export const amountOf = (id: MaterialId, n: number): string => `${n} ${n === 1 ? id : PLURAL[id] ?? id}`;
 
 /** "a stick", "2 ropes". */

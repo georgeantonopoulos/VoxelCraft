@@ -15,7 +15,7 @@ class Scene {
   constructor(private readonly land: Density) {}
 
   building = false;
-  readonly around: Surroundings = {
+  readonly around: Surroundings & { waterLevel: number } = {
     building: () => this.building,
     solid: () => this.at.solid, known: () => this.at.known, near: () => this.at.near,
     density: (x, y, z) => this.land(x, y, z),
@@ -57,6 +57,22 @@ const upright = (b: RAPIER.RigidBody) => { const q = b.rotation(); return Math.a
 describe('land beyond the solid ground', () => {
   beforeAll(async () => { await RAPIER.init(); });
 
+  it('a stick across a slope is soon held by the grass, a stone rolls on and one that tips over is not stopped half way', () => {
+    // The slope is a pull to the side: 17 degrees of it.
+    const sloped = () => { const s = new Scene(flat).ground(true); s.around.waterLevel = -50; s.world.gravity = { x: 0, y: -19, z: 6 }; return s; };
+    const s = sloped(), lying = s.add('stick', stick(), 0.1, 0, Math.PI / 2); lying.setAngularDamping(12); s.run(6);
+    expect(lying.translation().z).toBeGreaterThan(0.1); expect(lying.translation().z).toBeLessThan(2.5); expect(lying.isSleeping()).toBe(true);
+    const r = sloped(), round = r.add('stone', stone(), 0.25); round.setAngularDamping(1.6); r.run(6); expect(round.translation().z).toBeGreaterThan(5);
+    const t = new Scene(flat).ground(true); t.around.waterLevel = -50; const tips = t.add('stick', stick(), 0.5, 0, 0.12); tips.setAngularDamping(12); t.run(6); expect(upright(tips)).toBeLessThan(0.1);
+  });
+  it('a stick that rolls over an edge falls, wherever it began to roll', () => {
+    for (const pull of [2, 3.4, 6]) for (let from = 0.1; from < 2; from += 0.05) {
+      const s = new Scene(flat); s.at.solid = true; s.around.waterLevel = -50; s.world.gravity = { x: 0, y: -19, z: pull };
+      const shelf = s.world.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(0, 1, -5)); s.world.createCollider(RAPIER.ColliderDesc.cuboid(5, 1, 5), shelf);
+      const rolling = s.add('stick', stick(), 2.05, 0, Math.PI / 2); rolling.setTranslation({ x: 0, y: 2.05, z: -from }, true); rolling.setAngularDamping(12); s.run(8);
+      const { y, z } = rolling.translation(); expect(z < 0.045 || y < 1, `pull ${pull}, from ${from.toFixed(2)}: at ${y.toFixed(2)} ${z.toFixed(2)}`).toBe(true);
+    }
+  });
   it('holds up what is thrown onto it, and it comes to rest', () => {
     const s = new Scene(flat), b = s.add('stone', stone(), 6, 24);
     s.run(20);

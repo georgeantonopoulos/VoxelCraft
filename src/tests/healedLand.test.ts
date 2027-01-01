@@ -91,7 +91,7 @@ describe('land around a woken hollow', () => {
     BiomeManager.reinitialize(1337);
     const g = findNearestGroveCenter(16, 16, 1200, 16)!, cx = Math.floor(g.x / 32), cz = Math.floor(g.z / 32);
     const chunk = buildGeneratedChunk(cx, cz, []).payload as { grassMaterialTex: Uint8Array }, i = Math.floor(g.x) - cx * 32 + (Math.floor(g.z) - cz * 32) * 32;
-    expect(chunk.grassMaterialTex[i]).toBe(1);
+    expect(chunk.grassMaterialTex[i]).toBe(2);
   });
 
   it('shows from afar', () => {

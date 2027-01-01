@@ -1,6 +1,7 @@
 import React, { forwardRef, useMemo } from 'react';
 import * as THREE from 'three';
 import { wispGeometry } from '@features/making/NestBoxMesh';
+import { StickMesh } from '@features/interaction/components/UniversalTool';
 import type { Agent } from './wildlifeSim';
 
 /** What small birds carry home in their beaks (`nests.carried`). A handful of meshes that are only moved about. */
@@ -23,6 +24,10 @@ export const Carried = forwardRef<THREE.Group>((_, ref) => {
   );
 });
 Carried.displayName = 'Carried';
+
+/** The stick a fox or a wolf brings back, crosswise between its teeth. */
+export const CarriedStick = forwardRef<THREE.Group>((_, ref) => <group ref={ref} position={[0, -900, 0]}><group rotation-z={Math.PI / 2}><StickMesh natural /></group></group>);
+CarriedStick.displayName = 'CarriedStick';
 
 /** After the birds: their beaks move with the pose. */
 export const drawCarried = (list: readonly { a: Agent; what: 'grass' | 'food' }[], root: THREE.Group | null, beakOf: (a: Agent, out: THREE.Vector3) => THREE.Vector3 | null): void => root?.children.forEach((g, i) => {

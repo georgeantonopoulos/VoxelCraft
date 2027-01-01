@@ -21,14 +21,16 @@ import { useInventoryStore } from '@/state/InventoryStore';
 import { useLogStore } from '@/state/LogStore';
 import { useSettingsStore } from '@/state/SettingsStore';
 import { useCommandStore } from '@/state/CommandStore';
+import { usePhysicsItemStore } from '@state/PhysicsItemStore';
+import { physicsItemBodies } from '@state/physicsItemBodies';
 import { SavedList } from '@state/savedList';
 import { useSitStore } from '@features/rest/sit';
-import { BOND, TRUST, callOut, hearsFriend, farOff, isFriend, isTame, likes, nameFor, shows, stroke, updateBond, whoComes, type Bond, type Company, type Tame } from './bond';
+import { BOND, TRUST, callOut, chases, hearsFriend, farOff, isFriend, isTame, likes, nameFor, shows, stroke, updateBond, whoComes, type Bond, type Company, type Tame, type Toy } from './bond';
 import { rafts } from '@features/raft/rafts';
 import { mount, RIDE } from '@features/riding/riding';
 import { dryWay } from './needs';
 import { freeSpot, moverOf } from './going';
-import { makeAgent, type Group, type PlayerInfo, type WildlifeWorld } from './wildlifeSim';
+import { makeAgent, type Agent, type Group, type PlayerInfo, type WildlifeWorld } from './wildlifeSim';
 
 export interface Known { id: string; kind: Tame; species: string; seed: number; name?: string; meals: number; follows: boolean; x: number; z: number }
 
@@ -71,13 +73,49 @@ class Friends {
   /** The others of a herd are easier with somebody who holds out food and keeps still. */
   get calms(): number { return mount.on ? 0.5 : this.still > BOND.patience && Object.values(TRUST).some((t) => t.likes.includes(this.inHand()!)) ? 0.6 : 1; }
 
+  /** The stick that was thrown last, and who has it between the teeth. */
+  private toy: (Toy & { id: string; age: number }) | null = null;
+  carrier: Agent | null = null; private wades = 0;
+
+  /** A stick has left the hand: one friend that likes that goes after it. */
+  thrown(id: string): void {
+    if (this.toy?.held) return;
+    const own = { id, x: 0, y: 0, z: 0, age: 0, rests: false, held: false } as NonNullable<Friends['toy']>, items = usePhysicsItemStore.getState;
+    own.takes = () => { items().updateItem(id, { carried: true, position: [own.x, own.y, own.z], velocity: [0, 0, 0] }); own.held = true; own.age = 0; };
+    own.drops = (at) => {
+      own.held = false; this.toy = null; this.carrier = null;
+      const s = Math.SQRT1_2, c = Math.cos(at.yaw / 2), n = Math.sin(at.yaw / 2);
+      items().updateItem(id, { carried: undefined, position: [at.x, at.y + 0.3, at.z], velocity: [0, 0, 0], rotation: [n * s, n * s, c * s, c * s] });
+    };
+    this.toy = own;
+  }
+
+  /** Where it is now. It is over when somebody took it up, when it stands in the ground, or drifts where nobody can walk. */
+  private followToy(groups: Group[], dt: number, world: WildlifeWorld): void {
+    const { toy } = this;
+    if (!toy) return;
+    const item = usePhysicsItemStore.getState().items.find((it) => it.id === toy.id);
+    if (!item || item.isPlanted || (toy.age += dt) > 150) { if (item && toy.held && this.carrier) toy.drops(this.carrier); this.toy = null; this.carrier = null; return; }
+    if (toy.held) return;
+    const body = physicsItemBodies.get(toy.id)?.();
+    if (!body?.isValid()) return;
+    const { x, y, z } = body.translation(), v = body.linvel(), top = world.waterAt(x, z);
+    Object.assign(toy, { x, y, z, rests: toy.age > 0.4 && Math.hypot(v.x, v.y, v.z) < 0.35, slow: toy.age > 0.4 && Math.hypot(v.x, v.y, v.z) < 1.3 });
+    if (top !== null && y < top + 0.3 && top - world.groundAt(x, z) > (toy.who && this.wades || 0.3)) { this.toy = null; return; }
+    if (toy.who) return;
+    let best: Group | null = null, near = Infinity;
+    for (const g of groups) { const [a] = g.members; if (g.bond && a) { const d = Math.hypot(a.x - x, a.z - z); if (d < near && TRUST[g.kind as Tame]?.fetches && isFriend(g.bond) && g.bond.mood === 'along') { near = d; best = g; } } }
+    if (best && chases(best, toy)) { toy.who = best.bond!.id; this.wades = moverOf(best.kind).wade ?? 0; } else if (toy.age > 1.5) this.toy = null;
+  }
+
   /** One frame of everyone with a bond. Returns the groups as they are now. */
   live(groups: Group[], dt: number, player: PlayerInfo, world: WildlifeWorld, rand: () => number, unseen: (x: number, z: number) => boolean): Group[] {
     this.still = (player.speed ?? 0) < BOND.quiet ? this.still + dt : 0;
     const item = this.inHand();
     if ((this.wait -= dt) <= 0) { this.wait = LOOK; groups = this.look(groups, player, world, rand, unseen); }
+    this.followToy(groups, dt, world);
     const c: Company = {
-      player, hand: item, still: this.still, danger: this.danger, ridden: mount.on ? mount.at : null,
+      toy: this.toy, player, hand: item, still: this.still, danger: this.danger, ridden: mount.on ? mount.at : null,
       takes: (what) => {
         const pack = useInventoryStore.getState();
         if (pack.getItemCount(what) < 1) return false;
@@ -99,13 +137,20 @@ class Friends {
       else if (!g.members[0].low) this.mountUp(g);
     }
     let offers = 0;
+    this.carrier = null;
     for (const g of [...groups]) {
       const b = g.bond;
       if (!b) continue;
       updateBond(g, dt, c, world, rand, groups);
+      if (this.toy?.held && this.toy.who === b.id) {
+        const [a] = g.members;
+        // Stroked, whistled for or frightened on the way: it lets go.
+        if (b.mood === 'fetches') this.carrier = a; else { this.toy.drops(a); a.bites = undefined; }
+      }
       if (b.news) this.tell(g, b, rand);
       if (g.bond && (b.mood === 'smells' || b.mood === 'comes' && Math.hypot(g.members[0].x - player.x, g.members[0].z - player.z) < 4)) { offers = b.mood === 'smells' ? 1 : 0.35; heldOut.offerLow = !!TRUST[g.kind as Tame].stands || g.kind === 'fox'; }
     }
+    if (this.toy?.held && !this.carrier) this.toy.drops({ x: this.toy.x, y: this.toy.y, z: this.toy.z, yaw: 0 });
     heldOut.offer = offers;
     this.groups = groups.some((g) => !g.members.length) ? groups.filter((g) => g.members.length) : groups;
     return this.groups;
@@ -123,6 +168,8 @@ class Friends {
       const who = whoComes(out, { player, hand: this.inHand(), still: this.still, takes: () => false }, world);
       if (who) { const g = callOut(who.g, who.a, `${Date.now().toString(36)}${Math.floor(rand() * 1296).toString(36)}`); if (!out.includes(g)) out.push(g); }
     }
+
+    if (this.inHand() === ItemType.STICK) { const g = out.find((o) => TRUST[o.kind as Tame]?.fetches && isFriend(o.bond) && o.bond!.mood === 'along' && Math.hypot(o.members[0].x - player.x, o.members[0].z - player.z) < 9); if (g) tellOnce('friend-fetch', `Throw the stick, and ${g.bond!.name} brings it back`); }
 
     // A wolf at one's side: the others keep away.
     if (out.some((g) => g.kind === 'wolf' && isFriend(g.bond) && Math.hypot(g.members[0].x - player.x, g.members[0].z - player.z) < 25)) for (const g of out) if (g.pack && !g.bond) g.pack.bored = Math.max(g.pack.bored, 20);
@@ -198,6 +245,8 @@ class Friends {
     b.news = undefined;
     if (news === 'came') { const held = this.inHand(); tellOnce('friend-comes', `A ${w.a} has smelled the ${held && held in MADE ? MADE[held as keyof typeof MADE].name.toLowerCase() : 'food'}. Keep still and let it come`); return; }
     if (news === 'dug') { forageLying.lay('mushroom', a.x + Math.sin(a.yaw) * 0.75, a.z + Math.cos(a.yaw) * 0.75); tellOnce('friend-boar', `${b.name} has dug up a mushroom`); return; }
+    if (news === 'brought') { this.voice(g); if (journal.saw(g.kind, 'hand')) journal.write({ page: g.kind, deed: 'fetch', at: Date.now() }); return; }
+    if (news === 'warm') { if (journal.saw(g.kind, 'hand')) journal.write({ page: g.kind, deed: 'warm', at: Date.now() }); return; }
     window.dispatchEvent(new CustomEvent('vc-audio-woodwork', { detail: { kind: 'bite', loudness: 0.7 } }));
     { const had = !!journal.saw(g.kind, 'hand'); journal.write({ page: g.kind, land: BiomeManager.getBiomeAt(a.x, a.z), at: Date.now() }); if (!had) journal.write({ page: g.kind, deed: 'hand', at: Date.now() }); }
     if (news === 'friend') {
@@ -281,7 +330,7 @@ class Friends {
 
   /** The whistle. */
   call(from: { x: number; z: number }): void { for (const g of this.groups) if (hearsFriend(g, from)) setTimeout(() => this.voice(g), 900 + Math.random() * 1500); }
-  leave(): void { this.groups = []; this.settled = false; heldOut.offer = 0; this.rising = null; mount.end('gone'); mount.off = null; mount.up = 0; mount.dry.known = false; useFriendAhead.setState({ word: null, rides: null }); }
+  leave(): void { if (this.toy?.held) this.toy.drops({ ...(this.carrier ?? this.toy), yaw: 0 }); this.toy = null; this.carrier = null; this.groups = []; this.settled = false; heldOut.offer = 0; this.rising = null; mount.end('gone'); mount.off = null; mount.up = 0; mount.dry.known = false; useFriendAhead.setState({ word: null, rides: null }); }
 }
 
 export const friends = new Friends();
