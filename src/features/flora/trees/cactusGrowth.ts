@@ -162,6 +162,7 @@ export function growCactus(rand: () => number, variant: number, low: boolean): T
     },
     leaves: { positions: new Float32Array(0), normals: new Float32Array(0), uvs: new Float32Array(0), indices: new Uint32Array(0), rand: new Float32Array(0), ao: new Float32Array(0) },
     collision,
+    roosts: new Float32Array(0), // no bough
     perches: new Float32Array(stems.flatMap(({ rings }) => { const e = rings[rings.length - 1].p; return [e.x, e.y + 0.03, e.z]; })),
     height: tall,
   };

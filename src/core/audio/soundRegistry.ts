@@ -22,7 +22,7 @@ import dig2Url from '@/assets/sounds/Dig_2.wav?url';
 import dig3Url from '@/assets/sounds/Dig_3.wav?url';
 import clunkUrl from '@/assets/sounds/clunk.wav?url';
 import stoneHitUrl from '@/assets/sounds/stone_hit.wav?url';
-import fireUrl from '@/assets/sounds/fire.mp3?url';
+import fireUrl from '@/assets/sounds/fire.wav?url';
 import pickaxeDigUrl from '@/assets/sounds/pickaxe_dig.wav?url';
 
 /**
@@ -109,7 +109,7 @@ export const SOUND_REGISTRY: SoundDefinition[] = [
   },
 
   // === AMBIENT SOUNDS ===
-  // Fire loop (NEW: fire.mp3)
+  // Fire loop (NEW: fire.wav)
   {
     id: 'fire_loop',
     url: fireUrl,

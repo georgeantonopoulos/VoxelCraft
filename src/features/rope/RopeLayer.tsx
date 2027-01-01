@@ -24,7 +24,7 @@ const SOFT = new Set<MaterialType>([MaterialType.GRASS, MaterialType.JUNGLE_GRAS
 const LOOSE = new Set<MaterialType>([MaterialType.SAND, MaterialType.RED_SAND, MaterialType.SNOW, MaterialType.ICE]);
 /** What stands upright and holds, and what else a flying hook strikes. */
 const STANDS = new Set(['flora_tree', 'standing_stone', 'log']);
-const STRIKES = new Set(['flora_tree', 'standing_stone', 'log', 'fallen_tree', 'large_rock']);
+const STRIKES = new Set(['flora_tree', 'standing_stone', 'log', 'fallen_tree', 'large_rock', 'geode']);
 const typeOf = (c: { parent: () => { userData?: unknown } | null }): string => (c.parent()?.userData as { type?: string } | undefined)?.type ?? '';
 
 /** Where the rope is seen to go into the hands: right of the view and below it. */
@@ -199,7 +199,7 @@ export const RopeLayer: React.FC<{ seed: number; worldType: string }> = ({ seed,
       tellInTurn( idle === 'lying' ? `${byTouch() ? 'Pull' : 'Right click'} pulls the rope tight` : byTouch() ? 'Push forward to climb. Jump lets go' : 'Walk forward to climb. A jump lets go');
     }
     const inv = useInventoryStore.getState(), item = inv.inventorySlots[inv.selectedSlotIndex];
-    if (isEdge(item) && longGrass(ropes.body.x, ropes.body.y - 0.95, ropes.body.z)) tellOfRope('fibre', `${item === ItemType.BLADE ? 'A blade' : 'A flint'} cuts long grass and bark into fibre. It binds tools together, and ${ROPE.fibre} handfuls twist into a rope`);
+    if (isEdge(item) && longGrass(ropes.body.x, ropes.body.y - 0.95, ropes.body.z)) tellOfRope('fibre', `${item === ItemType.SHARD ? 'A flint' : 'A blade'} cuts long grass and bark into fibre. It binds tools together, and ${ROPE.fibre} handfuls twist into a rope`);
     else if (item && isHook(inv.customTools[item])) tellOfRope('throw', `${byTouch() ? 'Throw' : 'Right click'} sends the hook up. Aim just over the edge you want to climb`);
   });
 

@@ -71,6 +71,7 @@ export const WATER_FRAGMENT = /* glsl */ `
   uniform float uTime;
   uniform float uRain;
   uniform float uOvercast;
+  uniform float uEyeWet;       // 1: seen by an eye in the water
   uniform vec3 uKeyLight;      // light of the sun (or moon) on a surface facing it
   uniform vec3 uSkyTop;
   uniform sampler3D uNoiseTexture;
@@ -329,6 +330,11 @@ export const WATER_FRAGMENT = /* glsl */ `
     vec3 V = -ray / max(dist, 1e-4);
     float grain = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
 
+    // How much the look goes down into it: metres of depth for each metre of the way.
+    float facing = V.y;
+    #ifdef BROOK
+      facing = dot(V, vec3(vRun.z, 1.0, vRun.w));
+    #endif
     float openSea = 1.0; // 0: a river, a lake, a brook
     #ifdef FAR_WATER
       vec2 off = abs(vWorldPos.xz - airEye.xz);
@@ -342,10 +348,14 @@ export const WATER_FRAGMENT = /* glsl */ `
       #ifdef BROOK
         depth = vBrook.z;
         if (dist > 125.0 || vWorldPos.y < -100.0) discard;
+        // Looked at from below a fall it has no underside: a film over its bed, and the eye is in the air.
+        // (It lies on the slope: uphill it is higher than the eye and still shows its upper side.)
+        if (uEyeWet < 0.5 && facing <= 0.0) discard;
       #endif
       // Land, or a roofed cave: no water sheet. The map is coarser than the ground, so the last hand's breadth is left
       // to the ground itself, which hides the sheet where it rises out of it.
-      if (depth <= -0.3) discard;
+      // From below it goes on under the land: at a border the map knows no lower ground next door, and the sky would show through.
+      if (depth <= (uEyeWet > 0.5 ? -1.6 : -0.3)) discard;
       // Where waves break the bed is read from the map of all the ground: the chunk's own stops at its edge, and the crest broke off there.
       vec2 toDeep = vec2(0.0);
       float sea = beachAt(vWorldPos.xz).w;
@@ -368,6 +378,9 @@ export const WATER_FRAGMENT = /* glsl */ `
     // --- The surface ---
     vec2 xz = vWorldPos.xz;
     bool under = cameraPosition.y < vWorldPos.y;
+    #ifdef BROOK
+      under = under && uEyeWet > 0.5;
+    #endif
     float px = length(fwidth(xz));
     #if !defined(FAR_WATER) && !defined(BROOK)
       // Waves stand up from the sheet: a lip hides what lies behind it.
@@ -534,11 +547,11 @@ export const WATER_FRAGMENT = /* glsl */ `
       return;
     }
     vec3 behind = vec3(0.0);
-    float path = water / max(V.y, 0.12), drop = water, exact = water;
+    float path = water / max(facing, 0.12), drop = water, exact = water;
     if (uHasBehind > 0.5) {
       float zBed = viewZ(textureLod(uBehindDepth, screen, 0.0).r);
       float thick = max(zBed - zHere, 0.0);
-      exact = thick * dist / zHere * V.y; // straight down to the ground as drawn
+      exact = thick * dist / zHere * facing; // straight down to the ground as drawn
       #ifndef FAR_WATER
         exact += live.z; // a crest runs up the bank a little, a hollow bares it
       #endif
@@ -561,7 +574,7 @@ export const WATER_FRAGMENT = /* glsl */ `
       if (zBent < zHere) { uv = screen; zBent = zBed; } // something in front of the water: not seen through it
       behind = textureLod(uBehind, uv, 0.0).rgb;
       path = max(zBent - zHere, 0.0) * dist / zHere;
-      drop = path * V.y;
+      drop = path * facing;
       #ifndef FAR_WATER
         if (dist < 40.0 && drop < 6.0) behind *= mix(webOn(behind, uKeyLight * daylight, skyLight, xz - V.xz * path, sun, drop, smoothstep(6.0, 25.0, dist), uOvercast), 1.0, smoothstep(25.0, 40.0, dist));
         if (alive > 0.0 && dist < 20.0) behind *= mix(1.0, liveLens(xz - V.xz * path + sun.xz / max(sun.y, 0.25) * drop * 0.75, drop), alive * daylight * (1.0 - 0.85 * uOvercast) * smoothstep(0.05, 0.4, sun.y) * exp(-drop * 0.5));

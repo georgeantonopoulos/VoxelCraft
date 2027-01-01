@@ -373,7 +373,7 @@ const parts = {
     await g.key('c', 1200); await g.shot('stump-all');
     await g.page.keyboard.press('Escape'); await g.page.waitForTimeout(600);
     await g.key('j', 900);
-    for (let i = 0; i < 12 && !(await g.page.getByText('What lies about').isVisible().catch(() => false)); i++) await g.key('ArrowRight', 350);
+    for (let i = 0; i < 40 && !(await g.page.getByText('What lies about').isVisible().catch(() => false)); i++) await g.key('ArrowRight', 350);
     await g.shot('page-finds');
     ok(await g.page.getByText('What lies about').isVisible(), 'the sketchbook tells where finds lie');
     await g.key('ArrowRight', 700); await g.shot('page-made');

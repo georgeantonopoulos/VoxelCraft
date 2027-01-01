@@ -252,7 +252,7 @@ export function updatePack(g: Group, dt: number, player: PlayerInfo, world: Wild
     m.forEach((a, i) => {
       const wide = (i % 2 ? 1 : -1) * Math.ceil(i / 2) * 3, pace = (quick ? WOLF.run : WOLF.trot * 1.5) * (0.92 + 0.12 * a.seed);
       a.head = 0; a.spot = undefined;
-      if (goTo(a, g.tx + Math.cos(on) * wide, g.tz - Math.sin(on) * wide, prey ? Math.min(pace, after(prey, away(a, prey) - WOLF.spent * 0.6, 6)) : pace, dt, world, among) || a !== lead) return;
+      if (goTo(a, g.tx + Math.cos(on) * wide, g.tz - Math.sin(on) * wide, prey ? Math.min(pace, after(a, prey, away(a, prey) - WOLF.spent * 0.6, 6)) : pace, dt, world, among) || a !== lead) return;
       // No way on.
       mind.blocked = true;
       if (g.state === 'hunt') { g.state = 'graze'; g.timer = 6; mind.leave = WOLF.leave; }

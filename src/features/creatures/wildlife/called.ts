@@ -11,7 +11,7 @@ import { takeFlight, type Group, type WildlifeWorld } from './wildlifeSim';
 
 export const CALLED = {
   /** How far it carries (m). */
-  birds: 110, deer: 70, wolves: 190,
+  birds: 110, deer: 70, wolves: 190, owl: 90,
   /** Seconds a called animal keeps coming, and until it minds the whistle again. */
   comes: 50, bored: 90,
   /** Share of the usual distance at which a curious deer takes fright. */
@@ -45,7 +45,10 @@ export const answerCall = (groups: readonly Group[], from: { x: number; z: numbe
   } else {
     const packs = groups.filter((g) => g.kind === 'wolf').map((g) => ({ g, ...middle(g) })).filter((p) => Math.hypot(p.x - from.x, p.z - from.z) < CALLED.wolves);
     if (packs.length) { for (const p of packs) if (p.g.pack) p.g.pack.song = 0; out.push({ who: 'wolves', x: packs[0].x, z: packs[0].z, away: 0 }); }
-    else if (birdland > 0) { const a = rand() * Math.PI * 2, d = 30 + rand() * 25; out.push({ who: 'owl', x: from.x + Math.cos(a) * d, z: from.z + Math.sin(a) * d, away: d }); }
+    // One that lives here comes itself, and says so when it sits (`owl.ts`).
+    const [owl] = packs.length ? [] : within('owl', CALLED.owl);
+    if (owl) { call(owl.g); out.push({ who: 'owl', x: owl.x, z: owl.z, away: owl.away }); }
+    else if (!packs.length && birdland > 0) { const a = rand() * Math.PI * 2, d = 30 + rand() * 25; out.push({ who: 'owl', x: from.x + Math.cos(a) * d, z: from.z + Math.sin(a) * d, away: d }); }
   }
   for (const herd of within('deer', CALLED.deer)) if (herd.g.state === 'graze' || herd.g.state === 'walk' || herd.g.state === 'rest' || herd.g.state === 'lie') {
     call(herd.g);

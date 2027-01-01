@@ -65,7 +65,7 @@ export interface LeafSource {
 
 export type FootstepSurface = 'grass' | 'dirt' | 'sand' | 'stone' | 'snow' | 'leaves' | 'water';
 /** Woodworking sounds: a saw stroke, a trunk sawn through, an axe biting a log, a log splitting open. */
-export type WoodworkSound = 'saw' | 'sawDone' | 'split' | 'splitDone' | 'fell' | 'crash' | 'leaves' | 'copper' | 'rope' | 'clay' | 'sand' | 'glass' | 'heart' | 'gasp' | 'shiver' | 'growl' | 'bite' | 'sizzle' | 'soil';
+export type WoodworkSound = 'saw' | 'sawDone' | 'split' | 'splitDone' | 'fell' | 'crash' | 'leaves' | 'copper' | 'rope' | 'clay' | 'sand' | 'glass' | 'heart' | 'gasp' | 'shiver' | 'growl' | 'bite' | 'sizzle' | 'soil' | 'hollow' | 'crystal';
 
 interface StepVoice {
   filter: BiquadFilterType;
@@ -817,7 +817,7 @@ export class ProceduralAmbience {
     } else if (what === 'shard') {
       touch(t + 0.03, 0.09, 'bandpass', 4300, 34, 0.3);
       touch(t + 0.055, 0.07, 'bandpass', 6100, 34, 0.16);
-    } else if (what === 'blade') {
+    } else if (what === 'blade' || what === 'bronzeblade') {
       // Copper: lower than flint, and it rings on.
       touch(t + 0.03, 0.08, 'bandpass', 2150, 46, 0.5);
       touch(t + 0.035, 0.05, 'bandpass', 3480, 46, 0.34);
@@ -960,6 +960,16 @@ export class ProceduralAmbience {
     } else if (kind === 'glass') {
       // Two lumps touch: high, short, a little apart.
       for (const [at, f] of [[0, 2650], [0.09, 3120], [0.21, 2380]] as const) { thump(t + at, f * j(), f * 0.99, 0.28, 0.028 * L); thump(t + at, f * 2.7 * j(), f * 2.68, 0.1, 0.012 * L); }
+    } else if (kind === 'hollow') {
+      // A knock on a stone with a room in it: the click, then the hollow answers low and long.
+      noise(t, 0.025, 'highpass', 2600 * j(), 2100, 0.7, 0.08 * L);
+      thump(t, 340 * j(), 318, 0.34, 0.15 * L);
+      thump(t + 0.001, 612 * j(), 600, 0.22, 0.06 * L);
+      thump(t, 150, 92, 0.1, 0.12 * L);
+    } else if (kind === 'crystal') {
+      // The shell gives way, and a hundred points ring as it rolls over.
+      if (L > 0.5) { noise(t, 0.05, 'bandpass', 1500, 700, 0.8, 0.16 * L); thump(t, 170, 70, 0.16, 0.2 * L); thump(t + 0.62, 120, 60, 0.12, 0.1 * L); }
+      for (let i = 0; i < (L > 0.5 ? 15 : 3); i++) { const f = [2093, 2637, 3136, 3520, 4186, 4699][Math.floor(Math.random() * 6)] * (1 + (Math.random() - 0.5) * 0.02), at = t + 0.02 + Math.random() ** 1.6 * (L > 0.5 ? 1.1 : 0.1); thump(at, f, f * 0.998, 0.35 + Math.random() * 0.5, 0.022 * L * (1 - 0.6 * (at - t))); }
     } else if (kind === 'crash') {
       // The trunk lands, limbs snap under it, the leaves wash down after.
       thump(t, 92, 30, 0.7, 0.5 * L);
