@@ -46,10 +46,10 @@ await run('__wildlife.unseen(false); owl().owl.scolded = 0;');
 await run(`await t.goto(${seat.x} + 1.5, ${seat.z} + 1.5);`);
 if (await run(`return Math.hypot(a().x - ${seat.x}, a().z - ${seat.z}) < 1 && ${seat.over} < 5`)) ok(!!(await until('!a().sat', 4)), 'who stands right under it sees it leave');
 
-// At dusk. Every frame of three glides is watched.
+// At dusk. Every frame of three glides is watched, by the game's own clock: between two pictures of an uneven second the wall's says anything.
 await run('__owl(); __wildlife.unseen(true); t.setTime(18.6); await t.wait(1500); owl().timer = 1; ');
-await run(`window.__fly = { most: 0, low: 99, landed: [], glides: 0, inside: 0 }; let p = null, was = 'ground', then = performance.now(); const watch = () => {
-  const o = owl(); if (o) { const b = o.members[0], now = performance.now(), dt = Math.max(0.004, (now - then) / 1000); then = now;
+await run(`window.__fly = { most: 0, low: 99, landed: [], glides: 0, inside: 0 }; let p = null, was = 'ground', then = __three.clock.elapsedTime; const watch = () => {
+  const o = owl(), now = __three.clock.elapsedTime; if (o && now !== then) { const b = o.members[0], dt = Math.max(0.004, now - then); then = now;
     if (p && p.b === b) __fly.most = Math.max(__fly.most, Math.hypot(b.x - p.x, b.y - p.y, b.z - p.z) / Math.max(dt, 1 / 60));
     p = { b, x: b.x, y: b.y, z: b.z }; if (o.state !== 'ground') { __fly.low = Math.min(__fly.low, b.y - t.groundAt(b.x, b.z)); if (was === 'ground') __fly.glides++; }
     else if (was !== 'ground') __fly.landed.push(b.spot.high ? 'bough' : 'mouse'); was = o.state; }

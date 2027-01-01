@@ -55,8 +55,27 @@ describe('what stands near and what stands far', () => {
     around(s);
     run(s, 2);
     for (let z = -3; z <= 3; z++) { s.leave(`-3,${z}`); s.come(`4,${z}`, 4, z); s.come(`5,${z}`, 5, z); }
-    s.step({ x: 31, z: 16 }, 1 / 60);
-    expect(s.at(-40, 16)).toBeGreaterThan(0.9); // it goes little by little all the same
+    s.step({ x: 1, z: 16 }, 1 / 60);
+    expect(s.at(-70, 16)).toBeGreaterThan(0.9); // it goes little by little all the same
+  });
+
+  it('ends softly behind one too, where less is loaded', () => {
+    const s = new Standing();
+    for (let x = -2; x <= 4; x++) for (let z = -3; z <= 3; z++) s.come(`${x},${z}`, x, z);
+    for (let t = 0; t < 4; t += 1 / 60) s.step({ x: 1, z: 16 }, 1 / 60, { x: 1, z: 0 });
+    let last = 1;
+    for (let d = 1; d < 80; d++) { const now = s.at(1 - d, 16); expect(last - now).toBeLessThan(0.1); last = now; }
+    expect(last).toBe(0);
+    expect(s.whole).toBe(EDGE.from + EDGE.behind);
+  });
+
+  it('keeps land the player changed as they left it, as long as it is loaded', () => {
+    const s = new Standing();
+    s.changed = (key) => key === '3,0';
+    around(s);
+    run(s, 2, 1);
+    expect(s.at(126, 16)).toBe(1);
+    expect(s.at(126, 40)).toBe(0);
   });
 
   it('starts new ground after a blow where the old one was', () => {

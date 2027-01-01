@@ -124,6 +124,9 @@ interface VoxelTerrainProps {
   seed?: number;
 }
 
+/** Dug, built up, a tree felled: not as the seed made it any more. */
+const landChanged = (key: string): boolean => chunkDataManager.isDirty(key) || !!chunkDataManager.getChunk(key)?.felledStumps?.length;
+
 const FRAME_BUDGET_MS = 4; // ms allocated per frame for processing worker messages
 
 interface RemeshBatch { keys: string[]; versions: Map<string, number>; replies: Map<string, any>; sent: number }
@@ -986,6 +989,7 @@ export const VoxelTerrain: React.FC<VoxelTerrainProps> = React.memo(({
     const pz = Math.floor(streamZ / CHUNK_SIZE_XZ);
 
     standing.hasFarLand(worldType !== WorldType.SKY_ISLANDS);
+    standing.changed = landChanged;
     ahead.current.x = streamCenter.current.cx - playerChunk.current.px;
     ahead.current.z = streamCenter.current.cz - playerChunk.current.pz;
     standing.step(near, delta, ahead.current);
@@ -1013,7 +1017,8 @@ export const VoxelTerrain: React.FC<VoxelTerrainProps> = React.memo(({
         // Only update forward vector if we are actually moving (e.g. not in cinematic orbit)
         if (speedSq > 0.0004 && initialLoadTriggered.current) {
           tmpMoveDir.current.set(dx, 0, dz).normalize();
-          streamForward.current.lerp(tmpMoveDir.current, 0.25).normalize();
+          // Left as long as it comes out: whoever turns round has as much before them as behind at the next border, and the row ahead at the one after.
+          streamForward.current.lerp(tmpMoveDir.current, 0.4);
         }
         prevCamPos.current.copy(near);
       }

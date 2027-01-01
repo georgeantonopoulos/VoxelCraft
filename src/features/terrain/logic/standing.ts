@@ -11,11 +11,11 @@ import { AIR_BLOCK_GLSL } from '@core/render/airBlock';
  * (`standsHere`), or there would be two of a thing, or none.
  */
 export const EDGE = {
-  /** Metres from the player, along x or z, whichever is more. What is loaded reaches 96 m wherever one stands in a chunk. */
+  /** Metres from the player, along x or z, whichever is more. What is loaded reaches 96 m wherever one stands in a chunk, while as much is loaded on both sides. */
   from: 72, to: 92,
   seconds: 0.9,
-  /** So much further (m) the way the player is going, where one more row of chunks is loaded, and how fast that turns with them (m/s). */
-  ahead: 32, turn: 14,
+  /** So much further (m) the way the player is going, where one more row of chunks is loaded, so much nearer behind them, where one less is (only 64 m of it are sure), and how fast that turns with them (m/s). */
+  ahead: 32, behind: -28, turn: 14,
 } as const;
 /** Chunks along the map; it wraps. Well over the seven that are loaded: on a turn rows leave on one side while others come on the other, and none may lie on another's place. */
 const SIZE = 16;
@@ -25,7 +25,7 @@ export const STANDS_GLSL = /* glsl */ `
 #define STANDS
   ${AIR_BLOCK_GLSL}
   uniform highp sampler2D uStands;
-  // x: how far this chunk has come, y: 1 in lands with no far land behind them, zw: how much further the edge lies on its side.
+  // x: how far this chunk has come, y: 1 where the far land does not take over (islands in the sky, and land the player changed), zw: how much further the edge lies on its side.
   float standsHere(vec2 xz) {
     vec4 c = texelFetch(uStands, ivec2(floor(xz / ${CHUNK_SIZE_XZ}.0)) & ivec2(${SIZE - 1}), 0);
     vec2 off = abs(xz - airEye.xz) - c.zw;
@@ -39,6 +39,8 @@ export const STANDS_GLSL = /* glsl */ `
   }
 #endif
 `;
+
+const near = (c: number, p: number) => Math.max(c * CHUNK_SIZE_XZ - p, p - (c + 1) * CHUNK_SIZE_XZ, 0);
 
 interface Piece {
   cx: number; cz: number; come: number; leaving: boolean;
@@ -73,15 +75,23 @@ export class Standing {
   private moreX(cx: number): number { return this.more[(cx + 0.5) * CHUNK_SIZE_XZ >= this.x ? 0 : 1]; }
   private moreZ(cz: number): number { return this.more[(cz + 0.5) * CHUNK_SIZE_XZ >= this.z ? 2 : 3]; }
 
-  /** Metres to the nearest and the farthest of a chunk, along x or z, as the edge counts them. */
+  /** Metres to the nearest of a chunk, along x or z. */
+  private away(cx: number, cz: number): number { return Math.max(near(cx, this.x), near(cz, this.z)); }
+  /** To the nearest and the farthest of it, as the edge counts them. */
   private span(cx: number, cz: number): [number, number] {
-    const near = (c: number, p: number) => Math.max(c * CHUNK_SIZE_XZ - p, p - (c + 1) * CHUNK_SIZE_XZ, 0), far = (c: number, p: number) => Math.max(Math.abs(c * CHUNK_SIZE_XZ - p), Math.abs((c + 1) * CHUNK_SIZE_XZ - p));
+    const far = (c: number, p: number) => Math.max(Math.abs(c * CHUNK_SIZE_XZ - p), Math.abs((c + 1) * CHUNK_SIZE_XZ - p));
     const mx = this.moreX(cx), mz = this.moreZ(cz);
     return [Math.max(near(cx, this.x) - mx, near(cz, this.z) - mz), Math.max(far(cx, this.x) - mx, far(cz, this.z) - mz)];
   }
 
-  /** Metres past which nothing that stands on a chunk is seen any more. */
-  get reach() { return this.endless ? Infinity : (EDGE.to + EDGE.ahead) * Math.SQRT2 + 8; }
+  /**
+   * Is this land as the seed made it? The far land knows only that: a felled wood would stand again, and dug ground
+   * close, as soon as one is the edge's distance away. What the player changed stays in the picture as long as it is loaded.
+   */
+  changed: (key: string) => boolean = () => false;
+
+  /** Metres past which nothing that stands on a chunk is seen any more: five chunks is the most that is ever loaded one way. */
+  get reach() { return this.endless ? Infinity : 5 * CHUNK_SIZE_XZ * Math.SQRT2 + 8; }
 
   hasFarLand(has: boolean): void { this.endless = !has; }
 
@@ -98,7 +108,7 @@ export class Standing {
     const p = this.pieces.get(key);
     if (!p) return true;
     p.leaving = true;
-    return p.come <= 0 || this.owners.get(Standing.slot(p.cx, p.cz)) !== key || (!this.endless && this.span(p.cx, p.cz)[0] >= EDGE.to);
+    return p.come <= 0 || this.owners.get(Standing.slot(p.cx, p.cz)) !== key || (!this.endless && !this.changed(key) && this.span(p.cx, p.cz)[0] >= EDGE.to);
   }
   stay(key: string): void { const p = this.pieces.get(key); if (p) p.leaving = false; }
 
@@ -107,25 +117,28 @@ export class Standing {
     this.x = eye.x; this.z = eye.z;
     this.downs.clear();
     const turn = EDGE.turn * Math.min(delta, 0.1);
-    [ahead.x > 0, ahead.x < 0, ahead.z > 0, ahead.z < 0].forEach((on, i) => { this.more[i] = THREE.MathUtils.clamp(this.more[i] + (on ? turn : -turn), 0, EDGE.ahead); });
+    [ahead.x, -ahead.x, ahead.z, -ahead.z].forEach((way, i) => {
+      const aim = way > 0 ? EDGE.ahead : way < 0 ? EDGE.behind : 0;
+      this.more[i] += THREE.MathUtils.clamp(aim - this.more[i], -turn, turn);
+    });
     const d = Math.min(delta, 0.1) / EDGE.seconds, { data, before } = this;
     before.set(data);
     data.fill(0);
     for (const [key, p] of this.pieces) {
       p.come = THREE.MathUtils.clamp(p.come + (p.leaving ? -d : d), 0, 1);
-      const slot = Standing.slot(p.cx, p.cz), ours = this.owners.get(slot) === key;
-      if (ours) { this.data[slot * 4] = p.come * p.come * (3 - 2 * p.come); this.data[slot * 4 + 1] = this.endless ? 1 : 0; this.data[slot * 4 + 2] = this.moreX(p.cx); this.data[slot * 4 + 3] = this.moreZ(p.cz); }
-      const [near, far] = this.span(p.cx, p.cz), seen = ours && p.come > 0 && (this.endless || near < EDGE.to);
+      const slot = Standing.slot(p.cx, p.cz), ours = this.owners.get(slot) === key, endless = this.endless || this.changed(key);
+      if (ours) { this.data[slot * 4] = p.come * p.come * (3 - 2 * p.come); this.data[slot * 4 + 1] = endless ? 1 : 0; this.data[slot * 4 + 2] = this.moreX(p.cx); this.data[slot * 4 + 3] = this.moreZ(p.cz); }
+      const [from, to] = this.span(p.cx, p.cz), seen = ours && p.come > 0 && (endless || from < EDGE.to);
       // Past the edge it is there for the sun alone, whose shadows reach further than that.
       for (const o of [p.ground, p.water]) o?.layers.set(seen ? 0 : SHADOW_LAYER);
-      if (p.ground && p.whole && p.edge) p.ground.material = seen && p.come >= 1 && (this.endless || far <= EDGE.from) ? p.whole : p.edge;
+      if (p.ground && p.whole && p.edge) p.ground.material = seen && p.come >= 1 && (endless || to <= EDGE.from) ? p.whole : p.edge;
     }
     for (let i = 0; i < data.length; i++) if (before[i] !== data[i]) { this.texture.needsUpdate = true; break; }
     // A chunk that comes late is still the far land's, however near it is.
-    this.whole = EDGE.from;
+    this.whole = EDGE.from + Math.min(0, ...this.more);
     const cx = Math.floor(eye.x / CHUNK_SIZE_XZ), cz = Math.floor(eye.z / CHUNK_SIZE_XZ);
     for (let j = -3; j <= 3; j++) for (let i = -3; i <= 3; i++) {
-      if (data[Standing.slot(cx + i, cz + j) * 4] < 1) this.whole = Math.min(this.whole, this.span(cx + i, cz + j)[0]);
+      if (data[Standing.slot(cx + i, cz + j) * 4] < 1) this.whole = Math.min(this.whole, this.away(cx + i, cz + j));
     }
   }
 

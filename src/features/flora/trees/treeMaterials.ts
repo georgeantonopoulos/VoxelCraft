@@ -192,6 +192,7 @@ const WOOD_VERTEX = /* glsl */ `
   #define SWAYS
   ${AIR_BLOCK_GLSL}
   ${TREE_AWAY}
+  uniform float uStays;
   attribute float aBranchDepth;
   attribute vec3 aBranchAxis;
   attribute vec3 aBranchOrigin;
@@ -246,7 +247,9 @@ const WOOD_VERTEX = /* glsl */ `
     csm_LocalLast = treeSwayLast(was, aBranchDepth * aBranchDepth, 0.0);
     #if defined(USE_INSTANCING) && !defined(LUMINA)
       vTreeIs.y = treeAway((modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xz);
-      if (vTreeIs.y > airEye.w + ${TREE_SWAP_BAND}.0) csm_Position = vec3(0.0, -9999.0, 0.0);
+      // No card takes the place of a stump or a hollow: it goes with its ground alone.
+      if (uStays > 0.5) vTreeIs.y = airEye.w + ${TREE_SWAP_BAND}.0 * (1.0 - 0.5 * standsHere((modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xz));
+      if (vTreeIs.y >= airEye.w + ${TREE_SWAP_BAND}.0) csm_Position = vec3(0.0, -9999.0, 0.0);
     #else
       vTreeIs.y = 0.0;
     #endif
@@ -408,14 +411,14 @@ const motionUniforms = (): Uniforms => ({
   uBrushLast: sharedUniforms.uBrushLast,
 });
 
-interface WoodOptions { moss?: number; around?: number; fade?: number; lumina?: LuminaUniforms | HeartUniforms }
+interface WoodOptions { moss?: number; around?: number; fade?: number; /** No card takes its place further off. */ stays?: boolean; lumina?: LuminaUniforms | HeartUniforms }
 
 /** Shared by the wood and leaves of one woken tree. */
 export interface LuminaUniforms { uGrowth: THREE.IUniform<number>; uGrowthLast: THREE.IUniform<number>; uReach: THREE.IUniform<number> }
 export interface HeartUniforms extends LuminaUniforms { uLitA: THREE.IUniform<THREE.Vector4>; uLitB: THREE.IUniform<THREE.Vector4>; uShine: THREE.IUniform<number> }
 const glsl = (text: string, lumina?: LuminaUniforms | HeartUniforms): string => (lumina && 'uLitA' in lumina ? '#define HEART\n' : '') + (lumina ? '#define LUMINA\n' : '') + text;
 
-function createWood(type: number, { moss = 1, around = 0, fade = 0, lumina }: WoodOptions): THREE.Material {
+function createWood(type: number, { moss = 1, around = 0, fade = 0, stays = false, lumina }: WoodOptions): THREE.Material {
   const bark = BARK_FILES[type] ?? 'oak';
   const dry = type === TreeType.ACACIA || type === TreeType.PALM || type === TreeType.GUM;
   return litMaterial({
@@ -431,6 +434,7 @@ function createWood(type: number, { moss = 1, around = 0, fade = 0, lumina }: Wo
       uMoss: { value: dry ? moss * 0.15 : moss },
       uAround: { value: around },
       uFade: { value: fade },
+      uStays: { value: stays ? 1 : 0 },
       uRain: sharedUniforms.uRain,
       uWinter,
       ...motionUniforms(),
@@ -647,4 +651,6 @@ export const createLuminaTreeMaterials = (lumina: LuminaUniforms) => ({ wood: cr
 /** The Heart: dead and grey until its seven roots are lit, then an oak like no other. */
 export const createHeartMaterials = (heart: HeartUniforms) => ({ wood: createWood(TreeType.OAK, { lumina: heart, fade: 0.92, moss: 0.55 }), leaves: createLeaves(TreeType.OAK, heart) });
 /** The Root Hollow stump: long-dead, weathered grey oak, moss in its damp corners. */
-export const getHollowBarkMaterial = () => pooled('hollow', () => createWood(TreeType.OAK, { around: 4, moss: 0.75, fade: 0.75 }));
+export const getHollowBarkMaterial = () => pooled('hollow', () => createWood(TreeType.OAK, { around: 4, moss: 0.75, fade: 0.75, stays: true }));
+/** Bark of a stump left by a felled tree: a tree's, but there is no card of it for further off. */
+export const getStumpBarkMaterial = (type: number) => pooled(`stump:${type}`, () => createWood(type, { stays: true }));
