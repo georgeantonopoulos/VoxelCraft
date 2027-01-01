@@ -555,11 +555,11 @@ const LEAF_FRAGMENT = /* glsl */ `
       float glow = max(vFresh * 0.42, lit * (0.75 + 0.25 * sin(uTime * 0.9 + vLeafIs.x * 20.0)));
       float shape = smoothstep(0.02, 0.25, dot(leaf.rgb, vec3(0.33))); // its veins and shadows stay
       col = mix(col, col * vec3(1.5, 1.45, 0.8), vFresh); // young leaves are pale and yellowish
-      csm_DiffuseColor.rgb = mix(col, ${LUMINA_LIGHT} * mix(0.25, 0.6, shape), glow * 0.6);
+      csm_DiffuseColor.rgb = mix(col, ${LUMINA_LIGHT} * mix(0.25, 0.6, shape), min(glow * 0.6, 0.3));
       // The light sits in some sprays more than in others, at the rim of the crown more than within it: it has depth, and the night shows through.
       float deep = smoothstep(0.30, 0.72, texture(uNoiseTexture, vPos * 0.16 + 3.0).g) * mix(0.25, 1.0, vLeafIs.y) * mix(0.55, 1.35, fract(vLeafIs.x * 37.1));
-      glow *= mix(1.0, mix(0.22, 1.5, deep), vFresh);
-      csm_Emissive = ${LUMINA_LIGHT} * glow * mix(0.10, 0.85, shape * shape);
+      glow *= mix(1.0, mix(0.10, 1.9, deep * deep), vFresh);
+      csm_Emissive = ${LUMINA_LIGHT} * glow * mix(0.06, 0.95, shape * shape);
     #endif
   }
 `;
