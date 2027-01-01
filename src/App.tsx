@@ -1,4 +1,5 @@
 import { FishingLine } from '@features/food/FishingLine';
+import { Visitor } from '@features/visitors/Craft';
 import { ForageLying } from '@features/making/ForageLying';
 import { MadeThings } from '@features/making/MadeThings';
 import React, { useState, Suspense, useEffect, useCallback, useMemo, useRef } from 'react';
@@ -23,10 +24,17 @@ import { InteractionHandler } from '@features/interaction/logic/InteractionHandl
 import { InventoryInput } from '@features/interaction/components/InventoryInput';
 import { SparkSystem } from '@features/interaction/components/SparkSystem';
 import { ImpactFX } from '@features/interaction/components/ImpactFX';
+import { Frogs } from '@features/creatures/frogs/FrogLife';
+import { Demoiselles } from '@features/creatures/demoiselles/DemoiselleLife';
 import { WeatherDirector } from '@features/environment/components/WeatherDirector';
 import { RainFX } from '@features/environment/components/RainFX';
 import { SnowFX } from '@features/environment/components/SnowFX';
+import { Motes } from '@features/water/Motes';
+import { DriftingSeeds } from '@features/environment/components/DriftingSeeds';
 import { DousingDirector } from '@features/environment/components/DousingDirector';
+import { Spray } from '@features/water/Spray';
+import { FireFeeding } from '@features/air/FireFeeding';
+import { LiveFire } from '@features/air/LiveFire';
 import { BubbleSystem } from '@features/environment/BubbleSystem';
 import { CraftingInterface } from '@features/crafting/components/CraftingInterface';
 import { CarpentryInterface } from '@features/building/components/CarpentryInterface';
@@ -40,6 +48,9 @@ import { SleepDirector } from '@features/rest/SleepDirector';
 import { BodyDirector } from '@features/body/BodyDirector';
 import { SitDirector } from '@features/rest/SitDirector';
 import { EyeLids } from '@features/rest/EyeLids';
+import { GLASS, useGlass } from '@features/spyglass/spyglass';
+import { GlassRim } from '@features/spyglass/GlassRim';
+import { SpyglassDirector } from '@features/spyglass/SpyglassDirector';
 import { CommandLine } from '@/ui/CommandLine';
 import { useCraftingStore } from '@state/CraftingStore';
 
@@ -53,6 +64,7 @@ import { AdaptiveResolution } from '@features/environment/components/AdaptiveRes
 import { EnvironmentProbe } from '@features/environment/components/EnvironmentProbe';
 import { AmbienceDirector } from '@features/environment/components/AmbienceDirector';
 import { CaveLife } from '@features/caves/CaveLife';
+import { Geodes } from '@features/caves/GeodeLayer';
 import { WildlifeManager } from '@features/creatures/wildlife/WildlifeManager';
 import { PointLightPool } from '@core/graphics/PointLightPool';
 import { DebugHandles } from '@core/utils/DebugHandles';
@@ -79,6 +91,7 @@ import { RopeLayer } from '@features/rope/RopeLayer';
 import { LadderLayer } from '@features/rope/LadderLayer';
 import { RaftLayer } from '@features/raft/RaftLayer';
 import { KilnLayer } from '@features/kiln/KilnLayer';
+import { HearthLayer } from '@features/hearth/HearthLayer';
 import { bindInventoryToWorld } from '@state/inventoryPersistence';
 import { CHUNK_SIZE_XZ, GEN_VERSION } from '@/constants';
 import { bindPlace, loadPlace } from '@state/placePersistence';
@@ -102,6 +115,7 @@ import { chunkDataManager } from '@core/terrain/ChunkDataManager';
 import { terrainRuntime } from '@features/terrain/logic/TerrainRuntime';
 import { metadataDB } from '@state/MetadataDB';
 import { clearAllFireflies } from '@features/environment/fireflyRegistry';
+import { useInputStore } from '@/state/InputStore';
 import { useWorldStore } from '@state/WorldStore';
 import { useInventoryStore } from '@state/InventoryStore';
 import { useEntityHistoryStore } from '@state/EntityHistoryStore';
@@ -112,12 +126,12 @@ import { audioManager, SOUND_REGISTRY } from '@core/audio';
 
 // Test mode (?test=<scenario>): straight into a prepared world, see src/testing/README.md
 import { TEST, prepareTestWorld, resolveTestSpawn } from '@/testing/testMode';
+import { FilmCamera } from '@/testing/FilmCamera';
 import { orbitOffsetForHour } from '@/testing/testConfig';
 import { TestHarness, TestFrameProbe } from '@/testing/TestHarness';
 import type { SpawnSpot } from '@/testing/scenarios';
 
 const MapDebug = React.lazy(() => import('@/ui/MapDebug').then((module) => ({ default: module.MapDebug })));
-const BeeDebugScene = React.lazy(() => import('@features/creatures/BeeDebugScene').then((module) => ({ default: module.BeeDebugScene })));
 const BeeManager = React.lazy(() => import('@features/creatures/BeeManager').then((module) => ({ default: module.BeeManager })));
 const ItemPictures = React.lazy(() => import('@/testing/ItemPictures').then((module) => ({ default: module.ItemPictures })));
 const DebugControls = React.lazy(() => import('@/ui/DebugControls').then((module) => ({ default: module.DebugControls })));
@@ -269,6 +283,7 @@ const App: React.FC = () => {
     metadataDB.clear();
     clearAllFireflies();
     useWorldStore.getState().resetAll();
+    useInputStore.getState().resetInput();
     useEntityHistoryStore.getState().reset();
     useGroveStore.getState().resetWorld();
     // Dropped and thrown items, fires, belong to the world being left.
@@ -382,6 +397,7 @@ const App: React.FC = () => {
   const isCraftingOpen = useCraftingStore(s => s.isOpen);
   const isCarpentryOpen = useCarpentryStore(s => s.benchId !== null);
   const isSketchbookOpen = useSketchbookStore(s => s.open);
+  const throughGlass = useGlass((s) => s.up);
 
   // Debug Local State (Leva managed)
   const [triplanarDetail, setTriplanarDetail] = useState(1.0);
@@ -465,7 +481,6 @@ const App: React.FC = () => {
   const skipPost = useMemo(() => new URLSearchParams(window.location.search).has('noPP'), []);
   const debugMode = useMemo(() => new URLSearchParams(window.location.search).has('debug'), []);
   const itemPictures = useMemo(() => new URLSearchParams(window.location.search).get('debug') === 'items', []);
-  const debugBeeMode = useMemo(() => new URLSearchParams(window.location.search).get('debug') === 'bee', []);
   const mapMode = useMemo(() => new URLSearchParams(window.location.search).get('mode') === 'map', []);
   const autoStart = useMemo(() => !!TEST || new URLSearchParams(window.location.search).has('autostart'), []);
 
@@ -576,7 +591,6 @@ const App: React.FC = () => {
 
   if (mapMode) return <Suspense fallback={null}><MapDebug /></Suspense>;
   if (itemPictures) return <Suspense fallback={null}><ItemPictures /></Suspense>;
-  if (debugBeeMode) return <Suspense fallback={null}><BeeDebugScene /></Suspense>;
 
   return (
     <div className="w-full h-full relative bg-night">
@@ -719,12 +733,12 @@ const App: React.FC = () => {
           <Suspense fallback={null}>
             <Physics gravity={[0, -20, 0]}>
               <StaticBuilder />
-              {gameStarted && spawnPos && collidersReady && <><Player position={spawnPos} yaw={spawnYaw} /><SitDirector /><SleepDirector speed={orbitConfig.speed} />{worldType && <BodyDirector seed={worldSeed} worldType={worldType} />}</>}
-              {gameStarted && spawnPos && collidersReady && worldType && <><RopeLayer seed={worldSeed} worldType={worldType} /><LadderLayer seed={worldSeed} worldType={worldType} /><RaftLayer seed={worldSeed} worldType={worldType} /><KilnLayer seed={worldSeed} worldType={worldType} /></>}
+              {gameStarted && spawnPos && collidersReady && <><Player position={spawnPos} yaw={spawnYaw} /><SitDirector /><SleepDirector speed={orbitConfig.speed} />{worldType && <SpyglassDirector worldType={worldType} />}{worldType && <BodyDirector seed={worldSeed} worldType={worldType} />}{TEST && <FilmCamera />}</>}
+              {gameStarted && spawnPos && collidersReady && worldType && <><RopeLayer seed={worldSeed} worldType={worldType} /><LadderLayer seed={worldSeed} worldType={worldType} /><RaftLayer seed={worldSeed} worldType={worldType} /><KilnLayer seed={worldSeed} worldType={worldType} /><HearthLayer seed={worldSeed} worldType={worldType} /></>}
               {!gameStarted && <CinematicCamera spawnPos={spawnPos} />}
               <AmbientLife enabled={gameStarted} />
-              {gameStarted && terrainLoaded && <WildlifeManager enabled />}
-              {gameStarted && terrainLoaded && worldType && <CaveLife seed={worldSeed} worldType={worldType} />}
+              {gameStarted && terrainLoaded && worldType && <WildlifeManager enabled seed={worldSeed} worldType={worldType} />}
+              {gameStarted && terrainLoaded && worldType && <><CaveLife seed={worldSeed} worldType={worldType} /><Frogs worldType={worldType} /><Demoiselles worldType={worldType} /><Geodes seed={worldSeed} worldType={worldType} /></>}
               {gameStarted && terrainLoaded && worldType && <FieldNotes seed={worldSeed} worldType={worldType} />}
               {gameStarted && (
                 <Suspense fallback={null}>
@@ -769,12 +783,17 @@ const App: React.FC = () => {
               <FloraPlacer />
               {bedrockPlaneEnabled && <BedrockPlane />}
               <PhysicsItemRenderer />
+              <LiveFire />
+              <FireFeeding />
               {gameStarted && <RainFX />}
               {gameStarted && <SnowFX />}
+              {gameStarted && <Motes />}
+              {gameStarted && <DriftingSeeds />}
               {gameStarted && <DousingDirector />}
               {gameStarted && worldType && <><ForageLying seed={worldSeed} worldType={worldType} /><FishingLine /></>}
               {/* From the moment the world is entered: what it finds then was there before. */}
               {gameStarted && <MadeThings />}
+              {gameStarted && <Visitor />}
               <InteractionHandler />
             </Physics>
             <FirstPersonTools />
@@ -796,17 +815,19 @@ const App: React.FC = () => {
             skipPost={skipPost || !postProcessingEnabled}
           />
 
-          {gameStarted && inputMode === 'mouse' && !isCraftingOpen && !isCarpentryOpen && !isSketchbookOpen && <PointerLockControls onUnlock={handleUnlock} />}
+          {gameStarted && inputMode === 'mouse' && !isCraftingOpen && !isCarpentryOpen && !isSketchbookOpen && <PointerLockControls pointerSpeed={throughGlass ? 1 / GLASS.power : 1} onUnlock={handleUnlock} />}
           {gameStarted && inputMode === 'touch' && <TouchCameraControls />}
 
           <SparkSystem />
           <ImpactFX />
           <BubbleSystem />
+          <Spray />
         </Canvas>
 
         {gameStarted && (
           <>
             <GroveDirector seed={worldSeed} sunDirection={sunDirection} />
+            <GlassRim />
             <InventoryInput enabled={gameStarted} />
             <UI onLeave={handleRestartWorld} />
           </>

@@ -4,6 +4,7 @@ import { furnitureOf, isBoard, isFitted, pieceHalfDepth, ruleOf } from './pieces
 import { frameOf, isUpright, type PieceFrame } from './pieceFrame';
 import { feetOf } from './furniture';
 import { hangsOn } from './shelf';
+import { leansOn } from './stairs';
 
 /**
  * What holds a build up (pure). A placed piece is supported when the ground
@@ -12,7 +13,8 @@ import { hangsOn } from './shelf';
  * - a lying piece (log, beam, floor board) needs support under its middle,
  *   or on both sides of it; held at one end only it tips and falls;
  * - a roof board hangs from its eave, a door from its jamb: any support will do;
- * - a door, a window or a shelf carries nothing; a shelf needs wood behind it;
+ * - a door, a window, a shelf or stairs carry nothing; a shelf needs wood behind it;
+ * - stairs need something under their foot and wood at their head;
  * - furniture needs three of its four feet, and holds nothing (a workbench only the piece set on it to be shaped).
  * Support flows up from the ground: the supported set is grown to a fixed
  * point. Pieces waiting on a workbench are held by the bench.
@@ -74,6 +76,7 @@ export function isHeld(piece: LogData, supporters: LogData[], groundAt: GroundAt
     return g !== null && p.y - g <= GROUND_TOLERANCE;
   };
 
+  if (piece.kind === 'stairs') return leansOn(piece, others.map(({ o }) => o), onGround);
   if (furnitureOf(piece.kind)) return feetOf(piece).filter((foot) => onGround(foot) || restsOnPiece(foot, 0.02)).length >= 3;
 
   if (s.upright) {

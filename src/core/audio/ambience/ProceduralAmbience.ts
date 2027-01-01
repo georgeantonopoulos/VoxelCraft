@@ -20,6 +20,8 @@
 
 import { playBats, playCry, type Cry, playHowl, type AnimalVoice, type BatsHeard, type Howl } from './AnimalVoices';
 import { playBell, playChime, playWhistle, type BellStroke, type ChimeStroke } from './MadeSounds';
+import { playConch } from './ConchSound';
+import { playVisitor, VISITOR_LASTS, type VisitorHeard } from './VisitorSounds';
 import { GroveMusic, type MusicCue } from './GroveMusic';
 import { playWaterSound, type WaterSoundKind } from './WaterSounds';
 
@@ -63,7 +65,7 @@ export interface LeafSource {
 
 export type FootstepSurface = 'grass' | 'dirt' | 'sand' | 'stone' | 'snow' | 'leaves' | 'water';
 /** Woodworking sounds: a saw stroke, a trunk sawn through, an axe biting a log, a log splitting open. */
-export type WoodworkSound = 'saw' | 'sawDone' | 'split' | 'splitDone' | 'fell' | 'crash' | 'leaves' | 'copper' | 'rope' | 'clay' | 'sand' | 'glass' | 'heart' | 'gasp' | 'shiver' | 'growl' | 'bite' | 'sizzle';
+export type WoodworkSound = 'saw' | 'sawDone' | 'split' | 'splitDone' | 'fell' | 'crash' | 'leaves' | 'copper' | 'rope' | 'clay' | 'sand' | 'glass' | 'heart' | 'gasp' | 'shiver' | 'growl' | 'bite' | 'sizzle' | 'soil' | 'hollow' | 'crystal';
 
 interface StepVoice {
   filter: BiquadFilterType;
@@ -414,6 +416,17 @@ export class ProceduralAmbience {
   bell(s: BellStroke): void { const v = this.voice(); if (v) playBell(v, s); }
   /** The player blows the antler whistle. */
   whistle(): void { const v = this.voice(); if (v) playWhistle(v); }
+  /** The player blows the great shell. */
+  conch(): void { const v = this.voice(); if (v) this.keep(v.ctx.currentTime, playConch(v)); }
+  /** What comes down when the shell calls. */
+  visitor(h: VisitorHeard): void {
+    if (h.part === 'hush') { this.visiting.forEach((o) => o.stop()); this.visiting = []; return; }
+    const v = this.voice();
+    if (v) this.keep(v.ctx.currentTime, playVisitor(v, h));
+  }
+  /** What can still be heard of shell and visit, and how to silence it. By time, never by number: the shell may be blown often while one long part plays. */
+  private visiting: { at: number; stop: () => void }[] = [];
+  private keep(now: number, stop: () => void): void { this.visiting = [...this.visiting.filter((o) => now - o.at < VISITOR_LASTS), { at: now, stop }]; }
   /** A bird (at night an owl) sings back after so many seconds, from the left (-1) or right (1). */
   birdAnswers(pan: number, night: boolean, after: number, loudness: number): void {
     const v = this.voice();
@@ -804,13 +817,13 @@ export class ProceduralAmbience {
     } else if (what === 'shard') {
       touch(t + 0.03, 0.09, 'bandpass', 4300, 34, 0.3);
       touch(t + 0.055, 0.07, 'bandpass', 6100, 34, 0.16);
-    } else if (what === 'blade') {
+    } else if (what === 'blade' || what === 'bronzeblade') {
       // Copper: lower than flint, and it rings on.
       touch(t + 0.03, 0.08, 'bandpass', 2150, 46, 0.5);
       touch(t + 0.035, 0.05, 'bandpass', 3480, 46, 0.34);
     } else if (what === 'feather') {
       touch(t + 0.05, 0.2, 'highpass', 3200, 0.5, 0.012);
-    } else if (what === 'shell') {
+    } else if (what === 'shell' || what === 'conch') {
       touch(t + 0.03, 0.09, 'bandpass', 2100, 30, 0.34);
       touch(t + 0.05, 0.06, 'bandpass', 3620, 34, 0.2);
     } else if (what !== 'flora') {
@@ -899,6 +912,11 @@ export class ProceduralAmbience {
       noise(t + 0.08, 0.3, 'highpass', 5200 * j(), 3800, 0.5, 0.022 * L);
       for (let i = 0; i < 4; i++) noise(t + this.rand() * 0.34, 0.03, 'bandpass', 3000 + this.rand() * 3200, 2600, 2.5, 0.035 * L * j());
       if (this.rand() < 0.16 * L) noise(t + 0.1 + this.rand() * 0.15, 0.022, 'bandpass', 1500 * j(), 1100, 3, 0.07 * L);
+    } else if (kind === 'soil') {
+      // Fingers into loose earth, crumbs falling back, two soft pats.
+      noise(t, 0.13 * j(), 'lowpass', 900 * j(), 420, 0.8, 0.13 * L);
+      for (let i = 0; i < 6; i++) noise(t + 0.05 + this.rand() * 0.2, 0.02, 'bandpass', 900 + this.rand() * 1500, 700, 1.6, 0.045 * L * j());
+      for (const at of [0.27, 0.45]) { thump(t + at, 118 * j(), 62, 0.09, 0.13 * L); noise(t + at, 0.05, 'lowpass', 640, 300, 0.7, 0.1 * L); }
     } else if (kind === 'copper') {
       // Stone on soft hot metal: a short dull ring over the knock.
       noise(t, 0.03, 'highpass', 2200 * j(), 1800, 0.7, 0.07 * L);
@@ -942,6 +960,16 @@ export class ProceduralAmbience {
     } else if (kind === 'glass') {
       // Two lumps touch: high, short, a little apart.
       for (const [at, f] of [[0, 2650], [0.09, 3120], [0.21, 2380]] as const) { thump(t + at, f * j(), f * 0.99, 0.28, 0.028 * L); thump(t + at, f * 2.7 * j(), f * 2.68, 0.1, 0.012 * L); }
+    } else if (kind === 'hollow') {
+      // A knock on a stone with a room in it: the click, then the hollow answers low and long.
+      noise(t, 0.025, 'highpass', 2600 * j(), 2100, 0.7, 0.08 * L);
+      thump(t, 340 * j(), 318, 0.34, 0.15 * L);
+      thump(t + 0.001, 612 * j(), 600, 0.22, 0.06 * L);
+      thump(t, 150, 92, 0.1, 0.12 * L);
+    } else if (kind === 'crystal') {
+      // The shell gives way, and a hundred points ring as it rolls over.
+      if (L > 0.5) { noise(t, 0.05, 'bandpass', 1500, 700, 0.8, 0.16 * L); thump(t, 170, 70, 0.16, 0.2 * L); thump(t + 0.62, 120, 60, 0.12, 0.1 * L); }
+      for (let i = 0; i < (L > 0.5 ? 15 : 3); i++) { const f = [2093, 2637, 3136, 3520, 4186, 4699][Math.floor(Math.random() * 6)] * (1 + (Math.random() - 0.5) * 0.02), at = t + 0.02 + Math.random() ** 1.6 * (L > 0.5 ? 1.1 : 0.1); thump(at, f, f * 0.998, 0.35 + Math.random() * 0.5, 0.022 * L * (1 - 0.6 * (at - t))); }
     } else if (kind === 'crash') {
       // The trunk lands, limbs snap under it, the leaves wash down after.
       thump(t, 92, 30, 0.7, 0.5 * L);

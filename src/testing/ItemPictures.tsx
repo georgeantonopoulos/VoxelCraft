@@ -8,13 +8,14 @@ import { ForageMesh } from '@features/making/MadeMeshes';
 import type { ForageKind } from '@features/making/makings';
 import { RaftSmall } from '@features/raft/RaftLayer';
 import { KilnSmall } from '@features/kiln/KilnLayer';
+import { HearthSmall } from '@features/hearth/HearthLayer';
 import { POUCH_THINGS } from './PouchPictures';
 
 /**
  * ?debug=items&item=<name>: one item on nothing, posed for the hotbar.
  * scripts/hyperreal/item-pictures.mjs photographs them into src/assets/items.
  */
-const S = ItemType.SHARD, C = ItemType.BLADE;
+const S = ItemType.SHARD, C = ItemType.BLADE, Z = ItemType.BRONZE;
 const tool = (attachments: CustomTool['attachments']): CustomTool => ({ id: 'tool_picture', baseType: ItemType.STICK, attachments });
 
 /** What it is, and how it lies in its place: turned in the picture, then towards the eye. */
@@ -36,6 +37,12 @@ const PICTURES: Record<string, { item?: ItemType | CustomTool; find?: ForageKind
   copperaxe: { item: tool({ side_left: C, tip_center: C }), roll: -0.7, yaw: Math.PI + 0.25 },
   copperpick: { item: tool({ side_left: C, side_right: C }), roll: -0.7, yaw: 0.25 },
   copperspear: { item: tool({ tip_center: C }), roll: -0.78, yaw: 0.3 },
+  bronzeblade: { item: Z, roll: -0.65, yaw: 0.35, pitch: 0.2 },
+  bronzeaxe: { item: tool({ side_left: Z, tip_center: Z }), roll: -0.7, yaw: Math.PI + 0.25 },
+  bronzepick: { item: tool({ side_left: Z, side_right: Z }), roll: -0.7, yaw: 0.25 },
+  bronzespear: { item: tool({ tip_center: Z }), roll: -0.78, yaw: 0.3 },
+  bronze: { pouch: 'bronze', roll: 0.25, yaw: 0.6, pitch: 0.55 },
+  tinstone: { find: 'tinstone', roll: 0.2, yaw: 0.5, pitch: 0.6 },
   pitch: { item: ItemType.PITCH, roll: -0.7 },
   marker: { item: ItemType.MARKER, roll: -0.35, yaw: 1.7 },
   chime: { item: ItemType.CHIME, roll: 0, yaw: 0.35, pitch: 0.1 },
@@ -56,14 +63,31 @@ const PICTURES: Record<string, { item?: ItemType | CustomTool; find?: ForageKind
   glasslamp: { item: ItemType.GLASSLAMP, roll: 0, yaw: 0.3, pitch: 0.12 },
   hanging: { item: ItemType.HANGING, roll: 0, yaw: 0.25, pitch: 0.05 },
   antlers: { item: ItemType.ANTLERS, roll: 0, yaw: 0.35, pitch: 0.1 },
+  nestbox: { item: ItemType.NESTBOX, roll: 0, yaw: 0.55, pitch: 0.12 },
+  spyglass: { item: ItemType.SPYGLASS, roll: -0.85, yaw: 0.5, pitch: 0.5 },
+  suncatcher: { item: ItemType.SUNCATCHER, roll: 0, yaw: 0.35, pitch: 0.1 },
+  crystal: { pouch: 'crystal', roll: 0.1, yaw: 0.4, pitch: 0.25 },
   bell: { item: ItemType.BELL, roll: 0, yaw: 0.5, pitch: 0.12 },
   berries: { item: ItemType.BERRIES, roll: 0, yaw: 0.5, pitch: 0.85 },
   skewer: { item: ItemType.SKEWER, roll: -0.7, yaw: 0.4 },
   roast: { item: ItemType.ROAST, roll: -0.75, yaw: 0.35 },
+  conch: { item: ItemType.CONCH, roll: -0.95, yaw: 1.2, pitch: 0.2 },
+  acorn: { item: ItemType.ACORN, roll: 0, yaw: -0.5, pitch: 0.95 },
+  pinecone: { item: ItemType.CONE, roll: 0.95, yaw: 0.2, pitch: 0.35 },
+  seedpod: { item: ItemType.POD, roll: 0.35, yaw: 0.2, pitch: 1.15 },
+  gumnut: { item: ItemType.GUMNUT, roll: 0.2, yaw: -0.3, pitch: 0.8 },
+  daisy: { item: ItemType.DAISY, roll: -0.12, yaw: 0.2, pitch: 0.35 },
+  buttercup: { item: ItemType.BUTTERCUP, roll: -0.12, yaw: 0.2, pitch: 0.35 },
+  poppy: { item: ItemType.POPPY, roll: -0.12, yaw: 0.2, pitch: 0.35 },
+  cornflower: { item: ItemType.CORNFLOWER, roll: -0.12, yaw: 0.2, pitch: 0.35 },
+  knapweed: { item: ItemType.KNAPWEED, roll: -0.12, yaw: 0.2, pitch: 0.35 },
+  bluebell: { item: ItemType.BLUEBELL, roll: -0.12, yaw: 0.2, pitch: 0.2 },
+  anemone: { item: ItemType.ANEMONE, roll: -0.12, yaw: 0.2, pitch: 0.4 },
   rod: { item: ItemType.ROD, roll: -0.7, yaw: 0.4 },
   mushroom: { find: 'mushroom', roll: 0.12, yaw: 0.4, pitch: 0.25 },
   fish: { pouch: 'fish', roll: 0.35, yaw: 0.25, pitch: 0.1 },
   kiln: { see: KilnSmall, roll: 0, yaw: -0.45, pitch: 0.28 },
+  hearth: { see: HearthSmall, roll: 0, yaw: -0.45, pitch: 0.12 },
   raft: { see: RaftSmall, roll: 0, yaw: 0.75, pitch: 0.6 },
   fibre: { pouch: 'fibre', roll: -0.55, yaw: 0.3 },
   staff: { item: tool({ side_right: ItemType.STICK }), roll: -0.75, yaw: 0.3 },

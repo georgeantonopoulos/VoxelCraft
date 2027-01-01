@@ -57,8 +57,8 @@ const computeSlots = (state: Counts & {
   if (state.shardCount > 0) slots[SHARD_SLOT_INDEX] = ItemType.SHARD;
 
   // Keep every documented hotkey stable even while its item is unavailable.
-  // Custom tools always start at slot 9, so gathering cannot silently move them; rope and blades come after them.
-  return [...slots, ...state.customToolIds, ...(state.ropeCount > 0 ? [ItemType.ROPE] : []), ...(state.bladeCount > 0 ? [ItemType.BLADE] : []),
+  // Custom tools always start at slot 9, so gathering cannot silently move them; rope and what is made come after them.
+  return [...slots, ...state.customToolIds, ...(state.ropeCount > 0 ? [ItemType.ROPE] : []),
     ...MADE_ITEMS.filter((i) => state[madeKey(i)] > 0)];
 };
 

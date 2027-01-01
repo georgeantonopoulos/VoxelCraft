@@ -1,4 +1,7 @@
+import { useGardenAim } from '@features/garden/gardening';
+import { useBirdTable } from '@features/creatures/wildlife/feasts';
 import { MADE, isMade, type MadeUse } from '@features/making/makings';
+import { useGlass } from '@features/spyglass/spyglass';
 import { isEdge } from '@features/crafting/CraftingData';
 import React, { useRef, useState } from 'react';
 import { useInputStore } from '@/state/InputStore';
@@ -10,6 +13,7 @@ import { useSketchbookStore } from '@/state/SketchbookStore';
 import { ItemType } from '@/types';
 import { getToolCapabilities } from '@features/interaction/logic/ToolCapabilities';
 import { useRopeHands } from '@features/rope/ropes';
+import { useFriendAhead } from '@features/creatures/wildlife/friends';
 import { isHook } from '@features/rope/rope';
 import { canCraft, openStump } from '@features/crafting/openCrafting';
 
@@ -18,11 +22,11 @@ const touchAction = (button: number, pressed: boolean) => {
   window.dispatchEvent(new CustomEvent('vc-touch-action', { detail: { button, pressed } }));
 };
 
-const USE_WORD: Record<MadeUse, string> = { stand: 'Plant', hang: 'Hang', burn: 'Place', blow: 'Blow', dig: 'Fill', let: 'Let down', pour: 'Pour', eat: 'Eat', fish: 'Line' };
+const USE_WORD: Record<MadeUse, string> = { stand: 'Plant', hang: 'Hang', burn: 'Place', blow: 'Blow', dig: 'Fill', let: 'Let down', pour: 'Pour', eat: 'Eat', fish: 'Line', plant: 'Plant', tie: 'Throw', look: 'Look' };
 
 export const TouchControls: React.FC = () => {
   const inputMode = useSettingsStore(s => s.inputMode);
-  const { setMoveVector, setLookDelta, setJumping, setDigging } = useInputStore();
+  const { setMoveVector, setLookDelta, setJumping, setDigging, setCrouching, isCrouching } = useInputStore();
 
   // Joystick State
   const [joystickPos, setJoystickPos] = useState({ x: 0, y: 0 }); // Visual offset
@@ -46,7 +50,12 @@ export const TouchControls: React.FC = () => {
   const caps = getToolCapabilities(selectedTool ?? (selected as ItemType | null));
   const primaryLabel = caps.canSaw ? 'Saw' : caps.canChop && !caps.canDig ? 'Chop' : caps.canSmash ? 'Strike' : isEdge(selected) ? 'Cut' : 'Dig';
   const onRope = useRopeHands((s) => s.hands);
-  const useLabel = carrying ? 'Place' : onRope === 'gripped' ? 'Let go' : onRope === 'thrown' ? 'Pull' : isHook(selectedTool) ? 'Throw' : isMade(selected) ? USE_WORD[MADE[selected].use] : 'Use';
+  const friend = useFriendAhead((s) => s.word), rides = useFriendAhead((s) => s.rides);
+  const takeLabel = (carrying && rides !== 'Get off' ? null : rides) ?? (carrying ? 'Set down' : 'Gather');
+  const plants = useGardenAim((g) => g.plants);
+  const lays = useBirdTable((b) => b.lays);
+  const throughGlass = useGlass((g) => g.up);
+  const useLabel = throughGlass ? 'Lower' : (!carrying && onRope !== 'gripped' && onRope !== 'thrown' ? friend : null) ?? (carrying ? 'Place' : onRope === 'gripped' ? 'Let go' : onRope === 'thrown' ? 'Pull' : isHook(selectedTool) ? 'Throw' : plants ? 'Plant' : lays ? 'Lay out' : isMade(selected) ? USE_WORD[MADE[selected].use] : 'Use');
   const inPack = useInventoryStore(canCraft), inPouch = useMaterialsStore(canCraft), showCraft = (inPack || inPouch) && !carrying;
 
   if (inputMode !== 'touch') return null;
@@ -170,14 +179,14 @@ export const TouchControls: React.FC = () => {
         <div className="flex gap-3">
           {/* Gather (Q): pick up what you look at; with a log in hand, set it down. */}
           <button
-            aria-label={carrying ? 'Set down' : 'Gather'}
+            aria-label={takeLabel}
             className="grove-touch h-16 w-16 text-[14px]"
             onPointerDown={(event) => {
               event.preventDefault();
               window.dispatchEvent(new Event('vc-item-pickup-request'));
             }}
           >
-            {carrying ? 'Set down' : 'Gather'}
+            {takeLabel}
           </button>
 
           {/* Use (right click): place / throw / use; with a log in hand, place it. */}
@@ -220,6 +229,13 @@ export const TouchControls: React.FC = () => {
             onPointerDown={(event) => { event.preventDefault(); useSketchbookStore.getState().setOpen(true, 'map'); }}
           >
             Map
+          </button>
+          <button
+            aria-label={isCrouching ? 'Stand' : 'Crouch'}
+            className="grove-touch h-12 w-12 text-[13px]"
+            onPointerDown={(event) => { event.preventDefault(); setCrouching(!isCrouching); }}
+          >
+            {isCrouching ? 'Stand' : 'Crouch'}
           </button>
           <button
             aria-label="Jump"

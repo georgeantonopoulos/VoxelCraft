@@ -76,6 +76,8 @@ const FLAME_FRAG = /* glsl */ `
 
 /** A flame's brightness at night, against 1 in the sun. */
 const DARK = 0.42;
+/** How bright a flame is drawn under this air: the eye opens in the dark, and the same flame there would burn out to white. */
+export const flameDay = (air: THREE.Color): number => THREE.MathUtils.lerp(DARK, 1, THREE.MathUtils.smoothstep(air.r * 0.2126 + air.g * 0.7152 + air.b * 0.0722, 0.02, 0.35));
 
 /** One shared material for every flame (time is set from the clock). */
 const flameMaterial = shaderMaterial({
@@ -119,9 +121,7 @@ export const TorchFlame: React.FC<{ position: [number, number, number]; scale?: 
   const s = useMemo(() => ({ last: new THREE.Vector3(), trail: new THREE.Vector3(), primed: false }), []);
   useFrame((state, delta) => {
     flameMaterial.uniforms.uTime.value = state.clock.elapsedTime;
-    // The eye opens in the dark: the same flame there would burn out to white.
-    const air = sharedUniforms.uFogColor.value as THREE.Color;
-    flameMaterial.uniforms.uDay.value = THREE.MathUtils.lerp(DARK, 1, THREE.MathUtils.smoothstep(air.r * 0.2126 + air.g * 0.7152 + air.b * 0.0722, 0.02, 0.35));
+    flameMaterial.uniforms.uDay.value = flameDay(sharedUniforms.uFogColor.value as THREE.Color);
     const m = ref.current;
     if (!m?.parent) return;
     m.getWorldPosition(now);

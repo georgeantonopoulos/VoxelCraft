@@ -55,14 +55,13 @@ interface KindProfile {
   gravity: number;
 }
 
-const PROFILES: Record<ImpactKind, KindProfile> = {
+/** Water has a spray of its own (`features/water/Spray.tsx`), which hears the same event. */
+const PROFILES: Record<Exclude<ImpactKind, 'water'>, KindProfile> = {
   stone: { chips: 7, size: [0.018, 0.04], shape: [1.0, 0.35, 0.8], speed: [2.2, 4.2], life: [1.6, 2.4], dust: 0.35, dustTint: 0.35, gravity: GRAVITY },
   earth: { chips: 8, size: [0.03, 0.06], shape: [1.0, 0.8, 0.9], speed: [1.6, 3.2], life: [1.2, 1.8], dust: 1, dustTint: 0.25, gravity: GRAVITY },
   sand: { chips: 5, size: [0.015, 0.03], shape: [1.0, 0.9, 1.0], speed: [1.4, 2.6], life: [0.8, 1.2], dust: 1.4, dustTint: 0.2, gravity: GRAVITY },
-  wood: { chips: 7, size: [0.03, 0.06], shape: [0.35, 0.18, 1.6], speed: [2.4, 4.4], life: [1.8, 2.6], dust: 0, dustTint: 0, gravity: GRAVITY },
+  wood: { chips: 13, size: [0.007, 0.021], shape: [0.6, 0.17, 1.6], speed: [2.4, 4.4], life: [1.8, 2.6], dust: 0, dustTint: 0, gravity: GRAVITY },
   leaf: { chips: 8, size: [0.035, 0.055], shape: [1.0, 0.06, 0.7], speed: [0.4, 1.2], life: [3.2, 4.4], dust: 0, dustTint: 0, gravity: 1.6 },
-  // Droplets: short hops that vanish as they fall back (floorY = the surface).
-  water: { chips: 9, size: [0.018, 0.034], shape: [1.0, 1.0, 1.0], speed: [1.4, 3.0], life: [0.35, 0.6], dust: 0.5, dustTint: 0.6, gravity: GRAVITY },
   snow: { chips: 6, size: [0.025, 0.05], shape: [1.0, 0.9, 1.0], speed: [1.2, 2.4], life: [0.8, 1.2], dust: 1, dustTint: 0.1, gravity: GRAVITY },
   // Lumps that slide off a bough, and the powder that hangs in the air behind them.
   shed: { chips: 24, size: [0.003, 0.012], shape: [1.0, 0.8, 1.0], speed: [0.1, 0.5], life: [1.6, 2.4], dust: 3, dustTint: 0, gravity: 7 },
@@ -76,6 +75,7 @@ const CHIP_VERT = /* glsl */ `
   attribute vec3 aColor;
   uniform float uTime;
   varying vec3 vChipColor;
+  varying vec4 vChipAt; // where on the chip, and whether it is split wood
 
   mat3 axisAngle(vec3 axis, float a) {
     float s = sin(a), c = cos(a), oc = 1.0 - c;
@@ -88,6 +88,7 @@ const CHIP_VERT = /* glsl */ `
 
   void main() {
     vChipColor = aColor;
+    vChipAt = vec4(position, step(1.25, aShape.z));
     float age = uTime - aVel.w;
     float life = aParams.x;
     if (age < 0.0 || age > life) {
@@ -122,8 +123,11 @@ const CHIP_VERT = /* glsl */ `
 
 const CHIP_FRAG = /* glsl */ `
   varying vec3 vChipColor;
+  varying vec4 vChipAt;
   void main() {
-    csm_DiffuseColor = vec4(vChipColor, 1.0);
+    // Split wood shows its fibres, and one side of it is darker than the other.
+    float fibre = 0.5 + 0.5 * sin(vChipAt.x * 19.0 + sin(vChipAt.z * 2.3) * 1.4) * sin(vChipAt.x * 43.0 + 1.0);
+    csm_DiffuseColor = vec4(vChipColor * mix(1.0, mix(0.5, 0.86, fibre) * mix(0.8, 1.0, step(0.0, vChipAt.y)), vChipAt.w), 1.0);
   }
 `;
 
@@ -232,7 +236,7 @@ export const ImpactFX: React.FC = () => {
 
     const onImpact = (e: Event) => {
       const o = (e as CustomEvent<ImpactOptions>).detail;
-      if (!o?.position) return;
+      if (!o?.position || o.kind === 'water') return;
       const prof = PROFILES[o.kind] ?? PROFILES.stone;
       const strength = o.strength ?? 1;
       const now = clock.current;

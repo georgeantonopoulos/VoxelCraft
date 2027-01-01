@@ -9,6 +9,8 @@ export const FISHING = {
   waits: [9, 20] as const, near: [3.5, 8] as const,
   /** Rain and half-light bring them up: this share of the wait. */
   keen: 0.6,
+  /** A trout that hangs under it takes it within this. */
+  taken: [1.6, 3.4] as const,
   /** Seconds the feather stays under. */
   under: 2.6,
   /** A fish plucks at it this long before it takes it. */
@@ -35,7 +37,7 @@ export class Line {
   /** Thrown to a place; `wet` when that is water deep enough. */
   cast(x: number, y: number, z: number, wet: boolean, w: Waters): void {
     Object.assign(this, { state: 'flying', time: 0, x, y, z });
-    this.wet = wet;
+    this.wet = wet; this.tempted = false;
     this.think(w);
   }
   private wet = true;
@@ -44,6 +46,14 @@ export class Line {
     const [a, b] = w.fish ? FISHING.near : FISHING.waits;
     this.wait = (a + (b - a) * this.rand()) * (w.keen ? FISHING.keen : 1);
   }
+
+  /** A fish hangs right under it. */
+  tempt(): void {
+    if (this.state !== 'floating' || this.tempted) return;
+    this.tempted = true;
+    const [a, b] = FISHING.taken; this.wait = Math.min(this.wait, this.time + a + (b - a) * this.rand());
+  }
+  private tempted = false;
 
   /** Says what happened just now. */
   step(dt: number, w: Waters): 'landed' | 'pluck' | 'bite' | 'gone' | null {
@@ -55,7 +65,7 @@ export class Line {
       if (this.time >= this.wait) { this.state = 'under'; this.time = 0; return 'bite'; }
       const left = this.wait - this.time, before = this.wait - was;
       if (PLUCKS.some((p) => before > p && left <= p)) return 'pluck';
-    } else if (this.state === 'under' && this.time >= FISHING.under) { this.state = 'floating'; this.time = 0; this.think(w); return 'gone'; }
+    } else if (this.state === 'under' && this.time >= FISHING.under) { this.state = 'floating'; this.time = 0; this.tempted = false; this.think(w); return 'gone'; }
     return null;
   }
 

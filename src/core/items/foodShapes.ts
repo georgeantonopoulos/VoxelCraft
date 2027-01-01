@@ -5,7 +5,7 @@ import { fbm3 } from '@core/math/shapeNoise';
 /** The shapes of what is eaten, in metres. `uv` tells FORAGE_SHADER where on the thing a point is. */
 
 /** A skin of rows, each a closed ring or an open line of `across` + 1 points. */
-const skin = (rows: number, across: number, at: (r: number, c: number) => readonly [number, number, number, number, number]): THREE.BufferGeometry => {
+export const skin = (rows: number, across: number, at: (r: number, c: number) => readonly [number, number, number, number, number]): THREE.BufferGeometry => {
   const place: number[] = [], uv: number[] = [], index: number[] = [], w = across + 1;
   for (let r = 0; r <= rows; r++) for (let c = 0; c <= across; c++) { const [x, y, z, u, v] = at(r / rows, c / across); place.push(x, y, z); uv.push(u, v); }
   for (let r = 0; r < rows; r++) for (let c = 0; c < across; c++) { const a = r * w + c, d = a + w; index.push(a, d, a + 1, a + 1, d, d + 1); }

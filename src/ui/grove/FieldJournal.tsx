@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { isPointerCaptured } from '@core/input/pointerCapture';
 import { BiomeManager } from '@features/terrain/logic/BiomeManager';
-import { ANIMAL_PAGES, CAVE_PAGES, FIND_PAGES, FLOWER_PAGES, journal, landName, pagesIn, PAGES, PLACE_PAGES } from '@features/grove/journal';
+import { ANIMAL_PAGES, BANK_PAGES, CAVE_PAGES, FIND_PAGES, FLOWER_PAGES, journal, landName, pagesIn, PAGES, PLACE_PAGES } from '@features/grove/journal';
 import { useSettingsStore } from '@/state/SettingsStore';
 import { useSketchbookStore } from '@/state/SketchbookStore';
+import { friends } from '@features/creatures/wildlife/friends';
 import { WornPage } from './WornPage';
 
 /** Photographs of the game's own animals and flowers (`scripts/creatures/journal-pictures.mjs`). */
@@ -67,7 +68,7 @@ export const FieldJournal: React.FC = () => {
   if (!open) return null;
   const close = () => useSketchbookStore.getState().setOpen(false);
   const p = PAGES[page], met = journal.met(page), all = pages();
-  const rows = [ANIMAL_PAGES, FLOWER_PAGES, { ...CAVE_PAGES, ...PLACE_PAGES, ...FIND_PAGES }].map((kind) => all.filter((id) => id in kind)).filter((ids) => ids.length > 0);
+  const rows = [{ ...ANIMAL_PAGES, ...BANK_PAGES }, FLOWER_PAGES, { ...CAVE_PAGES, ...PLACE_PAGES, ...FIND_PAGES }].map((kind) => all.filter((id) => id in kind)).filter((ids) => ids.length > 0);
   return (
     <WornPage label="Field notes" onClose={close}>
       <div className="flex items-baseline justify-between font-display text-[14px] italic">
@@ -88,6 +89,7 @@ export const FieldJournal: React.FC = () => {
                   ? <li key={d.id}>{d.seen}</li>
                   : <li key={d.id} className="italic opacity-55">{d.hint}</li>))}
               </ul>
+              {friends.namesOf(page).length > 0 && <p className="mt-3 font-display text-[17px] leading-snug">Your friends: {friends.namesOf(page).join(', ')}</p>}
             </div>
           </>
         ) : (

@@ -10,8 +10,12 @@ import { stoneUniforms, woodUniforms } from '@core/graphics/scans';
 import { getNoiseTexture } from '@core/memory/sharedResources';
 import { PooledPointLight, type VirtualPointLight } from '@core/graphics/PointLightPool';
 import { TorchFlame } from './TorchFlame';
+import { burners } from '@features/air/burners';
 import { sharedUniforms } from '@core/graphics/SharedUniforms';
+import { ItemType } from '@/types';
+import { useInventoryStore } from '@/state/InventoryStore';
 import { useMaterialsStore } from '@/state/MaterialsStore';
+import { HEARTH } from '@features/hearth/hearth';
 import { COPPER_WORDS, tellOnce } from '@features/making/atHand';
 
 /**
@@ -61,14 +65,16 @@ const COAL_SHADER = {
       float up = normalize(vUp).y;
       // Ash lies in drifts between black char, and is itself full of crumbs.
       float crumbs = texture(uNoiseTexture, vAt * 47.0 + 0.37).b, drift = texture(uNoiseTexture, vAt * 3.7 + 0.61).r;
-      float ash = smoothstep(0.35, 0.95, up + (grain - 0.5) * 1.3 + (drift - 0.5) * 1.7 + (crumbs - 0.5) * 0.8 - 0.22);
-      csm_DiffuseColor = vec4(mix(vec3(0.011, 0.010, 0.008), vec3(0.082, 0.082, 0.070) * mix(0.45, 1.35, crumbs), ash), 1.0);
+      float ash = smoothstep(0.35, 0.95, up + (grain - 0.5) * 0.9 + (drift - 0.5) * 1.1 + (crumbs - 0.5) * 1.6 - 0.22);
+      // The bed itself: fine ash, thin and full of soot toward its rim.
+      if (vHeat < -0.5) ash = 0.55 * smoothstep(0.25, 0.75, grain * 0.3 + drift * 0.3 + crumbs * 0.4) * (1.0 - smoothstep(0.30, 0.50, length(vAt.xz)));
+      csm_DiffuseColor = vec4(mix(vec3(0.011, 0.010, 0.008), vec3(0.17, 0.165, 0.155) * mix(0.35, 1.3, crumbs), ash), 1.0);
       csm_Roughness = 0.95;
       float low = 1.0 - smoothstep(-0.1, 0.75, up + (grain - 0.5) * 0.7);
-      float heat = vHeat * low * smoothstep(0.30, 0.62, broad + vHeat * 0.18) * uBreath;
+      float heat = (vHeat < -0.5 ? 0.9 * (1.0 - smoothstep(0.06, 0.30, length(vAt.xz))) * smoothstep(0.45, 0.62, grain) : vHeat * low) * smoothstep(0.30, 0.62, broad + max(vHeat, 0.0) * 0.18) * uBreath;
       // What glows has burnt its ash away: pale ash lit through red looked like salmon.
       csm_DiffuseColor.rgb *= 1.0 - 0.85 * smoothstep(0.02, 0.3, heat) - 0.35 * step(0.001, vHeat) * (1.0 - smoothstep(0.02, 0.3, heat));
-      csm_Emissive = mix(vec3(0.95, 0.10, 0.004), vec3(1.0, 0.36, 0.03), heat) * heat * 1.7;
+      csm_Emissive = mix(vec3(0.95, 0.040, 0.0002), vec3(1.0, 0.17, 0.003), heat * heat) * heat * 0.85;
     }
   `,
 };
@@ -86,9 +92,12 @@ const coalBed = (): THREE.BufferGeometry => {
   const rings = new THREE.RingGeometry(0.001, RING + 0.06, 40, 8).rotateX(-Math.PI / 2), p = rings.attributes.position as THREE.BufferAttribute;
   for (let i = 0; i < p.count; i++) {
     const r = Math.hypot(p.getX(i), p.getZ(i)) / RING;
+    // Its rim runs out in tongues over the floor.
+    const rag = r > 0.6 ? 1 + (r - 0.6) * 0.9 * (hash(Math.round(Math.atan2(p.getZ(i), p.getX(i)) * 6.366) + 31) - 0.5) : 1;
+    p.setX(i, p.getX(i) * rag); p.setZ(i, p.getZ(i) * rag);
     p.setY(i, 0.05 * Math.max(0, 1 - r * r) + (hash(i * 3.1) - 0.5) * 0.012 * (r < 1 ? 1 : 0) - Math.max(0, r - 0.95) * 0.35);
   }
-  add(rings, 0);
+  add(rings, -1);
   for (let i = 0; i < 120; i++) {
     const r = Math.pow(hash(i + 200), 0.7) * RING * 0.78, a = hash(i + 400) * Math.PI * 2, k = r / RING;
     const g = new THREE.IcosahedronGeometry(1, 1), v = g.attributes.position as THREE.BufferAttribute;
@@ -103,6 +112,13 @@ const coalBed = (): THREE.BufferGeometry => {
     g.translate(Math.cos(a) * r, 0.05 * (1 - k * k) + s * 0.35 + hash(i + 700) * 0.018 * (1 - k), Math.sin(a) * r);
     add(g, Math.max(0, 1 - k * 1.15));
   }
+  // Crumbs of ash and burnt-out char all about, thickest at the rim.
+  for (let i = 0; i < 460; i++) {
+    const r = Math.pow(hash(i + 1200), 0.5) * RING * 1.06, a = hash(i + 1400) * Math.PI * 2, k = Math.min(1, r / RING), s = 0.005 + hash(i + 1600) ** 2 * 0.013;
+    const g = new THREE.IcosahedronGeometry(1, 0).scale(s * (1 + hash(i + 1700)), s * 0.8, s).rotateY(hash(i + 1800) * 6.28).rotateZ(hash(i + 1900) - 0.5);
+    g.translate(Math.cos(a) * r, 0.05 * (1 - k * k) + s * 0.4, Math.sin(a) * r);
+    add(g, 0);
+  }
   return mergeGeometries(parts);
 };
 
@@ -116,7 +132,7 @@ const looks = (() => {
     coal: coal(1), ash: coal(0.22),
     // Sooty: darker than stones in the field.
     stones: [3.7, 21.4, 48.9].map((seed, i) => litMaterial({ ...base, vertexShader: ROCK_SHADER.vertex, fragmentShader: ROCK_SHADER.fragment, uniforms: stoneUniforms({ color: ['#565448', '#48463b', '#5c594c'][i], seed, zoom: 0.8 }) })),
-    branches: [1.3, 8.6].map((seed) => litMaterial({ ...base, vertexShader: STICK_SHADER.vertex, fragmentShader: STICK_SHADER.fragment, uniforms: woodUniforms({ skin: 'oak', color: '#54432f', seed, spin: true, zoom: 0.32, burnt: [-0.16, 0.12, 0.9] }) })),
+    branches: [1.3, 8.6].map((seed) => litMaterial({ ...base, vertexShader: STICK_SHADER.vertex, fragmentShader: STICK_SHADER.fragment, uniforms: woodUniforms({ skin: 'oak', color: '#54432f', seed, spin: true, zoom: 0.32, burnt: [-0.16, 0.12, -0.9] }) })),
   });
 })();
 
@@ -274,12 +290,26 @@ export const Campfire: React.FC<{ id?: string; intensity?: number; color?: strin
     return { q, base, len: 0.52 + hash(i + 22) * 0.12, thick: 0.026 + hash(i + 23) * 0.012, material: looks().branches[i % 2] };
   }), []);
 
-  const looked = useRef(0), here = useRef<THREE.Group>(null);
+  const looked = useRef(0), here = useRef<THREE.Group>(null), plain = useRef<THREE.Group>(null);
+  useEffect(() => () => { if (id) burners.out(id); }, [id]);
   useFrame((state, delta) => {
     // Near a fire with copper in the pouch: once, what to do with it.
     if (id && (looked.current += delta) > 0.5) {
       looked.current = 0;
       if (useMaterialsStore.getState().copper > 1 && here.current && here.current.getWorldPosition(scratch).distanceTo(state.camera.position) < 3.4) tellOnce('copper-by-fire', COPPER_WORDS());
+      // And with stones enough for the first round: what can stand round it.
+      if (useInventoryStore.getState().getItemCount(ItemType.STONE) >= HEARTH.stones && here.current && here.current.getWorldPosition(scratch).distanceTo(state.camera.position) < 3) tellOnce('hearth-round-fire', 'With stones in hand, {use} the fire: a hearth with a chimney can stand round it');
+      // And with a stick in the hand: that it burns.
+      const { inventorySlots, selectedSlotIndex } = useInventoryStore.getState();
+      if (inventorySlots[selectedSlotIndex] === ItemType.STICK && here.current && here.current.getWorldPosition(scratch).distanceTo(state.camera.position) < 3) tellOnce('feed-fire', '{use} lays the stick on the fire');
+    }
+    // Near by, the air round it is worked out and shows flames, smoke and sparks (`features/air`): these make way.
+    if (id && here.current && plain.current) {
+      here.current.getWorldPosition(scratch);
+      burners.light(id, scratch.x, scratch.y + 0.1, scratch.z);
+      const own = 1 - burners.share(id);
+      plain.current.visible = own > 0.01;
+      plain.current.scale.setScalar(Math.max(own, 0.01));
     }
     // The light and the coals breathe with the flames.
     const flicker = flickerAt(state.clock.elapsedTime);
@@ -298,8 +328,10 @@ export const Campfire: React.FC<{ id?: string; intensity?: number; color?: strin
           <mesh geometry={branch} material={b.material} position={[0, b.len * 0.5, 0]} scale={[b.thick, b.len, b.thick]} castShadow receiveShadow />
         </group>
       ))}
-      {FLAMES.map((f, i) => <TorchFlame key={`f${i}`} position={f.at} width={f.width} height={f.height} phase={i * 7.31 + 1.7} />)}
-      <FireAir />
+      <group ref={plain}>
+        {FLAMES.map((f, i) => <TorchFlame key={`f${i}`} position={f.at} width={f.width} height={f.height} phase={i * 7.31 + 1.7} />)}
+        <FireAir />
+      </group>
       <PooledPointLight ref={lightRef} position={[0, 0.62, 0]} intensity={intensity} distance={10} color={color} decay={2} />
     </group>
   );

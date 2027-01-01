@@ -9,6 +9,7 @@ import { sceneBehind } from '@core/render/sceneBehind';
 import { skyUniforms } from '@core/render/skyRenderer';
 import { waterWaves } from '@core/render/waterWaves';
 import { computeRiverFlow, FLOW_GRID } from '@features/terrain/logic/waterFlow';
+import { liveUniforms } from '@features/water/liveWater';
 import { beachMap } from '../logic/beachMap';
 import { groundAtlas } from '../logic/groundAtlas';
 import { WATER_FRAGMENT, WATER_VERTEX } from '../shaders/waterShader';
@@ -49,6 +50,7 @@ const createWaterMaterial = (uniforms: Record<string, THREE.IUniform>, far: bool
       uTime: sharedUniforms.uTime,
       uRain: sharedUniforms.uRain,
       uOvercast: sharedUniforms.uOvercast,
+      uEyeWet: sharedUniforms.uEyeWet,
       uKeyLight: sharedUniforms.uKeyLight,
       uSkyTop: sharedUniforms.uSkyTop,
       uNoiseTexture: { value: getNoiseTexture() },
@@ -72,6 +74,7 @@ const createChunkWaterMaterial = (seabed: THREE.Texture | null, flow: THREE.Text
   uHasSeabed: { value: seabed ? 1 : 0 },
   uBeach: { value: beachMap.texture },
   uGround: { value: groundAtlas.texture },
+  ...liveUniforms,
   ...(stones ? { uStones: { value: stones } } : {}),
 }, false, !!stones);
 
@@ -79,7 +82,7 @@ const createChunkWaterMaterial = (seabed: THREE.Texture | null, flow: THREE.Text
 export const createBrookMaterial = (stones: THREE.Texture): UniformMaterial => createChunkWaterMaterial(null, null, stones);
 
 /** Water beyond the loaded chunks (FarLand). */
-export const createFarWaterMaterial = (): UniformMaterial => createWaterMaterial({ uGround: { value: groundAtlas.texture } }, true);
+export const createFarWaterMaterial = (): UniformMaterial => createWaterMaterial({ uGround: { value: groundAtlas.texture }, uBeach: { value: beachMap.texture } }, true);
 
 /** Seabed (surface height, world Y) texture from the chunk's 32x32 height map. */
 export const createSeabedTexture = (heights: Float32Array | undefined): THREE.DataTexture | null => {
@@ -123,7 +126,7 @@ export const createFlowTexture = (cx: number, cz: number): THREE.DataTexture | n
   return tex;
 };
 
-// Debug: window.__waterDebug(1) shows water depth as greyscale, 4 the waves' slopes (blue: river current), 0 = normal.
+// Debug: window.__waterDebug(1) shows water depth as greyscale, 4 the waves' slopes (blue: river current), 5 the live water (red: height, green and blue: slope), 0 = normal.
 if (typeof window !== 'undefined') {
   (window as unknown as { __waterDebug?: (mode: number) => void }).__waterDebug = (mode: number) => {
     sharedDebugMode.value = mode;

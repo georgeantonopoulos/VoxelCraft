@@ -127,12 +127,33 @@ export const whistleGeometry = (() => {
   return () => (g ??= limb([v(0, -0.055, 0), v(0.004, -0.02, 0), v(0.003, 0.02, 0), v(-0.004, 0.055, 0)], (t) => (0.0125 - 0.0045 * t) * (t < 0.02 || t > 0.98 ? 0.55 : 1), 40, 16));
 })();
 
-const SHAPES: Record<ForageKind, () => THREE.BufferGeometry> = { resin, feather, shell, antler, mushroom: mushroomShape };
+/** A crystal that a brook has rolled along: blunt faces, rounded corners. `uv.x`: how far towards the end the quartz sits on. */
+const tinstone = (): THREE.BufferGeometry => {
+  const ball = new THREE.IcosahedronGeometry(1, 14);
+  ball.deleteAttribute('uv'); ball.deleteAttribute('normal');
+  const g = mergeVertices(ball, 1e-5), p = g.attributes.position as THREE.BufferAttribute, uv = new Float32Array(p.count * 2);
+  const faces = [v(0.3, 1, 0.2), v(-0.7, 0.75, 0.5), v(0.9, 0.35, 0.5), v(0.2, 0.3, 1), v(0.1, 0.55, -0.9), v(-1, -0.1, -0.35), v(0.85, -0.1, -0.7), v(-0.35, -0.2, 0.95), v(0, -1, 0)].map((f) => f.normalize());
+  const at = new THREE.Vector3();
+  for (let i = 0; i < p.count; i++) {
+    at.fromBufferAttribute(p, i);
+    // Cut by each face, the corners between two of them rounded off.
+    let sum = 0;
+    faces.forEach((f, k) => { sum += Math.pow(Math.max(0, at.dot(f)) / (0.74 + 0.1 * ((k * 0.618) % 1)), 30); });
+    const r = Math.min(1.15, Math.pow(sum, -1 / 30)) * (1 + (fbm3(at.x * 3, at.y * 3, at.z * 3, 3, 3) - 0.5) * 0.07);
+    uv[i * 2] = at.x * 0.5 + 0.5;
+    p.setXYZ(i, at.x * r * 0.048, at.y * r * 0.040 + 0.026, at.z * r * 0.038);
+  }
+  g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  g.computeVertexNormals();
+  return g;
+};
+
+const SHAPES: Record<ForageKind, () => THREE.BufferGeometry> = { resin, feather, shell, antler, mushroom: mushroomShape, tinstone };
 /** What wears this skin without being a find: carved antler, and what is eaten (features/food). */
-export type Skin = ForageKind | 'carved' | 'berries' | 'fish' | 'roast' | 'cooked';
+export type Skin = ForageKind | 'carved' | 'berries' | 'fish' | 'roast' | 'cooked' | 'conch' | 'seed';
 /** The numbers of FORAGE_SHADER. */
-const KIND_NUMBER: Record<Skin, number> = { resin: 0, feather: 1, shell: 2, antler: 3, carved: 4, mushroom: 5, berries: 6, fish: 7, roast: 8, cooked: 9 };
-const THIN: readonly Skin[] = ['feather', 'berries', 'fish', 'roast'];
+const KIND_NUMBER: Record<Skin, number> = { resin: 0, feather: 1, shell: 2, antler: 3, carved: 4, mushroom: 5, berries: 6, fish: 7, roast: 8, cooked: 9, conch: 10, seed: 11, tinstone: 12 };
+const THIN: readonly Skin[] = ['feather', 'berries', 'fish', 'roast', 'seed'];
 
 const shapes = new Map<ForageKind, THREE.BufferGeometry>(), materials = new Map<string, UniformMaterial>();
 export const forageGeometry = (kind: ForageKind): THREE.BufferGeometry => {

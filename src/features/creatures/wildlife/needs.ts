@@ -1,5 +1,7 @@
 import { isFree } from './going';
-import { lookUp } from './ways';
+import { bedtime, hourly } from './hours';
+import { layRound, nextOnRound, type Round } from './round';
+import { lookUp, WAYS } from './ways';
 import type { Group, GroupKind, PlayerInfo, WildlifeWorld } from './wildlifeSim';
 
 /**
@@ -9,7 +11,7 @@ import type { Group, GroupKind, PlayerInfo, WildlifeWorld } from './wildlifeSim'
  * of the behaviour.
  */
 
-export type Aim = 'eat' | 'drink' | 'shelter' | 'haven';
+export type Aim = 'eat' | 'drink' | 'shelter' | 'haven' | 'round';
 
 export interface Needs {
   /** 0 has just drunk .. 1 must drink. */
@@ -17,6 +19,10 @@ export interface Needs {
   aim: Aim;
   /** Drinking: the wet spot they face. */
   water?: { x: number; z: number };
+  /** The round it goes. */
+  round?: Round;
+  /** Walks to water in vain, one after another, and seconds until they try again. */
+  vain?: number; shut?: number;
   /** The search for water: from where, how far it has looked, and what it found. */
   search?: { x: number; z: number; turn: number; r: number; bank: Omit<Place, 'aim'> | null };
 }
@@ -30,6 +36,8 @@ export const NEEDS = {
   thirstEvery: 260,
   /** They set out for water from here on. */
   thirsty: 0.6,
+  /** Seconds they do without, once there has proved to be no way to the water. */
+  shut: 150,
   /** How far they know of water, and of trees to stand under (metres). */
   waterReach: 90, coverReach: 45,
   /** Rain that sends them under the trees, and light under which they settle for the night. */
@@ -87,10 +95,13 @@ export const seekWater = (needs: Needs, x: number, z: number, world: WildlifeWor
   s.bank = bankAt(s.x, s.z, s.r, s.turn, world);
 };
 
-/** Should they stay under the trees now? (To wolves the night is the day.) */
+/** Too thirsty to lie down. Where they have looked all round and there is no water, or no way to it, thirst keeps nobody on its feet. */
+export const parched = (needs: Needs, from = 0.9): boolean => needs.thirst > from && !needs.shut && !(needs.search && !needs.search.bank && needs.search.r >= NEEDS.waterReach);
+
+/** Should they stay under the trees now? (To some the night is the day: `hours.ts`.) */
 export const wantsCover = (world: WildlifeWorld, kind?: GroupKind): boolean => {
   const c = world.conditions;
-  return !!c && (c.rain > NEEDS.rain || (c.daylight < NEEDS.dusk && kind !== 'wolf'));
+  return !!c && (c.rain > NEEDS.rain || (bedtime(kind, world) ?? c.daylight < NEEDS.dusk));
 };
 
 /** A walk there on dry land, up and down no cliff. (What stands in the way is gone round.) */
@@ -126,12 +137,22 @@ export const nextPlace = (kind: GroupKind, needs: Needs, x: number, z: number, b
       if (free(p) && isFree(world, p.x, p.z) && dryWay(x, z, p.x, p.z, world)) return { ...p, aim: 'haven' };
     }
   }
+  // Those that have a round go on with it.
+  const r = WAYS[kind].round;
+  if (r && !haven) {
+    const to = needs.round && nextOnRound(needs.round, r, x, z, free, world, dryWay);
+    if (to) return { ...to, aim: 'round' };
+    // (Down by the water there is often no straight way back: it feeds its way up, and goes on from there.)
+    if (!needs.round || needs.round.vain > 4) needs.round = layRound(r, x, z, free, world, dryWay, rand) ?? undefined;
+    const first = needs.round && !needs.round.vain && nextOnRound(needs.round, r, x, z, free, world, dryWay);
+    if (first) return { ...first, aim: 'round' };
+  }
   // The best of a few places a short walk away: food there, and nobody near.
   let best: Place = { x, z, aim: 'eat' }, most = -1;
   for (let i = 0; i < 6; i++) {
     const a = rand() * Math.PI * 2, r = 10 + rand() * 18, p = { x: x + Math.cos(a) * r, z: z + Math.sin(a) * r };
     if (!isFree(world, p.x, p.z)) continue;
-    const good = world.habitat(kind, p.x, p.z) * (dryWay(x, z, p.x, p.z, world) ? 1 : 0.1) * (world.food?.(kind, p.x, p.z) ?? 1) * (free(p) ? 1 : 0.2) * (inside(p) ? 1 : 0.4) + rand() * 0.15;
+    const good = world.habitat(kind, p.x, p.z) * (dryWay(x, z, p.x, p.z, world) ? 1 : 0.1) * (world.food?.(kind, p.x, p.z) ?? 1) * hourly(kind, world.wooded?.(p.x, p.z) ?? 0.5, world) * (free(p) ? 1 : 0.2) * (inside(p) ? 1 : 0.4) + rand() * 0.15;
     if (good > most) { most = good; best = { ...p, aim: 'eat' }; }
   }
   return best;
