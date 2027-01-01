@@ -29,7 +29,17 @@ export interface CreatureLook {
   eyeshine?: number;
   /** Wet, scaly shine. */
   scales?: boolean;
+  /** How much one of them differs from the next: lighter or darker (share, both ways), and redder or greyer (0..1). */
+  varies?: readonly [number, number];
 }
+
+const VARIES = [0.14, 0.5] as const, STEPS = 63;
+const roll = (seed: number, n: number): number => { const s = Math.sin(seed * 127.1 + n * 311.7) * 43758.5453; return s - Math.floor(s); };
+/** The coat an animal was born with: how light (a factor) and how warm (-1 grey .. 1 red). Always the same for the same seed. */
+export const coatOf = (seed: number, [light, warm]: readonly [number, number] = VARIES): { light: number; warm: number } =>
+  ({ light: (1 + light) ** (2 * roll(seed, 1) - 1), warm: warm * (2 * roll(seed, 2) - 1) });
+/** Both in one number beside "has it layers" (0 or 1): there is no room for another list per animal. The shader takes it apart. */
+export const packCoat = (c: { light: number; warm: number }): number => 2 * Math.round(Math.min(1, c.light / 2) * STEPS) + 128 * Math.round((c.warm * 0.5 + 0.5) * STEPS);
 
 const LAYERS = [{ within: 4, count: 22 }, { within: 8, count: 14 }, { within: 16, count: 8 }, { within: 30, count: 4 }];
 /** Room for the skins, and always a whole coat for the nearest two. */
@@ -47,9 +57,9 @@ const VERTEX = /* glsl */ `
   attribute vec3 aCoat;
   attribute vec4 aJoint;
   attribute vec4 aWeight;
-  attribute vec4 aOne; // row of its bones, layer 0..1, has it layers, height of the ground it stands on
+  attribute vec4 aOne; // row of its bones, layer 0..1, has it layers + its coat (packCoat), height of the ground it stands on
   uniform highp sampler2D uBones;
-  varying vec2 vSkin;
+  varying vec4 vSkin; // place in the picture, how light and how warm this one's coat is
   varying vec3 vCoat;
   varying vec4 vLayer; // layer, has it layers, sky seen, height above the ground
   varying vec3 vLie;
@@ -91,9 +101,10 @@ const VERTEX = /* glsl */ `
     #ifdef SHADOW_PASS
       if (layer > 0.0) at = vec3(0.0, -9999.0, 0.0);
     #endif
-    vSkin = aSkin;
+    float own = floor(aOne.z / 128.0), pale = floor((aOne.z - own * 128.0) / 2.0);
+    vSkin = vec4(aSkin, pale / 31.5, own / 31.5 - 1.0);
     vCoat = aCoat;
-    vLayer = vec4(layer, aOne.z, aFlow.w, at.y - aOne.w);
+    vLayer = vec4(layer, aOne.z - own * 128.0 - pale * 2.0, aFlow.w, at.y - aOne.w);
     vLie = lie;
     vAt = at;
     csm_Position = at;
@@ -111,7 +122,7 @@ const FRAGMENT = /* glsl */ `
     varying vec4 vFace;
   #endif
   varying vec3 vAt;
-  varying vec2 vSkin;
+  varying vec4 vSkin; // place in the picture, how light and how warm this one's coat is
   varying vec3 vCoat;
   varying vec4 vLayer;
   varying vec3 vLie;
@@ -123,7 +134,9 @@ const FRAGMENT = /* glsl */ `
   }
 
   void main() {
-    vec4 colour = texture2D(uColours, vSkin);
+    vec4 colour = texture2D(uColours, vSkin.xy);
+    // No two of a kind are quite the same colour.
+    vec3 born = vSkin.z * vec3(1.0 + 0.13 * vSkin.w, 1.0, 1.0 - 0.20 * vSkin.w);
     float layer = vLayer.x;
     vec3 n = csm_FragNormal;
     #ifdef CUTOUT
@@ -131,7 +144,8 @@ const FRAGMENT = /* glsl */ `
     #endif
     #ifdef COAT
       float hairs = vCoat.y / uHair;
-      vec2 where = vSkin * hairs;
+      vec2 where = vSkin.xy * hairs;
+      if (vCoat.z < 0.5) colour.rgb *= born;
       vec3 one = cell3(floor(where));
       vec2 off = fract(where) - (0.5 + (one.xy - 0.5) * 0.5);
       float tall = 0.42 + 0.58 * one.z;
@@ -172,6 +186,7 @@ const FRAGMENT = /* glsl */ `
       #endif
       colour.rgb *= 1.0 - 0.35 * uRain * furry;
     #else
+      colour.rgb *= born;
       csm_AO = 1.0 - vLayer.z;
     #endif
     csm_FragNormal = n;
@@ -182,7 +197,7 @@ const FRAGMENT = /* glsl */ `
 /** Sizes of the smaller tables of bones (animals). */
 const TABLES = [4, 12];
 
-interface Row { stand: Stand; pose: Pose; distance: number }
+interface Row { stand: Stand; pose: Pose; distance: number; coat: number }
 
 export class CreatureBody {
   readonly mesh: THREE.Mesh;
@@ -197,7 +212,7 @@ export class CreatureBody {
   /** Each animal's bones as last drawn. */
   private readonly last = new WeakMap<Pose, Float32Array>();
 
-  constructor(readonly file: CreatureFile, colours: THREE.Texture, readonly capacity: number, uniforms: Record<string, THREE.IUniform>, look: CreatureLook = {}) {
+  constructor(readonly file: CreatureFile, colours: THREE.Texture, readonly capacity: number, uniforms: Record<string, THREE.IUniform>, private readonly look: CreatureLook = {}) {
     const { arrays } = file, g = this.geometry;
     const plain = (name: string, key: keyof CreatureFile['arrays'], normalized = false) =>
       g.setAttribute(name, new THREE.BufferAttribute(arrays[key].data as Float32Array, arrays[key].size, normalized));
@@ -253,8 +268,8 @@ export class CreatureBody {
 
   begin(): void { this.rows.length = 0; }
 
-  add(pose: Pose, stand: Stand, distance: number): void {
-    if (this.rows.length < this.capacity) this.rows.push({ pose, stand, distance });
+  add(pose: Pose, stand: Stand, distance: number, seed: number): void {
+    if (this.rows.length < this.capacity) this.rows.push({ pose, stand, distance, coat: packCoat(coatOf(seed, this.look.varies)) });
   }
 
   end(): void {
@@ -264,7 +279,7 @@ export class CreatureBody {
       if (i >= most) return;
       const face = rows[row].pose.face;
       if (this.faces && face) this.faces.array.set(face, i * 4);
-      a[i * 4] = row; a[i * 4 + 1] = layer; a[i * 4 + 2] = layered; a[i * 4 + 3] = ground; i++;
+      a[i * 4] = row; a[i * 4 + 1] = layer; a[i * 4 + 2] = layered + rows[row].coat; a[i * 4 + 3] = ground; i++;
     };
     rows.sort((p, q) => p.distance - q.distance); // the nearest get their layers first
     const coat = most > this.capacity;

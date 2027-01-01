@@ -45,7 +45,7 @@ export class Manner {
   private readonly yaw = new Eased(); private readonly pitch = new Eased(); private readonly tilt = new Eased(); private readonly low = new Eased();
   private readonly ear = [new Eased(), new Eased()]; private readonly fold = [new Eased(), new Eased()];
   private readonly lift = new Eased();
-  private lungs = 0; private still = 0; private glance = 0; private glances = 0; private lookAt = 0; private lookUp = 0; private atOther = false;
+  private lungs = 0; private still = 0; private glance = 0; private glances = 0; private lookAt = 0; private lookUp = 0; private atOther = false; private minding = 0;
   /** What it is busy with, how long, how fully (0..1), and whether it was told to. */
   private does: Habit = 'shake'; private since = 9; private lasts = 0; private much = 0; private told = false; private next = 12; private fidgets = 0;
   private readonly up = new Eased(); private readonly nibble = new Eased(); private watched = 9;
@@ -79,7 +79,10 @@ export class Manner {
     // ---- where it looks ----
     const gaze = agent.gaze, to = gaze ? Math.atan2(gaze.x - agent.x, gaze.z - agent.z) - agent.yaw : 0;
     const seen = gaze ? { distance: Math.hypot(gaze.x - agent.x, gaze.z - agent.z), angle: Math.atan2(Math.sin(to), Math.cos(to)), up: gaze.y - agent.y - 0.6 } : watch;
-    const at = gaze ? Infinity : parts.notices[state === 'alert' || state === 'shadow' ? 1 : 0], minds = seen.distance < at && Math.abs(seen.angle) < 2.5 && speed < 3 && head < 0.4 && state !== 'rest' && !agent.habit;
+    // Who has caught its eye keeps it for a while: at the very edge of its notice its head went to and fro.
+    const held = this.minding > 0, at = (gaze ? Infinity : parts.notices[state === 'alert' || state === 'shadow' ? 1 : 0]) * (held ? 1.25 : 1), may = seen.distance < at && Math.abs(seen.angle) < (held ? 2.7 : 2.3) && speed < 3 && head < 0.4 && state !== 'rest' && !agent.habit;
+    this.minding = may ? 1.2 : this.minding - dt;
+    const minds = may;
     this.glance -= dt;
     if (this.glance <= 0) {
       const n = ++this.glances, r = chance(seed, n);
@@ -95,23 +98,29 @@ export class Manner {
     const lying = walker?.lying ?? 0, asleep = this.curl;
     // The head goes into a turn before the body does.
     yaw = clamp(yaw, -1.35, 1.35) * (1 - asleep) * (1 - this.much) + clamp((walker?.turning ?? 0) * 0.32, -0.7, 0.7);
-    this.yaw.to(clamp(yaw, -1.5, 1.5), dt, minds ? 7.5 : 5);
-    this.pitch.to(clamp(up, -0.4, 0.22), dt, 5);
+    // At peace a head turns in about a second; only alarm makes it quick.
+    const quick = calm ? 2.9 : 5.5;
+    this.yaw.to(clamp(yaw, -1.35, 1.35), dt, quick);
+    this.pitch.to(clamp(up, -0.4, 0.22), dt, quick);
     this.low.to(bow + 0.75 * (agent.stretch ?? 0), dt, agent.stretch ? 3.4 : 6);
 
     // ---- small things ----
-    if (agent.habit) { this.does = agent.habit.what; this.since = agent.habit.t; this.much = Math.min(1, this.much + dt / 0.35); this.told = true; }
-    else if (this.told) { this.since += dt; this.much = Math.max(0, this.much - dt / 0.35); if (!this.much) this.told = false; }
+    /** Seconds it takes to get into what it does: a neck that goes all the way round to a flank or a hind foot takes its time. */
+    const takes = (what: Habit) => (what === 'scratch' || what === 'groom' ? (walker?.frame.lies === 'cattle' ? 1.1 : 0.7) : 0.35);
+    if (agent.habit) { this.does = agent.habit.what; this.since = agent.habit.t; this.much = Math.min(1, this.much + dt / takes(this.does)); this.told = true; }
+    else if (this.told) { this.since += dt; this.much = Math.max(0, this.much - dt / takes(this.does)); if (!this.much) this.told = false; }
     else if (agent.watch === undefined && !agent.led) { // nobody says what it does: it does as it likes
       this.since += dt;
-      if (this.much > 0 || this.since < this.lasts) this.much = clamp(this.much + (this.since < this.lasts && this.still ? dt : -dt) / 0.35, 0, 1);
+      if (this.much > 0 || this.since < this.lasts) this.much = clamp(this.much + (this.since < this.lasts && this.still ? dt : -dt) / takes(this.does), 0, 1);
       this.next -= dt * (1 + 3 * this.wet);
-      if (this.next < 0 && this.still > 1.2 && lying === 0 && calm && head < 0.6 && agent.call === undefined && !minds && agent.down === undefined) {
+      const cause = parts.scratches || walker?.frame.lies !== 'cattle' || this.wet > 0.4; // deer and boars shake only what is wet
+      if (!cause) this.next = Math.max(this.next, 0);
+      if (this.next < 0 && cause && this.still > 1.2 && lying === 0 && calm && head < 0.6 && agent.call === undefined && !minds && agent.down === undefined) {
         const n = ++this.fidgets;
-        this.does = parts.scratches && this.wet < 0.3 && chance(seed, n + 0.2) < 0.6 ? 'scratch' : 'shake';
-        this.since = 0; this.lasts = this.does === 'shake' ? 1 : walker?.frame.lies === 'dog' ? 4.5 : 2.6; this.next = 22 + 45 * chance(seed, n + 0.4);
+        this.does = parts.scratches && this.wet < 0.3 && (walker?.frame.lies === 'cattle' || chance(seed, n + 0.2) < 0.6) ? 'scratch' : 'shake';
+        this.since = 0; this.lasts = this.does === 'shake' ? 1 : walker?.frame.lies === 'dog' ? 4.5 : 3.4; this.next = 22 + 45 * chance(seed, n + 0.4);
       }
-    } else this.much = Math.max(0, this.much - dt / 0.35);
+    } else this.much = Math.max(0, this.much - dt / takes(this.does));
     let yawn = 0, fore = 0;
     if (walker) {
       const { height: h, legs, paws } = walker, e = smooth(this.much), t = this.since, side = this.fidgets % 2 || seed > 0.5 ? 1 : -1;
@@ -127,16 +136,19 @@ export class Manner {
       if (this.still && lying < 0.05) walker.sway = 0.016 * h * (Math.sin(time * 0.41 + seed * 50) + 0.6 * Math.sin(time * 0.173 + seed * 20));
       if (e > 0) switch (this.does) {
         case 'shake': // it begins at the nose and runs out at the tail
-          walker.shake = 0.13 * e * Math.sin(t * 34);
-          this.wet = Math.max(0, this.wet - dt * 0.5);
-          pose.turn(parts.neck[0], 0, 0, 1, 0.25 * e * Math.sin(t * 34 + 1.2));
-          pose.turn(parts.head, 0, 0, 1, 0.5 * e * Math.sin(t * 34 + 2));
+        { // Dogs do it with all they have; deer and boars only when they are wet, and less.
+          const k = e * (walker.frame.lies === 'cattle' ? 0.5 * smooth(this.wet * 3) : 1);
+          walker.shake = 0.1 * k * Math.sin(t * 27);
+          this.wet = Math.max(0, this.wet - dt * 0.3);
+          pose.turn(parts.neck[0], 0, 0, 1, 0.16 * k * Math.sin(t * 27 + 1));
+          pose.turn(parts.head, 0, 0, 1, 0.3 * k * Math.sin(t * 27 + 1.8));
           break;
+        }
         case 'scratch': { // the foot comes up to neck or ear, and the neck bends down to the foot: neither gets there alone
           const i = side > 0 ? 0 : 2, hind = legs[i];
           if (!hind || !legs[i + 1]) break;
           // Dogs and hares sit down to it; cattle stand on three legs.
-          const sits = walker.frame.lies === 'dog' ? smooth((lying - 0.3) / 0.2) : 1, on = e * sits, p = paws[i], beat = Math.sin(t * 38) * smooth((t - 0.6) * 4) * sits, way = hind.side;
+          const sits = walker.frame.lies === 'dog' ? smooth((lying - 0.3) / 0.2) : 1, on = e * sits, p = paws[i], beat = Math.sin(t * 38) * smooth((t - takes('scratch') * 0.9) * 4) * sits, way = hind.side;
           p.share = on; p.heel = 0.35; p.on = pose.bone(parts.head);
           p.x = way * 0.05 * h; p.y = (0.045 * beat - 0.06) * h; p.z = -0.05 * h;
           if (walker.frame.lies === 'cattle') bends(way * 2.5 * on, 1.15 * on); else if (walker.frame.lies === 'hare') bends(way * 2.3 * on, 0.7 * on); else bends(way * 1.5 * on, 0.35 * on);

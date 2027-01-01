@@ -36,8 +36,8 @@ it('fits eight WebGPU buffers and keeps each stag’s coat in step with its face
   near.face = new Float32Array([1, 0, 0, 0]);
   far.face = new Float32Array([0, 1, 0, 0]);
   const stand = { x: 0, y: 0, z: 0, yaw: 0, size: 1 };
-  body.add(far, stand, 6);
-  body.add(near, stand, 2);
+  body.add(far, stand, 6, 0.2);
+  body.add(near, stand, 2, 0.8);
   body.end();
   const g = body.mesh.geometry as THREE.InstancedBufferGeometry;
   const buffers = Object.values(g.attributes).map(a => 'data' in a ? a.data : a);

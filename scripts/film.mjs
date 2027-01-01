@@ -66,7 +66,7 @@ for (const [name, take] of Object.entries(TAKES)) {
   if (only.length && !only.includes(name)) continue;
   const began = Date.now(), errors = [];
   const page = await browser.newPage({ viewport: { width: w, height: h }, deviceScaleFactor: 1 });
-  page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text().slice(0, 200)); });
+  page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text().slice(0, 4000)); });
   page.on('pageerror', (e) => errors.push(e.message));
   await page.addInitScript(clock);
   try {

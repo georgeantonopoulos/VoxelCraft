@@ -36,6 +36,44 @@ const lead = (name: SpeciesName, seconds: number, how: (a: Agent, t: number) => 
 };
 const go = (a: Agent, speed: number) => { a.vx = Math.sin(a.yaw) * speed; a.vz = Math.cos(a.yaw) * speed; };
 
+/** Degrees a second a bone turns, frame by frame. */
+const turns = (pose: Pose, bone: string) => {
+  const b = pose.bone(bone) * 7; let was: Float32Array | null = null;
+  return (): number => { const q = pose.now.slice(b + 3, b + 7), dot = was ? Math.abs(q[0] * was[0] + q[1] * was[1] + q[2] * was[2] + q[3] * was[3]) : 1; was = q; return (2 * Math.acos(Math.min(1, dot)) * 180) / Math.PI / DT; };
+};
+
+describe('heads at peace', () => {
+  it.each(['doe', 'stag'] as const)('a %s that grazes lifts and turns its head, and never throws it about', (name) => {
+    for (const seed of [0.2, 0.5, 0.83]) {
+      const file = load(name), species: Species = SPECIES[name], pose = new Pose(file), agent = makeAgent(0, 0, 0, 0, () => seed), walker = new Walker(file, species.frame!, seed), turn = turns(pose, 'Head');
+      agent.yaw = 0; agent.seed = seed;
+      let peak = 0;
+      for (let t = 0; t < 60; t += DT) {
+        walker.step(agent, DT, 1, () => 0);
+        species.move(pose, { agent, state: 'graze', dt: DT, time: t, speed: 0, watch: { distance: 16, angle: 0.8, up: 1 }, walker });
+        walker.carry(pose);
+        const fast = turn(); if (t > 1) peak = Math.max(peak, fast);
+      }
+      expect(peak, `seed ${seed}`).toBeLessThan(260);
+    }
+  });
+});
+
+describe('a wolf on its way', () => {
+  it('carries its back level: no bob at a walk', () => {
+    const file = load('wolf'), species: Species = SPECIES.wolf, pose = new Pose(file), agent = makeAgent(0, 0, 0, 0, () => 0.5), walker = new Walker(file, species.frame!, 0.5), ups: number[] = [];
+    Object.assign(agent, { yaw: 0, seed: 0.5, vx: 0, vz: 1.55 });
+    for (let t = 0; t < 10; t += DT) {
+      agent.z += agent.vz * DT;
+      walker.step(agent, DT, 1, () => 0);
+      species.move(pose, { agent, state: 'walk', dt: DT, time: t, speed: 1.55, watch: { distance: 99, angle: 0, up: 0 }, walker });
+      walker.carry(pose);
+      if (t > 5) ups.push(pose.now[pose.bone('b_Spine03') * 7 + 1]);
+    }
+    expect(Math.max(...ups) - Math.min(...ups)).toBeLessThan(0.02);
+  });
+});
+
 describe('gaits', () => {
   it('the faster, the longer the stride and the shorter a foot stands', () => {
     let stride = 0, duty = 1;

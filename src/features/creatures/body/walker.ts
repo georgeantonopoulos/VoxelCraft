@@ -244,7 +244,7 @@ export class Walker {
 
     // ---- the back: bent into the turn, and at a gallop folded and opened ----
     const loin = pose.bone(frame.spine[0]) * STRIDE, n = frame.spine.length;
-    const bend = this.bend + (this.frame.blade ? 0.085 : 0.05) * go * (1 - this.running) * Math.cos(this.beat(0));
+    const bend = this.bend + (this.frame.blade ? 0.045 : 0.05) * go * (1 - this.running) * Math.cos(this.beat(0));
     pose.turnAll(0, 1, 0, -bend / 2, 0, 0, this.midZ);
     for (const j of frame.spine) pose.turn(j, 0, 1, 0, bend / n);
     if (round.flex > 0.01 && go > 0) {
@@ -278,14 +278,14 @@ export class Walker {
     if (this.curl) for (const j of frame.spine) pose.turn(j, 0, 1, 0, (1.6 * this.curl) / n);
     pose.turnAll(0, 0, 1, -lean, 0, 0, 0);
     // The hip of the leg in the air hangs a little, and the shoulders the other way.
-    if (four && this.frame.blade && go > 0) { const roll = 0.045 * go * (1 - 0.6 * this.running) * Math.sin(this.beat(0) + 0.6); pose.turnAll(0, 0, 1, roll, 0, 0.85 * h, 0); for (const j of frame.spine) pose.turn(j, 0, 0, 1, (-1.8 * roll) / n); }
+    if (four && this.frame.blade && go > 0) { const roll = 0.018 * go * (1 - 0.6 * this.running) * Math.sin(this.beat(0) + 0.6); pose.turnAll(0, 0, 1, roll, 0, 0.85 * h, 0); for (const j of frame.spine) pose.turn(j, 0, 0, 1, (-1.8 * roll) / n); }
     if (this.shake) {
       pose.turnAll(0, 0, 1, this.shake, 0, 0.8 * h, 0);
       for (const j of frame.spine) pose.turn(j, 0, 0, 1, (-1.7 * this.shake) / n);
     }
     let load = 0;
     for (let i = 0; i < 4; i++) if (legs[i]) load += legs[i]!.side * Math.cos(this.beat(i));
-    pose.moveAll((four ? 0.012 : 0.05) * h * go * (1 - this.running) * load * 0.5 + this.sway, (hips + chest) / 2 - (0.006 + (0.018 + 0.012 * this.running) * go) * h, 0);
+    pose.moveAll((four ? (this.frame.blade ? 0.006 : 0.01) : 0.05) * h * go * (1 - this.running) * load * 0.5 + this.sway, (hips + chest) / 2 - (0.006 + (0.018 + 0.012 * this.running) * go) * h, 0);
 
     // ---- the ground it stands on, and low enough for every foot that stands ----
     const { out } = this, cy = Math.cos(this.yaw), sy = Math.sin(this.yaw), loose = Math.abs(this.air) > 0.02;
@@ -305,7 +305,11 @@ export class Walker {
       sink = Math.max(sink, soon * (now[k + 1] - (y - out.y) / size - (l.ankle[1] - l.sole[1]) - behind - Math.sqrt(Math.max(0.1 * l.longest ** 2, l.longest ** 2 * 0.985 - across * across))));
     }
     const low = Math.min(sink, 0.3 * h) * this.planted;
-    this.sink += (low - this.sink) * (1 - (1 - this.eased) ** (low > this.sink ? 0.6 : 0.5));
+    // On a steep slope it gives way again at once, or it would creep.
+    const holds = go > 0 ? 0.08 + 1.6 * go * round.seconds * (1 - this.running) * (1 - ramp(Math.abs(this.slope), 0.08, 0.18)) : 0.25;
+    // Down in time for the leg, and up again only over more than a whole round: let go between two steps, chest and
+    // head bobbed at every one of them (a wolf's by 4 cm), down slowly and up with a jerk. An animal that walks carries its back level.
+    this.sink += (low - this.sink) * (low > this.sink ? 1 - (1 - this.eased) ** 0.6 : 1 - (1 - this.eased) ** (0.04 / holds));
     if (this.sink > 1e-4) pose.moveAll(0, -this.sink, 0);
 
     // ---- the legs ----

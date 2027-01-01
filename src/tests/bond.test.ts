@@ -109,6 +109,13 @@ describe('a friend', () => {
   it('does not leave the one it carries for a whistle', () => {
     const g = friend('deer').bonded()!; g.bond!.mood = 'ridden'; expect(hearsFriend(g, { x: 0, z: 0 })).toBe(false); expect(g.bond!.mood).toBe('ridden');
   });
+  it('forgets the turn it was in when somebody gets on: it does not lean and look aside all the way', () => {
+    const m = friend('deer'), g = m.bonded()!, [d] = g.members;
+    d.turnRate = 1.8; g.bond!.mood = 'ridden';
+    m.c.ridden = { x: d.x, y: d.y, z: d.z, yaw: 0.4, vx: 0, vy: 0, vz: 0, air: 0 };
+    m.run(0.2);
+    expect(d.turnRate).toBeUndefined(); expect(d.yaw).toBe(0.4);
+  });
   it('comes to the whistle from far', () => {
     const m = friend('fox');
     m.c.player.x += 90;

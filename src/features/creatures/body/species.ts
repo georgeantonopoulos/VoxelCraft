@@ -97,14 +97,17 @@ const DEER: Parts = {
 };
 const DOE: Parts = { ...DEER, jaw: 'Jaw' }, FAWN: Parts = { ...DOE, chews: false, breath: [0.5, 2.2], notices: [18, 42] };
 
+/** The share of the clip with the muzzle in the grass. */
+const GRAZES = [0.11, 0.9] as const;
 const deer = (parts: Parts): Species['move'] => (pose, m) => {
   const { agent, speed, dt, time, state } = m, watch = agent.watch, lies = (m.walker?.lying ?? 0) > 0.02 || !!agent.down || !!agent.habit || agent.stamp !== undefined || state === 'rest';
   mannerOf(agent).feeds(m);
-  const run = clamp((speed - 4) / 4, 0, 1);
-  if (speed > 0.12) pose.play('stand', dt, { fade: 0.35 });
-  else if (state === 'alert' || state === 'lookBack') pose.play('stand', dt, { fade: 0.35 });
-  else if (!lies && (state === 'graze' || (state === 'drink' && agent.head > 0.3)) && (watch === undefined ? Math.sin(time * 0.11 + agent.seed * 40) > -0.55 : watch >= 0)) pose.play('graze', dt, { fade: 0.7, rate: 0.75, start: 0.02 });
-  else pose.play(!lies && (watch !== undefined || Math.sin(time * 0.07 + agent.seed * 90) > 0) ? 'look' : 'idle', dt, { fade: 0.8, start: agent.seed });
+  const run = clamp((speed - 4) / 4, 0, 1), startled = state === 'alert' || state === 'lookBack' || state === 'flee';
+  if (speed > 0.12 || startled) pose.play('stand', dt, { fade: startled ? 0.45 : 0.7 });
+  // Only the middle of the clip: its ends throw the head from the grass to full height and back within a fifth of a second.
+  else if (!lies && (state === 'graze' || (state === 'drink' && agent.head > 0.3)) && (watch === undefined ? Math.sin(time * 0.11 + agent.seed * 40) > -0.55 : watch >= 0)) pose.play('graze', dt, { fade: 1.5, rate: 0.75, start: 0.12 + 0.7 * agent.seed, between: GRAZES });
+  // Where it looks is up to its manner: the clip `look` snaps the head round, and both together were a fit.
+  else pose.play('idle', dt, { fade: 1.3, start: agent.seed });
   // In flight the tail goes up, and everyone behind sees the white; at a gallop the neck reaches forward.
   mannerOf(agent).live(pose, m, parts, state === 'flee' ? 1.9 : state === 'lookBack' ? 1.2 : state === 'alert' ? 0.55 : 0, 0.3 * run + 0.1 * clamp(speed, 0, 1) - ((state === 'alert' || state === 'lookBack') && speed < 0.12 ? 0.06 : 0));
 };
@@ -160,7 +163,7 @@ const GUIDE: Parts = { neck: ['chest'], head: 'head', chest: 'chest', breath: [0
 
 /** A small bird: one body in several coats. With a `bill` (its size, of the body's own heavy one) it is also rounder, with a short tail. */
 const songbird = (colours: string, bill = 1, size: [number, number] = [0.9, 1.12]): Species => ({
-  file: birdFile, colours, capacity: 48, size, lives: 'air', look: { cutout: true, roughness: 0.62 },
+  file: birdFile, colours, capacity: 48, size, lives: 'air', look: { cutout: true, roughness: 0.62, varies: [0.1, 0.3] },
   ...(bill < 1 ? { young: { hair: 1, bones: [['spine', 1.12], ['ribcage', 1.2], ['pelvis', 1.16], ['neck', 1.2], ['head', 1.18], ['beak', bill], ['beak.B', bill, 1 - 0.23 * (1 - bill)], ['tail_base', 0.9], ['t_feather', 0.62]] } } : {}),
   move: (pose, { state, dt, agent, time, speed }) => {
     const nap = agent.seed * 60;
@@ -176,7 +179,7 @@ const songbird = (colours: string, bill = 1, size: [number, number] = [0.9, 1.12
 });
 
 const butterfly = (colours: string): Species => ({
-  file: butterflyFile, colours, capacity: 24, size: [0.8, 1.1], lives: 'air', look: { cutout: true, roughness: 0.7 },
+  file: butterflyFile, colours, capacity: 24, size: [0.8, 1.1], lives: 'air', look: { cutout: true, roughness: 0.7, varies: [0.1, 0.25] },
   move: (pose, { agent, dt, time }) => {
     if (!agent.sat) pose.play('fly', dt, { rate: 3.2, fade: 0.1, start: agent.seed });
     // At rest the wings open to the sun and close again, slowly.
@@ -204,14 +207,14 @@ const owlFace = (pose: Pose, { agent, dt, time, watch }: Moment): void => {
 };
 
 export const SPECIES = {
-  doe: { file: doeFile, colours: doeColours, capacity: 24, size: [0.86, 1.0], look: {}, frame: DEER_FRAME, move: deer(DOE) },
-  stag: { file: stagFile, colours: stagColours, capacity: 12, size: [0.94, 1.08], look: { hair: 0.0019, stagFace: true }, frame: DEER_FRAME, move: stag },
+  doe: { file: doeFile, colours: doeColours, capacity: 24, size: [0.86, 1.0], look: { varies: [0.2, 0.8] }, frame: DEER_FRAME, move: deer(DOE) },
+  stag: { file: stagFile, colours: stagColours, capacity: 12, size: [0.94, 1.08], look: { hair: 0.0019, stagFace: true, varies: [0.22, 0.8] }, frame: DEER_FRAME, move: stag },
   fawn: {
-    file: doeFile, colours: fawnColours, capacity: 6, size: [0.5, 0.58], look: { hair: 0.0026 }, frame: DEER_FRAME, move: deer(FAWN),
+    file: doeFile, colours: fawnColours, capacity: 6, size: [0.5, 0.58], look: { hair: 0.0026, varies: [0.16, 0.7] }, frame: DEER_FRAME, move: deer(FAWN),
     young: { hair: 0.75, bones: [['Hip', 0.86], ['Backbone', 0.86], ['Loin', 0.84], ['Tail', 0.95], ['Backleg', 0.98], ['Stifle', 0.98], ['Frontleg', 0.98], ['Elbow', 0.98], ['Backbone.002', 0.82], ['Neck', 0.88], ['Head', 1.08], ['Head_', 1.2], ['Jaw', 1.0]] },
   },
   hare: {
-    file: hareFile, colours: hareColours, capacity: 24, size: [0.9, 1.1], look: { hair: 0.0011 },
+    file: hareFile, colours: hareColours, capacity: 24, size: [0.9, 1.1], look: { hair: 0.0011, varies: [0.22, 0.8] },
     frame: {
       legs: sided((s) => [hind(`BackUpLeg_${s}`, `BackLeg_${s}`, `BackLeg_${s}.001`, `BackPaw_${s}`), { chain: [`FrontUpLeg_${s}`, `FrontLeg_${s}`, `FrontPaw_${s}`], stands: [0.8, -0.8], swings: [0.7, -1], fore: true }]),
       gait: 'hare', spine: ['Spine', 'Spine.001'], chest: 'Spine.001', sits: true, lies: 'hare',
@@ -225,13 +228,13 @@ export const SPECIES = {
     },
   },
   boar: {
-    file: boarFile, colours: boarColours, capacity: 14, size: [0.82, 1.12], look: { hair: 0.0032 },
+    file: boarFile, colours: boarColours, capacity: 14, size: [0.82, 1.12], look: { hair: 0.0032, varies: [0.3, 0.8] },
     frame: BOAR_FRAME, move: boar,
   },
-  piglet: { file: boarFile, colours: pigletColours, capacity: 12, size: [0.4, 0.46], look: { hair: 0.0048 }, frame: BOAR_FRAME, move: boar,
+  piglet: { file: boarFile, colours: pigletColours, capacity: 12, size: [0.4, 0.46], look: { hair: 0.0048, varies: [0.2, 0.7] }, frame: BOAR_FRAME, move: boar,
     young: { hair: 0.4, bones: [['body', 0.88], ['body_', 0.95], ['body.001_', 0.95], ['head', 0.98], ['nose', 0.72], ['Ear', 0.9], ['tail', 0.9]] } },
   fox: {
-    file: foxFile, colours: foxColours, capacity: 10, size: [0.92, 1.08], look: { hair: 0.0013 }, frame: DOG_FRAME, mouth: [0, 0.47, 0.495],
+    file: foxFile, colours: foxColours, capacity: 10, size: [0.92, 1.08], look: { hair: 0.0013, varies: [0.2, 0.7] }, frame: DOG_FRAME, mouth: [0, 0.47, 0.495],
     move: (pose, m) => {
       const { speed, dt, agent, time, state } = m, feeds = mannerOf(agent).feeds(m), up = agent.air ?? 0;
       pose.play('stand', dt, { fade: 0.2 });
@@ -246,7 +249,7 @@ export const SPECIES = {
     },
   },
   wolf: {
-    file: wolfFile, colours: wolfColours, capacity: 9, size: [0.9, 1.08], look: { hair: 0.0022, grizzle: 0.35 }, frame: DOG_FRAME, mouth: [0, 0.803, 0.793],
+    file: wolfFile, colours: wolfColours, capacity: 9, size: [0.9, 1.08], look: { hair: 0.0022, grizzle: 0.35, varies: [0.55, 1] }, frame: DOG_FRAME, mouth: [0, 0.803, 0.793],
     move: (pose, m) => {
       const { speed, dt, agent, time, state } = m, feeds = mannerOf(agent).feeds(m);
       pose.play('stand', dt, { fade: 0.3 });
@@ -268,7 +271,7 @@ export const SPECIES = {
   },
   // The guide. Two lights that blink, long arms that swing late, never quite still.
   rootling: {
-    file: rootlingFile, colours: rootlingColours, capacity: 1, size: [0.95, 1.05], look: { hair: 0.0012 },
+    file: rootlingFile, colours: rootlingColours, capacity: 1, size: [0.95, 1.05], look: { hair: 0.0012, varies: [0, 0] },
     frame: { legs: [0, 1, 2, 3].map((i) => (i % 2 ? null : { chain: ['thigh', 'shin', 'foot'].map((n) => `${n}_${i ? 'R' : 'L'}`), stands: [-0.8, 0.9], swings: [-0.9, 1] })), gait: 'biped', spine: ['chest'], chest: 'chest' },
     move: (pose, m) => {
       const { speed, dt, agent, time, state } = m;

@@ -18,6 +18,8 @@ import { LAND } from './airShaders';
  * time, near enough to be seen; the others keep their plain flames (`TorchFlame`), and one goes over into the other.
  */
 const GRID = { nx: 48, ny: 112, nz: 48, across: 8, cell: 0.04 } as const;
+/** Between the stones of a hearth there is less room, and one sits close to it: smaller cells, so that its tongues stand apart. */
+const CLOSE = { ...GRID, cell: 0.022 } as const;
 /** From here on it is shown (m), and so long it runs before it is, for the flames to stand (s). */
 const REACH = 16, AHEAD = 1.3;
 /** Columns looked at each frame for what is solid there. */
@@ -31,33 +33,36 @@ const breeze = new THREE.Vector3(), top = new THREE.Vector3();
 
 export const LiveFire: React.FC = () => {
   const { world, rapier } = useRapier();
-  const box = useMemo(() => new AirBox(GRID), []);
-  const s = useRef({ frame: 0, id: null as string | null, on: false, age: 0, share: 0, look: 0, covered: new Uint8Array(LAND * LAND), last: new THREE.Vector3(), empty: 0, owed: 0, odd: false, chimney: undefined as NonNullable<Walled['chimney']> | undefined });
+  const boxes = useMemo(() => ({ open: new AirBox(GRID), close: new AirBox(CLOSE) }), []);
+  const s = useRef({ box: boxes.open, frame: 0, id: null as string | null, on: false, age: 0, share: 0, look: 0, covered: new Uint8Array(LAND * LAND), last: new THREE.Vector3(), empty: 0, owed: 0, odd: false, chimney: undefined as NonNullable<Walled['chimney']> | undefined });
   useEffect(() => {
-    (window as unknown as Record<string, unknown>).__air = box;
+    Object.defineProperty(window, '__air', { configurable: true, get: () => s.current.box });
     return () => burners.clear();
-  }, [box]);
+  }, [boxes]);
 
   useFrame(({ gl }, delta) => {
     const t = s.current, dt = Math.min(delta, 0.05), eye = playerState;
     burners.step(dt);
     if (t.frame < WARM) {
-      if (t.frame++ === 0) box.place(0, -4000, 0);
-      box.update(gl, dt, [], [], breeze.set(0, 0, 0), t.frame < WARM ? 1 : 0, 1);
+      const first = t.frame++ === 0;
+      for (const b of [boxes.open, boxes.close]) { if (first) b.place(0, -4000, 0); b.update(gl, dt, [], [], breeze.set(0, 0, 0), t.frame < WARM ? 1 : 0, 1); }
       return;
     }
-    const allowed = useSettingsStore.getState().qualityPreset !== 'low' && box.on;
+    const allowed = useSettingsStore.getState().qualityPreset !== 'low' && boxes.open.on && boxes.close.on;
     const next = allowed ? burners.nearest(eye.x, eye.y, eye.z, REACH, t.id) : null;
-    const c = box.corner, sx = box.size.x / 2, sz = box.size.z / 2;
+    // Which of the two works is settled when a fire is taken up, and holds until it is let go.
+    const fits = next && next.id !== null && burners.hearths.get(next.id)?.walled ? boxes.close : boxes.open;
+    if (!t.on && next) t.box = fits;
+    const { box } = t, c = box.corner, sx = box.size.x / 2, sz = box.size.z / 2;
     // Another fire, or this one out of sight: over into the plain flames first. A fire that goes out keeps its air.
-    // (One that has taken another's place is met a little further on: a hearth round a campfire.)
+    // (One that has taken another's place is met a little further on. A hearth built round a campfire wants the finer box: it begins anew.)
     const beside = next && (next.id === t.id || next.id === null) ? 0.5 : 0.06;
-    const same = next && t.on && Math.abs(next.x - c.x - sx) < beside && Math.abs(next.z - c.z - sz) < beside && Math.abs(next.y - c.y) < 0.8;
+    const same = next && t.on && (next.id === null || t.box === fits) && Math.abs(next.x - c.x - sx) < beside && Math.abs(next.z - c.z - sz) < beside && Math.abs(next.y - c.y) < 0.8;
     if (same) { t.id = next.id; t.empty = 0; }
     else if (t.on && t.id !== null && !burners.hearths.has(t.id)) t.id = null;
     if (t.on && !same) t.empty += dt;
     const leaves = t.on && !same && (!allowed || next !== null || t.empty > 7 || Math.hypot(c.x + sx - eye.x, c.z + sz - eye.z) > REACH + 3);
-    if (leaves && t.share <= 0) { t.on = false; t.id = null; box.off(); }
+    if (leaves && t.share <= 0) { t.on = false; t.id = null; box.off(); return; } // (the next is taken up a frame later, in the box that fits it)
     if (!t.on) {
       burners.show(null, 0);
       if (!next) return;
@@ -125,5 +130,5 @@ export const LiveFire: React.FC = () => {
     }
     box.update(gl, step, burners.within(c, top.copy(c).add(box.size)), pushers, breeze, t.share, flameDay(sharedUniforms.uFogColor.value as THREE.Color));
   });
-  return <><primitive object={box.picture} /><primitive object={box.sparks} /></>;
+  return <>{[boxes.open, boxes.close].map((b, i) => <React.Fragment key={i}><primitive object={b.picture} /><primitive object={b.sparks} /></React.Fragment>)}</>;
 };

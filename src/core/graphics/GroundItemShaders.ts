@@ -189,16 +189,41 @@ export const STICK_SHADER = {
 
         // Burnt: black, cracked into small blocks, grey ash on some of them, fire still in the cracks.
         float burnt = smoothstep(uBurnt.x, uBurnt.y, vOwn.y + (broad - 0.5) * 0.05 + (fine - 0.5) * 0.03);
-        float block = texture(uNoiseTexture, vOwn * vec3(9.0, 5.0, 9.0) + vSeed).b;
-        col = mix(col, mix(vec3(0.010, 0.009, 0.008), vec3(0.15, 0.145, 0.14), smoothstep(0.60, 0.74, block) * 0.7) * mix(0.7, 1.3, fine), burnt);
-        rough = mix(rough, 0.85, burnt);
-        float glow = burnt * uBurnt.z * (1.0 - smoothstep(0.0, 0.035, abs(block - 0.46))) * smoothstep(0.35, 0.7, broad) * (0.65 + 0.35 * sin(uTime * 2.3 + broad * 30.0));
-        csm_Emissive = vec3(1.0, 0.20, 0.025) * glow * 0.9;
+        float gape = 0.0;
+        float swells = 0.0;
+        csm_Emissive = vec3(0.0);
+        if (burnt > 0.003) {
+          // Char splits across the grain first, then along it: rows of little pillows, each row with its own steps.
+          float round1 = atan(vOwn.z, vOwn.x + 1e-5) * max(length(vOwn.xz), 0.012);
+          vec2 tile = mix(vec2(round1, vOwn.y), vOwn.xz, across) / (clamp(length(vOwn.xz) * 0.4, 0.007, 0.021) * vec2(1.0, 1.3)) + (vec2(broad, fine) - 0.5) * vec2(1.1, 0.7);
+          float row = floor(tile.x);
+          tile.y = tile.y * mix(0.75, 1.3, fract(sin(row * 17.3 + vSeed) * 437.5)) + fract(sin(row * 41.3 + vSeed * 3.1) * 143.7);
+          vec2 in1 = abs(fract(tile) - 0.5) * 2.0;
+          float own1 = fract(sin(dot(vec2(row, floor(tile.y)), vec2(12.99, 78.23))) * 43758.5);
+          float rim = max(in1.x * 0.97, in1.y);
+          gape = smoothstep(mix(0.72, 0.84, own1), 0.98, rim);
+          swells = smoothstep(0.25, 1.0, rim);
+          float ashy = smoothstep(0.50, 0.72, broad * 0.5 + own1 * 0.3 + 0.25 * geo.y) * (1.0 - gape);
+          vec3 char1 = mix(vec3(0.016, 0.0145, 0.013) * mix(0.6, 1.9, own1), vec3(0.16, 0.15, 0.14) * mix(0.5, 1.2, fine), ashy * 0.55) * (1.0 - 0.9 * gape);
+          col = mix(col, char1, burnt);
+          rough = mix(rough, mix(0.74, 0.95, ashy), burnt);
+          // Wood that lies in a fire (below 0) glows from under, where the coals are; the head of a torch all round.
+          float glow = burnt * abs(uBurnt.z) * gape * smoothstep(0.50, 0.72, broad + 0.16 * max(-geo.y, 0.0)) * (uBurnt.z < 0.0 ? 1.0 - smoothstep(-0.55, 0.05, geo.y) : 1.0) * (0.65 + 0.35 * sin(uTime * 2.3 + broad * 30.0));
+          csm_Emissive = vec3(1.0, 0.13, 0.008) * glow * 0.7;
+        }
 
         col *= mix(1.0, 0.62, uRain * 0.8);
         csm_DiffuseColor = vec4(col, 1.0);
         csm_Roughness = clamp(mix(rough, 0.42, uRain * 0.6), 0.3, 1.0);
-        vec3 N = normalize(geo + lean * uRelief * (1.0 - across) * mix(1.0, 0.55, held));
+        vec3 N = normalize(geo + lean * uRelief * (1.0 - across) * mix(1.0, 0.55, held) * (1.0 - 0.7 * burnt));
+        if (burnt > 0.003) {
+          // The pillows round off toward their cracks (from how the picture itself runs over the wood).
+          vec3 dx = dFdx(vAt), dy = dFdy(vAt);
+          float h = -swells * 0.0045;
+          vec3 r1 = cross(dy, N), r2 = cross(N, dx);
+          float det = dot(dx, r1);
+          N = normalize(max(abs(det), 1e-12) * N - sign(det) * (dFdx(h) * r1 + dFdy(h) * r2) * burnt);
+        }
         csm_FragNormal = normalize((viewMatrix * vec4(N, 0.0)).xyz);
     }
   `
@@ -535,7 +560,7 @@ export const STANDING_STONE_SHADER = {
 
         #ifdef HEARTH
           // Baked red behind the fire, black where its smoke goes, ash along the ledges.
-          float in0 = vLaid.z, soot = clamp(max(vLaid.y, in0 * mix(0.55, 1.0, smoothstep(0.0, 0.5, vUpIt + (mid - 0.5) * 0.5))) * 1.25 + (broad - 0.5) * 0.7 * step(0.02, vLaid.y + in0), 0.0, 1.0);
+          float in0 = vLaid.z, soot = clamp(max(vLaid.y, in0 * mix(0.55, 0.99, smoothstep(0.1, 0.62, vUpIt + (mid - 0.5) * 0.5))) * 1.1 + (broad - 0.5) * 0.7 * step(0.02, vLaid.y + in0), 0.0, 1.0);
           col = mix(col, col * vec3(1.3, 0.78, 0.55), in0 * 0.6);
           col = mix(col, vec3(0.012, 0.010, 0.009), soot * 0.95);
           col = mix(col, vec3(0.105, 0.098, 0.090) * mix(0.5, 1.3, fine), in0 * smoothstep(0.55, 0.85, geo.y) * smoothstep(0.35, 0.6, mid) * 0.8);
@@ -559,7 +584,7 @@ export const STANDING_STONE_SHADER = {
         #ifdef HEARTH
           // The fire lights its own walls, most low down, and never holds still.
           float flicker = 0.80 + 0.12 * sin(uTime * 7.3 + vAt.x) + 0.07 * sin(uTime * 13.1 + 1.3) + 0.05 * sin(uTime * 23.7 + vAt.y * 3.0);
-          csm_Emissive = vec3(0.046, 0.0095, 0.0012) * in0 * in0 * vHome.x * flicker * mix(1.0, 0.10, smoothstep(0.02, 0.62, vUpIt + (broad - 0.5) * 0.3)) * mix(0.25, 1.4, mid) * (1.0 - vLaid.w * 0.8);
+          csm_Emissive = vec3(0.012, 0.0022, 0.0002) * in0 * in0 * vHome.x * flicker * mix(1.0, 0.10, smoothstep(0.02, 0.62, vUpIt + (broad - 0.5) * 0.3)) * mix(0.25, 1.4, mid) * (1.0 - vLaid.w * 0.8);
           csm_AO = clamp(max(csm_AO, vLaid.w * 0.9), 0.0, 0.95);
         #endif
         vec3 N = normalize(geo + lean * uRelief * (1.0 - moss * 0.6) * (1.0 - snow * 0.85));

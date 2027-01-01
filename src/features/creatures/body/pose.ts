@@ -12,7 +12,7 @@ import type { CreatureFile } from './creatureFile';
 const STRIDE = 7;
 
 /** One clip playing: `at` is how far through it is (0..1). */
-interface Playing { name: string; at: number; weight: number }
+interface Playing { name: string; at: number; weight: number; back?: boolean; between?: readonly [number, number] }
 
 export class Pose {
   /** Bones in animal space, `STRIDE` numbers each. */
@@ -38,10 +38,11 @@ export class Pose {
 
   /**
    * Move time on. `want` is the clip to be in; `metres` is the ground covered
-   * this frame, which drives gaits so feet stay where they land.
+   * this frame, which drives gaits so feet stay where they land. `between` keeps it
+   * in one stretch of the clip (shares of it), to and fro.
    */
-  play(want: string, dt: number, options: { metres?: number; fade?: number; rate?: number; start?: number } = {}): void {
-    const { metres = 0, fade = 0.3, rate = 1, start = 0 } = options;
+  play(want: string, dt: number, options: { metres?: number; fade?: number; rate?: number; start?: number; between?: readonly [number, number] } = {}): void {
+    const { metres = 0, fade = 0.3, rate = 1, start = 0, between } = options;
     const { clips } = this.file;
     if (!clips[want]) return;
     let target = this.playing.find((p) => p.name === want);
@@ -51,13 +52,18 @@ export class Pose {
       target = { name: want, at: gait ? gait.at : start % 1, weight: this.playing.length ? 0 : 1 };
       this.playing.push(target);
     }
+    target.between = between;
     const step = fade > 0 ? dt / fade : 1;
     for (let i = this.playing.length - 1; i >= 0; i--) {
       const p = this.playing[i], c = clips[p.name];
       p.weight = p === target ? Math.min(1, p.weight + step) : p.weight - step;
       if (p.weight <= 0) { this.playing.splice(i, 1); continue; }
       const move = c.stride > 0 ? metres / c.stride : (dt / c.seconds) * rate;
-      p.at = (p.at + move) % 1;
+      // Also while it fades: left to run on, it went through the very frames it was kept from.
+      if (!p.between) { p.at = (p.at + move) % 1; continue; }
+      p.at += p.back ? -move : move;
+      const [least, most] = p.between;
+      if (p.at > most) { p.at = most; p.back = true; } else if (p.at < least) { p.at = least; p.back = false; }
     }
     this.blend();
   }
@@ -68,13 +74,15 @@ export class Pose {
   private blend(): void {
     const { now } = this, data = this.file.arrays.poses.data, bones = this.file.bones.length, row = bones * STRIDE;
     now.fill(0);
+    // It gathers way and comes to rest as it goes from one clip into the next.
+    const soft = (w: number) => w * w * (3 - 2 * w);
     let total = 0;
-    for (const p of this.playing) total += p.weight;
+    for (const p of this.playing) total += soft(p.weight);
     for (const p of this.playing) {
       const c = this.file.clips[p.name];
       const f = p.at * c.count, i = Math.floor(f) % c.count, t = f - Math.floor(f);
       const a = (c.first + i) * row, b = (c.first + ((i + 1) % c.count)) * row;
-      const w = p.weight / total;
+      const w = soft(p.weight) / total;
       for (let k = 0; k < row; k += STRIDE) {
         for (let j = 0; j < 3; j++) now[k + j] += w * (data[a + k + j] * (1 - t) + data[b + k + j] * t);
         const same = data[a + k + 3] * data[b + k + 3] + data[a + k + 4] * data[b + k + 4] + data[a + k + 5] * data[b + k + 5] + data[a + k + 6] * data[b + k + 6];

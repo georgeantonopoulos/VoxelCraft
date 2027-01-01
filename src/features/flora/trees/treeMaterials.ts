@@ -453,8 +453,9 @@ const LEAF_VERTEX = /* glsl */ `
     vec3 here = position, was = position;
     #ifdef LUMINA
       vOpen = leafOpen(aLeafRand, uGrowth);
-      vFresh = 1.0 - smoothstep(0.10, 0.30, uGrowth * 1.28 - aBorn.w / uReach);
-      vFresh = max(vFresh, 0.35 * (1.0 - vOpen)) * (1.0 - smoothstep(0.90, 1.0, uGrowth));
+      // The whole crown keeps its light until the last twig has opened, and turns green together (leaf by leaf it stood in dark patches).
+      float young = 1.0 - smoothstep(0.10, 0.30, uGrowth * 1.28 - aBorn.w / uReach);
+      vFresh = max(mix(0.8, 1.0, young), 0.35 * (1.0 - vOpen)) * (1.0 - smoothstep(0.90, 1.0, uGrowth));
       vPos = position;
       here = grownLeaf(position, aLeafRand, uGrowth);
       was = grownLeaf(position, aLeafRand, uGrowthLast);
@@ -554,8 +555,11 @@ const LEAF_FRAGMENT = /* glsl */ `
       float glow = max(vFresh * 0.42, lit * (0.75 + 0.25 * sin(uTime * 0.9 + vLeafIs.x * 20.0)));
       float shape = smoothstep(0.02, 0.25, dot(leaf.rgb, vec3(0.33))); // its veins and shadows stay
       col = mix(col, col * vec3(1.5, 1.45, 0.8), vFresh); // young leaves are pale and yellowish
-      csm_DiffuseColor.rgb = mix(col, ${LUMINA_LIGHT} * mix(0.25, 0.6, shape), glow * 0.6);
-      csm_Emissive = ${LUMINA_LIGHT} * glow * mix(0.18, 0.75, shape);
+      csm_DiffuseColor.rgb = mix(col, ${LUMINA_LIGHT} * mix(0.25, 0.6, shape), glow * mix(0.6, 0.3, vFresh));
+      // The light sits in some sprays more than in others, at the rim of the crown more than within it: it has depth, and the night shows through.
+      float deep = smoothstep(0.30, 0.72, texture(uNoiseTexture, vPos * 0.16 + 3.0).g) * mix(0.25, 1.0, vLeafIs.y) * mix(0.55, 1.35, fract(vLeafIs.x * 37.1));
+      glow *= mix(1.0, mix(0.10, 1.9, deep * deep), vFresh);
+      csm_Emissive = ${LUMINA_LIGHT} * glow * mix(mix(0.18, 0.75, shape), mix(0.06, 0.95, shape * shape), vFresh);
     #endif
   }
 `;

@@ -1,6 +1,6 @@
 import { builtGround } from '@features/building/logic/builtGround';
 import { hash01 } from '@core/math/noise';
-import { burntAt } from '@core/graphics/burns';
+import { bareAt, burntAt } from '@core/graphics/burns';
 import { swardWear } from '@features/terrain/logic/swardWear';
 import { SHADED_HEIGHT, woodShade } from '@features/terrain/logic/woodShade';
 import { dampAt as dampAtMouth } from '@features/terrain/logic/caveMouths';
@@ -59,7 +59,7 @@ export function headOf(f: Flower, time: number, rain: number): { x: number; y: n
 
 /** Eaten this far, a flower is gone until the grass has grown back. */
 const EATEN = 0.4;
-const gone = (x: number, y: number, z: number) => burntAt(x, y, z) || swardWear.at(x, z).eaten > EATEN;
+const gone = (x: number, y: number, z: number) => bareAt(x, y, z) || swardWear.at(x, z).eaten > EATEN;
 
 export const CELL = 4;
 /** Chances for a plant in one cell: they come in tufts of a few. */
@@ -280,7 +280,7 @@ export class MeadowFlowers {
     const near = this.near(x, z, 1);
     if (near.length >= SEEDS.crowded || near.some((o) => Math.hypot(o.x - x, o.z - z) < 0.12)) return false;
     const seedling = plant(this.atlas, this.asMade, f.kind as FlowerId, x, z, 0, 0);
-    if (!seedling || burntAt(x, seedling.y, z) || inShade(FLOWERS[f.kind as FlowerId], woodShade.at(x, z)) < 0.5) return false;
+    if (!seedling || bareAt(x, seedling.y, z) || inShade(FLOWERS[f.kind as FlowerId], woodShade.at(x, z)) < 0.5) return false;
     sownFlowers.sow({ x: Math.round(x * 100) / 100, z: Math.round(z * 100) / 100, kind: f.kind as FlowerId, born: now });
     return true;
   }

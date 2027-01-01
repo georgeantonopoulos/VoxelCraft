@@ -833,8 +833,10 @@ export const triplanarFragmentShader = `
     if (!lowDetail) {
       // Black and grey where a fire has burnt.
       float ember = texture(uNoiseTexture, vWorldPosition * 1.9).r;
-      float burnt = burnAt(vWorldPosition, ember - 0.5);
-      col = mix(col, mix(vec3(0.016, 0.014, 0.012), vec3(0.10, 0.095, 0.09), smoothstep(0.5, 0.75, texture(uNoiseTexture, vWorldPosition * 6.3).g)), burnt * 0.92);
+      vec2 burnt = burnsAt(vWorldPosition, ember - 0.5);
+      // Before a hearth: dry earth, trodden hard.
+      col = mix(col, vec3(0.105, 0.078, 0.052) * mix(0.6, 1.3, texture(uNoiseTexture, vWorldPosition * 4.1).r), max(burnt.x - burnt.y, 0.0) * 0.9);
+      col = mix(col, mix(vec3(0.016, 0.014, 0.012), vec3(0.10, 0.095, 0.09), smoothstep(0.5, 0.75, texture(uNoiseTexture, vWorldPosition * 6.3).g)), burnt.y * 0.92);
     }
     vec3 giLight = getGILight();
     float giSky = clamp(dot(giLight, vec3(0.3333)), 0.0, 1.0); // baked sky light: scales indirect light, the sun has real shadows
