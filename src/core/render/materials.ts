@@ -11,6 +11,8 @@ export const shaderMaterial = (options: THREE.ShaderMaterialParameters & { fleet
 
 export type LitOptions = THREE.MeshPhysicalMaterialParameters & {
   baseMaterial?: unknown; vertexShader?: string; fragmentShader?: string; uniforms?: UniformMap; defines?: Record<string, string>;
+  /** What the vertex text calls that is not in it (`core/gpu/compute.ts`). */
+  names?: Record<string, unknown>;
   /** How it looks to the sun, when not simply the vertex text. */
   shadow?: { vertexShader?: string; fragmentShader?: string; defines?: Record<string, string> };
 };
