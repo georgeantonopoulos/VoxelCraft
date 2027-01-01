@@ -15,7 +15,7 @@ import { useSettingsStore } from '@state/SettingsStore';
 import { FLOWERS, FLOWER_IDS, type FlowerKind } from './flowerKinds';
 import { buildFlower, buildSpeck } from './flowerShapes';
 import { CELL, meadowFlowers } from './meadowFlowers';
-import { sownFlowers } from './sownFlowers';
+import { liftedFlowers, sownFlowers } from './sownFlowers';
 import { isPicked } from '@features/food/brambles';
 import { taken } from '@features/making/forage';
 
@@ -81,6 +81,9 @@ const VERTEX = /* glsl */ `
     float grow = whole * (1.0 - smoothstep(${(FAR - 12).toFixed(1)}, ${FAR.toFixed(1)}, dist + own * 6.0));
     grow *= 1.0 - burnAt(aAt.xyz, own - 0.5);
     vec4 worn = wearAt(aAt.xz);
+    #ifndef WET
+      if (aLook.x < 6.0) // not those set by hand: their turn has two whole ones more
+    #endif
     grow *= 1.0 - smoothstep(0.3, 0.6, worn.x); // eaten with the grass (EATEN in meadowFlowers.ts)
     // A bud first; it opens when the stem is nearly grown. Each keeps its own hours.
     float shut = clamp(uAsleep * 1.4 - own * 0.4, 0.0, 1.0);
@@ -187,7 +190,7 @@ export const FlowerField: React.FC<{ seed: number; worldType: string }> = ({ see
     for (const b of beds) b.asleep.value = l.night * b.kind.sleeps;
 
     l.wait -= delta;
-    const seen = `${groundAtlas.version}|${woodShade.version}|${sownFlowers.version}|${taken.kept.version}|${builtGround.version}|${share}`, moved = Math.hypot(x - l.x, z - l.z);
+    const seen = `${groundAtlas.version}|${woodShade.version}|${sownFlowers.version}|${liftedFlowers.version}|${taken.kept.version}|${builtGround.version}|${share}`, moved = Math.hypot(x - l.x, z - l.z);
     // Young ones are looked at again now and then: they grow.
     if (moved < 1.5 && (seen === l.seen || l.wait > 0) && (l.wait > -6 || !sownFlowers.growing)) return;
     if (l.wait > 0 && moved < 3) return;
@@ -212,7 +215,7 @@ export const FlowerField: React.FC<{ seed: number; worldType: string }> = ({ see
         if (n >= bed.room) continue;
         const at = bed.at.array as Float32Array, look = bed.look.array as Float32Array, o = n * 4;
         at[o] = f.x; at[o + 1] = f.y; at[o + 2] = f.z; at[o + 3] = f.tall;
-        look[o] = f.drawn ? f.drawn.way : (f.seed * 37) % 1 * 2.4 - 1.2; look[o + 1] = f.seed; look[o + 2] = f.drawn ? f.drawn.pull : b.kind.fruit && isPicked(f, now) ? -f.age : f.age; look[o + 3] = f.light;
+        look[o] = f.drawn ? f.drawn.way : (f.seed * 37) % 1 * 2.4 - 1.2 + (f.hand ? Math.PI * 4 : 0); look[o + 1] = f.seed; look[o + 2] = f.drawn ? f.drawn.pull : b.kind.fruit && isPicked(f, now) ? -f.age : f.age; look[o + 3] = f.light;
         counts[k][lod][v] = n + 1;
       }
     }

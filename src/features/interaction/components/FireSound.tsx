@@ -1,7 +1,7 @@
 import React, { Suspense, useEffect, useRef } from 'react';
 import * as THREE from 'three';
 import { PositionalAudio } from '@react-three/drei';
-import fireUrl from '@/assets/sounds/fire.mp3?url';
+import fireUrl from '@/assets/sounds/fire.wav?url';
 
 /**
  * FireSound - Spatial audio for campfires using drei's PositionalAudio.

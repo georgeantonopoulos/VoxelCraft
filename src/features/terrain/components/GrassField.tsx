@@ -127,6 +127,9 @@ const VERTEX = /* glsl */ `
       m.height *= 1.0 + 0.45 * lush; m.dry *= 1.0 - 0.9 * lush;
       m.seed *= 1.0 - wood.x; m.dry *= 1.0 - 0.7 * wood.x;
       m.tip = mix(m.tip, m.tip * vec3(0.72, 0.92, 0.78), wood.x);
+      // The last of it round a sleeping hollow is short, bleached straw; where life comes back it is young and green.
+      float dying = bakedAt(xz).y * (1.0 - smoothstep(0.45, 0.97, g.y + (r.w - 0.5) * 0.2)) * (1.0 - smoothstep(0.0, 0.12, lifeAt(xz)));
+      m.dry = mix(m.dry, 1.0, dying); m.height *= 1.0 - 0.35 * dying; m.seed *= 1.0 - dying;
       float t = position.y;
       float kind = r.w;
       // Sward: tussocks of long grass among short turf.

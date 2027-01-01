@@ -20,6 +20,9 @@ export const isIdling = (): boolean => {
   return st.isSettingsOpen || (st.inputMode === 'mouse' && !isPointerCaptured());
 };
 
+/** A film (scripts/film.mjs) steps the clock itself, by less than a frame in slow motion: every step is drawn. */
+const isFilmed = (): boolean => '__film' in window;
+
 export const FrameLimiter: React.FC = () => {
   const advance = useThree((s) => s.advance);
   const clock = useThree((s) => s.clock);
@@ -35,7 +38,7 @@ export const FrameLimiter: React.FC = () => {
     let startT = -1;
     const tick = (t: number) => {
       id = requestAnimationFrame(tick);
-      if (t - last < (isIdling() ? pausedGap : minGap)) return;
+      if (!isFilmed() && t - last < (isIdling() ? pausedGap : minGap)) return;
       last = t;
       if (startT < 0) startT = t;
       advance(startClock + (t - startT) / 1000);

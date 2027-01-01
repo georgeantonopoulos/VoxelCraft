@@ -16,6 +16,8 @@ export interface PlayerPosition {
   y: number;
   z: number;
   rotation: number;
+  /** Goes crouched. */
+  low: boolean;
   /** Increments each update - useful for change detection without deep comparison */
   version: number;
 }
@@ -29,6 +31,7 @@ export const playerState: PlayerPosition = {
   y: 0,
   z: 0,
   rotation: 0,
+  low: false,
   version: 0,
 };
 

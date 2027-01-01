@@ -82,7 +82,8 @@ async function ensureWorldDBReady(): Promise<void> {
   }
 }
 
-const worldDBReady = ensureWorldDBReady();
+// Where there is no store at all (tests), nobody asks it for anything.
+const worldDBReady = typeof indexedDB === 'undefined' ? Promise.resolve() : ensureWorldDBReady();
 
 /**
  * Helper to save a modification.

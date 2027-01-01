@@ -1,6 +1,7 @@
 import { Pose, writeBones } from '@features/creatures/body/pose';
 import { SPECIES, type Species, type SpeciesName } from '@features/creatures/body/species';
 import { Walker } from '@features/creatures/body/walker';
+import { madeYoung } from '@features/creatures/body/young';
 import { makeAgent } from '@features/creatures/wildlife/wildlifeSim';
 import { loadCreature, Sheet, viewFrom } from './draw';
 
@@ -13,7 +14,7 @@ import { loadCreature, Sheet, viewFrom } from './draw';
 const [kind, out, ...rest] = process.argv.slice(2);
 const o = Object.fromEntries(rest.map((a) => a.split('='))) as Record<string, string>;
 const num = (k: string, d: number) => (o[k] === undefined ? d : Number(o[k]));
-const species = SPECIES[kind as SpeciesName] as Species, file = loadCreature(`${o.dir ?? 'src/assets/creatures'}/${kind}.bin`);
+const species = SPECIES[kind as SpeciesName] as Species, grown = loadCreature(`${o.dir ?? 'src/assets/creatures'}/${kind === 'fawn' ? 'doe' : kind === 'piglet' ? 'boar' : kind.startsWith('bird') ? 'bird' : kind}.bin`), file = species.young ? madeYoung(grown, species.young) : grown;
 const speed = num('speed', 0), frames = num('frames', 12), every = num('every', 0.1), slope = num('slope', 0), turn = num('turn', 0), from = num('from', 3), cols = num('cols', 6), side = num('cross', 0);
 const ground = (x: number, z: number) => slope * z + side * x + num('bumps', 0) * Math.sin(x * 2.1) * Math.cos(z * 1.7);
 const agent = makeAgent(0, 0, 0, 0, () => num('seed', 0.5)), pose = new Pose(file), size = 1;

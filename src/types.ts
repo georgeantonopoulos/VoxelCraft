@@ -186,6 +186,12 @@ export enum ItemType {
   ROPE = 'rope',
   /** A blade beaten out of copper: does what a flint does, twice over. */
   BLADE = 'blade',
+  /** Copper and tin, melted together in the kiln and beaten out: the hardest edge there is, and the only one that opens crystal rock. */
+  BRONZE = 'bronzeblade',
+  /** Three crystals on a stick: throws little rainbows when the sun is on it. */
+  SUNCATCHER = 'suncatcher',
+  /** Two crystals in a tube of bronze: far things stand near (features/spyglass). */
+  SPYGLASS = 'spyglass',
   // Made on the stump of what lies about (features/making/makings.ts).
   /** A torch coated with resin: rain does not put it out. */
   PITCH = 'pitch',
@@ -205,6 +211,8 @@ export enum ItemType {
   HANGING = 'hanging',
   /** A pair of shed antlers, for a wall. */
   ANTLERS = 'antlers',
+  /** Sawn from a plank; a pair of birds moves in. */
+  NESTBOX = 'nestbox',
   /** Beaten out of copper in the fire: rung by hand. */
   BELL = 'bell',
   // To eat, and to come by it (features/food).
@@ -212,7 +220,21 @@ export enum ItemType {
   SKEWER = 'skewer',
   ROAST = 'roast',
   /** Stick, line and feather. */
-  ROD = 'rod'
+  ROD = 'rod',
+  /** A great sea shell, worn open at its tip: blown, it is heard a long way up (features/visitors). */
+  CONCH = 'conch',
+  // Put into the ground, they grow (features/garden): seeds from under their trees, flowers with the root.
+  ACORN = 'acorn',
+  CONE = 'pinecone',
+  POD = 'seedpod',
+  GUMNUT = 'gumnut',
+  DAISY = 'daisy',
+  BUTTERCUP = 'buttercup',
+  POPPY = 'poppy',
+  CORNFLOWER = 'cornflower',
+  KNAPWEED = 'knapweed',
+  BLUEBELL = 'bluebell',
+  ANEMONE = 'anemone'
 }
 
 export interface ActivePhysicsItem {
@@ -226,4 +248,5 @@ export interface ActivePhysicsItem {
   isPlanted?: boolean; // For sticks
   isAnchored?: boolean; // For stones near fire materials - prevents physics push
   heat?: number; // 0-10, for fire creation progress
+  carried?: boolean; // In an animal's mouth: no body of its own; never saved, it lies where it was taken up
 }

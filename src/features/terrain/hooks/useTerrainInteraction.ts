@@ -16,7 +16,10 @@ import { ruleOf } from '@features/building/logic/pieces';
 
 import { intoBag, outOfBag, poured } from '@features/kiln/bag';
 import { blowTo, strength } from '@features/kiln/kiln';
+import { geodes } from '@features/caves/geodes';
 import { kilns } from '@features/kiln/kilns';
+import { hearthsBuilt } from '@features/hearth/hearths';
+import { wallOf } from '@features/hearth/hearth';
 import { bleed } from '@features/making/resin';
 import { useEffect, useRef } from 'react';
 import * as THREE from 'three';
@@ -562,6 +565,18 @@ export function useTerrainInteraction(
             return;
           }
 
+          // --- A GEODE --- rings hollow, and only bronze opens it.
+          if (userData.type === 'geode' && reached <= STRIKE_REACH && reached < (terrainHit?.timeOfImpact ?? Infinity)) {
+            const geode = geodes.byId(userData.id), raw = ray.pointAt(reached), at = new THREE.Vector3(raw.x, raw.y, raw.z);
+            if (!geode) return;
+            const { inventorySlots, selectedSlotIndex, customTools } = useInventoryStore.getState(), held = inventorySlots[selectedSlotIndex];
+            const tool = getToolCapabilities(typeof held === 'string' && held.startsWith('tool_') ? customTools[held as string] : (held as ItemType));
+            const ok = geodes.strike(geode, at, direction.clone().multiplyScalar(-1), !!tool.opens);
+            if (!ok) emitSpark(at);
+            window.dispatchEvent(new CustomEvent('tool-impact', { detail: { action, ok } }));
+            return;
+          }
+
           // --- A KILN --- stands many blows; the ground behind it is not reached.
           if (userData.type === 'kiln' && reached <= STRIKE_REACH && reached < (terrainHit?.timeOfImpact ?? Infinity)) {
             const kiln = kilns.byId(userData.id), raw = ray.pointAt(reached), at = new THREE.Vector3(raw.x, raw.y, raw.z);
@@ -581,6 +596,19 @@ export function useTerrainInteraction(
             playSound(getRandomDigSound(), { pitch: 0.8 });
             // A round laid on it since the last blow has mended it: its wall counts anew.
             if (useEntityHistoryStore.getState().damageEntity(`${kiln.id}-${kiln.state.built}`, damage, strength(kiln.state), 'Kiln') <= 0) { useEntityHistoryStore.getState().setTargetEntity(null); kilns.breakDown(kiln); }
+            return;
+          }
+
+          // --- A HEARTH --- comes down like a kiln, and gives its stones back.
+          if (userData.type === 'hearth' && reached <= STRIKE_REACH && reached < (terrainHit?.timeOfImpact ?? Infinity)) {
+            const hearth = hearthsBuilt.byId(userData.id), raw = ray.pointAt(reached), at = new THREE.Vector3(raw.x, raw.y, raw.z);
+            if (!hearth) return;
+            const { inventorySlots, selectedSlotIndex, customTools } = useInventoryStore.getState(), held = inventorySlots[selectedSlotIndex];
+            const damage = blowTo(getToolCapabilities(typeof held === 'string' && held.startsWith('tool_') ? customTools[held as string] : (held as ItemType)));
+            window.dispatchEvent(new CustomEvent('tool-impact', { detail: { action, ok: damage > 0 } }));
+            emitSpark(at);
+            playSound('rock_hit', { pitch: damage > 0 ? 0.9 : 0.7 });
+            if (damage > 0 && useEntityHistoryStore.getState().damageEntity(`${hearth.id}-${hearth.state.built}`, damage, wallOf(hearth.state), 'Hearth') <= 0) { useEntityHistoryStore.getState().setTargetEntity(null); hearthsBuilt.breakDown(hearth); }
             return;
           }
 

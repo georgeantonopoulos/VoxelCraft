@@ -39,6 +39,17 @@ const keepWaitsShort = (backend: Fallback): void => {
   };
 };
 
+interface Bindings { deleteForRender(renderObject: { _bindings: unknown }): void; delete(renderObject: object): void }
+/**
+ * A thing taken away while its shader is still being built aside has nothing to clear up yet. three.js (r187)
+ * asks for it all the same, which builds the whole shader on the spot, outside any picture: without the map of
+ * movement, and kept for the next thing of its kind, which then could not be drawn (a brook, once in some twenty starts).
+ */
+const clearOnlyWhatIs = (renderer: THREE.WebGPURenderer): void => {
+  const bindings = (renderer as unknown as { _bindings: Bindings })._bindings, clear = bindings.deleteForRender.bind(bindings);
+  bindings.deleteForRender = (renderObject) => { if (renderObject._bindings) clear(renderObject); else bindings.delete(renderObject); };
+};
+
 /** See `localVars`: a meadow frame went from 51 ms to a fraction of it. */
 const keepVarsLocal = (backend: Fallback): void => {
   if (!backend.gl) return;
@@ -112,6 +123,7 @@ export const createRenderer = async (canvas: HTMLCanvasElement, antialias = fals
   keepWaitsShort(renderer.backend as unknown as Fallback);
   keepVarsLocal(renderer.backend as unknown as Fallback);
   letDrawingWait(renderer);
+  clearOnlyWhatIs(renderer);
   uploadVolume(renderer, getNoiseTexture() as unknown as THREE.Data3DTexture);
   // Plain three.js materials get the same sun, sky shade and air as our own.
   const library = renderer.library as unknown as { materialNodes: Map<string, unknown> };

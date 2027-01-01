@@ -18,9 +18,13 @@ import ropeImg from '@assets/items/rope.webp';
 import hookImg from '@assets/items/hook.webp';
 import raftImg from '@assets/items/raft.webp';
 import kilnImg from '@assets/items/kiln.webp';
+import hearthImg from '@assets/items/hearth.webp';
+import copperImg from '@assets/items/copper.webp';
+import bronzeImg from '@assets/items/bronze.webp';
 import glassImg from '@assets/items/glass.webp';
 import { ROPE } from '@features/rope/rope';
 import { KILN } from '@features/kiln/kiln';
+import { HEARTH } from '@features/hearth/hearth';
 
 /**
  * The Keeper's building sketches: an old, worn sheaf of ink drawings on how
@@ -162,7 +166,7 @@ const PAGES: Page[] = [
     notes: [
       <>Stand short posts (cut at the bench, or sawn) at the corners: each snaps a wall-log apart, square to the others, and all level themselves.</>,
       <>Lay a notched log on a post: it reaches across to the post opposite. Then the opposite side.</>,
-      <>The other two logs cross them half a log higher, locking the corners. Build the walls up from there.</>,
+      <>The other two logs cross them half a log higher, locking the corners. Build the walls up from there. A long log makes <em>stairs</em> at the bench: aim at the edge of the floor, and they reach down to the ground.</>,
     ],
   },
   {
@@ -275,6 +279,37 @@ PAGES.push({
   ],
 });
 
+PAGES.push({
+  title: 'A hearth of your own',
+  picture: (
+    <div className="mt-2 flex items-center gap-5 font-display text-[16px] italic leading-snug">
+      <img src={hearthImg} alt="" className="h-[270px] w-[200px] object-contain" draggable={false} />
+      <span>Field stones round a fire, {HEARTH.rounds} rounds of {HEARTH.stones}. The first are the walls, the next carry a shelf over the mouth, and with the last the chimney goes up. Under a roof it finds its own way through.</span>
+    </div>
+  ),
+  notes: [
+    <><em>Build</em>: light a campfire where the hearth is to be, a step off the wall. Stones in hand, right click the fire, and once more for every round.</>,
+    <><em>Feed</em>: a stick in hand or a log in your arms, right click. Burnt down it only sleeps: wood wakes the embers.</>,
+    <>It warms you and cooks like any fire, no rain puts it out, and its smoke shows the way home from far off.</>,
+  ],
+}, {
+  title: 'Copper into bronze',
+  picture: (
+    <Rows of={[
+      [copperImg, 'Copper', 'runs green through the rock. A blade beaten out of it cuts twice as well as a flint.'],
+      [MADE_PICTURES.tinstone, 'Tinstone', 'black, and far too heavy for its size. It lies at the edge of a brook, now and then by a river.'],
+      [bronzeImg, 'Bronze', `${KILN.bar.copper} copper and a tinstone make a bar, once the kiln is white hot.`],
+      [MADE_PICTURES[ItemType.BRONZE], 'A bronze blade', 'beaten out of one bar by a burning fire, and tied to a stick like a flint.'],
+      [MADE_PICTURES[ItemType.SPYGLASS], 'A spyglass', 'a bar and two crystals out of a hollow stone, by a burning fire. Far things stand near in it.'],
+    ]} />
+  ),
+  notes: [
+    <><em>Melt</em>: right click a closed kiln with copper and tinstone in your pouch, and both go in. Keep the fire fed.</>,
+    <>Once they have run together, right click takes the bronze out.</>,
+    <>No edge is harder: trees fall in two or three blows, and rock gives way deeper. A bronze pick also opens the round, hollow stones that lie in deep caves.</>,
+  ],
+});
+
 /** Made of finds, one line each: a picture, what it takes, why one would want it. */
 const MadeList: React.FC<{ of: (item: MadeItem) => boolean }> = ({ of }) => (
   <div className="mt-2 grid gap-y-1 font-display text-[15.5px] italic leading-tight">
@@ -290,8 +325,8 @@ const MadeList: React.FC<{ of: (item: MadeItem) => boolean }> = ({ of }) => (
 const FOOD: unknown[] = [ItemType.ROD, ItemType.SKEWER, ItemType.ROAST];
 const FOR_WALLS: unknown[] = [ItemType.HANGING, ItemType.ANTLERS];
 /** Made things that are on a page of their own trade. */
-const ELSEWHERE: unknown[] = [ItemType.LADDER, ItemType.BAG, ItemType.GLASSLAMP];
-const LIES: Record<ForageKind, string> = { resin: 'bleeds from a pine where an edge cuts it', feather: 'falls under the trees birds sit in', shell: 'the water leaves it on the shore', antler: 'a stag sheds it where the herd rests', mushroom: 'comes up beside a trunk' };
+const ELSEWHERE: unknown[] = [ItemType.LADDER, ItemType.BAG, ItemType.GLASSLAMP, ItemType.BLADE, ItemType.BRONZE, ItemType.SPYGLASS];
+const LIES: Record<ForageKind, string> = { resin: 'bleeds from a pine where an edge cuts it', feather: 'falls under the trees birds sit in', shell: 'the water leaves it on the shore', antler: 'a stag sheds it where the herd rests', mushroom: 'comes up beside a trunk', tinstone: 'lies black at the edge of a brook, now and then by a river' };
 PAGES.push({
   title: 'What lies about',
   picture: (
@@ -321,6 +356,7 @@ PAGES.push({
   notes: [
     <>Lay them together on the stump with <K>C</K>, then <K>right click</K> a wall to hang them. A lamp or a chime hangs there too.</>,
     <><em>Shelf</em>: carry a plank to the workbench and cut it there. Aim at the side of a wall or a post to hang it.</>,
+    <><em>Nest box</em>: sawn from a plank on the workbench. High on a trunk or an outside wall, a pair of birds brings up its young in it.</>,
     <>What you set down on a shelf or a table stays there. Take the wood away and it falls.</>,
   ],
 });
@@ -337,6 +373,21 @@ PAGES.push({
     <>Hungry, one walks slower and the days look grey. Food in the hand is eaten with <K>right click</K>.</>,
     <><K>Right click</K> with the rod throws the line. When the feather goes under, <K>right click</K> again.</>,
     <>To cook, stand by a burning fire, press <K>C</K> and lay fish or mushrooms down with a stick.</>,
+  ],
+});
+
+const SPROUTS: [MadeItem, string][] = [[ItemType.ACORN, 'lies under oaks'], [ItemType.CONE, 'lies under pines, and grows in the cold'], [ItemType.GUMNUT, 'lies under the gums by the river'], [ItemType.POD, 'lies under acacias, and likes it hot'], [ItemType.POPPY, 'and other flowers come up with the root'], [ItemType.BERRIES, 'grow to a bush in bare earth']];
+PAGES.push({
+  title: 'A garden of your own',
+  picture: (
+    <div className="mt-2 grid grid-cols-2 gap-x-5 gap-y-2 font-display text-[15.5px] italic leading-tight">
+      {SPROUTS.map(([k, says]) => <div key={k} className="flex items-center gap-2.5"><Pic of={k} size={62} /><span>{MADE[k].name}: {says}</span></div>)}
+    </div>
+  ),
+  notes: [
+    <><K>Right click</K> on grass or earth presses what you hold into the ground. Look closely at a flower and <K>Q</K> lifts it.</>,
+    <>Berries want bare earth: dig a little first. Anywhere else you eat them.</>,
+    <>Everything grows faster in rain. Deer like young leaves, so put a few logs round a young tree as a fence.</>,
   ],
 });
 

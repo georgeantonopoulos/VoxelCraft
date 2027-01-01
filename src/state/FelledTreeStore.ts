@@ -21,7 +21,7 @@ export interface FelledTree {
   /** Level direction it goes over: away from whoever felled it. */
   push: THREE.Vector3;
   /** Where it already lies (its cut, and how it is turned): it does not fall again. */
-  lies?: { p: [number, number, number]; q: [number, number, number, number] };
+  lies?: { p: [number, number, number]; q: [number, number, number, number]; /** On its branches; without it, on trunk and limbs alone, as all did once. */ crown?: true };
 }
 
 export const MOST_FELLED = 12;
@@ -46,7 +46,7 @@ if (typeof window !== 'undefined') (window as unknown as { __fallenTrees: typeof
 const lastLay = new Map<string, NonNullable<FelledTree['lies']>>();
 
 type Numbers = number[];
-interface SavedTree { id: string; at: Numbers; type: number; seed: number; scale: number; variant: number; push: Numbers; p?: Numbers; q?: Numbers }
+interface SavedTree { id: string; at: Numbers; type: number; seed: number; scale: number; variant: number; push: Numbers; p?: Numbers; q?: Numbers; crown?: 1 }
 
 export const felledTreesKey = (type: string, seed: number) => `vc-felled-v1-${seed}:${type}`;
 const round = (v: number) => Math.round(v * 1000) / 1000;
@@ -61,12 +61,12 @@ export function saveFelled(trees: readonly FelledTree[]): { gen: number; trees: 
       // Never touch a body that is not in the world (a Rapier panic poisons the whole world). One still falling falls again.
       if (live?.landed && live.body.isValid()) {
         const p = live.body.translation(), q = live.body.rotation();
-        lies = { p: [p.x, p.y, p.z], q: [q.x, q.y, q.z, q.w] };
+        lies = { p: [p.x, p.y, p.z], q: [q.x, q.y, q.z, q.w], ...((!t.lies || t.lies.crown) && { crown: true as const }) };
         lastLay.set(t.id, lies);
       }
       return {
         id: t.id, type: t.type, seed: t.seed, scale: t.scale, variant: t.variant, at: t.position.toArray(), push: t.push.toArray(),
-        ...(lies && { p: lies.p.map(round), q: lies.q.map(round) }),
+        ...(lies && { p: lies.p.map(round), q: lies.q.map(round), ...(lies.crown && { crown: 1 as const }) }),
       };
     }),
   };
@@ -80,7 +80,7 @@ export function readFelled(saved: unknown): FelledTree[] {
     if (!t || typeof t.id !== 'string' || !numbers(t.at, 3) || !numbers(t.push, 3) || ![t.type, t.seed, t.scale, t.variant].every((v) => Number.isFinite(v))) return [];
     const q = numbers(t.q, 4) ? new THREE.Quaternion(...(t.q as [number, number, number, number])) : null;
     const lies = numbers(t.p, 3) && q && q.length() > 0.5 && t.p[1] > -50
-      ? { p: t.p as [number, number, number], q: q.normalize().toArray() as [number, number, number, number] } : undefined;
+      ? { p: t.p as [number, number, number], q: q.normalize().toArray() as [number, number, number, number], ...(t.crown && { crown: true as const }) } : undefined;
     return [{ id: t.id, position: new THREE.Vector3().fromArray(t.at), type: t.type!, seed: t.seed!, scale: t.scale!, variant: t.variant!, push: new THREE.Vector3().fromArray(t.push), lies }];
   }).slice(-MOST_FELLED);
 }

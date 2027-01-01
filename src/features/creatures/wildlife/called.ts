@@ -11,7 +11,7 @@ import { takeFlight, type Group, type WildlifeWorld } from './wildlifeSim';
 
 export const CALLED = {
   /** How far it carries (m). */
-  birds: 110, deer: 70, wolves: 190,
+  birds: 110, deer: 70, wolves: 190, owl: 90,
   /** Seconds a called animal keeps coming, and until it minds the whistle again. */
   comes: 50, bored: 90,
   /** Share of the usual distance at which a curious deer takes fright. */
@@ -45,7 +45,10 @@ export const answerCall = (groups: readonly Group[], from: { x: number; z: numbe
   } else {
     const packs = groups.filter((g) => g.kind === 'wolf').map((g) => ({ g, ...middle(g) })).filter((p) => Math.hypot(p.x - from.x, p.z - from.z) < CALLED.wolves);
     if (packs.length) { for (const p of packs) if (p.g.pack) p.g.pack.song = 0; out.push({ who: 'wolves', x: packs[0].x, z: packs[0].z, away: 0 }); }
-    else if (birdland > 0) { const a = rand() * Math.PI * 2, d = 30 + rand() * 25; out.push({ who: 'owl', x: from.x + Math.cos(a) * d, z: from.z + Math.sin(a) * d, away: d }); }
+    // One that lives here comes itself, and says so when it sits (`owl.ts`).
+    const [owl] = packs.length ? [] : within('owl', CALLED.owl);
+    if (owl) { call(owl.g); out.push({ who: 'owl', x: owl.x, z: owl.z, away: owl.away }); }
+    else if (!packs.length && birdland > 0) { const a = rand() * Math.PI * 2, d = 30 + rand() * 25; out.push({ who: 'owl', x: from.x + Math.cos(a) * d, z: from.z + Math.sin(a) * d, away: d }); }
   }
   for (const herd of within('deer', CALLED.deer)) if (herd.g.state === 'graze' || herd.g.state === 'walk' || herd.g.state === 'rest' || herd.g.state === 'lie') {
     call(herd.g);
@@ -76,12 +79,22 @@ export const hearBell = (groups: readonly Group[], from: { x: number; y: number;
   }
 };
 
+/** The great shell: whatever grazes lifts its head and stands; in the dark a pack sings back. Nobody comes, nobody runs. */
+export const hearConch = (groups: readonly Group[], from: { x: number; z: number }, daylight: number, rand: () => number): void => {
+  for (const g of groups) {
+    const m = middle(g), d = Math.hypot(m.x - from.x, m.z - from.z);
+    if (g.kind === 'wolf') { if (g.pack && daylight <= 0.25 && d < CALLED.wolves) g.pack.song = 0; }
+    else if ((g.kind === 'deer' || g.kind === 'boar' || g.kind === 'hare') && d < 90 && (g.state === 'graze' || g.state === 'walk' || g.state === 'lie' || g.state === 'rest')) lookUp(g, from, 4 + rand() * 2, rand);
+  }
+};
+
 /** Time passes for a called group; it has come, or given up. */
 export const hearing = (g: Group, dt: number): void => {
   if (g.tired !== undefined && g.tired > 0) g.tired -= dt;
+  if (g.knows !== undefined && g.knows > 0) g.knows -= dt;
   if (g.called && (g.called.left -= dt) <= 0) enough(g);
 };
-export const enough = (g: Group): void => { g.called = undefined; g.tired = CALLED.bored; };
+export const enough = (g: Group): void => { g.called = undefined; g.tired = g.knows = CALLED.bored; };
 
 /** Where a curious herd goes next: straight up to its distance, never past it. */
 export const towards = (g: Group, x: number, z: number): { x: number; z: number } | null => {

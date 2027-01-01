@@ -34,6 +34,8 @@ export interface TreeMeshData {
   collision: Array<{ position: THREE.Vector3; quaternion: THREE.Quaternion; scale: THREE.Vector3 }>;
   /** Where a bird can sit: on top of boughs level and thick enough, xyz each. */
   perches: Float32Array;
+  /** Where an owl can: on stout boughs near the trunk, clear of the leaves. xyz each, and the way the bough runs (radians, 0 = +Z). */
+  roosts: Float32Array;
   /** Approximate height of the tree (m). */
   height: number;
 }
@@ -187,6 +189,20 @@ const findPerches = (branches: Branch[]): Float32Array => {
       const a = nodes[i - 1], b = nodes[i];
       if (b.r < 0.02 || a.r > 0.13 || Math.abs(b.p.y - a.p.y) > 0.5 * a.p.distanceTo(b.p)) continue;
       out.push((a.p.x + b.p.x) / 2, (a.p.y + b.p.y) / 2 + (a.r + b.r) * 0.47, (a.p.z + b.p.z) / 2);
+    }
+  }
+  return new Float32Array(out);
+};
+
+const findRoosts = (branches: Branch[]): Float32Array => {
+  const out: number[] = [], trunk = branches.find((b) => b.depth === 0)?.nodes ?? [];
+  for (const { nodes, depth } of branches) {
+    if (depth < 1 || depth > 2) continue;
+    for (let i = 1; i < nodes.length; i++) {
+      const a = nodes[i - 1], b = nodes[i], x = (a.p.x + b.p.x) / 2, y = (a.p.y + b.p.y) / 2, z = (a.p.z + b.p.z) / 2;
+      if (b.r < 0.03 || a.r > 0.2 || Math.abs(b.p.y - a.p.y) > 0.62 * a.p.distanceTo(b.p)) continue;
+      const from = Math.min(...trunk.map((n) => Math.hypot(n.p.x - x, n.p.z - z, (n.p.y - y) * 0.3) - n.r));
+      if (from > 0.3 && from < 1.7) out.push(x, y + (a.r + b.r) * 0.47, z, Math.atan2(b.p.x - a.p.x, b.p.z - a.p.z));
     }
   }
   return new Float32Array(out);
@@ -648,7 +664,7 @@ export function growTree(type: TreeType, variant = 0, lod: Lod = 'high', stage?:
       rand: f32(leaves.extra[0]), ao: f32(leaves.extra[1]), born: f32(leavesBorn),
     },
     collision,
-    perches: findPerches(branches),
+    perches: findPerches(branches), roosts: findRoosts(branches),
     height: top,
   };
 }

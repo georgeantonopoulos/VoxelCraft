@@ -69,11 +69,12 @@ export const sceneMaps: Nd = (TSL as Nd).mrt({ output: TSL.output, motion: still
 /**
  * For materials that write their own colour whole. `fleeting`: another shape every frame (a flame).
  * Nothing of it can be built upon, or last frame's grass shows through it; the picture is told
- * by how much it covers (z). Its material must add (`blendSrc: OneFactor`), or this is lost.
+ * by how much it covers (z), or a so many times stronger if `fleeting` is a number: a thin
+ * light covers little and still must not be kept. Its material must add (`blendSrc: OneFactor`), or this is lost.
  */
-export const withStill = (builder: Nd, colour: Nd, fleeting = false): Nd => {
+export const withStill = (builder: Nd, colour: Nd, fleeting: boolean | number = false): Nd => {
   if (!builder.renderer.getMRT() || !builder.renderer.getRenderTarget()) return colour;
   if (!fleeting) return (TSL as Nd).outputStruct(colour, still);
   const own: Nd = colour.toVar();
-  return (TSL as Nd).outputStruct(own, TSL.vec4(0, 0, own.a, 0));
+  return (TSL as Nd).outputStruct(own, TSL.vec4(0, 0, fleeting === true ? own.a : TSL.min(own.a.mul(fleeting), 1), 0));
 };

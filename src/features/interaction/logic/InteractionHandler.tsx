@@ -1,19 +1,29 @@
+import { lower, useGlass, useSpyglass } from '@features/spyglass/spyglass';
 import { burners } from '@features/air/burners';
 import { physicsItemBodies } from '@state/physicsItemBodies';
 import { foodOf, isSet } from '@features/making/makings';
+import { plantInHand } from '@features/garden/gardening';
 import { eatInHand } from '@features/food/eating';
+import { tellOnce } from '@features/making/atHand';
+import { feasts, useBirdTable } from '@features/creatures/wildlife/feasts';
 import { fishing } from '@features/food/fishingHand';
 import { kilns } from '@features/kiln/kilns';
+import { hearthsBuilt } from '@features/hearth/hearths';
+import { burning } from '@features/hearth/hearth';
+import { roomIn } from '@features/hearth/room';
 import { alight } from '@features/kiln/kiln';
 import { rafts } from '@features/raft/rafts';
+import { toDrawnWood } from '@features/flora/logic/drawnWood';
 import { setInPlace } from '@features/making/setting';
 import { HAND, bellAhead, ringBell } from '@features/making/bell';
+import { blowConch } from '@features/visitors/visits';
 import { blowWhistle } from '@features/making/whistle';
 import { terrainRuntime } from '@features/terrain/logic/TerrainRuntime';
 import { isEdge } from '@features/crafting/CraftingData';
 import React, { useEffect, useRef } from 'react';
 import { useThree } from '@react-three/fiber';
 import * as THREE from 'three';
+import { friends } from '@features/creatures/wildlife/friends';
 import { useInventoryStore } from '@state/InventoryStore';
 import { usePhysicsItemStore } from '@state/PhysicsItemStore';
 import { useWorldStore } from '@state/WorldStore';
@@ -32,7 +42,7 @@ import { useEntityHistoryStore } from '@/state/EntityHistoryStore';
 import { useLogStore } from '@/state/LogStore';
 import { UP, frameOf, lyingQuat } from '@features/building/logic/pieceFrame';
 import { furnitureOf } from '@features/building/logic/pieces';
-import { lastStood } from '@core/player/PlayerState';
+import { lastStood, playerState } from '@core/player/PlayerState';
 import { tryUseBuildPiece } from '@features/building/useBuildPiece';
 import { isHook } from '@features/rope/rope';
 import { ropes } from '@features/rope/ropes';
@@ -103,23 +113,38 @@ export const InteractionHandler: React.FC<InteractionHandlerProps> = () => {
 
   // Mouse Input Logic
   useEffect(() => {
-    /** Ground (or a floor) to lay a thing on, within arm's reach along this look. */
-    const groundInReach = (direction: THREE.Vector3) => {
+    /** Ground (or a floor) to lay a thing on, within arm's reach along this look. `onLogs`: it goes on the back of a lying log, whichever part of its side is looked at. */
+    const groundInReach = (direction: THREE.Vector3, onLogs = false) => {
       const hit = world.castRayAndGetNormal(new rapier.Ray(camera.position, direction), SET_DOWN_REACH, true, undefined, undefined, undefined, undefined,
         (c: { parent: () => { userData?: unknown } | null }) => ['terrain', 'log'].includes((c.parent()?.userData as { type?: string } | undefined)?.type ?? ''));
-      if (!hit || hit.normal.y <= 0.5) return null;
+      if (!hit) return null;
       const on = hit.collider.parent()?.userData as { type?: string; id?: string } | undefined;
       const wood = on?.type === 'log' ? useLogStore.getState().logs[on.id ?? ''] : undefined;
+      if (hit.normal.y <= (onLogs && wood?.kind === 'log' ? 0.1 : 0.5)) return null;
       // The top of a table or shelf is seen at a flat angle, and still nobody throws a thing at it.
-      return direction.y < SET_DOWN_LOOK || (wood && hit.normal.y > 0.9) ? { at: camera.position.clone().addScaledVector(direction, hit.timeOfImpact), wood } : null;
+      return direction.y < SET_DOWN_LOOK || (wood && hit.normal.y > 0.9) ? { at: camera.position.clone().addScaledVector(direction, hit.timeOfImpact), wood, body: hit.collider.parent() } : null;
     };
+
+    /** Berries go to the birds on a log, a shelf, a table, or boards that stand up from the floor, under the open sky; anywhere else they are eaten. */
+    const forBirds = (direction: THREE.Vector3): boolean => {
+      const { at, wood } = groundInReach(direction, true) ?? {};
+      if (!at || !wood) return false;
+      // (where the player is, is the middle of the body: the feet are so far below it)
+      const feet = lastStood.y - (playerState.low ? 0.5 : 0.8);
+      return (wood.kind === 'log' || wood.kind === 'shelf' || !!furnitureOf(wood.kind) || at.y - feet > 0.25) && !!feasts.feel && !feasts.feel.roofed(at.x, at.y, at.z);
+    };
+    // On touch the button says which of the two it will be.
+    const says = window.setInterval(() => {
+      const lays = useSettingsStore.getState().inputMode === 'touch' && inventorySlots[selectedSlotIndex] === ItemType.BERRIES && forBirds(camera.getWorldDirection(new THREE.Vector3()));
+      if (useBirdTable.getState().lays !== lays) useBirdTable.setState({ lays });
+    }, 250);
 
     const tryThrowSelected = (): boolean => {
       const selectedItem = inventorySlots[selectedSlotIndex];
       if (!selectedItem) return false;
 
       const isCustom = typeof selectedItem === 'string' && selectedItem.startsWith('tool_');
-      const isStandard = selectedItem === ItemType.STICK || selectedItem === ItemType.STONE || isEdge(selectedItem);
+      const isStandard = selectedItem === ItemType.STICK || selectedItem === ItemType.STONE || isEdge(selectedItem) || selectedItem === ItemType.BERRIES;
 
       if (!isCustom && !isStandard) return false;
 
@@ -142,11 +167,11 @@ export const InteractionHandler: React.FC<InteractionHandlerProps> = () => {
       flat.normalize();
       const spawnPos = origin.addScaledVector(flat, THROW_SPAWN_CLEARANCE).addScaledVector(direction, 0.25);
       // Ground within arm's reach: the thing is laid there, not flung at it.
-      const reach = groundInReach(direction);
+      const reach = groundInReach(direction, selectedItem === ItemType.BERRIES);
       const velocity = new THREE.Vector3();
       let turned: [number, number, number, number] | undefined;
       if (reach) {
-        const { at, wood } = reach;
+        const { at, wood, body } = reach;
         // Not into the player's own feet.
         const out = Math.max(0, THROW_SPAWN_CLEARANCE - ((at.x - camera.position.x) * flat.x + (at.z - camera.position.z) * flat.z));
         spawnPos.copy(at).addScaledVector(flat, wood && at.y - lastStood.y > 0.3 ? 0 : out);
@@ -159,13 +184,20 @@ export const InteractionHandler: React.FC<InteractionHandlerProps> = () => {
             if (isCustom || selectedItem === ItemType.STICK) spawnPos.addScaledVector(along, THREE.MathUtils.clamp(off.dot(along), -room, room) - off.dot(along));
             if (wood.kind === 'shelf') spawnPos.addScaledVector(f.width, -off.dot(f.width));
           }
+          // Berries go on the back of a round log, or they roll off its side.
+          if (selectedItem === ItemType.BERRIES && wood.kind === 'log' && body) {
+            // Where it lies now: a loose one may have rolled since it was set down.
+            const p = body.translation(), r = body.rotation(), f = frameOf({ position: [p.x, p.y, p.z], rotation: [r.x, r.y, r.z, r.w] }), t = spawnPos.clone().sub(f.center).dot(f.axis), room = Math.max(0, wood.length / 2 - 0.15);
+            if (Math.abs(f.axis.y) < 0.4) spawnPos.copy(f.center).addScaledVector(f.axis, THREE.MathUtils.clamp(t, -room, room)).addScaledVector(UP, wood.radius);
+          }
           // A stone lies on its flat side as it is.
           const q = lyingQuat(along);
-          if (selectedItem !== ItemType.STONE) turned = [q.x, q.y, q.z, q.w];
+          if (selectedItem !== ItemType.STONE && selectedItem !== ItemType.BERRIES) turned = [q.x, q.y, q.z, q.w];
         }
         spawnPos.y += wood ? LET_GO_ON_WOOD : LET_GO;
         velocity.set(0, wood ? 0 : -0.5, 0);
         if (selectedItem === ItemType.STONE) tellOfFire();
+        if (selectedItem === ItemType.BERRIES) tellOnce('birds-table', 'Step back and keep still: small birds may come for them');
       } else {
         velocity.copy(direction).multiplyScalar(24);
         velocity.y += 2.0;
@@ -182,7 +214,9 @@ export const InteractionHandler: React.FC<InteractionHandlerProps> = () => {
         const removeCustomTool = useInventoryStore.getState().removeCustomTool;
         removeCustomTool(selectedItem as string);
       } else {
-        spawnPhysicsItem(selectedItem as ItemType, [spawnPos.x, spawnPos.y, spawnPos.z], [velocity.x, velocity.y, velocity.z], undefined, undefined, turned);
+        const id = reach || selectedItem !== ItemType.STICK ? undefined : `thrown-${Date.now().toString(36)}-${Math.floor(Math.random() * 1296).toString(36)}`;
+        spawnPhysicsItem(selectedItem as ItemType, [spawnPos.x, spawnPos.y, spawnPos.z], [velocity.x, velocity.y, velocity.z], undefined, id, turned);
+        if (id) friends.thrown(id);
         removeItem(selectedItem as ItemType, 1);
       }
       }, STRIKE_CONTACT_MS);
@@ -191,7 +225,7 @@ export const InteractionHandler: React.FC<InteractionHandlerProps> = () => {
     };
 
     /** The fire or kiln looked at, within reach and with nothing before it: whose it is, which side of it the player stands on, and what it stands on. */
-    const aimedHearth = (kind: string, reach = 3): { id: string; side: number; ground: THREE.Vector3 } | null => {
+    const aimedHearth = (kind: string, reach = 3): { id: string; side: number; ground: THREE.Vector3; met: THREE.Vector3 } | null => {
       const direction = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
       const met = world.castRay(new rapier.Ray(camera.position, direction), reach, true, undefined, undefined, undefined, undefined,
         // The player's own body has no name.
@@ -204,7 +238,7 @@ export const InteractionHandler: React.FC<InteractionHandlerProps> = () => {
       if (!body || !id || type !== kind) return null;
       const at = body.translation(), turn = body.rotation();
       const to = camera.position.clone().sub(at).applyQuaternion(new THREE.Quaternion(turn.x, turn.y, turn.z, turn.w).invert());
-      return { id, side: Math.atan2(to.z, to.x), ground: new THREE.Vector3(at.x, at.y - (type === ItemType.FIRE ? 0.2 : 0), at.z) };
+      return { id, side: Math.atan2(to.z, to.x), ground: new THREE.Vector3(at.x, at.y - (type === ItemType.FIRE ? 0.2 : 0), at.z), met: camera.position.clone().addScaledVector(direction, met?.timeOfImpact ?? 0) };
     };
     const aimedFire = () => aimedHearth(ItemType.FIRE);
     const aimedKiln = () => kilns.byId(aimedHearth('kiln')?.id ?? '');
@@ -243,9 +277,13 @@ export const InteractionHandler: React.FC<InteractionHandlerProps> = () => {
       if (useLogStore.getState().carriedId) {
         if (e.button !== 2) return;
         const kiln = aimedKiln();
-        if (!kiln || !kilns.burnCarried(kiln)) window.dispatchEvent(new CustomEvent('vc-log-place-request'));
+        const before = kiln ? null : aimedHearth('hearth'), hearth = hearthsBuilt.byId(before?.id ?? '');
+        if (!(kiln && kilns.burnCarried(kiln)) && !(before && hearth && hearthsBuilt.burnCarried(hearth, before.met))) window.dispatchEvent(new CustomEvent('vc-log-place-request'));
         return;
       }
+
+      // With a glass at the eye the button is for taking it down, whatever stands before it.
+      if (e.button === 2 && useGlass.getState().up) { lower(); return; }
 
       // Both hands are on the rope.
       const look = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
@@ -407,6 +445,7 @@ export const InteractionHandler: React.FC<InteractionHandlerProps> = () => {
 
         if (isEdge(selectedItem)) { cutFibre(); return; }
         if (selectedItem === ItemType.WHISTLE) { blowWhistle(); return; }
+        if (selectedItem === ItemType.CONCH) { blowConch(camera.position, look); return; }
         if (selectedItem === ItemType.BELL) { ringBell(HAND, camera.position.clone().addScaledVector(look, 0.6)); return; }
 
         // 2. Tool Interaction (Standard or Custom Tool)
@@ -434,7 +473,8 @@ export const InteractionHandler: React.FC<InteractionHandlerProps> = () => {
           const ray = new rapier.Ray(origin, direction);
           const hit = world.castRay(ray, 3.0, true, undefined, undefined, undefined, undefined, (collider: any) => {
             const { type, id } = collider.parent()?.userData ?? {}, kiln = type === 'kiln' ? kilns.byId(id) : undefined;
-            return type === ItemType.FIRE || (!!kiln && alight(kiln.state));
+            const hearth = type === 'hearth' ? hearthsBuilt.byId(id) : undefined;
+            return type === ItemType.FIRE || (!!kiln && alight(kiln.state)) || (!!hearth && burning(hearth.state));
           });
 
           if (hit || aimedFire()) {
@@ -450,13 +490,22 @@ export const InteractionHandler: React.FC<InteractionHandlerProps> = () => {
 
       // Right Click: BUILD or Throw
       if (e.button === 2) {
+        // A line that is out is wound in first.
+        if (selectedItem !== ItemType.ROD && friends.touch(camera.position, look)) return;
         const kiln = aimedKiln();
         if (kiln) { kilns.use(kiln, selectedItem); return; }
+        const hearth = hearthsBuilt.byId(aimedHearth('hearth')?.id ?? '');
+        if (hearth) {
+          if (hearthsBuilt.use(hearth, selectedItem, roomIn(world, rapier))) return;
+          // Earth would land behind it, and nobody throws an axe at a fireplace: it says how it burns.
+          if (pickaxeSelected || capabilities.canDig || selectedItem === ItemType.BAG || isEdge(selectedItem) || (typeof selectedItem === 'string' && selectedItem.startsWith('tool_'))) { hearthsBuilt.use(hearth, null, roomIn(world, rapier)); return; }
+        }
         const fire = aimedFire();
+        if (fire && selectedItem === ItemType.STONE) { hearthsBuilt.begin(fire.id, fire.ground, camera.position, roomIn(world, rapier)); return; }
         if (fire && selectedItem === ItemType.BAG) { kilns.begin(fire.id, fire.ground, camera.position); return; }
         // Poured from here, the earth would land behind it.
         if (selectedItem === ItemType.BAG && (aimedHearth('kiln', 5) || aimedHearth(ItemType.FIRE, 5))) { window.dispatchEvent(new CustomEvent('vc-hud-note', { detail: { text: 'A step closer' } })); return; }
-        if (fire && (!selectedItem || selectedItem === ItemType.STONE) && useMaterialsStore.getState().copper > 1) { window.dispatchEvent(new CustomEvent('vc-hud-note', { detail: { text: COPPER_WORDS() } })); return; }
+        if (fire && !selectedItem && (useMaterialsStore.getState().copper > 1 || useMaterialsStore.getState().bronze > 0)) { window.dispatchEvent(new CustomEvent('vc-hud-note', { detail: { text: COPPER_WORDS() } })); return; }
         // A stick is laid across the ring: it catches, and the fire burns higher for a while.
         if (fire && selectedItem === ItemType.STICK) {
           const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(Math.cos(fire.side + 0.9), 0.06, Math.sin(fire.side + 0.9)).normalize());
@@ -486,8 +535,12 @@ export const InteractionHandler: React.FC<InteractionHandlerProps> = () => {
         // BUILD with pickaxe or digging tools
         // Only now: a kiln, a raft or a door looked at has had the click, and the torch stays in the hand.
         if (selectedItem === ItemType.TORCH || selectedItem === ItemType.FLORA) { window.dispatchEvent(new CustomEvent('vc-set-light')); return; }
-        if (isSet(selectedItem)) { setInPlace(selectedItem, world, rapier, camera.position.clone(), look); return; }
+        if (isSet(selectedItem)) { setInPlace(selectedItem, world, rapier, camera.position.clone(), look, toDrawnWood); return; }
+        if (selectedItem === ItemType.SPYGLASS) { useSpyglass(); return; }
         if (selectedItem === ItemType.WHISTLE) { blowWhistle(); return; }
+        if (selectedItem === ItemType.CONCH) { blowConch(camera.position, look); return; }
+        if (plantInHand(selectedItem as ItemType, world, rapier, camera.position, look)) return;
+        if (selectedItem === ItemType.BERRIES && forBirds(look) && tryThrowSelected()) return;
         if (foodOf(selectedItem)) { eatInHand(selectedItem as ItemType); return; }
         if (selectedItem === ItemType.ROD) { fishing.use(); return; }
         if (selectedItem === ItemType.LADDER) { ladders.letDown(look); return; }
@@ -519,6 +572,7 @@ export const InteractionHandler: React.FC<InteractionHandlerProps> = () => {
     window.addEventListener('contextmenu', handleContextMenu);
 
     return () => {
+      window.clearInterval(says);
       window.removeEventListener('vc-touch-action', handleTouchAction);
       window.removeEventListener('mousedown', handleMouseDown);
       window.removeEventListener('mouseup', handleMouseUp);

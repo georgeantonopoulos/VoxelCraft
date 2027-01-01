@@ -239,9 +239,12 @@ const CARD_FRAGMENT = /* glsl */ `
   ${SNOW_ON_GLSL}
   #define LEAF_TRANSMIT (diffuseColor.rgb * vec3(1.5, 1.55, 0.45) * vCardLeaf)
   #define LEAF_COVERED vCardSnow
+  #define LEAF_GLOSS mix(1.0, max(0.1 + uRain * 0.3, vCardSnow), step(0.001, vCardLeaf + vCardSnow))
   void main() {
-    float n = swapNoise();
-    if (n >= max(treeSwap(vTreeDist), uAlone)) discard;
+    // By patches the size of a leaf, fixed to the tree: by the pixel it was a weave over every wood.
+    vec2 patchAt = vCard * 30.0 + sin(vCard.yx * vec2(67.0, 83.0) + vSeed * 40.0) * 0.55 + sin(vCard.yx * vec2(211.0, 173.0)) * 0.35; // ragged, not square
+    float n = swapHash(vec3(floor(patchAt) + 80.0, floor(vSeed * 97.0)));
+    if (n >= max(cardComes(vTreeDist), uAlone)) discard;
     vec2 uv = cardUv(fract(n * 7.7 + 0.3) < vBlend ? vViewB : vViewA);
     vec2 one = vec2(${VIEWS}.0, ${FAR_TREE_ROWS.length}.0);
     vec2 gx = dFdx(vCard) * 0.5 / one, gy = dFdy(vCard) * 0.5 / one;

@@ -9,7 +9,7 @@ import { healedLand } from './healedLand';
  * world space, without knowing about chunks.
  *
  * Texel: surface height (NO_GROUND = none), grass cover 0..1, biome id plus
- * whose it is and how much life came back to it, baked daylight 0..1.
+ * whether it is baked, whose it is and how much life came back to it, baked daylight 0..1.
  *
  * The map is smaller than what stands around the player plus what may ask about
  * it, so a reader near one edge can land on ground from the opposite side (grass
@@ -23,7 +23,7 @@ const CHUNK = 32;
 
 export interface GroundSource {
   height: Float32Array;
-  /** 255 grass, 0 none, between: the drained ground of a Root Hollow, which can heal (`healedLand`). */
+  /** 255 grass, 0 none, between: the drained ground of a Root Hollow, which can heal (`healedLand`); odd = dug or poured since. */
   cover: Uint8Array;
   biome: Uint8Array;
   /** 1 where the column is open ground, 0 over a cave mouth. */
@@ -33,6 +33,10 @@ export interface GroundSource {
 
 /** Room for biome ids below the repeat number. */
 const IDS = 32;
+/** Added to the biome number where drained ground lies baked and cracked: low cover alone also means rock, sand or no ground known. */
+const BAKED = 16;
+/** Drained by a hollow, and not dug up since. */
+const isBaked = (cover: number): boolean => cover > 0 && cover < 255 && cover % 2 === 0;
 /** Life is kept behind the point of the biome number, 0 .. LIFE. */
 const LIFE = 0.75;
 /** Which repeat of the map a place lies in: neighbours differ along x and z. */
@@ -92,8 +96,16 @@ export class GroundAtlas {
     return !!src && src.cover[Math.floor(x) - cx * CHUNK + (Math.floor(z) - cz * CHUNK) * CHUNK] > 0;
   }
 
+  /** How much grass stands here (0..1), without steps between texels. */
+  grass(x: number, z: number): number {
+    const u = x - 0.5, v = z - 0.5, fx = u - Math.floor(u), fz = v - Math.floor(v);
+    const one = (i: number, k: number) => { const o = this.at(u + i, v + k); return o < 0 ? 0 : this.data[o + 1]; };
+    return (one(0, 0) * (1 - fx) + one(1, 0) * fx) * (1 - fz) + (one(0, 1) * (1 - fx) + one(1, 1) * fx) * fz;
+  }
+
   /** Biome of a texel (`at`), and how much life came back to it. */
-  biome(o: number): number { return Math.floor(this.data[o + 2]) % IDS; }
+  biome(o: number): number { return Math.floor(this.data[o + 2]) % BAKED; }
+  baked(o: number): boolean { return Math.floor(this.data[o + 2]) % IDS >= BAKED; }
   life(o: number): number { return (this.data[o + 2] % 1) / LIFE; }
 
   /** Lets woken hollows' life spread over the ground here. `all`: also where it had stopped spreading. `tell`: plants look again. */
@@ -132,7 +144,7 @@ export class GroundAtlas {
         // A woken hollow greens its ground whatever the land around it: an oasis in the desert, a green place in the snow.
         const drained = src.cover[i] > 0 && src.cover[i] < 255, life = drained && healing && h > 5 ? healedLand.at(cx * CHUNK + x + 0.5, cz * CHUNK + z + 0.5, now) : 0;
         this.data[o + 1] = Math.max(grows ? Math.max(0, src.cover[i] - 1) / 254 : 0, life);
-        this.data[o + 2] = biome + IDS * repeat + life * LIFE;
+        this.data[o + 2] = biome + (h > 5 && isBaked(src.cover[i]) ? BAKED : 0) + IDS * repeat + life * LIFE;
         this.data[o + 3] = src.lightGrid ? sampleLight(src.lightGrid, x, h, z) : 1;
       }
     }
@@ -180,7 +192,7 @@ export const GROUND_ATLAS_GLSL = /* glsl */ `
     float repeat = float((p.x & ${ATLAS_SIZE}) / ${ATLAS_SIZE} + (p.y & ${ATLAS_SIZE}) / ${ATLAS_SIZE / 2});
     float written = floor(g.z / ${IDS}.0);
     float ours = 1.0 - step(0.5, abs(written - repeat));
-    return vec4(mix(${NO_GROUND}.0, g.x, ours), g.y * ours, floor(g.z) - written * ${IDS}.0, g.w);
+    return vec4(mix(${NO_GROUND}.0, g.x, ours), g.y * ours, mod(floor(g.z), ${BAKED}.0), g.w);
   }
   // Life come back to drained ground, 0..1 (one texel; lifeAt blends four). Ask only where groundTexel has ground.
   float groundLife(ivec2 p) { return fract(texelFetch(uGround, p & ivec2(${ATLAS_SIZE - 1}), 0).z) / ${LIFE}; }
@@ -189,6 +201,18 @@ export const GROUND_ATLAS_GLSL = /* glsl */ `
     ivec2 i = ivec2(floor(c));
     vec2 f = c - vec2(i);
     return mix(mix(groundLife(i), groundLife(i + ivec2(1, 0)), f.x), mix(groundLife(i + ivec2(0, 1)), groundLife(i + ivec2(1, 1)), f.x), f.y);
+  }
+  // x: grass cover, y: how surely this is baked ground round a hollow (0 where another's ground is written). Blended.
+  vec2 bakedTexel(ivec2 p) {
+    float z = texelFetch(uGround, p & ivec2(${ATLAS_SIZE - 1}), 0).z;
+    vec4 g = groundTexel(p);
+    return vec2(g.y, step(-900.0, g.x) * step(${BAKED - 0.5}, mod(floor(z), ${IDS}.0)));
+  }
+  vec2 bakedAt(vec2 xz) {
+    vec2 c = xz - 0.5;
+    ivec2 i = ivec2(floor(c));
+    vec2 f = c - vec2(i);
+    return mix(mix(bakedTexel(i), bakedTexel(i + ivec2(1, 0)), f.x), mix(bakedTexel(i + ivec2(0, 1)), bakedTexel(i + ivec2(1, 1)), f.x), f.y);
   }
   // xyz: height, cover, light (blended); w: 0 when any corner has no ground.
   // biome: that of one corner, picked by pick (0..1), for ragged borders.

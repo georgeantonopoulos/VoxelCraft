@@ -22,6 +22,7 @@ import { ProceduralAmbience, type FootstepSurface, type WoodworkSound } from './
 import type { WaterSoundKind } from './ambience/WaterSounds';
 import type { BatsHeard, Cry, Howl } from './ambience/AnimalVoices';
 import type { BellStroke, ChimeStroke } from './ambience/MadeSounds';
+import type { VisitorHeard } from './ambience/VisitorSounds';
 import type { MusicCue } from './ambience/GroveMusic';
 import type {
   SoundDefinition,
@@ -98,6 +99,12 @@ export class AudioManager {
     if (d && Number.isFinite(d.x)) this.ambience.bell(d);
   };
   private readonly handleWhistle = () => this.ambience.whistle();
+  /** vc-audio-conch: the player blows the great shell. vc-audio-visitor: { x, y, z, part }, what came down is heard. */
+  private readonly handleConch = () => this.ambience.conch();
+  private readonly handleVisitor = (e: Event) => {
+    const d = (e as CustomEvent<VisitorHeard>).detail;
+    if (d && Number.isFinite(d.x)) this.ambience.visitor(d);
+  };
   private readonly handleBird = (e: Event) => {
     const d = (e as CustomEvent<{ pan: number; night: boolean; after: number; loudness: number }>).detail;
     if (d) this.ambience.birdAnswers(d.pan, d.night, d.after, d.loudness);
@@ -218,6 +225,8 @@ export class AudioManager {
     window.addEventListener('vc-audio-chime', this.handleChime);
     window.addEventListener('vc-audio-bell', this.handleBell);
     window.addEventListener('vc-audio-whistle', this.handleWhistle);
+    window.addEventListener('vc-audio-conch', this.handleConch);
+    window.addEventListener('vc-audio-visitor', this.handleVisitor);
     window.addEventListener('vc-audio-bird', this.handleBird);
     window.addEventListener('vc-audio-bats', this.handleBats);
     window.addEventListener('vc-audio-animal', this.handleAnimal);
@@ -507,6 +516,8 @@ export class AudioManager {
     window.removeEventListener('vc-audio-chime', this.handleChime);
     window.removeEventListener('vc-audio-bell', this.handleBell);
     window.removeEventListener('vc-audio-whistle', this.handleWhistle);
+    window.removeEventListener('vc-audio-conch', this.handleConch);
+    window.removeEventListener('vc-audio-visitor', this.handleVisitor);
     window.removeEventListener('vc-audio-bird', this.handleBird);
     window.removeEventListener('vc-audio-bats', this.handleBats);
     window.removeEventListener('vc-audio-animal', this.handleAnimal);
