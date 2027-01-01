@@ -186,7 +186,7 @@ export class WorldMaterial extends THREE.MeshStandardNodeMaterial {
     Object.assign(stage.scope, OUT, { diffuseColor: TSL.diffuseColor });
     OUT.csm_DiffuseColor.assign(TSL.vec4((TSL.materialColor as Nd).rgb, TSL.materialOpacity));
     this.writeDefaults(builder);
-    const built = buildGlsl(t.fragmentShader, stage, t.uniforms, definesOf(builder, t.defines));
+    const built = buildGlsl(t.fragmentShader, stage, t.uniforms, definesOf(builder, t.defines), true);
     built.main();
     TSL.diffuseColor.assign(OUT.csm_DiffuseColor);
     if (this.vertexColors && builder.geometry.hasAttribute('color')) TSL.diffuseColor.rgb.mulAssign((TSL.vertexColor() as Nd).rgb);
