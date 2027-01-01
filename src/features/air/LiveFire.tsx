@@ -62,7 +62,7 @@ export const LiveFire: React.FC = () => {
     else if (t.on && t.id !== null && !burners.hearths.has(t.id)) t.id = null;
     if (t.on && !same) t.empty += dt;
     const leaves = t.on && !same && (!allowed || next !== null || t.empty > 7 || Math.hypot(c.x + sx - eye.x, c.z + sz - eye.z) > REACH + 3);
-    if (leaves && t.share <= 0) { t.on = false; t.id = null; box.off(); }
+    if (leaves && t.share <= 0) { t.on = false; t.id = null; box.off(); return; } // (the next is taken up a frame later, in the box that fits it)
     if (!t.on) {
       burners.show(null, 0);
       if (!next) return;

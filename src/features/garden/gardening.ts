@@ -5,7 +5,7 @@ import { GEN_VERSION, ISO_LEVEL, WATER_LEVEL } from '@/constants';
 import { ItemType, MaterialType } from '@/types';
 import { useInventoryStore } from '@/state/InventoryStore';
 import { useLogStore } from '@/state/LogStore';
-import { burntAt } from '@core/graphics/burns';
+import { bareAt } from '@core/graphics/burns';
 import { sharedUniforms } from '@core/graphics/SharedUniforms';
 import { besidePiece } from '@features/building/logic/beside';
 import { groundUnder, headOf, meadowFlowers, type Flower } from '@features/flora/flowers/meadowFlowers';
@@ -60,7 +60,7 @@ const refuses = (item: MadeItem, { at, soil, level }: SoilAhead): Refusal | null
   if (isSeed(item)) return climateRefuses(item, BiomeManager.getGround(at.x, at.z).climate.temp) ?? youngTrees.refuses(SEEDS[item].tree, at.x, at.z);
   if (g.y < WATER_LEVEL + 0.15 || brooks.at(at.x, at.z) > 0.35) return 'wet';
   if (g.slope > 0.85) return 'steep';
-  if (burntAt(at.x, g.y, at.z)) return 'burnt';
+  if (bareAt(at.x, g.y, at.z)) return 'burnt';
   const beside = (reach: number) => Object.values(useLogStore.getState().logs).some((l) => l.state === 'placed' && Math.abs(l.position[1] - at.y) < 1.6 && Math.abs(l.position[0] - at.x) < 6 && Math.abs(l.position[2] - at.z) < 6 && besidePiece(l, at.x, at.z) < reach);
   if (isFlowerItem(item)) return beside(0.12) ? 'built' : meadowFlowers.near(at.x, at.z, GARDEN.flowerRoom).length ? 'crowded' : null;
   if (beside(0.45)) return 'built';

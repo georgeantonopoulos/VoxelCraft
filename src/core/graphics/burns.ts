@@ -14,12 +14,17 @@ export const burnUniform = { value: Array.from({ length: BURNS }, () => new THRE
 
 export const setBurn = (id: string, at: THREE.Vector4 | null): void => { if (at) places.set(id, at); else places.delete(id); };
 
-/** Before a hearth things still grow close by: only its very threshold is dead ground, never more than what was so when it was built. */
+/** Before a hearth things still grow close by: only its very threshold is dead ground, never more than the campfire had burnt that it was built round. */
 const THRESHOLD = 0.5;
 
 /** Whether a fire has burnt this place bare (for what lives there; the shaders draw a ragged edge around it). */
-export const burntAt = (x: number, y: number, z: number): boolean => {
-  for (const b of places.values()) if (Math.abs(y - b.y) < 1.2 && Math.hypot(x - b.x, z - b.z) < (b.w < 0 ? THRESHOLD : b.w) * 1.2) return true;
+export const burntAt = (x: number, y: number, z: number): boolean => within(x, y, z, THRESHOLD);
+
+/** Whether it is drawn bare: nothing new comes up here, or it would stand there unseen. */
+export const bareAt = (x: number, y: number, z: number): boolean => within(x, y, z, null);
+
+const within = (x: number, y: number, z: number, hearth: number | null): boolean => {
+  for (const b of places.values()) if (Math.abs(y - b.y) < 1.2 && Math.hypot(x - b.x, z - b.z) < (b.w < 0 ? hearth ?? -b.w : b.w) * 1.2) return true;
   return false;
 };
 

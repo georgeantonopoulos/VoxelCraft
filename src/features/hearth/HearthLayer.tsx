@@ -177,7 +177,7 @@ const One: React.FC<{ hearth: Hearth }> = ({ hearth }) => {
   const light = useRef<VirtualPointLight>(null), heart = useRef<VirtualPointLight>(null), slow = useRef(1), glow = useRef(0), fire = useRef<THREE.Group>(null);
   const look = useMemo(() => () => [glow.current, s.roof] as const, [s]);
   // The swept floor lies before its mouth, not behind it, where the wall of a house may stand.
-  useEffect(() => { setBurn(id, new THREE.Vector4(at.x + Math.sin(hearth.turn) * 0.45, at.y, at.z + Math.cos(hearth.turn) * 0.45, -1.1)); return () => setBurn(id, null); }, [id, at, hearth.turn]);
+  useEffect(() => { setBurn(id, new THREE.Vector4(at.x + Math.sin(hearth.turn) * 0.2, at.y, at.z + Math.cos(hearth.turn) * 0.2, -0.9)); return () => setBurn(id, null); }, [id, at, hearth.turn]);
   const walled = useMemo(() => {
     const c = Math.cos(hearth.turn), n = Math.sin(hearth.turn);
     return { gas: 0.7, radius: BED.radius, x: at.x + n * BED.z, z: at.z + c * BED.z,

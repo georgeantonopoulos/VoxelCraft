@@ -113,7 +113,8 @@ export class Manner {
       this.since += dt;
       if (this.much > 0 || this.since < this.lasts) this.much = clamp(this.much + (this.since < this.lasts && this.still ? dt : -dt) / takes(this.does), 0, 1);
       this.next -= dt * (1 + 3 * this.wet);
-      const cause = parts.scratches || this.wet > 0.1 || walker?.frame.lies !== 'cattle'; // deer and boars shake only what is wet
+      const cause = parts.scratches || walker?.frame.lies !== 'cattle' || this.wet > 0.4; // deer and boars shake only what is wet
+      if (!cause) this.next = Math.max(this.next, 0);
       if (this.next < 0 && cause && this.still > 1.2 && lying === 0 && calm && head < 0.6 && agent.call === undefined && !minds && agent.down === undefined) {
         const n = ++this.fidgets;
         this.does = parts.scratches && this.wet < 0.3 && (walker?.frame.lies === 'cattle' || chance(seed, n + 0.2) < 0.6) ? 'scratch' : 'shake';
