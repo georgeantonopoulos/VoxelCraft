@@ -53,6 +53,23 @@ const Q = new THREE.Quaternion(), F = new THREE.Quaternion(), BACK = new THREE.Q
 interface Touch { r: THREE.Vector3; deep: number; up: number; x: number; z: number }
 const touches: Touch[] = [];
 
+type Turn = { x: number; y: number; z: number; w: number };
+type Spot = { x: number; y: number; z: number };
+/** The ground under each end that is bent by it; null for those in the air. */
+export const groundUnder = (tips: readonly THREE.Vector3[], ground: (at: THREE.Vector3) => number | null, turn: Turn, spot: Spot): (number | null)[] => tips.map((tip) => {
+  R.copy(tip).applyQuaternion(turn as THREE.Quaternion).add(spot as THREE.Vector3);
+  const y = ground(R);
+  return y !== null && y > R.y ? y : null;
+});
+/** Whether ground an end lay on when the tree came to rest (`was`) has been taken away since. */
+export const groundLost = (tips: readonly THREE.Vector3[], was: readonly (number | null)[] | null, ground: (at: THREE.Vector3) => number | null, turn: Turn, spot: Spot): boolean => !!was && tips.some((tip, i) => {
+  const before = was[i];
+  if (before === null) return false;
+  R.copy(tip).applyQuaternion(turn as THREE.Quaternion).add(spot as THREE.Vector3);
+  const y = ground(R);
+  return y === null || y < before - 0.2;
+});
+
 /** One step of the crown on the ground, `lain` seconds after it came down. `ground` says how high it lies under a point, or null. True while any end is bent. */
 export const pressCrown = (body: RigidBody, tips: readonly THREE.Vector3[], ground: (at: THREE.Vector3) => number | null, dt: number, gravity: number, lain = 0): boolean => {
   if (!tips.length || dt <= 0 || body.isSleeping()) return false;

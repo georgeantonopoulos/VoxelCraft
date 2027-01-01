@@ -5,7 +5,7 @@ import { useFrame } from '@react-three/fiber';
 import { RigidBody, CylinderCollider, useBeforePhysicsStep, useRapier, type RapierRigidBody } from '@react-three/rapier';
 import { getTreeLeafMaterial, getTreeWoodMaterial, treeBarkColor } from '@features/flora/trees/treeMaterials';
 import { getFelledTrunk } from '@features/flora/trees/felledTrunk';
-import { crownTips, pressCrown } from '../logic/crownRests';
+import { crownTips, groundLost, groundUnder, pressCrown } from '../logic/crownRests';
 import { shedSnow } from '../logic/snowShed';
 import { emitImpact } from '@features/interaction/components/ImpactFX';
 import { TreeType } from '@features/terrain/logic/VegetationConfig';
@@ -70,6 +70,7 @@ export const FallingTree: React.FC<FelledTree> = React.memo(({ id, position, typ
     /** Ends of the branches, from the cut. One that lay down before trees had them stays as it lay. */
     const tips = useMemo(() => (lies && !lies.crown ? [] : crownTips(leaves, cut.height).map((t) => t.setY(t.y - cut.height).multiplyScalar(scale).applyQuaternion(turn))), [leaves, cut, scale, turn, lies]);
     const lain = useRef(lies ? 10 : 0);
+    const asleep = useRef<{ ground: (number | null)[] | null; next: number }>({ ground: null, next: 0 });
     const down = useMemo(() => new rapier.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 }), [rapier]);
     /** The ground under (or a little over) a point, as the physics has it. */
     const groundAt = (v: THREE.Vector3): number | null => {
@@ -79,7 +80,18 @@ export const FallingTree: React.FC<FelledTree> = React.memo(({ id, position, typ
     };
     useBeforePhysicsStep((w) => {
         const body = bodyRef.current;
-        if (!landed || !tips.length || !body?.isValid() || !body.isDynamic() || body.isSleeping()) return;
+        if (!landed || !tips.length || !body?.isValid() || !body.isDynamic()) return;
+        if (body.isSleeping()) {
+            // The physics does not know what the crown rests on: dug away under it, the tree has to come down.
+            asleep.current.next -= w.timestep;
+            if (asleep.current.next > 0) return;
+            asleep.current.next = 0.5;
+            const q = body.rotation(), p = body.translation(), lost = groundLost(tips, asleep.current.ground, groundAt, q, p);
+            if (lost) { asleep.current.ground = null; body.wakeUp(); } else asleep.current.ground ??= groundUnder(tips, groundAt, q, p);
+            return;
+        }
+        asleep.current.ground = null;
+        asleep.current.next = 0;
         lain.current += w.timestep;
         pressCrown(body, tips, groundAt, w.timestep, -w.gravity.y * body.gravityScale(), lain.current);
     });

@@ -18,7 +18,7 @@ const [out, url = 'http://localhost:3000', which = ''] = argv.filter((a, i) => !
 const metres = opt('metres', 70), allow = opt('allow', 1.5), W = 960, H = 540, FPS = 30, SPEED = 9;
 /** Where one stands (scene, how high above the start, turn from south) and which way one walks. */
 const VIEWS = {
-  valley: { scenario: 'valley', up: 14, turn: Math.PI }, river: { scenario: 'gums', up: 15, turn: 0 }, wood: { scenario: 'forest', up: 26, turn: 0.6 },
+  valley: { scenario: 'valley', up: 14, turn: Math.PI }, river: { scenario: 'gums', up: 15, turn: 0 }, wood: { scenario: 'forest', up: 42, turn: 0.6 },
   desert: { scenario: 'desert', up: 5, turn: 3.93 }, snow: { scenario: 'wolves', up: 9, turn: 0.94 }, shore: { scenario: 'shore', up: 7, turn: 1.2 },
 };
 const names = (which ? which.split(',') : Object.keys(VIEWS));
@@ -27,7 +27,8 @@ const takes = Object.fromEntries(names.map((n) => {
   const { scenario, up, turn } = VIEWS[n];
   return [n, {
     scenario, query: { weather: 'clear', time: 15 }, seconds: metres / SPEED, lead: 3,
-    setup: 'window.__wildlife?.unseen?.(true); if (window.__wildlife) __wildlife.groups.length = 0; const p = t.player(); return { x: p.x, y: p.y, z: p.z };',
+    // At 30 pictures a second each would count for two: the shadows keep the pace they have in play.
+    setup: '__shadowPace.most = 9; window.__wildlife?.unseen?.(true); if (window.__wildlife) __wildlife.groups.length = 0; const p = t.player(); return { x: p.x, y: p.y, z: p.z };',
     eye: `(s) => { const x = Math.sin(${turn}), z = Math.cos(${turn}), d = s * ${SPEED} - ${metres / 2}; __focus.hold(took.x + x * d, took.y + ${up}, took.z + z * d);
       return { at: [took.x, took.y + ${up}, took.z], look: [took.x + x * 60, took.y + ${up} - 9, took.z + z * 60], fov: 60, roll: 0 }; }`,
   }];

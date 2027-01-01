@@ -32,7 +32,7 @@ export class AirBlock {
   readonly cascade = new THREE.Vector4(0.02, 0.06, 0.2, 0.3);
   readonly view = new THREE.Vector4(1, 1, 150, 0);
   readonly shade = new THREE.Vector4(0, 45, 1, 0);
-  readonly eye = new THREE.Vector4(0, 0, 0, 38);
+  readonly eye = new THREE.Vector4(0, 0, 0, 36);
 }
 
 export const airBlock = new AirBlock();

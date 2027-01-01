@@ -138,7 +138,7 @@ const VOICE_GLSL = /* glsl */ `
  * Nothing here goes by the pixel: leaves in the wind have too short a memory in the built-up
  * picture to average a grain, and it stood in every wood as a weave. Needs the air block.
  */
-export const TREE_SWAP_BAND = 8;
+export const TREE_SWAP_BAND = 16;
 /** How far a tree's card has come, for texts that have no pixels yet. Needs the air block. */
 export const CARD_COMES = /* glsl */ `float cardComes(float d) { return smoothstep(airEye.w, airEye.w + ${TREE_SWAP_BAND / 2}.0, d); }`;
 export const TREE_SWAP_GLSL = /* glsl */ `

@@ -67,6 +67,9 @@ const SHADOW_DISTANCE = 300;
 
 interface Cascade { half: number; size: number; every: number; ahead: number }
 /** Near, middle, far, and the sky-occlusion map (from straight above). */
+/** Films have time: `most = 1` draws every shadow map for every picture. */
+const pace = { most: Infinity };
+(globalThis as unknown as { __shadowPace?: typeof pace }).__shadowPace = pace;
 const CASCADES: Cascade[] = [
   { half: 11, size: 2048, every: 2, ahead: 0.72 },
   { half: 42, size: 2048, every: 5, ahead: 0.62 },
@@ -436,7 +439,7 @@ export const AtmosphereManager: React.FC<AtmosphereProps> = ({ sunDirection, sun
         const shadow = light.shadow;
         shadow.autoUpdate = false;
         const fresh = !shadow.map;
-        const due = fresh || jumped || (w.frame + i * 3) % c.every === 0;
+        const due = fresh || jumped || (w.frame + i * 3) % Math.min(c.every, pace.most) === 0;
         if (!due) return;
         const texel = (2 * c.half) / c.size;
         const dir = i === 3 ? w.offset.set(0, 1, 0.0001).normalize() : w.offset.copy(w.snapped);
