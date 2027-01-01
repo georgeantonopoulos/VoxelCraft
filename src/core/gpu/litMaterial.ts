@@ -123,6 +123,10 @@ class WorldLighting extends THREE.PhysicalLightingModel {
     // In a wood the sky seen sideways comes through leaves too, and has lost some of its blue to them.
     const filtered: Nd = TSL.mix(TSL.vec3(1), TSL.vec3(0.95, 1.0, 0.66), open.oneMinus().mul(airShade.x).clamp(0, 1));
     let now: Nd = sky.mul(leaf ? shade : filtered.mul(seen).add(through)).add(net.light);
+    // An eye gets used to a dim room, this picture has no such eye: what gets less than a fifth of the open field's light is
+    // lifted a little, and what gets none stays black.
+    const dim: Nd = TSL.luminance(now).div(TSL.luminance(plain).mul(net.undim).mul(0.2).add(1e-6)).clamp(0.02, 1);
+    now = now.mul(dim.pow(-0.35));
     // Ground carries a coarse sky light of its own, baked into it: the nets know better.
     const baked: Nd = stageOf(builder).hooks.SKY_BAKED?.();
     if (baked) now = now.div(baked.max(0.02));

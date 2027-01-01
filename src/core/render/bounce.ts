@@ -9,18 +9,16 @@ import { FULLSCREEN_VERTEX, shaderMaterial, type UniformMaterial } from './mater
  *
  * The graphics chip fills them: from each probe a few rays walk through a coarse model of the world (`Matter`,
  * features/environment/logic/matter.ts), and where one ends, the sun's own shadow map says whether the sun is there.
- * What the probes knew a moment ago lights those places too, so light goes round more than one corner. Half a flat layer
- * of a net a frame; nothing is baked, so the sun, digging, building and falling trees follow by themselves.
+ * What the probes knew a moment ago lights those places too, so light goes round more than one corner. One flat layer of
+ * a net every few frames; nothing is baked, so the sun, digging, building and falling trees follow by themselves.
  *
  * Both nets wrap round like a tile (cell number modulo size), so nothing moves when the player walks.
  */
-export const NET = { wide: 64, high: 32, near: 1, far: 3 } as const;
+export const NET = { wide: 48, high: 24, near: 1, far: 3 } as const;
 const { wide: N, high: H } = NET;
 /** Each of the six directions has its own piece of the map, with a seam column on both sides so it can be read smoothly. */
 const PIECE = N + 2, NET_WIDTH = PIECE * 6;
-const RAYS = 12, STEPS = 16;
-/** A layer is filled in so many strips, one a frame. */
-const STRIPS = 2, STRIP = N / STRIPS;
+const RAYS = 10, STEPS = 15;
 
 /** What every lit material reads (`bounceNodes` in core/gpu). */
 export const bounceBlock = {
@@ -100,6 +98,11 @@ const TRACE_FRAGMENT = /* glsl */ `
     else if (netEdge(p, uMidFar * ${real(NET.far)}, ${real(NET.far)}) < 0.96) m = textureLod(uFar, p / (${SIZE} * ${real(NET.far)}), 0.0);
     return m;
   }
+  // Which way the thing at p looks that is m full.
+  vec3 faceAt(vec3 p, float h, float m, vec3 d) {
+    vec3 s = vec3(d.x < 0.0 ? 1.0 : -1.0, d.y < 0.0 ? 1.0 : -1.0, d.z < 0.0 ? 1.0 : -1.0); // toward where the ray came from: half the looks of slopeAt
+    return s * vec3(m - standsAt(p + vec3(s.x * h, 0.0, 0.0)).a, m - standsAt(p + vec3(0.0, s.y * h, 0.0)).a, m - standsAt(p + vec3(0.0, 0.0, s.z * h)).a);
+  }
   vec3 slopeAt(vec3 p, float h) {
     return vec3(standsAt(p - vec3(h, 0.0, 0.0)).a - standsAt(p + vec3(h, 0.0, 0.0)).a,
                 standsAt(p - vec3(0.0, h, 0.0)).a - standsAt(p + vec3(0.0, h, 0.0)).a,
@@ -152,12 +155,13 @@ const TRACE_FRAGMENT = /* glsl */ `
         vec3 p = P + d * far1;
         vec4 m = standsAt(p);
         if (m.a > 0.02) {
-          float took = through * min(1.0, m.a * 1.15);
+          // Half full is where a thing begins: a wall thinner than a cell then counts as one cell, no more, and no light slips through between two looks. Leaves let some through.
+          float took = through * max(min(1.0, m.a * 1.15), smoothstep(0.35, 0.6, m.a));
           if (took > 0.05) {
             vec3 before = p - d * max(pace, 0.8) * 0.8, n = -d;
             float falls = 0.45; // leaves face every way
             if (m.a > 0.35) {
-              vec3 slope = slopeAt(p, max(pace, 1.0));
+              vec3 slope = faceAt(p, max(pace, 1.0), m.a, d);
               float firm = length(slope);
               if (firm > 0.15) n = slope / firm;
               falls = mix(falls, max(dot(n, uSun.xyz), 0.0), smoothstep(0.15, 0.6, firm));
@@ -201,10 +205,10 @@ export class Bounce {
   private readonly trace: UniformMaterial;
   private readonly stage = new THREE.Scene();
   private readonly lens = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
-  private readonly from = new THREE.Box2();
+  private readonly from = new THREE.Box2(new THREE.Vector2(), new THREE.Vector2(NET_WIDTH, N));
   private readonly onto = new THREE.Vector3();
   private readonly quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2));
-  private readonly was = [0, 1].map(() => Array.from({ length: H * STRIPS }, () => new THREE.Vector3(1e6, 0, 0)));
+  private readonly was = [0, 1].map(() => Array.from({ length: H }, () => new THREE.Vector3(1e6, 0, 0)));
   private readonly next = [0, 0];
   private turn = 0;
   /** Layers each net has done since everything was new. */
@@ -218,7 +222,6 @@ export class Bounce {
       uFine: { value: 1 }, uLayer: { value: 0 }, uKeep: { value: 0 },
     } });
     this.quad.material = this.trace;
-    this.done.scissorTest = true;
     this.quad.frustumCulled = false;
     this.stage.add(this.quad);
   }
@@ -236,8 +239,8 @@ export class Bounce {
     this.laid.fill(0);
   }
 
-  /** Fill `strips` more strips: two of the fine net for each of the coarse. */
-  update(renderer: THREE.WebGLRenderer, world: BounceWorld, strips = 1): void {
+  /** Fill `layers` more layers: two of the fine net for each of the coarse. */
+  update(renderer: THREE.WebGLRenderer, world: BounceWorld, layers = 1): void {
     const u = this.trace.uniforms, target = renderer.getRenderTarget(), autoClear = renderer.autoClear;
     u.uNear.value = world.near.texture; u.uFar.value = world.far.texture;
     u.uSunMap.value = world.sunMap; u.uSunView.value.copy(world.sunView);
@@ -245,20 +248,18 @@ export class Bounce {
     u.uSunLight.value.copy(world.sunLight); u.uSkyLight.value.copy(world.skyLight); u.uGround.value.copy(world.ground);
     u.uMidNear.value.copy(world.near.middle); u.uMidFar.value.copy(world.far.middle);
     renderer.autoClear = false;
-    for (let n = 0; n < strips; n++) {
-      const net = this.turn++ % 3 === 2 ? 1 : 0, at = this.next[net], was = this.was[net][at], layer = Math.floor(at / STRIPS), first = (at % STRIPS) * STRIP;
-      this.next[net] = (at + 1) % (H * STRIPS);
+    for (let n = 0; n < layers; n++) {
+      const net = this.turn++ % 3 === 2 ? 1 : 0, layer = this.next[net], was = this.was[net][layer];
+      this.next[net] = (layer + 1) % H;
       u.uFine.value = 1 - net; u.uLayer.value = layer; u.uWas.value.copy(was); u.uKeep.value = 0.4;
       was.copy(net ? world.far.middle : world.near.middle);
-      this.done.scissor.set(0, first, NET_WIDTH, STRIP);
       renderer.setRenderTarget(this.done);
       renderer.render(this.stage, this.lens);
-      // Copied over, not drawn: every pass costs the chip as much as the rays of a strip.
-      this.from.min.set(0, first); this.from.max.set(NET_WIDTH, first + STRIP);
-      renderer.copyTextureToTexture(this.done.texture, bounceMap.texture, this.from, this.onto.set(net * NET_WIDTH, first, layer));
-      this.laid[net] += 1 / STRIPS;
+      // Copied over, not drawn: every pass has a price of its own, which is also why it is a whole layer now and then and not a bit of one each frame.
+      renderer.copyTextureToTexture(this.done.texture, bounceMap.texture, this.from, this.onto.set(net * NET_WIDTH, 0, layer));
+      this.laid[net]++;
       const a = this.asked;
-      if (a && a.net === net && a.layer === layer && Math.floor(a.z / STRIP) === at % STRIPS) {
+      if (a && a.net === net && a.layer === layer) {
         this.asked = null;
         const read = renderer as unknown as { readRenderTargetPixelsAsync(t: unknown, x: number, y: number, w: number, h: number): Promise<Uint16Array> };
         void read.readRenderTargetPixelsAsync(this.done, 0, a.z, NET_WIDTH, 1).then((v) => {

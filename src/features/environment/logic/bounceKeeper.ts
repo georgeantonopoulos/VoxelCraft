@@ -25,6 +25,8 @@ const LEAVES = [0.055, 0.085, 0.03] as const, NEEDLES = [0.04, 0.06, 0.035] as c
 const THICK: Partial<Record<number, number>> = { [TreeType.OAK]: 0.16, [TreeType.JUNGLE]: 0.16, [TreeType.PINE]: 0.2, [TreeType.ACACIA]: 0.12, [TreeType.GUM]: 0.09, [TreeType.PALM]: 0.08 };
 /** Furthest a crown or a log reaches out of the chunk it stands in (m). */
 const REACH = 12;
+/** Seconds the nets are filled faster after a change. */
+const BUSY = 4;
 
 export interface BounceScene {
   at: { x: number; y: number; z: number };
@@ -36,8 +38,8 @@ export interface BounceScene {
   wide?: THREE.DirectionalLight['shadow'];
 }
 
-/** For looking at it: `__bounce.set(0)` shows the plain light, `set(1)` the nets; `strips = n` fills so many a frame, 0 none (to time it); `stats()`; `await time(n)` the ms of n strips, alone; `await ask(x, y, z, net?)` reads the probe there. */
-const debug = { strength: 1, strips: null as number | null, stats: (): unknown => null, time: (_n: number): Promise<unknown> | null => null, ask: (_x: number, _y: number, _z: number, _net?: number): unknown => null, set(v: number): void { debug.strength = v; } };
+/** For looking at it: `__bounce.set(0)` shows the plain light, `set(1)` the nets; `layers = n` fills so many a frame, 0 none (to time it); `stats()`; `await time(n)` the ms of n layers, alone; `await ask(x, y, z, net?)` reads the probe there. */
+const debug = { strength: 1, layers: null as number | null, stats: (): unknown => null, time: (_n: number): Promise<unknown> | null => null, ask: (_x: number, _y: number, _z: number, _net?: number): unknown => null, set(v: number): void { debug.strength = v; } };
 if (typeof window !== 'undefined') (window as unknown as { __bounce: typeof debug }).__bounce = debug;
 
 const bounceSun = new THREE.Vector3();
@@ -59,6 +61,20 @@ export class BounceKeeper {
   private readonly ground = new THREE.Color();
   private readonly held = new THREE.Color();
   private spent = 0;
+  private frame = 0;
+  private busy = 0;
+  private readonly stood = new THREE.Vector3();
+
+  /** Milliseconds the chip, and the processor, take for one layer when nothing else is drawn. */
+  private async time(renderer: THREE.WebGLRenderer, world: BounceWorld, n: number): Promise<{ each: number; cpu: number }> {
+    const { queue } = (renderer as unknown as { backend: { device: { queue: { onSubmittedWorkDone(): Promise<void> } } } }).backend.device;
+    await queue.onSubmittedWorkDone();
+    const t = performance.now();
+    this.bounce?.update(renderer, world, n);
+    const cpu = performance.now() - t;
+    await queue.onSubmittedWorkDone();
+    return { each: (performance.now() - t) / n, cpu: cpu / n };
+  }
 
   /** Listen to the world; gives back what stops it. */
   attend(): () => void {
@@ -138,7 +154,7 @@ export class BounceKeeper {
     const settings = useSettingsStore.getState(), on = settings.bounce && settings.shadows && bounceFits(renderer) && !!sunMap;
     const { near, far } = bounceBlock;
     if (!on) { this.shown = near.w = far.w = 0; this.bounce?.forget(); return; }
-    if (debug.strips === 0) { far.w = this.shown * debug.strength; return; }
+    if (debug.layers === 0) { far.w = this.shown * debug.strength; return; }
     const from = performance.now();
     this.bounce ??= new Bounce();
     const gone = this.near.follow(s.at.x, s.at.y, s.at.z), goneFar = this.far.follow(s.at.x, s.at.y, s.at.z);
@@ -157,18 +173,15 @@ export class BounceKeeper {
       near: this.near, far: this.far, sunMap, sunView: s.wide!.matrix, sunBias: s.wide!.bias * 2,
       sunWay: s.way, sunLight: this.sunLight, skyLight: this.skyLight, ground: this.ground,
     };
-    debug.time = async (n) => {
-      const queue = (renderer as unknown as { backend: { device: { queue: { onSubmittedWorkDone(): Promise<void> } } } }).backend.device.queue;
-      await queue.onSubmittedWorkDone();
-      const t = performance.now();
-      this.bounce?.update(renderer, world, n);
-      const cpu = performance.now() - t;
-      await queue.onSubmittedWorkDone();
-      return { each: (performance.now() - t) / n, cpu: cpu / n };
-    };
     // At first, and after a jump in time, faster: nobody should see the light come in.
     const { laid } = this.bounce, young = laid[1] < NET.high * 3;
-    this.bounce.update(renderer, world, debug.strips ?? (young ? 8 : 1));
+    // Then a layer every second frame while one walks or something changed, and now and then when all is still.
+    this.busy -= s.dt;
+    const { middle } = this.near;
+    if (!middle.equals(this.stood) || !this.near.settled || !this.far.settled) { this.busy = BUSY; this.stood.copy(middle); }
+    const due = ++this.frame % (this.busy > 0 ? 2 : 4) === 0 ? 1 : 0;
+    this.bounce.update(renderer, world, debug.layers ?? (young ? 4 : due));
+    debug.time = (n) => this.time(renderer, world, n);
 
     near.set((this.near.middle.x) * NET.near, this.near.middle.y * NET.near, this.near.middle.z * NET.near, 0);
     far.set(this.far.middle.x * NET.far, this.far.middle.y * NET.far, this.far.middle.z * NET.far, 0);
