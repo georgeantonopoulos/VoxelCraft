@@ -5,6 +5,7 @@ import TSLEncoder from 'three/addons/transpiler/TSLEncoder.js';
 import { addBraces } from './braces';
 import * as AST from 'three/addons/transpiler/AST.js';
 import Linker from 'three/addons/transpiler/Linker.js';
+import { drawnShare, finer, hasSizes } from './detail';
 
 /**
  * The bridge from our shader text to three.js: takes GLSL and builds it as TSL
@@ -245,6 +246,12 @@ const HELPERS: Scope = {
   },
 };
 
+/** For the fragment text of what stands in the scene: everything as fine as the finished picture, not as the drawn one (`detail.ts`). */
+const FINER: Scope = {
+  $tex: (t: Nd, p: Nd, bias?: Nd) => (t.value === EMPTY || !hasSizes(t) ? HELPERS.$tex(t, p, bias) : at(t, p).bias(bias === undefined ? finer : finer.add(bias))),
+  ...Object.fromEntries((['dFdx', 'dFdy', 'fwidth'] as const).map((name) => [name, (v: Nd) => (TSL as Nd)[name](v).mul(drawnShare)])),
+};
+
 /** What the vertex and fragment text of one material share. */
 export interface Stage {
   scope: Scope;
@@ -308,8 +315,9 @@ export const createStage = (extra: Scope = {}, has: Stage['has'] = () => true): 
 /**
  * Build a piece of GLSL. Returns its functions by name; `main()` runs in place,
  * so call it inside a `Fn`. Names the text uses are looked up in the stage.
+ * `fine`: the fragment text of a thing in the scene (see `FINER`).
  */
-export const buildGlsl = (source: string, stage: Stage, uniforms: Uniforms, defines: Record<string, unknown> = {}): Record<string, (...args: Nd[]) => Nd> => {
+export const buildGlsl = (source: string, stage: Stage, uniforms: Uniforms, defines: Record<string, unknown> = {}, fine = false): Record<string, (...args: Nd[]) => Nd> => {
   const pre = preprocess(source, defines);
   const hooks = [...pre.defines].filter(([name, value]) => HOOKS[name] && value);
   const declared = takeDeclarations(pre.code);
@@ -328,7 +336,7 @@ export const buildGlsl = (source: string, stage: Stage, uniforms: Uniforms, defi
   const hookText = hooks.map(([name, value]) => `${HOOKS[name]} ${name}_hook() { return ${value}; }`).join('\n');
   hooks.forEach(([name]) => stageOnly.add(`${name}_hook`));
   const { js, functions, globals } = toTsl(addBraces(`${declared.code}\n${hookText}\n`), stageOnly);
-  const all: Scope = { ...(TSL as Scope), ...HELPERS, ...scope };
+  const all: Scope = { ...(TSL as Scope), ...HELPERS, ...(fine ? FINER : {}), ...scope };
   const own = new Set([...functions, ...globals]);
   const names = [...new Set(js.match(/[$A-Za-z_][$\w]*/g) ?? [])].filter((n) => n in all && !own.has(n));
   // Development: name the code, so an error says where (`window.__glsl[n]` is the text of `glsl-n`).

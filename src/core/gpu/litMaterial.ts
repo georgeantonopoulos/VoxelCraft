@@ -13,6 +13,8 @@ export interface LitOptions extends THREE.MeshPhysicalMaterialParameters {
   fragmentShader?: string;
   uniforms?: Uniforms;
   defines?: Record<string, unknown>;
+  /** What the vertex text calls that is not in it: lists on the chip (`compute.ts`). The same text must always mean the same lists. */
+  names?: Record<string, unknown>;
 }
 
 /** What the text writes, by the names it already uses. */
@@ -32,11 +34,11 @@ const OUT: Record<string, Nd> = {
 };
 const visible: Nd = OUT.csm_AO.oneMinus();
 
-interface Text { vertexShader?: string; fragmentShader?: string; defines?: Record<string, unknown>; uniforms: Uniforms }
+interface Text { vertexShader?: string; fragmentShader?: string; defines?: Record<string, unknown>; uniforms: Uniforms; names?: Record<string, unknown> }
 
 const runVertex = (builder: Nd, text: Text): void => {
   const stage = stageOf(builder);
-  Object.assign(stage.scope, OUT);
+  Object.assign(stage.scope, OUT, text.names);
   OUT.csm_Position.assign(TSL.positionGeometry);
   if (builder.geometry.hasAttribute('normal')) OUT.csm_Normal.assign(TSL.normalGeometry);
   if (text.vertexShader) buildGlsl(text.vertexShader, stage, text.uniforms, definesOf(builder, text.defines)).main();
@@ -163,17 +165,17 @@ export class WorldMaterial extends THREE.MeshStandardNodeMaterial {
   readonly uniforms: Uniforms;
   private _text: Text | null = null;
 
-  constructor({ vertexShader, fragmentShader, uniforms = {}, defines, baseMaterial: _base, ...rest }: LitOptions = {}) {
+  constructor({ vertexShader, fragmentShader, uniforms = {}, defines, names, baseMaterial: _base, ...rest }: LitOptions = {}) {
     super();
     this.uniforms = uniforms;
     this.mrtNode = motionOutput;
     if (vertexShader || fragmentShader) {
-      this._text = { vertexShader, fragmentShader, defines, uniforms };
+      this._text = { vertexShader, fragmentShader, defines, uniforms, names };
       this.roughnessNode = OUT.csm_Roughness;
       this.metalnessNode = OUT.csm_Metalness;
       this.emissiveNode = OUT.csm_Emissive;
       this.aoNode = visible;
-      this.castShadowFrom({ vertexShader, defines: { ...defines, SHADOW_PASS: '1' }, uniforms });
+      this.castShadowFrom({ vertexShader, defines: { ...defines, SHADOW_PASS: '1' }, uniforms, names });
     }
     this.setValues(rest as THREE.MeshStandardMaterialParameters);
   }
@@ -217,7 +219,7 @@ export class WorldMaterial extends THREE.MeshStandardNodeMaterial {
     Object.assign(stage.scope, OUT, { diffuseColor: TSL.diffuseColor });
     OUT.csm_DiffuseColor.assign(TSL.vec4((TSL.materialColor as Nd).rgb, TSL.materialOpacity));
     this.writeDefaults(builder);
-    const built = buildGlsl(t.fragmentShader, stage, t.uniforms, definesOf(builder, t.defines));
+    const built = buildGlsl(t.fragmentShader, stage, t.uniforms, definesOf(builder, t.defines), true);
     built.main();
     TSL.diffuseColor.assign(OUT.csm_DiffuseColor);
     if (this.vertexColors && builder.geometry.hasAttribute('color')) TSL.diffuseColor.rgb.mulAssign((TSL.vertexColor() as Nd).rgb);

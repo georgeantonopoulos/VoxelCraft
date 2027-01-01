@@ -10,7 +10,7 @@ import { useInventoryStore } from '@state/InventoryStore';
 import { useInputStore } from '@/state/InputStore';
 import { useWorldStore, FloraHotspot, GroundHotspot } from '@state/WorldStore';
 import { focusOf } from '@core/render/focus';
-import { standing } from '../logic/standing';
+import { leanTo, standing } from '../logic/standing';
 import { CHUNK_SIZE_XZ, RENDER_DISTANCE, ISO_LEVEL } from '@/constants';
 import { MaterialType, ChunkState, ItemType } from '@/types';
 import { ChunkMesh } from '@features/terrain/components/ChunkMesh';
@@ -456,7 +456,6 @@ export const VoxelTerrain: React.FC<VoxelTerrainProps> = React.memo(({
   // generate more ahead of the player without increasing total chunk count.
   const hasPrevCamPos = useRef(false);
   const prevCamPos = useRef(new THREE.Vector3());
-  const tmpMoveDir = useRef(new THREE.Vector3());
   const streamForward = useRef(new THREE.Vector3(0, 0, 1));
   /** On which sides one more row of chunks is loaded. */
   const ahead = useRef({ x: 0, z: 0 });
@@ -986,6 +985,7 @@ export const VoxelTerrain: React.FC<VoxelTerrainProps> = React.memo(({
     const pz = Math.floor(streamZ / CHUNK_SIZE_XZ);
 
     standing.hasFarLand(worldType !== WorldType.SKY_ISLANDS);
+    standing.changed = (key) => chunkDataManager.isReshaped(key);
     ahead.current.x = streamCenter.current.cx - playerChunk.current.px;
     ahead.current.z = streamCenter.current.cz - playerChunk.current.pz;
     standing.step(near, delta, ahead.current);
@@ -1009,13 +1009,8 @@ export const VoxelTerrain: React.FC<VoxelTerrainProps> = React.memo(({
       } else {
         const dx = near.x - prevCamPos.current.x;
         const dz = near.z - prevCamPos.current.z;
-        const speedSq = dx * dx + dz * dz;
-        // Only update forward vector if we are actually moving (e.g. not in cinematic orbit)
-        if (speedSq > 0.0004 && initialLoadTriggered.current) {
-          tmpMoveDir.current.set(dx, 0, dz).normalize();
-          streamForward.current.lerp(tmpMoveDir.current, 0.25).normalize();
-        }
-        prevCamPos.current.copy(near);
+        // Over the same border and back says nothing of the way: it is asked again once some ground is covered.
+        if (!initialLoadTriggered.current || leanTo(streamForward.current, dx, dz)) prevCamPos.current.copy(near);
       }
 
       const neededKeys = new Set<string>();

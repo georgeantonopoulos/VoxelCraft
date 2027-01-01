@@ -47,9 +47,13 @@ const ADAPT = /* glsl */ `
   }
 `;
 
-const target = (w: number, h: number) => new THREE.WebGLRenderTarget(w, h, {
-  type: THREE.HalfFloatType, format: THREE.RGBAFormat, depthBuffer: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter,
-});
+const target = (w: number, h: number) => {
+  const map = new THREE.WebGLRenderTarget(w, h, {
+    type: THREE.HalfFloatType, format: THREE.RGBAFormat, depthBuffer: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter,
+  });
+  map.texture.name = 'brightness';
+  return map;
+};
 
 export class ExposureMeter {
   private readonly map = target(32, 18);

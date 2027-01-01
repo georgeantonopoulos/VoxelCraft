@@ -1,3 +1,4 @@
+import { drawn } from '@core/render/drawn';
 import React, { useEffect, useMemo, useState } from 'react';
 import { useFrame } from '@react-three/fiber';
 import { useRapier } from '@react-three/rapier';
@@ -327,7 +328,7 @@ export const CaveLife: React.FC<{ seed: number; worldType: string }> = ({ seed, 
     }
 
     const lens = (camera as THREE.PerspectiveCamera).projectionMatrix.elements[5];
-    picture.worms.material.uniforms.uPixel.value = 2 / (lens * Math.max(1, gl.domElement.height));
+    picture.worms.material.uniforms.uPixel.value = 2 / (lens * Math.max(1, gl.domElement.height * drawn.share));
     frameProfiler.end('caves');
   });
   return <primitive object={picture.root} />;

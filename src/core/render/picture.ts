@@ -1,4 +1,5 @@
 import { crowds } from './crowd';
+import { drawn } from './drawn';
 import * as THREE from 'three';
 import { FULLSCREEN_VERTEX, shaderMaterial, type UniformMap, type UniformMaterial } from './materials';
 import { AO_FRAGMENT, BUILD_FRAGMENT, FAR_FRAGMENT, finishFragment, GROW_FRAGMENT, LIGHT_FRAGMENT, SHRINK_FRAGMENT } from './pictureShaders';
@@ -29,14 +30,16 @@ const halton = (i: number, base: number): number => {
   return r;
 };
 
-const map = (type: THREE.TextureDataType = THREE.HalfFloatType, filter: THREE.MagnificationTextureFilter = THREE.LinearFilter): THREE.WebGLRenderTarget =>
-  new THREE.WebGLRenderTarget(4, 4, { type, depthBuffer: false, minFilter: filter, magFilter: filter, generateMipmaps: false });
+/** `name`: what the pass that fills it is called where passes are timed (`gpu/passes.ts`). */
+const map = (name: string, filter: THREE.MagnificationTextureFilter = THREE.LinearFilter): THREE.WebGLRenderTarget => {
+  const target = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthBuffer: false, minFilter: filter, magFilter: filter, generateMipmaps: false });
+  target.texture.name = name;
+  return target;
+};
 
 export interface Meter { readonly texture: THREE.Texture; update(renderer: THREE.WebGLRenderer, scene: THREE.Texture, dt: number): void; /** Take the next brightness at once, without easing. */ snap(): void }
 
 export class Picture {
-  /** Share of the screen's pixels (per side) the scene is drawn with. */
-  scale = 1;
   /** Shared with whoever sets the look (`GrovePicture`). */
   readonly sun = { sunUv: new THREE.Vector2(0.5, 0.5), shaftColor: new THREE.Color(1, 0.86, 0.62), strength: 0, aspect: 1 };
   fringe = 0;
@@ -44,13 +47,13 @@ export class Picture {
   readonly water = { wet: 0, top: 0, silt: 0, cloudy: 0, sun: new THREE.Vector3(0, 1, 0), key: new THREE.Color(), sky: new THREE.Color() };
 
   private readonly scene: THREE.WebGLRenderTarget;
-  private readonly ao = map(THREE.HalfFloatType, THREE.NearestFilter);
-  private readonly lit = map();
+  private readonly ao = map('openness', THREE.NearestFilter);
+  private readonly lit = map('light');
   /** Distances of the last frame. */
-  private readonly wasFar = map(THREE.HalfFloatType, THREE.NearestFilter);
-  private built = [map(), map()];
-  private readonly down = Array.from({ length: GLOW_LEVELS }, () => map());
-  private readonly up = Array.from({ length: GLOW_LEVELS - 1 }, () => map());
+  private readonly wasFar = map('distances', THREE.NearestFilter);
+  private built = [map('built up'), map('built up')];
+  private readonly down = Array.from({ length: GLOW_LEVELS }, () => map('glow, down'));
+  private readonly up = Array.from({ length: GLOW_LEVELS - 1 }, () => map('glow, up'));
 
   private readonly stage = new THREE.Scene();
   private readonly lens = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
@@ -104,8 +107,9 @@ export class Picture {
     this.stage.add(this.quad);
   }
 
+  /** The scene may be drawn with fewer pixels than the picture has (`drawn.ts`). When only that changes, what is built up stays. */
   private resize(width: number, height: number): void {
-    const w = Math.max(8, Math.round(width * this.scale)), h = Math.max(8, Math.round(height * this.scale));
+    const w = Math.max(8, Math.round(width * drawn.share)), h = Math.max(8, Math.round(height * drawn.share));
     if (this.scene.width !== w || this.scene.height !== h) {
       this.scene.setSize(w, h);
       this.lit.setSize(w, h);
@@ -180,7 +184,9 @@ export class Picture {
     maps.setMRT(gpuEngine().sceneMaps);
     renderer.setRenderTarget(this.scene);
     gpuEngine().takeLost();
+    gpuEngine().setDetail(Math.min(1, h / canvas.y));
     renderer.render(scene, camera);
+    gpuEngine().setDetail(1);
     maps.setMRT(null);
     e[8] = e8; e[9] = e9;
     camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();

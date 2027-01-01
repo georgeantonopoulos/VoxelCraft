@@ -1,3 +1,4 @@
+import { drawn } from '@core/render/drawn';
 import React, { useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { shaderMaterial } from '@core/render/materials';
@@ -115,7 +116,7 @@ export const RainFX: React.FC = () => {
     const cam = state.camera.position;
     u.uCam.value.copy(cam);
     const lens = state.camera as THREE.PerspectiveCamera;
-    u.uPixel.value = (2 * Math.tan(THREE.MathUtils.degToRad(lens.fov / 2))) / (state.size.height * state.viewport.dpr);
+    u.uPixel.value = (2 * Math.tan(THREE.MathUtils.degToRad(lens.fov / 2))) / (state.size.height * state.viewport.dpr * drawn.share);
     // Drops are little lenses full of sky: as bright as the light around them, dark at night.
     u.uTint.value.copy(sharedUniforms.uSkyTop.value).lerp(WHITE.setScalar(luminance(sharedUniforms.uSkyTop.value)), 0.6).multiplyScalar(1.6);
     // A roof overhead (a few checks a second): clear the rain around you.

@@ -92,6 +92,21 @@ Playwright MCP tools. Angles are in degrees.
 - `await t.key(code, ms)`, `await t.click('left' | 'right')`: pretend key
   and mouse events (the runner's `--key` and `--click` use real ones).
 - `await t.wait(ms)`, `await t.frames(n)`, `await t.fps(seconds)`.
+- `await t.passes(frames = 60)`: what each pass of the picture costs the
+  graphics chip, in ms, by the chip's own clock (WebGPU timestamp queries;
+  `null` on WebGL 2 or where the browser does not offer them). Frames are
+  drawn back to back. The chip works on several passes at once, so a pass is
+  given only the time by which it was done later than everything before it:
+  together they are `whole`. `mean` is for every frame, also those without the
+  pass (sky, shadows); `middle` and `most` are of the frames that had it.
+  `scene, solid` ends where water copies what lies behind it, `scene,
+  see-through` is the rest. Nothing of this runs until it is asked for.
+  Compare within one page, by turns, several times: other programs on the
+  computer show in the numbers.
+- `t.sharpness(share)`: holds the scene at this share of the picture's pixels
+  per side, as `AdaptiveResolution` does when play is slow; `t.sharpness(share,
+  true)` makes the whole canvas smaller, as it was done before. How good the
+  picture still is: `node scripts/check-upscale.mjs <out> <url> <scenes>`.
 
 The older handles still work alongside it: `__vcDebug`, `__weather`,
 `__logStore`, `__groveStore`, `__terrainView`, `__waterDebug` and others (see

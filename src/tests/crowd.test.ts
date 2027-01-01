@@ -38,6 +38,35 @@ describe('What stands in crowds', () => {
 
   it('takes everything without a view', () => expect(gather([row([-10, 5]), row([900])], 4, null, new Float32Array(64))).toBe(3));
 
+  it('gives the same as asking thing by thing, also where whole troops lie inside or are cut by an edge', () => {
+    let seed = 3;
+    const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    const troops = Array.from({ length: 200 }, () => {
+      const cx = (rnd() - 0.5) * 120, cz = (rnd() - 0.5) * 120, rows = new Float32Array(Array.from({ length: 12 }, () => [cx + rnd() * 9, rnd() * 4, cz + rnd() * 9, rnd()]).flat());
+      return troop(rows, 4, (i, out, o) => { out.set(rows.subarray(i * 4, i * 4 + 3), o); out[o + 3] = 0.5; });
+    });
+    const sight = sightOf(lookingDownX()), ball = new THREE.Sphere();
+    for (const within of [undefined, { x: 3, z: -2, from: 0, to: 30 }, { x: 3, z: -2, from: 12, to: 41 }]) {
+      const expected: number[] = [];
+      for (const { rows, balls, count } of troops) for (let i = 0; i < count; i++) {
+        ball.center.fromArray(balls, i * 4); ball.radius = balls[i * 4 + 3];
+        const d = within ? Math.hypot(rows[i * 4] - within.x, rows[i * 4 + 2] - within.z) : 0;
+        if (sight.intersectsSphere(ball) && (!within || (d >= within.from && d < within.to))) expected.push(rows[i * 4 + 3]);
+      }
+      const out = new Float32Array(200 * 12 * 4), n = gather(troops, 4, sight, out, within);
+      expect(n).toBeGreaterThan(50);
+      expect(Array.from({ length: n }, (_, i) => out[i * 4 + 3])).toEqual(expected);
+    }
+  });
+
+  it('tells who asks what the eye is about to see, and not what the sun does', () => {
+    const crowds = new Crowds(), told: THREE.Camera[] = [], eye = lookingDownX();
+    crowds.before.add((camera) => told.push(camera));
+    crowds.gather(eye, false);
+    crowds.gather(lookingDownX(), true);
+    expect(told).toEqual([eye]);
+  });
+
   const kind = (): CrowdKind => ({ layout: { aAt: 4 }, cost: 'test', parts: [{ geometry: new THREE.PlaneGeometry(), material: new THREE.MeshBasicMaterial() }] });
 
   it('draws one mesh per shape for the eye and one for shadows, on layers of their own', () => {

@@ -1,3 +1,4 @@
+import { drawn } from '@core/render/drawn';
 import { WATER_LEVEL } from '@/constants';
 import React, { useMemo, useRef } from 'react';
 import * as THREE from 'three';
@@ -125,7 +126,7 @@ export const DriftingSeeds: React.FC = () => {
     uniforms.uCam.value.copy(eye);
     uniforms.uOpen.value += ((playerState.low ? AIRBORNE.openLow : AIRBORNE.open) - uniforms.uOpen.value) * Math.min(1, delta / AIRBORNE.follows);
     const lens = state.camera as THREE.PerspectiveCamera;
-    uniforms.uPixel.value = (2 * Math.tan(THREE.MathUtils.degToRad(lens.fov / 2))) / (state.size.height * state.viewport.dpr);
+    uniforms.uPixel.value = (2 * Math.tan(THREE.MathUtils.degToRad(lens.fov / 2))) / (state.size.height * state.viewport.dpr * drawn.share);
     const top = sharedUniforms.uSkyTop.value, low = sharedUniforms.uSkyBottom.value;
     uniforms.uTint.value.setRGB((top.r + low.r) * 0.5, (top.g + low.g) * 0.5, (top.b + low.b) * 0.5).multiplyScalar(0.9 + 1.5 * THREE.MathUtils.smoothstep(sharedUniforms.uSunDir.value.y, -0.05, 0.3)); // (the eye opens at dusk: as bright as by day they are stars)
   });
