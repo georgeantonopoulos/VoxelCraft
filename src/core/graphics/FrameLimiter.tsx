@@ -33,15 +33,14 @@ export const FrameLimiter: React.FC = () => {
     let id = 0;
     // advance() takes SECONDS on the scene clock (frameloop "never": delta =
     // timestamp - clock.elapsedTime). Passing rAF milliseconds ran the whole
-    // world 1000x fast. Continue from the clock's current time.
-    const startClock = clock.elapsedTime;
-    let startT = -1;
+    // world 1000x fast. Always on from where the clock is now: a measurement that
+    // stepped it itself had left it ahead, time ran backwards, and an owl flew out of the world.
     const tick = (t: number) => {
       id = requestAnimationFrame(tick);
       if (!isFilmed() && t - last < (isIdling() ? pausedGap : minGap)) return;
+      const passed = last < 0 ? 0 : (t - last) / 1000;
       last = t;
-      if (startT < 0) startT = t;
-      advance(startClock + (t - startT) / 1000);
+      advance(clock.elapsedTime + passed);
     };
     id = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(id);
