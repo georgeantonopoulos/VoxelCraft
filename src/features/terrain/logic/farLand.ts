@@ -19,6 +19,8 @@ import { TreeType } from './VegetationConfig';
 export const FAR_TILE = 256;
 
 /** Bedded rock (beddedRock in TriplanarShader darkens the scan). */
+/** Drained ground from afar: bleached, darkened a little by its cracks (shaders/dryEarth.ts). */
+const BAKED_EARTH = [0.125, 0.102, 0.075];
 const ROCK = TINT[MaterialType.STONE]!;
 
 /** Which picture of a tree stands for (type, variant): a row of the far-tree sheet. */
@@ -82,7 +84,7 @@ export function farTreesOfChunk(cx: number, cz: number, out: number[]): void {
 
 /** Greens the drained ground of a tile where woken hollows gave it life (`lifeAt`). True when it holds any such ground. */
 export function healTile(tile: Pick<FarTile, 'positions' | 'tint' | 'drained'>, lifeAt: (x: number, z: number) => number): boolean {
-  const dirt = TINT[MaterialType.DIRT]!, grass = TINT[MaterialType.GRASS]!;
+  const dirt = BAKED_EARTH, grass = TINT[MaterialType.GRASS]!;
   let any = false;
   for (let v = 0; v < tile.drained.length; v++) {
     if (!tile.drained[v]) continue;
@@ -137,7 +139,7 @@ export function buildFarTile(tx: number, tz: number, step: number, withTrees: bo
       const c = climates[w];
       const land = BiomeManager.getBiomeFromMetrics(c.temp, c.humid, c.continent, c.erosion, h + 0.5); // the column height, as the generator reads it
       const material = barren[w] ? MaterialType.DIRT : BiomeManager.getGroundCover(land, c.temp, Math.hypot(dx, dz) * (1 + step * 0.02), 0);
-      const base = material === MaterialType.SAND ? beachTint(TINT[material]!, ox + i * step, h, oz + j * step) : TINT[material] ?? ROCK;
+      const base = material === MaterialType.SAND ? beachTint(TINT[material]!, ox + i * step, h, oz + j * step) : barren[w] ? BAKED_EARTH : TINT[material] ?? ROCK;
       // Coarse steps flatten cliffs, so rock starts earlier than up close.
       const rock = Math.min(1, Math.max(0, (Math.hypot(dx, dz) - 0.7) / 0.45));
       const turf = material === MaterialType.GRASS || material === MaterialType.JUNGLE_GRASS ? 1 - rock : 0;

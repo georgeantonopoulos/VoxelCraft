@@ -52,6 +52,8 @@ export const sharedUniforms = {
     // Keeper's glow (AmbientController): soft light around the camera in caves / deep night.
     // Weather (WeatherDirector): 0 clear .. 1 fully overcast / raining.
     uOvercast: { value: 0 },
+    /** 1 while the eye itself is in water (a dry cellar below the sea's level is not). */
+    uEyeWet: { value: 0 },
     uRain: { value: 0 },
     /** What falls as snow instead: 0 none .. 1 thick. It wets nothing. */
     uSnowfall: { value: 0 },

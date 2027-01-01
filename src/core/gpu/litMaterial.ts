@@ -91,7 +91,10 @@ class WorldLighting extends THREE.PhysicalLightingModel {
       const { directSpecular, directDiffuse } = data.reflectedLight;
       const gloss = directSpecular.toVar(), matt = directDiffuse.toVar();
       (super.direct as Nd)(data, builder);
-      directSpecular.assign(TSL.mix(directSpecular, gloss, against));
+      // A spray of leaves is lit as one smooth piece of the crown, and mirrored the sun as one: whole
+      // sprays stood white, like cut paper. `LEAF_GLOSS` says how much of that a place really throws back.
+      const shine: Nd = stageOf(builder).hooks.LEAF_GLOSS?.() ?? TSL.float(1);
+      directSpecular.assign(gloss.add(directSpecular.sub(gloss).mul(shine).mul(against.oneMinus())));
       if (stageOf(builder).defines.has('LEAF_FLAT')) directDiffuse.assign(TSL.mix(directDiffuse, matt, against));
     }
     if (!leaf) return;

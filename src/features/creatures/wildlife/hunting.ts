@@ -38,8 +38,11 @@ export const turnTo = (a: Agent, x: number, z: number, k: number): void => {
   a.yaw += Math.atan2(Math.sin(d), Math.cos(d)) * Math.min(1, k);
 };
 
-/** As fast as one can go after something and still pull up `room` metres short of where it is. */
-export const after = (prey: Agent, room: number, brake: number): number => Math.hypot(prey.vx, prey.vz) + Math.sqrt(2 * brake * Math.max(0, room));
+/** As fast as `a` can go after something and still pull up `room` metres short of where it is. Only what it runs *away* counts: one that is still turning round, or comes the other way, is met much sooner. */
+export const after = (a: Agent, prey: Agent, room: number, brake: number): number => {
+  const x = prey.x - a.x, z = prey.z - a.z;
+  return Math.max(0, (prey.vx * x + prey.vz * z) / (Math.hypot(x, z) || 1) + Math.sqrt(2 * brake * Math.max(0, room)));
+};
 
 /** Is there water on the straight way there? */
 const waterBetween = (a: Agent, b: Agent, world: WildlifeWorld): boolean => {
@@ -91,21 +94,23 @@ export function updateFox(g: Group, dt: number, player: PlayerInfo, world: Wildl
       if (g.state === 'hunt') g.hunger = Math.max(0, g.hunger - 0.2);
       g.spared = prey ?? undefined;
       g.state = 'graze'; g.timer = 4 + rand() * 6; g.leave = FOX.leave;
-    } else if (g.state === 'stalk' && (prey.stand ?? 0) > 0.5 && (g.seen = (g.seen ?? 0) + dt) > FOX.shame) {
-      // It has been seen, and knows it.
+    } else if (g.state === 'stalk' && prey.acts !== 'box' && (prey.stand ?? 0) > 0.5 && (g.seen = (g.seen ?? 0) + dt) > FOX.shame) {
+      // It has been seen, and knows it. (Hares that box stand up and run for each other, and see nothing.)
       g.state = 'graze'; g.timer = 4 + rand() * 6; g.leave = FOX.leave * 0.5; g.seen = 0;
     } else {
       fox.head = 0; fox.pitch = 0;
-      const pace = g.state === 'hunt' ? Math.min(FOX.run, after(prey, near - FOX.snap * 0.6, FOX.pullUp)) : near > 16 ? FOX.walk * 1.6 : 0.75;
+      const pace = g.state === 'hunt' ? Math.min(FOX.run, after(fox, prey, near - FOX.snap * 0.6, FOX.pullUp)) : near > 16 ? FOX.walk * 1.6 : 0.75;
       move(fox, MOVERS.fox, { way: Math.atan2(prey.x - fox.x, prey.z - fox.z), far: near, speed: pace, quick: g.state === 'hunt' }, dt, world);
       const clear = !gaveUp(fox) && !(isRounding(fox) && waterBetween(fox, prey, world));
-      if (g.state === 'stalk' && (near < FOX.creepTo || Math.hypot(prey.vx, prey.vz) > 5)) { g.state = 'hunt'; g.timer = FOX.chase; }
+      if (g.state === 'stalk' && (near < FOX.creepTo || prey.acts !== 'box' && Math.hypot(prey.vx, prey.vz) > 5)) { g.state = 'hunt'; g.timer = FOX.chase; }
       if (!clear) { g.state = 'graze'; g.timer = 3; g.leave = FOX.leave; }
       return;
     }
   }
 
   if (g.spared && (g.leave <= FOX.leave - 6 || g.leave === 0)) g.spared = undefined;
+  // It has pulled up right behind it: it stands until the hare is off, and does not slide on through it.
+  if (g.spared && Math.hypot(g.spared.x - fox.x, g.spared.z - fox.z) < FOX.snap && away > FOX.fleeDist) { g.timer = Math.max(g.timer, 1); move(fox, MOVERS.fox, { way: fox.yaw, speed: 0, quick: true }, dt, world); return; }
   const before = g.state;
   updateDeer(g, dt, player, world, rand, FOX);
   if (g.state !== 'graze' && !(g.state === 'walk' && before === 'graze')) return;
@@ -113,7 +118,7 @@ export function updateFox(g: Group, dt: number, player: PlayerInfo, world: Wildl
   // Hungry with nobody about: a hare if there is one, else a mouse in the grass, now and then.
   const prey = g.leave > 0 ? null : world.prey?.(fox.x, fox.z, FOX.notices);
   if (prey) {
-    if (g.state !== 'walk' || g.needs?.aim === 'drink') return;
+    if (g.state === 'graze' ? g.timer > 3 : g.needs?.aim === 'drink') return; // (on its way, or when it has looked about where it stopped)
     if (waterBetween(fox, prey, world)) g.leave = FOX.leave;
     else { g.state = 'stalk'; g.timer = 45; g.seen = 0; }
   } else if (g.state === 'graze' && g.timer < 3 && rand() < dt * 0.5 && (world.food?.('hare', fox.x, fox.z) ?? 1) > 0.4) {
@@ -122,7 +127,7 @@ export function updateFox(g: Group, dt: number, player: PlayerInfo, world: Wildl
 }
 
 /** Who is afraid of whom. */
-const FEARS: Partial<Record<GroupKind, readonly GroupKind[]>> = { hare: ['fox', 'wolf'], deer: ['wolf'], fox: ['wolf'], fish: ['pike'] };
+const FEARS: Partial<Record<GroupKind, readonly GroupKind[]>> = { hare: ['fox', 'wolf'], deer: ['wolf'], fox: ['wolf'], fish: ['pike'], trout: ['pike'] };
 
 /** What a herd runs from: whoever is nearest, the player or an animal that hunts it. */
 export const threatTo = (herd: Group, groups: Group[], player: PlayerInfo): PlayerInfo => {

@@ -2,9 +2,10 @@ import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 're
 import * as THREE from 'three';
 import { getCutWoodMaterial } from '@core/graphics/scans';
 import { useFrame } from '@react-three/fiber';
-import { RigidBody, CylinderCollider, useRapier, type RapierRigidBody } from '@react-three/rapier';
+import { RigidBody, CylinderCollider, useBeforePhysicsStep, useRapier, type RapierRigidBody } from '@react-three/rapier';
 import { getTreeLeafMaterial, getTreeWoodMaterial, treeBarkColor } from '@features/flora/trees/treeMaterials';
 import { getFelledTrunk } from '@features/flora/trees/felledTrunk';
+import { crownTips, pressCrown } from '../logic/crownRests';
 import { shedSnow } from '../logic/snowShed';
 import { emitImpact } from '@features/interaction/components/ImpactFX';
 import { TreeType } from '@features/terrain/logic/VegetationConfig';
@@ -14,8 +15,6 @@ const UP = new THREE.Vector3(0, 1, 0);
 /** The last fibres give: it starts to go over this slowly (radians, radians a second). */
 const LEAN = 0.02, START = 0.09;
 const FALL_GRAVITY = 12;
-/** How much of its swing is left after it has hit the ground. */
-const REBOUND = 0.22;
 const LEAF_COLOR: Partial<Record<number, string>> = { [TreeType.PINE]: '#3f5a38', [TreeType.ACACIA]: '#7a8446', [TreeType.PALM]: '#6d8a3e', [TreeType.GUM]: '#74845a' };
 
 const woodSound = (kind: 'fell' | 'crash', at: THREE.Vector3, eye: THREE.Vector3) =>
@@ -24,8 +23,9 @@ const woodSound = (kind: 'fell' | 'crash', at: THREE.Vector3, eye: THREE.Vector3
 /**
  * A tree going over: it leans on its hinge, creaks, gathers speed and comes down
  * on its trunk and limbs. The fall itself is worked out (a pole tipping about the
- * edge of its stump), which looks right every time; once it hits something
- * it is an ordinary loose body and comes to rest on the ground as it lies.
+ * edge of its stump), which looks right every time; once its crown or a limb touches
+ * something it is a loose body with all the speed it has, and its branches bend, hold and
+ * bring it to rest (`crownRests`).
  * With `lies` (a saved world) it is down already.
  */
 export const FallingTree: React.FC<FelledTree> = React.memo(({ id, position, type, seed, scale, variant, push, lies }) => {
@@ -66,6 +66,23 @@ export const FallingTree: React.FC<FelledTree> = React.memo(({ id, position, typ
         return { quaternion, base, along, length, radius: p.radius * scale, middle: base.clone().addScaledVector(along, length / 2) };
     }), [pieces, cut, turn, scale]);
     const tall = useMemo(() => Math.max(2, ...limbs.map((l) => l.base.y + l.along.y * l.length)), [limbs]);
+
+    /** Ends of the branches, from the cut. One that lay down before trees had them stays as it lay. */
+    const tips = useMemo(() => (lies && !lies.crown ? [] : crownTips(leaves, cut.height).map((t) => t.setY(t.y - cut.height).multiplyScalar(scale).applyQuaternion(turn))), [leaves, cut, scale, turn, lies]);
+    const lain = useRef(lies ? 10 : 0);
+    const down = useMemo(() => new rapier.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 }), [rapier]);
+    /** The ground under (or a little over) a point, as the physics has it. */
+    const groundAt = (v: THREE.Vector3): number | null => {
+        down.origin = { x: v.x, y: v.y + 2.5, z: v.z };
+        const hit = world.castRay(down, 2.5, true, undefined, undefined, undefined, bodyRef.current ?? undefined, (c) => c.parent()?.isFixed() === true && (c.parent()?.userData as { type?: string } | undefined)?.type === 'terrain');
+        return hit ? v.y + 2.5 - hit.timeOfImpact : null;
+    };
+    useBeforePhysicsStep((w) => {
+        const body = bodyRef.current;
+        if (!landed || !tips.length || !body?.isValid() || !body.isDynamic() || body.isSleeping()) return;
+        lain.current += w.timestep;
+        pressCrown(body, tips, groundAt, w.timestep, -w.gravity.y * body.gravityScale(), lain.current);
+    });
 
     const fall = useRef({ angle: LEAN, speed: START, begun: !!lies, over: !!lies });
     const axis = useMemo(() => UP.clone().cross(push).normalize(), [push]);
@@ -110,7 +127,11 @@ export const FallingTree: React.FC<FelledTree> = React.memo(({ id, position, typ
         const p = poseAt(f.angle);
         body.setNextKinematicTranslation(p);
         body.setNextKinematicRotation(spin);
-        const hit = f.angle > 0.2 ? strikes(body) : null;
+        let hit = f.angle > 0.2 ? strikes(body) : null;
+        if (!hit && f.angle > 0.5) for (const tip of tips) {
+            const v = tip.clone().applyQuaternion(spin).add(p), y = groundAt(v);
+            if (y !== null && y > v.y) { hit = v.setY(y); break; }
+        }
         if (!hit && f.angle < 2) return;
         f.over = true;
         setLanded(true);
@@ -130,7 +151,7 @@ export const FallingTree: React.FC<FelledTree> = React.memo(({ id, position, typ
     useEffect(() => {
         const body = bodyRef.current;
         if (!landed || !body || lies) return;
-        const left = axis.clone().multiplyScalar(fall.current.speed * REBOUND);
+        const left = axis.clone().multiplyScalar(fall.current.speed);
         const heart = body.worldCom();
         body.setAngvel(left, true);
         body.setLinvel(left.clone().cross(new THREE.Vector3(heart.x, heart.y, heart.z).sub(hinge)), true);
@@ -145,8 +166,8 @@ export const FallingTree: React.FC<FelledTree> = React.memo(({ id, position, typ
             userData={{ type: 'fallen_tree', id }}
             colliders={false}
             type={landed ? 'dynamic' : 'kinematicPosition'}
-            linearDamping={0.5}
-            angularDamping={1.6}
+            linearDamping={tips.length ? 0.05 : 0.5}
+            angularDamping={tips.length ? 0.15 : 1.6}
             ccd={landed}
         >
             {limbs.map((l, i) => (

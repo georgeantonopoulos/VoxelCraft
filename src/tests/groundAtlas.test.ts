@@ -4,7 +4,7 @@ import { MaterialType } from '@/types';
 import { initializeNoise } from '@core/math/noise';
 import { BARREN, BIOME_IDS } from '@features/terrain/logic/biomeIds';
 import { BiomeManager, WorldType } from '@features/terrain/logic/BiomeManager';
-import { buildGeneratedChunk } from '@features/terrain/logic/chunkPipeline';
+import { buildGeneratedChunk, buildRemeshedChunk } from '@features/terrain/logic/chunkPipeline';
 import { ATLAS_SIZE, GroundAtlas, NO_GROUND, type GroundSource } from '@features/terrain/logic/groundAtlas';
 
 const ground = (height: number): GroundSource => ({
@@ -72,5 +72,39 @@ describe('ground atlas', () => {
     }
     BiomeManager.setWorldType(WorldType.DEFAULT);
     expect(turfInSnow).toBeGreaterThan(50);
+  }, 60_000);
+
+  it('calls only drained ground baked that nobody dug, never rock, sand, turf or the lowest ground', () => {
+    const baked = (cover: number, height = 20): boolean => {
+      const atlas = new GroundAtlas(), src = ground(height);
+      src.cover.fill(cover); src.biome.fill(BIOME_IDS.SAVANNA);
+      atlas.write(0, 0, src);
+      const o = atlas.at(5, 5);
+      expect(atlas.biome(o)).toBe(BIOME_IDS.SAVANNA);
+      return atlas.baked(o);
+    };
+    expect([0, 1, 121, 253, 255].map((c) => baked(c))).toEqual([false, false, false, false, false]);
+    expect([2, 120, 254].map((c) => baked(c))).toEqual([true, true, true]);
+    expect(baked(120, 4.8)).toBe(false);
+  });
+
+  it('tells the drained ground as it always lay from a pit dug in it', () => {
+    BiomeManager.reinitialize(1337); initializeNoise(1337); BiomeManager.setWorldType(WorldType.DEFAULT);
+    let where: [number, number] | null = null;
+    for (let r = 0; r < 60 && !where; r++) for (let cx = -r; cx <= r && !where; cx++) for (const cz of [-r, r]) if (BiomeManager.getSacredGroveInfo(cx * 32 + 16, cz * 32 + 16).intensity > 0.35) { where = [cx, cz]; break; }
+    const [cx, cz] = where!;
+    const c = buildGeneratedChunk(cx, cz, []).payload as unknown as { density: Float32Array; material: Uint8Array; metadata: { wetness: Uint8Array; mossiness: Uint8Array }; grassMaterialTex: Uint8Array };
+    const drained = [...c.grassMaterialTex].filter((v) => v > 0 && v < 255);
+    expect(drained.length).toBeGreaterThan(300);
+    expect(drained.filter((v) => v % 2 === 0).length / drained.length).toBeGreaterThan(0.97);
+    for (let z = 14; z < 19; z++) for (let x = 14; x < 19; x++) {
+      const v = (y: number): number => x + PAD + y * TOTAL_SIZE_XZ + (z + PAD) * TOTAL_SIZE_XZ * TOTAL_SIZE_Y;
+      let y = TOTAL_SIZE_Y - 2;
+      while (y > 0 && c.density[v(y)] <= ISO_LEVEL) y--;
+      c.density[v(y)] = 0;
+    }
+    const dug = buildRemeshedChunk({ density: c.density, material: c.material, wetness: c.metadata.wetness, mossiness: c.metadata.mossiness, key: `${cx},${cz}`, cx, cz, version: 1 } as never).payload as unknown as { grassMaterialTex: Uint8Array };
+    expect(dug.grassMaterialTex[16 + 16 * 32] % 2).toBe(1);
+    expect(dug.grassMaterialTex[2 + 2 * 32]).toBe(c.grassMaterialTex[2 + 2 * 32]);
   }, 60_000);
 });

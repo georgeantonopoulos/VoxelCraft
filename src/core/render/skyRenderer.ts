@@ -226,6 +226,17 @@ const CLOUD_FRAGMENT = /* glsl */ `
   }
 `;
 
+/** Neighbours evened out: the scatter that hides the strides goes from texel to texel, and near the horizon one texel is several pixels wide (cloud edges like combs). */
+const EVEN_FRAGMENT = /* glsl */ `
+  precision highp float;
+  varying vec2 vUv;
+  uniform sampler2D uMap;
+  void main() {
+    vec2 o = vec2(0.5, -0.5) / ${CLOUD_SIZE.toFixed(1)};
+    gl_FragColor = 0.25 * (textureLod(uMap, vUv + o.xx, 0.0) + textureLod(uMap, vUv + o.xy, 0.0) + textureLod(uMap, vUv + o.yx, 0.0) + textureLod(uMap, vUv + o.yy, 0.0));
+  }
+`;
+
 const ENV_FRAGMENT = /* glsl */ `
   precision highp float;
   varying vec2 vUv;
@@ -283,6 +294,8 @@ export class SkyRenderer {
   readonly uniforms = skyUniforms;
   private readonly lut = halfFloatTarget(256, 192, THREE.RepeatWrapping);
   private readonly clouds = [halfFloatTarget(CLOUD_SIZE, CLOUD_SIZE), halfFloatTarget(CLOUD_SIZE, CLOUD_SIZE), halfFloatTarget(CLOUD_SIZE, CLOUD_SIZE)];
+  /** Where a map is worked out, before it is evened out into its place. */
+  private readonly rough = halfFloatTarget(CLOUD_SIZE, CLOUD_SIZE);
   /** Fine across, for the upright rays; upwards they change slowly. */
   private readonly aurora = halfFloatTarget(2048, 320, THREE.RepeatWrapping);
   private readonly equirect = halfFloatTarget(512, 256, THREE.RepeatWrapping);
@@ -294,6 +307,7 @@ export class SkyRenderer {
   private readonly quad: THREE.Mesh;
   private readonly lutMat: UniformMaterial;
   private readonly cloudMat: UniformMaterial;
+  private readonly evenMat: UniformMaterial;
   private readonly envMat: UniformMaterial;
   private readonly auroraMat: UniformMaterial;
   private building = 0;
@@ -312,6 +326,7 @@ export class SkyRenderer {
       uNoise: { value: this.noise.texture }, uKey: { value: new THREE.Vector3(0, 1, 0) }, uKeyColor: { value: new THREE.Color() },
       uAmbTop: { value: new THREE.Color() }, uAmbLow: { value: new THREE.Color() }, uCover: { value: 0.4 }, uRainy: { value: 0 }, uWind: { value: this.wind },
     });
+    this.evenMat = make(EVEN_FRAGMENT, { uMap: { value: this.rough.texture } });
     this.envMat = make(ENV_FRAGMENT, { ...this.uniforms, uGround: { value: new THREE.Color() } });
     this.auroraMat = make(AURORA_FRAGMENT, { uPower: { value: 0 }, uReach: { value: 0 }, uShow: { value: 0 }, uNight: { value: 0 } });
     this.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.lutMat);
@@ -396,10 +411,9 @@ export class SkyRenderer {
   /** Whole cloud map at once: at start and after a jump in time or weather. */
   rebuildClouds(s: SkyState): void {
     this.setCloudState(s);
-    for (const rt of this.clouds) {
-      rt.scissorTest = false;
-      this.pass(this.cloudMat, rt);
-    }
+    this.rough.scissorTest = false;
+    this.pass(this.cloudMat, this.rough);
+    for (const rt of this.clouds) this.pass(this.evenMat, rt);
     this.strip = 0;
     this.uniforms.uCloudMix.value = 0;
   }
@@ -407,7 +421,7 @@ export class SkyRenderer {
   /** One strip of the next map; when complete the visible pair moves on by one. */
   stepClouds(s: SkyState, dt: number): void {
     if (this.strip === 0) this.setCloudState(s);
-    const rt = this.clouds[this.building];
+    const rt = this.rough;
     const h = CLOUD_SIZE / CLOUD_STRIPS;
     rt.scissorTest = true;
     rt.scissor.set(0, Math.floor(this.strip * h), CLOUD_SIZE, Math.ceil(h) + 1);
@@ -418,6 +432,7 @@ export class SkyRenderer {
     this.uniforms.uCloudMix.value = Math.min(1, this.strip / CLOUD_STRIPS);
     if (this.strip >= CLOUD_STRIPS) {
       this.strip = 0;
+      this.pass(this.evenMat, this.clouds[this.building]);
       const a = (this.building + 1) % 3; // oldest visible map becomes the next to build
       const shown = (this.building + 2) % 3;
       this.uniforms.uCloudA.value = this.clouds[shown].texture;
@@ -436,8 +451,8 @@ export class SkyRenderer {
   }
 
   dispose(): void {
-    [this.lut, ...this.clouds, this.aurora, this.equirect, this.noise].forEach((t) => t.dispose());
-    [this.lutMat, this.cloudMat, this.envMat, this.auroraMat].forEach((m) => m.dispose());
+    [this.lut, this.rough, ...this.clouds, this.aurora, this.equirect, this.noise].forEach((t) => t.dispose());
+    [this.lutMat, this.cloudMat, this.evenMat, this.envMat, this.auroraMat].forEach((m) => m.dispose());
     this.envTarget?.dispose();
     this.pmrem.dispose();
     this.quad.geometry.dispose();

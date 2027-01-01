@@ -9,6 +9,7 @@ import { ropesKey } from '@features/rope/ropes';
 import { laddersKey } from '@features/rope/ladders';
 import { raftsKey } from '@features/raft/raft';
 import { kilnsKey } from '@features/kiln/kiln';
+import { hearthsKey } from '@features/hearth/hearth';
 import { youngKey } from '@features/flora/trees/youngTrees';
 import { sownKey } from '@features/flora/flowers/sownFlowers';
 
@@ -22,14 +23,14 @@ import { sownKey } from '@features/flora/flowers/sownFlowers';
  */
 export const mouthsKey = (type: string, seed: number): string => `vc-mouths-v1-${seed}:${type}`;
 
-export interface Spot { x: number; z: number }
+export interface Spot { x: number; z: number; /** Where it is written down. */ y?: number }
 /** How near (m) anything of the player's keeps a mouth shut; ground that was dug or picked over counts by its whole chunk. */
 const NEAR = 14, NEAR_CHUNK = 7;
 
 type Numbers = readonly number[];
 const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
-const spot = (p: unknown): Spot[] => (Array.isArray(p) && Number.isFinite(p[0]) && Number.isFinite(p[2]) ? [{ x: (p as Numbers)[0], z: (p as Numbers)[2] }] : []);
-const ofPoint = (p: { x?: unknown; z?: unknown } | null | undefined): Spot[] => (p && Number.isFinite(p.x) && Number.isFinite(p.z) ? [{ x: p.x as number, z: p.z as number }] : []);
+const spot = (p: unknown): Spot[] => (Array.isArray(p) && Number.isFinite(p[0]) && Number.isFinite(p[2]) ? [{ x: (p as Numbers)[0], z: (p as Numbers)[2], ...(Number.isFinite(p[1]) ? { y: (p as Numbers)[1] } : {}) }] : []);
+const ofPoint = (p: { x?: unknown; y?: unknown; z?: unknown } | null | undefined): Spot[] => (p && Number.isFinite(p.x) && Number.isFinite(p.z) ? [{ x: p.x as number, z: p.z as number, ...(Number.isFinite(p.y) ? { y: p.y as number } : {}) }] : []);
 
 /** Everything a world holds that stands on its land. `read` gives a saved value by its key. */
 export function spotsOf(type: string, seed: number, read: (key: string) => unknown): Spot[] {
@@ -44,7 +45,7 @@ export function spotsOf(type: string, seed: number, read: (key: string) => unkno
     ...list(read(ropesKey(seed, type))).flatMap((r) => { const h = r as { at?: unknown; foot?: unknown }; return [...spot(h.at), ...spot(h.foot)]; }),
     ...list(read(laddersKey(seed, type))).flatMap((l) => spot((l as { peg?: unknown }).peg)),
     ...list(read(raftsKey(seed, type))).flatMap((r) => spot((r as { p?: unknown }).p)),
-    ...list(read(kilnsKey(seed, type))).flatMap((k) => spot((k as { p?: unknown }).p)),
+    ...[kilnsKey, hearthsKey].flatMap((key) => list(read(key(seed, type)))).flatMap((k) => spot((k as { p?: unknown }).p)),
     ...list(read(youngKey(seed, type))).flatMap((t) => ofPoint(t as Spot)),
     ...list(read(sownKey(seed, type))).flatMap((s) => ((s as { hand?: unknown }).hand ? ofPoint(s as Spot) : [])),
     ...ofPoint(read(placeKey(type, seed)) as Spot | null),

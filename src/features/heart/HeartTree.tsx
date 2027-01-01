@@ -52,8 +52,13 @@ const woodOf = (w: Wood) => {
 
 /** How wide the bole is where one walks: nine tenths of its bark lies within. */
 const boleOf = ({ bole: { positions: p } }: HeartShape): number => {
-  const out: number[] = [];
-  for (let i = 0; i < p.length; i += 3) if (p[i + 1] > 0.2 && p[i + 1] < 2) out.push(Math.hypot(p[i], p[i + 2]));
+  const out: number[] = [], had = new Set<string>();
+  for (let i = 0; i < p.length; i += 3) {
+    if (p[i + 1] <= 0.2 || p[i + 1] >= 2) continue;
+    // (A place where two ends of the bark meet is there several times.)
+    const key = `${p[i]} ${p[i + 1]} ${p[i + 2]}`;
+    if (!had.has(key)) { had.add(key); out.push(Math.hypot(p[i], p[i + 2])); }
+  }
   return out.sort((a, b) => a - b)[Math.floor(out.length * 0.9)] ?? 2;
 };
 
