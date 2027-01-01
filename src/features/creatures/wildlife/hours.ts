@@ -10,7 +10,7 @@ type Hours = readonly [number, number, number, number];
 
 /** How awake (0..1): it says how long they feed before they lie down, for how long, and whether the dark sends them under the trees. */
 export const AWAKE: Partial<Record<GroupKind, Hours>> = {
-  deer: [1, 0.35, 1, 0.45], hare: [0.8, 0.2, 1, 1], boar: [0.8, 0.05, 1, 0.85], fox: [1, 0.25, 1, 0.85], wolf: [0.9, 0.3, 1, 1],
+  deer: [1, 0.35, 1, 0.45], hare: [0.8, 0.2, 1, 1], boar: [0.8, 0.05, 1, 0.85], fox: [1, 0.25, 1, 0.85], wolf: [0.9, 0.3, 1, 1], owl: [0.7, 0, 1, 1],
 };
 /** Where they feed: out in the open (1) or within the wood (-1). */
 const OPEN: Partial<Record<GroupKind, Hours>> = { deer: [1, -0.6, 1, 0.2], boar: [-0.2, -1, 0.3, 0.8] };

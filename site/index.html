@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Grove</title>
+<meta name="description" content="Walk a living forest, befriend its animals, build a home by hand, and wake the great tree. Free to play in your browser.">
+<meta name="theme-color" content="#070b0a">
+<meta property="og:title" content="The Grove">
+<meta property="og:description" content="Dead oaks, standing stones, something in the sky. In your browser.">
+<meta property="og:type" content="website">
+<meta property="og:image" content="media/share.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" type="image/png" href="play/favicon.png">
+<link rel="preload" href="fonts/alegreya-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="site.css">
+</head>
+<body>
+<header class="scene first">
+  <picture class="view">
+    <source media="(max-width: 700px)" srcset="media/dawn-small.webp">
+    <img src="media/dawn.webp" width="1920" height="1080" alt="Great trunks at first light, ferns at their feet" fetchpriority="high">
+  </picture>
+  <video class="view" id="dawn" width="1600" height="900" muted loop playsinline preload="none" aria-hidden="true" tabindex="-1"></video>
+  <div class="words">
+    <h1>The Grove</h1>
+    <p class="doors">
+      <a class="play" href="play/">Play free</a>
+      <button class="watch" type="button" id="watch">Watch the trailer</button>
+    </p>
+    <p class="small">In your browser. Nothing to install, no account.</p>
+  </div>
+</header>
+
+<main>
+  <section class="scene right doe">
+    <picture class="view"><source media="(max-width: 700px)" srcset="media/doe-small.webp"><img src="media/doe.webp" width="1920" height="1080" loading="lazy" alt="A doe and her spotted fawn in long grass under the trees"></picture>
+    <div class="words">
+      <p>The animals live by the hour, the weather and the wind. They know where you are before you see them.</p>
+    </div>
+  </section>
+
+  <section class="three" aria-label="More of the animals">
+    <figure><img src="media/wolves.webp" width="1920" height="1080" loading="lazy" alt="Four wolves walking in a line over snow at sunset"><figcaption>Wolves on the ridge at dusk.</figcaption></figure>
+    <figure><img src="media/trout.webp" width="1920" height="1080" loading="lazy" alt="A brown trout above a riverbed rippling with light"><figcaption>A trout, head to the current.</figcaption></figure>
+    <figure><img src="media/ride.webp" width="1920" height="1080" loading="lazy" alt="Riding through a meadow, a stag's antlers ahead"><figcaption>On the back of a stag.</figcaption></figure>
+  </section>
+
+  <section class="scene right house">
+    <picture class="view"><source media="(max-width: 700px)" srcset="media/house-small.webp"><img src="media/house.webp" width="1920" height="1080" loading="lazy" alt="A small log cabin with a plank roof in a clearing"></picture>
+    <div class="words">
+      <p>Everything is made by hand. Flint, fibre and wood first. Later clay, glass, copper and bronze.</p>
+    </div>
+  </section>
+
+  <section class="scene hearth">
+    <picture class="view"><source media="(max-width: 700px)" srcset="media/hearth-small.webp"><img src="media/hearth.webp" width="1920" height="1080" loading="lazy" alt="A stone hearth with a fire burning in it"></picture>
+    <div class="words"><p class="lead">No score. No death.</p></div>
+  </section>
+
+  <section class="scene">
+    <picture class="view"><source media="(max-width: 700px)" srcset="media/hollow-small.webp"><img src="media/hollow.webp" width="1920" height="1080" loading="lazy" alt="Points of light rising from a hollow stump in the shape of a tree"></picture>
+    <div class="words">
+      <p>The hollow stumps stand in dead ground. Somebody set the stones. The lights in the caves are alive, and one plant down there gives the stumps what they lack.</p>
+    </div>
+  </section>
+
+  <section class="scene last">
+    <picture class="view"><source media="(max-width: 700px)" srcset="media/lights-small.webp"><img src="media/lights.webp" width="1920" height="1080" loading="lazy" alt="Northern lights over dark hills"></picture>
+    <div class="words">
+      <p class="lead">Not all of the stars are stars.</p>
+      <p class="doors"><a class="play" href="play/">Play free</a></p>
+    </div>
+  </section>
+
+  <section class="know">
+    <h2>Good to know</h2>
+    <dl>
+      <div><dt>What you need</dt><dd>A computer with a mouse and an up-to-date Chrome or Edge. A graphics chip from the last few years helps.</dd></div>
+      <div><dt>How long it takes to start</dt><dd>About 10 MB comes before the title, and 26 MB more once you step in.</dd></div>
+      <div><dt>Where your land is kept</dt><dd>In this browser, on this computer. If you clear the browser's data, it is gone.</dd></div>
+    </dl>
+  </section>
+</main>
+
+<footer><p>The Grove</p><p><a href="privacy.html">Privacy</a></p></footer>
+
+<dialog id="film" aria-label="Trailer" closedby="any">
+  <video id="trailer" width="1920" height="1080" controls playsinline preload="none" poster="media/tree.webp"></video>
+  <form method="dialog"><button type="submit">Close</button></form>
+</dialog>
+<script src="site.js"></script>
+</body>
+</html>

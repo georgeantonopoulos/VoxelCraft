@@ -31,7 +31,8 @@ export const RAFT = {
 export const raftsKey = (seed: number, worldType: string): string => `vc-rafts-v1-${seed}:${worldType}`;
 
 /** What is left of a log in a raft: enough to give it back. */
-export type RaftLog = Pick<LogData, 'length' | 'radius' | 'bark' | 'notches'>;
+/** `look` keeps each log's own face (seedOf) when it is lashed; rafts from before have none. */
+export type RaftLog = Pick<LogData, 'length' | 'radius' | 'bark' | 'notches'> & { look?: number };
 
 const usable = (l: LogData): boolean => (l.kind ?? 'log') === 'log' && l.state === 'loose' && !l.onBench && l.length >= RAFT.shortest;
 

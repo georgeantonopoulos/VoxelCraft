@@ -1,3 +1,4 @@
+import type { Stage } from '@features/creatures/wildlife/nesting';
 import type { Agent } from '@features/creatures/wildlife/wildlifeSim';
 import { SavedList } from '@state/savedList';
 import type { Print } from '@features/terrain/logic/tracks';
@@ -10,7 +11,7 @@ import { WATER_LEVEL } from '@/constants';
  */
 
 /** What the watcher sees of one animal. */
-export interface Sight { state: string; agent: Agent }
+export interface Sight { /** In a nest box: how far they are there. */ nest?: Stage; /** An owl that small birds have found. */ scolded?: boolean; state: string; agent: Agent }
 
 export interface Deed {
   id: string;
@@ -45,6 +46,10 @@ const plays = (s: Sight) => !!s.agent.play && !s.agent.play.wait;
 const track = (seen: string, ...prints: Print[]): Deed => ({ id: 'track', seen, hint: 'Look for its tracks in snow or sand.', when: () => false, prints });
 /** What one learns only from an animal that comes to the hand. */
 const hand = (seen: string, hint: string): Deed => ({ id: 'hand', seen, hint, when: () => false, shared: true });
+/** Written once a friend has lain down by a fire. */
+const WARM: Deed = { id: 'warm', seen: 'Lay down beside the fire, and stayed.', hint: 'Sit still by a fire with a friend.', when: () => false, shared: true };
+/** Written once a friend has brought a stick back. */
+const FETCH: Deed = { id: 'fetch', seen: 'Ran after a stick and laid it at your feet.', hint: 'Throw a stick for a friend.', when: () => false, shared: true };
 const inState = (...states: string[]) => (s: Sight) => states.includes(s.state);
 
 export const ANIMAL_PAGES = {
@@ -60,6 +65,7 @@ export const ANIMAL_PAGES = {
       { id: 'fawn', seen: 'A fawn drinks from its mother, tail going, and she looks round at it.', hint: 'Stay far off and watch a doe that has a spotted fawn with her.', when: sucks },
       { id: 'play', seen: 'Fawns race round their mothers for no reason at all.', hint: 'The young ones never stand still for long.', when: plays },
       hand('Ate berries from your hand, once you stood still for long enough.', 'Hold out berries and keep very still.'),
+      WARM,
       track('Two narrow slots side by side, set down lightly, left and right.', 'hoof'),
     ],
   },
@@ -72,6 +78,7 @@ export const ANIMAL_PAGES = {
       { id: 'still', seen: 'Freezes first and hopes you have not seen it.', hint: 'Let it notice you.', when: inState('press', 'alert') },
       { id: 'flee', seen: 'Runs in a zigzag, so nothing can follow.', hint: 'What does it do when it is found out?', when: inState('flee') },
       hand('Stood up on its hind legs for the berries you held out.', 'It likes berries, and somebody who keeps still.'),
+      WARM,
       track('Two small round prints, and in front of them two long ones. The hind feet land first.', 'hareHind', 'hareFore'),
     ],
   },
@@ -84,6 +91,7 @@ export const ANIMAL_PAGES = {
       { id: 'charge', seen: 'Rushes at those who come too near, to scare them off.', hint: 'It has a warning for those who come too near.', when: inState('charge') },
       { id: 'young', seen: 'The young have stripes. They all want to drink at once.', hint: 'Look for the small striped ones, and stay far off.', when: sucks },
       hand('Took berries from your hand, grunting all the while.', 'Even a boar can be won over with berries.'),
+      WARM,
       track('Broad, blunt hooves, with two small claws pressed in behind them.', 'boar'),
     ],
   },
@@ -96,6 +104,8 @@ export const ANIMAL_PAGES = {
       { id: 'round', seen: 'Trots the same way round, again and again. Where it has passed, it will pass.', hint: 'Follow it from far off, and see where it goes next.', when: (s) => s.state === 'walk' && (s.agent.laps ?? 0) > 0 },
       { id: 'pounce', seen: 'Listens for mice, then leaps and comes down nose first.', hint: 'It eats smaller things as well.', when: (s) => s.state === 'pounce' && (s.agent.air ?? 0) > 0.15 },
       hand('Took a roast fish from your fingers, very carefully.', 'It smells a roast fish from far off.'),
+      WARM,
+      FETCH,
       track('Small neat paws, one before the other, as if along a string.', 'fox'),
     ],
   },
@@ -108,6 +118,8 @@ export const ANIMAL_PAGES = {
       { id: 'shadow', seen: 'Follows you in the dark to see who you are. Fire keeps it away.', hint: 'What does it do when you walk at night?', when: inState('shadow') },
       { id: 'hunt', seen: 'Runs after deer until it is spent, and mostly goes hungry.', hint: 'Watch them when deer are about.', when: inState('hunt') },
       hand('Came out of the dark for a roast fish, and stayed.', 'One of them may come for a roast fish. It takes patience.'),
+      WARM,
+      FETCH,
       track('A paw as broad as a hand, claws and all. One trail may be five of them.', 'wolf'),
     ],
   },
@@ -115,9 +127,22 @@ export const ANIMAL_PAGES = {
     name: 'Songbird', near: 24, hint: 'Listen by day, and look up.',
     about: 'Flies in a small flock and lands all together.',
     deeds: [
-      { id: 'branch', seen: 'Rests high on a branch, all through rain and night.', hint: 'Find where it sits.', when: ({ agent: a }) => !!a.sat && !!a.spot?.high },
+      { id: 'branch', seen: 'Rests high on a branch, all through rain and night.', hint: 'Find where it sits.', when: ({ agent: a }) => !!a.sat && !!a.spot?.high && !a.spot.hand },
       { id: 'ground', seen: 'Comes down to the ground to feed.', hint: 'See it on the ground.', when: ({ agent: a }) => !!a.sat && a.spot?.high === false },
+      { id: 'feast', seen: 'Comes for berries I lay out, and lets me stand a little nearer each time.', hint: 'It might come for berries on a table or a shelf.', when: ({ agent: a }) => !!a.sat && !!a.spot?.feast && !a.spot.feast.gone },
+      { id: 'hand', seen: 'Stood on my hand and ate from it. It weighs nothing.', hint: 'Once it knows me well, it might take berries from a quiet hand.', when: ({ agent: a }) => !!a.sat && !!a.spot?.hand },
+      { id: 'nest', seen: 'Moved into the box I hung, and brought up its young there.', hint: 'It would live in a box with a round hole, high on a trunk.', when: (s) => s.nest === 'feed' || s.nest === 'leave' },
       { id: 'seed', seen: 'Carries tree seeds away. Some of them grow.', hint: 'It takes something with it from the trees.', when: ({ agent: a }) => !a.sat && a.seedOf !== undefined },
+    ],
+  },
+  owl: {
+    name: 'Tawny owl', near: 22, hint: 'By day small birds know where it sleeps. By night, listen.',
+    about: 'Sits still on a bough, the colour of the bark, and turns its whole head to look.',
+    deeds: [
+      { id: 'asleep', seen: 'Sleeps through the day with its eyes shut.', hint: 'Find it by day, and do not wake it.', when: ({ agent: a }) => !!a.sat && a.head > 0.9 },
+      { id: 'scolded', seen: 'Small birds gather round and scold it. It hardly minds.', hint: 'Follow the noise of angry little birds.', when: ({ agent: a, scolded }) => !!a.sat && !!scolded },
+      { id: 'glide', seen: 'Glides low over the grass, and no wing is heard.', hint: 'Be out in the open at dusk.', when: ({ agent: a, state }) => state === 'fly' && a.amp < 0.3 },
+      { id: 'mouse', seen: 'Drops into the grass on a mouse.', hint: 'Watch one hunt.', when: ({ agent: a }) => !!a.sat && a.spot?.high === false },
     ],
   },
   butterfly: {
@@ -242,7 +267,31 @@ export const CAVE_PAGES = {
   },
 } satisfies Record<string, JournalPage>;
 
-export const PAGES: Record<string, JournalPage> = { ...ANIMAL_PAGES, ...FLOWER_PAGES, ...CAVE_PAGES, ...PLACE_PAGES, ...FIND_PAGES };
+/** What lives at the edge of still and slow water (`creatures/frogs`). */
+export const BANK_PAGES = {
+  frog: {
+    name: 'Frog', near: 6, hint: 'Something small sits at the edge of the river and does not move.',
+    about: 'It sits there as if it were a leaf. Only its throat goes in and out.',
+    deeds: [
+      { id: 'leap', seen: 'One step too near and it is gone, with a plop. A moment later the next one, and the next.', hint: 'Walk along the bank.', when: inState('leap', 'dive') },
+      { id: 'float', seen: 'It hangs in the water with only its eyes out, to see whether you have gone.', hint: 'Wait where one went in.', when: inState('float') },
+      { id: 'sing', seen: 'At dusk they sing. One begins, the others fall in, and all stop at once when somebody comes.', hint: 'Sit quite still by the river at dusk, or in the rain.', when: inState('sing') },
+    ],
+    notIn: ['SKY_ISLANDS'],
+  },
+  demoiselle: {
+    name: 'Demoiselle', near: 4.5, hint: 'Something blue flutters over the water on a sunny day.',
+    about: 'A needle of blue metal with four dark wings, shut over its back. Now and then it opens them and claps them to again.',
+    deeds: [
+      { id: 'fly', seen: 'It flutters out over the water, and comes back to the same flower.', hint: 'Watch one that sits by the river.', when: inState('fly') },
+      { id: 'whirl', seen: 'Two of them met, and went round and round each other until one gave up.', hint: 'Where several live, two will meet.', when: inState('whirl') },
+      { id: 'hand', seen: 'It took the tip of my rod for a reed, and sat down on it.', hint: 'Hold a fishing rod by the river and keep quite still.', when: inState('hand') },
+    ],
+    notIn: ['SKY_ISLANDS'],
+  },
+} satisfies Record<string, JournalPage>;
+
+export const PAGES: Record<string, JournalPage> = { ...ANIMAL_PAGES, ...BANK_PAGES, ...FLOWER_PAGES, ...CAVE_PAGES, ...PLACE_PAGES, ...FIND_PAGES };
 /** The pages of one kind of world: animals, flowers, cave life, places, finds. */
 export const pagesIn = (worldType: string | null | undefined): string[] => Object.keys(PAGES).filter((id) => !PAGES[id].notIn?.includes(worldType ?? ''));
 

@@ -7,7 +7,7 @@ import type { Pose } from './pose';
 import type { Frame, Walker } from './walker';
 import type { Growth } from './young';
 import doeFile from '@assets/creatures/doe.bin?url';
-import doeColours from '@assets/creatures/doe.webp?url';
+import doeColours from '@assets/creatures/hind.webp?url'; // painted by hind_coat.py; doe.webp is what it is painted from
 import fawnColours from '@assets/creatures/fawn.webp?url';
 import stagFile from '@assets/creatures/stag.bin?url';
 import stagColours from '@assets/creatures/stag.webp?url';
@@ -15,6 +15,11 @@ import hareFile from '@assets/creatures/hare.bin?url';
 import hareColours from '@assets/creatures/hare.webp?url';
 import birdFile from '@assets/creatures/bird.bin?url';
 import birdColours from '@assets/creatures/bird.webp?url';
+import robinColours from '@assets/creatures/bird-robin.webp?url';
+import blueTitColours from '@assets/creatures/bird-bluetit.webp?url';
+import goldfinchColours from '@assets/creatures/bird-goldfinch.webp?url';
+import owlFile from '@assets/creatures/owl.bin?url';
+import owlColours from '@assets/creatures/owl.webp?url';
 import boarFile from '@assets/creatures/boar.bin?url';
 import boarColours from '@assets/creatures/boar.webp?url';
 import pigletColours from '@assets/creatures/piglet.webp?url';
@@ -64,6 +69,8 @@ export interface Species {
   look: CreatureLook;
   /** Walkers stand on the ground and lean with it; the others go where they please. */
   lives?: 'air' | 'water';
+  /** Between its teeth, in the animal's own space at rest: where it holds what it carries. */
+  mouth?: readonly [number, number, number];
   /** Its legs and back: whoever has them is carried by a `Walker`. */
   frame?: Frame;
   move: (pose: Pose, m: Moment) => void;
@@ -90,14 +97,17 @@ const DEER: Parts = {
 };
 const DOE: Parts = { ...DEER, jaw: 'Jaw' }, FAWN: Parts = { ...DOE, chews: false, breath: [0.5, 2.2], notices: [18, 42] };
 
+/** The share of the clip with the muzzle in the grass. */
+const GRAZES = [0.11, 0.9] as const;
 const deer = (parts: Parts): Species['move'] => (pose, m) => {
   const { agent, speed, dt, time, state } = m, watch = agent.watch, lies = (m.walker?.lying ?? 0) > 0.02 || !!agent.down || !!agent.habit || agent.stamp !== undefined || state === 'rest';
   mannerOf(agent).feeds(m);
-  const run = clamp((speed - 4) / 4, 0, 1);
-  if (speed > 0.12) pose.play('stand', dt, { fade: 0.35 });
-  else if (state === 'alert' || state === 'lookBack') pose.play('stand', dt, { fade: 0.35 });
-  else if (!lies && (state === 'graze' || (state === 'drink' && agent.head > 0.3)) && (watch === undefined ? Math.sin(time * 0.11 + agent.seed * 40) > -0.55 : watch >= 0)) pose.play('graze', dt, { fade: 0.7, rate: 0.75, start: 0.02 });
-  else pose.play(!lies && (watch !== undefined || Math.sin(time * 0.07 + agent.seed * 90) > 0) ? 'look' : 'idle', dt, { fade: 0.8, start: agent.seed });
+  const run = clamp((speed - 4) / 4, 0, 1), startled = state === 'alert' || state === 'lookBack' || state === 'flee';
+  if (speed > 0.12 || startled) pose.play('stand', dt, { fade: startled ? 0.45 : 0.7 });
+  // Only the middle of the clip: its ends throw the head from the grass to full height and back within a fifth of a second.
+  else if (!lies && (state === 'graze' || (state === 'drink' && agent.head > 0.3)) && (watch === undefined ? Math.sin(time * 0.11 + agent.seed * 40) > -0.55 : watch >= 0)) pose.play('graze', dt, { fade: 1.5, rate: 0.75, start: 0.12 + 0.7 * agent.seed, between: GRAZES });
+  // Where it looks is up to its manner: the clip `look` snaps the head round, and both together were a fit.
+  else pose.play('idle', dt, { fade: 1.3, start: agent.seed });
   // In flight the tail goes up, and everyone behind sees the white; at a gallop the neck reaches forward.
   mannerOf(agent).live(pose, m, parts, state === 'flee' ? 1.9 : state === 'lookBack' ? 1.2 : state === 'alert' ? 0.55 : 0, 0.3 * run + 0.1 * clamp(speed, 0, 1) - ((state === 'alert' || state === 'lookBack') && speed < 0.12 ? 0.06 : 0));
 };
@@ -145,14 +155,31 @@ const DOG: Parts = {
 };
 const WOLF: Parts = { ...DOG, notices: [16, 75], rests: { head: 0.45, tail: 1.8 } };
 const DOG_FRAME: Frame = {
-  legs: (['Left', 'Right'] as const).flatMap((s) => [hind(`b_${s}Leg01`, `b_${s}Leg02`, `b_${s}Foot01`, `b_${s}Foot02`), { ...fore(`b_${s}UpperArm`, `b_${s}ForeArm`, `b_${s}Hand01`, `b_${s}Hand02`), stands: [0.7, -0.7, -0.2], swings: [0.5, -0.85, 0.9] }]),
-  gait: 'canine', spine: ['b_Spine01', 'b_Spine02', 'b_Spine03'], chest: 'b_Spine03', lies: 'dog',
+  legs: (['Left', 'Right'] as const).flatMap((s) => [{ ...hind(`b_${s}Leg01`, `b_${s}Leg02`, `b_${s}Foot01`, `b_${s}Foot02`), stands: [-0.7, 1, -0.5], swings: [-1, 1, -0.3] }, { ...fore(`b_${s}UpperArm`, `b_${s}ForeArm`, `b_${s}Hand01`, `b_${s}Hand02`), stands: [0.7, -0.7, -0.2], swings: [0.5, -0.85, 0.9] }]),
+  gait: 'canine', blade: 0.15, narrow: 0.8, spine: ['b_Spine01', 'b_Spine02', 'b_Spine03'], chest: 'b_Spine03', lies: 'dog',
 };
 
 const GUIDE: Parts = { neck: ['chest'], head: 'head', chest: 'chest', breath: [0.25, 0.8], deep: 0.02, notices: [30, 30] };
 
+/** A small bird: one body in several coats. With a `bill` (its size, of the body's own heavy one) it is also rounder, with a short tail. */
+const songbird = (colours: string, bill = 1, size: [number, number] = [0.9, 1.12]): Species => ({
+  file: birdFile, colours, capacity: 48, size, lives: 'air', look: { cutout: true, roughness: 0.62, varies: [0.1, 0.3] },
+  ...(bill < 1 ? { young: { hair: 1, bones: [['spine', 1.12], ['ribcage', 1.2], ['pelvis', 1.16], ['neck', 1.2], ['head', 1.18], ['beak', bill], ['beak.B', bill, 1 - 0.23 * (1 - bill)], ['tail_base', 0.9], ['t_feather', 0.62]] } } : {}),
+  move: (pose, { state, dt, agent, time, speed }) => {
+    const nap = agent.seed * 60;
+    if (agent.sat || state === 'ground') {
+      if (speed > 0.2 || Math.abs(agent.vy) > 0.2) pose.play('hop', dt, { fade: 0.06 });
+      else if (agent.head > 0.5) pose.play('peck', dt, { fade: 0.12, start: agent.seed });
+      else pose.play((agent.watch ?? 0) < 0 || Math.sin(time * 0.31 + nap) > -0.4 ? 'look' : 'stand', dt, { fade: 0.2, start: agent.seed });
+    } else if (state === 'landing' && speed < 3.4) pose.play('land', dt, { fade: 0.15, start: agent.seed });
+    // Small birds fly in bursts: a run of wing beats, then a short glide.
+    else if (agent.amp < 0.3 || (agent.amp < 0.8 && Math.sin(time * 2.6 + nap) > 0.35)) pose.play('glide', dt, { fade: 0.12, start: agent.seed });
+    else pose.play('fly', dt, { fade: 0.1, rate: 0.95 + 0.45 * agent.amp, start: agent.seed });
+  },
+});
+
 const butterfly = (colours: string): Species => ({
-  file: butterflyFile, colours, capacity: 24, size: [0.8, 1.1], lives: 'air', look: { cutout: true, roughness: 0.7 },
+  file: butterflyFile, colours, capacity: 24, size: [0.8, 1.1], lives: 'air', look: { cutout: true, roughness: 0.7, varies: [0.1, 0.25] },
   move: (pose, { agent, dt, time }) => {
     if (!agent.sat) pose.play('fly', dt, { rate: 3.2, fade: 0.1, start: agent.seed });
     // At rest the wings open to the sun and close again, slowly.
@@ -160,15 +187,34 @@ const butterfly = (colours: string): Species => ({
   },
 });
 
+/** Its eyes cannot turn in their sockets: the whole head does, a long way round. `head` is how far shut its eyes are. */
+const gazes = new WeakMap<Agent, { turn: number; tilt: number; lids: number }>();
+const owlFace = (pose: Pose, { agent, dt, time, watch }: Moment): void => {
+  const g = gazes.get(agent) ?? { turn: 0, tilt: 0, lids: agent.head }; gazes.set(agent, g);
+  const sees = agent.sat && agent.head < 0.7 && watch.distance < 30, slow = Math.floor(time / 5.3 + agent.seed * 9);
+  // It looks at who is near, else now here, now there; asleep its head sinks between its shoulders.
+  const wander = agent.sat && agent.head < 0.7 ? 2.2 * (((slow * 0.618) % 1) - 0.5) * 1.3 : 0;
+  const want = !agent.sat ? 0 : sees ? clamp(watch.angle, -2.6, 2.6) : wander, k = 1 - Math.exp(-dt * 5);
+  g.turn += (want - g.turn) * k;
+  g.tilt += ((sees ? 0.22 * Math.sin(slow * 2.4) : 0) - g.tilt) * k;
+  g.lids += ((agent.sat ? agent.head : 0) - g.lids) * (1 - Math.exp(-dt * 3));
+  pose.turn('head', 0, 1, 0, g.turn);
+  pose.turn('head', Math.sin(g.turn), 0, Math.cos(g.turn), g.tilt);
+  if (g.lids > 0.01) pose.turn('head', Math.cos(g.turn), 0, -Math.sin(g.turn), 0.2 * g.lids);
+  // The lid stands folded up behind the brow and comes down over the eye. (An axis across the head, wherever that looks.)
+  const blink = agent.head < 0.7 && (time * 0.23 + agent.seed * 7) % 1 < 0.035 ? 1 : 0, shut = Math.max(g.lids, blink);
+  for (const s of ['lid.L', 'lid.R']) pose.turn(s, Math.cos(g.turn), 0, -Math.sin(g.turn), -(1 - shut) * 2.5);
+};
+
 export const SPECIES = {
-  doe: { file: doeFile, colours: doeColours, capacity: 24, size: [0.86, 1.0], look: {}, frame: DEER_FRAME, move: deer(DOE) },
-  stag: { file: stagFile, colours: stagColours, capacity: 12, size: [0.94, 1.08], look: { hair: 0.0019, stagFace: true }, frame: DEER_FRAME, move: stag },
+  doe: { file: doeFile, colours: doeColours, capacity: 24, size: [0.86, 1.0], look: { varies: [0.2, 0.8] }, frame: DEER_FRAME, move: deer(DOE) },
+  stag: { file: stagFile, colours: stagColours, capacity: 12, size: [0.94, 1.08], look: { hair: 0.0019, stagFace: true, varies: [0.22, 0.8] }, frame: DEER_FRAME, move: stag },
   fawn: {
-    file: doeFile, colours: fawnColours, capacity: 6, size: [0.5, 0.58], look: { hair: 0.0026 }, frame: DEER_FRAME, move: deer(FAWN),
+    file: doeFile, colours: fawnColours, capacity: 6, size: [0.5, 0.58], look: { hair: 0.0026, varies: [0.16, 0.7] }, frame: DEER_FRAME, move: deer(FAWN),
     young: { hair: 0.75, bones: [['Hip', 0.86], ['Backbone', 0.86], ['Loin', 0.84], ['Tail', 0.95], ['Backleg', 0.98], ['Stifle', 0.98], ['Frontleg', 0.98], ['Elbow', 0.98], ['Backbone.002', 0.82], ['Neck', 0.88], ['Head', 1.08], ['Head_', 1.2], ['Jaw', 1.0]] },
   },
   hare: {
-    file: hareFile, colours: hareColours, capacity: 24, size: [0.9, 1.1], look: { hair: 0.0011 },
+    file: hareFile, colours: hareColours, capacity: 24, size: [0.9, 1.1], look: { hair: 0.0011, varies: [0.22, 0.8] },
     frame: {
       legs: sided((s) => [hind(`BackUpLeg_${s}`, `BackLeg_${s}`, `BackLeg_${s}.001`, `BackPaw_${s}`), { chain: [`FrontUpLeg_${s}`, `FrontLeg_${s}`, `FrontPaw_${s}`], stands: [0.8, -0.8], swings: [0.7, -1], fore: true }]),
       gait: 'hare', spine: ['Spine', 'Spine.001'], chest: 'Spine.001', sits: true, lies: 'hare',
@@ -182,13 +228,13 @@ export const SPECIES = {
     },
   },
   boar: {
-    file: boarFile, colours: boarColours, capacity: 14, size: [0.82, 1.12], look: { hair: 0.0032 },
+    file: boarFile, colours: boarColours, capacity: 14, size: [0.82, 1.12], look: { hair: 0.0032, varies: [0.3, 0.8] },
     frame: BOAR_FRAME, move: boar,
   },
-  piglet: { file: boarFile, colours: pigletColours, capacity: 12, size: [0.4, 0.46], look: { hair: 0.0048 }, frame: BOAR_FRAME, move: boar,
+  piglet: { file: boarFile, colours: pigletColours, capacity: 12, size: [0.4, 0.46], look: { hair: 0.0048, varies: [0.2, 0.7] }, frame: BOAR_FRAME, move: boar,
     young: { hair: 0.4, bones: [['body', 0.88], ['body_', 0.95], ['body.001_', 0.95], ['head', 0.98], ['nose', 0.72], ['Ear', 0.9], ['tail', 0.9]] } },
   fox: {
-    file: foxFile, colours: foxColours, capacity: 10, size: [0.92, 1.08], look: { hair: 0.0013 }, frame: DOG_FRAME,
+    file: foxFile, colours: foxColours, capacity: 10, size: [0.92, 1.08], look: { hair: 0.0013, varies: [0.2, 0.7] }, frame: DOG_FRAME, mouth: [0, 0.47, 0.495],
     move: (pose, m) => {
       const { speed, dt, agent, time, state } = m, feeds = mannerOf(agent).feeds(m), up = agent.air ?? 0;
       pose.play('stand', dt, { fade: 0.2 });
@@ -203,7 +249,7 @@ export const SPECIES = {
     },
   },
   wolf: {
-    file: wolfFile, colours: wolfColours, capacity: 9, size: [0.9, 1.08], look: { hair: 0.003, grizzle: 0.6 }, frame: DOG_FRAME,
+    file: wolfFile, colours: wolfColours, capacity: 9, size: [0.9, 1.08], look: { hair: 0.0022, grizzle: 0.35, varies: [0.55, 1] }, frame: DOG_FRAME, mouth: [0, 0.803, 0.793],
     move: (pose, m) => {
       const { speed, dt, agent, time, state } = m, feeds = mannerOf(agent).feeds(m);
       pose.play('stand', dt, { fade: 0.3 });
@@ -225,7 +271,7 @@ export const SPECIES = {
   },
   // The guide. Two lights that blink, long arms that swing late, never quite still.
   rootling: {
-    file: rootlingFile, colours: rootlingColours, capacity: 1, size: [0.95, 1.05], look: { hair: 0.0012 },
+    file: rootlingFile, colours: rootlingColours, capacity: 1, size: [0.95, 1.05], look: { hair: 0.0012, varies: [0, 0] },
     frame: { legs: [0, 1, 2, 3].map((i) => (i % 2 ? null : { chain: ['thigh', 'shin', 'foot'].map((n) => `${n}_${i ? 'R' : 'L'}`), stands: [-0.8, 0.9], swings: [-0.9, 1] })), gait: 'biped', spine: ['chest'], chest: 'chest' },
     move: (pose, m) => {
       const { speed, dt, agent, time, state } = m;
@@ -258,18 +304,19 @@ export const SPECIES = {
   butterfly: butterfly(monarchColours),
   butterflyBlue: butterfly(blueColours),
   butterflyWhite: butterfly(whiteColours),
-  bird: {
-    file: birdFile, colours: birdColours, capacity: 48, size: [0.9, 1.12], lives: 'air', look: { cutout: true, roughness: 0.62 },
-    move: (pose, { state, dt, agent, time, speed }) => {
-      const nap = agent.seed * 60;
-      if (agent.sat || state === 'ground') {
-        if (speed > 0.2 || Math.abs(agent.vy) > 0.2) pose.play('hop', dt, { fade: 0.06 });
-        else if (agent.head > 0.5) pose.play('peck', dt, { fade: 0.12, start: agent.seed });
-        else pose.play((agent.watch ?? 0) < 0 || Math.sin(time * 0.31 + nap) > -0.4 ? 'look' : 'stand', dt, { fade: 0.2, start: agent.seed });
-      } else if (state === 'landing' && speed < 3.4) pose.play('land', dt, { fade: 0.15, start: agent.seed });
-      // Small birds fly in bursts: a run of wing beats, then a short glide.
-      else if (agent.amp < 0.3 || (agent.amp < 0.8 && Math.sin(time * 2.6 + nap) > 0.35)) pose.play('glide', dt, { fade: 0.12, start: agent.seed });
-      else pose.play('fly', dt, { fade: 0.1, rate: 0.95 + 0.45 * agent.amp, start: agent.seed });
+  bird: songbird(birdColours),
+  birdRobin: songbird(robinColours, 0.62, [0.82, 0.96]),
+  birdBlueTit: songbird(blueTitColours, 0.5, [0.8, 0.95]),
+  birdGoldfinch: songbird(goldfinchColours, 0.72, [0.84, 1]),
+  owl: {
+    file: owlFile, colours: owlColours, capacity: 2, size: [1.08, 1.2], lives: 'air', look: { hair: 0.0021, roughness: 0.8, eyeshine: 0.04 },
+    move: (pose, m) => {
+      const { state, dt, agent, speed } = m;
+      if (agent.sat) pose.play(agent.habit?.what === 'stretch' ? 'stretch' : 'perch', dt, { fade: 0.22 });
+      else if (state === 'landing' && speed < 3) pose.play('land', dt, { fade: 0.2 });
+      else if (agent.amp < 0.45) pose.play('glide', dt, { fade: 0.3, start: agent.seed });
+      else pose.play('fly', dt, { fade: 0.22, rate: 0.7 + 0.4 * agent.amp });
+      owlFace(pose, m);
     },
   },
   fish: {

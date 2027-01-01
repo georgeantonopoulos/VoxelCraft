@@ -12,6 +12,7 @@ import { frameOf } from '@features/building/logic/pieceFrame';
 import { terrainRuntime } from '@features/terrain/logic/TerrainRuntime';
 import { TerrainService } from '@features/terrain/logic/terrainService';
 import { addWaterRipple } from '@core/graphics/waterRipples';
+import { seedOf } from '@features/building/logic/pieceFrame';
 import { across, cornerOf, heldBy, logsFor, poling, RAFT, raftsKey, sizeOf, wayOf, type RaftLog } from './raft';
 
 /**
@@ -117,7 +118,7 @@ class Rafts {
     const b = logBodies.get(aimed.id), q = b?.isValid() ? b.rotation() : null;
     const turn = wayOf(frameOf({ position: aimed.position, rotation: q ? [q.x, q.y, q.z, q.w] : aimed.rotation }).axis);
     const mid = logs.reduce((s, l) => s.add(new THREE.Vector3(...(at(l) as [number, number, number]))), new THREE.Vector3()).divideScalar(logs.length);
-    const own = logs.map(({ length, radius, bark, notches }): RaftLog => ({ length, radius, bark, ...(notches && { notches }) })), { half, long, deck } = sizeOf(own);
+    const own = logs.map(({ id, length, radius, bark, notches }): RaftLog => ({ length, radius, bark, look: seedOf(id), ...(notches && { notches }) })), { half, long, deck } = sizeOf(own);
     // Clear of the ground under all of it: the ground that is there, dug or in a cave, not the land's top.
     const ground = (x: number, z: number): number => {
       const from = mid.y + 1.2, hit = world.castRay(new rapier.Ray({ x, y: from, z }, { x: 0, y: -1, z: 0 }), 4, false, undefined, undefined, undefined, undefined,

@@ -28,6 +28,8 @@ export interface ForageLand {
   deer: (x: number, z: number) => number;
   /** 0..1: how much of the open sea reaches this shore. */
   sea: (x: number, z: number) => number;
+  /** Places at the edges of brooks in this chunk, just in the water. */
+  shallows?: readonly { x: number; z: number }[];
 }
 
 const CHUNK = 32;
@@ -44,6 +46,8 @@ export const FORAGE_TUNING = {
   mushroomChance: 0.34, mushrooms: 3,
   /** Acorns, cones, pods and gum nuts under their own trees: so many places in a chunk, each with this chance. */
   seeds: 3, seedChance: 0.55,
+  /** Heavy tinstones, left at the edge of the water where a brook runs, and now and then at the edge of a river (never where the sea comes in). */
+  tin: 2, tinChance: 0.6, tinByRiver: 0.3, tinShore: [-0.05, 0.4] as [number, number],
   /** One antler in a block of this many chunks a side. */
   antlerBlock: 3,
 };
@@ -63,7 +67,7 @@ const pickTree = (trees: Float32Array, cx: number, cz: number, salt: number, fit
 export const placesIn = (cx: number, cz: number, land: ForageLand, times: (key: string) => number): ForagePlace[] => {
   const T = FORAGE_TUNING, out: ForagePlace[] = [];
   const lay = (kind: LyingKind, key: string, x: number, z: number, n: number): void => {
-    out.push({ key, kind, x, z, turn: hash01(x, n, z, 9310) * Math.PI * 2, over: kind !== 'mushroom' && kind !== ItemType.CONCH && !isSeed(kind) && hash01(x, n, z, 9311) < 0.45 });
+    out.push({ key, kind, x, z, turn: hash01(x, n, z, 9310) * Math.PI * 2, over: kind !== 'mushroom' && kind !== 'tinstone' && kind !== ItemType.CONCH && !isSeed(kind) && hash01(x, n, z, 9311) < 0.45 });
   };
 
   if (land.trees) {
@@ -118,6 +122,22 @@ export const placesIn = (cx: number, cz: number, land: ForageLand, times: (key: 
         const sx = x + Math.cos(a) * r, sz = z + Math.sin(a) * r;
         if (i + m === 0 || onShore(sx, sz)) lay('shell', key, sx, sz, m);
       }
+      break;
+    }
+  }
+
+  const beds = land.shallows ?? [];
+  if (beds.length) for (let i = 0; i < T.tin; i++) {
+    const key = `tin:${cx},${cz}:${i}`, n = times(key), salt = 400 + n * 8 + i;
+    if (hash01(cx, salt, cz, 9330) > T.tinChance) continue;
+    const by = beds[Math.floor(hash01(cx, salt, cz, 9331) * beds.length)];
+    lay('tinstone', key, by.x, by.z, n);
+  } else if (hash01(cx, 1, cz, 9333) < T.tinByRiver) {
+    const key = `tin:${cx},${cz}:river`, n = times(key);
+    for (let k = 0; k < 28; k++) {
+      const x = (cx + hash01(cx * 31 + k, n, cz, 9334)) * CHUNK, z = (cz + hash01(cx, n, cz * 31 + k, 9335)) * CHUNK, h = land.height(x, z) - WATER_LEVEL;
+      if (h < T.tinShore[0] || h > T.tinShore[1] || !wet(x, z) || land.sea(x, z) > 0.2) continue;
+      lay('tinstone', key, x, z, n);
       break;
     }
   }

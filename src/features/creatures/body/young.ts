@@ -6,8 +6,8 @@ import type { CreatureFile } from './creatureFile';
  * every bone, and the skin that hangs on it, gets a size of its own. Same skeleton, same poses.
  */
 export interface Growth {
-  /** Size of a bone's skin, and of the way from it to the bones that hang on it: by the start of its name, the last that fits. */
-  bones: readonly (readonly [name: string, size: number])[];
+  /** Size of a bone's skin, and of the way from it to the bones that hang on it: by the start of its name, the last that fits. `way`: how much of the way from its parent is left (1). */
+  bones: readonly (readonly [name: string, size: number, way?: number])[];
   /** Length of its hair, of its mother's. */
   hair: number;
 }
@@ -17,6 +17,7 @@ const STRIDE = 7;
 export const madeYoung = (file: CreatureFile, growth: Growth): CreatureFile => {
   const { bones, arrays } = file, n = bones.length;
   const size = bones.map((b) => growth.bones.reduce((s, [name, by]) => (b.name.startsWith(name) ? by : s), 1));
+  const way = bones.map((b) => growth.bones.reduce((s, [name, , left]) => (b.name.startsWith(name) ? left ?? 1 : s), 1));
   // Parents first, however they are numbered.
   const order: number[] = [], done = new Set<number>([-1]);
   while (order.length < n) for (let i = 0; i < n; i++) if (!done.has(i) && done.has(bones[i].parent)) { order.push(i); done.add(i); }
@@ -24,7 +25,7 @@ export const madeYoung = (file: CreatureFile, growth: Growth): CreatureFile => {
   const drawIn = (from: ArrayLike<number>, at: number, to: Float32Array, lift: number): void => {
     for (const i of order) {
       const p = bones[i].parent, k = at + i * STRIDE, q = at + p * STRIDE;
-      for (let j = 0; j < 3; j++) to[k + j] = p < 0 ? from[k + j] + (j === 1 ? lift : 0) : to[q + j] + (from[k + j] - from[q + j]) * size[p];
+      for (let j = 0; j < 3; j++) to[k + j] = p < 0 ? from[k + j] + (j === 1 ? lift : 0) : to[q + j] + (from[k + j] - from[q + j]) * size[p] * way[i];
       for (let j = 3; j < STRIDE; j++) to[k + j] = from[k + j];
     }
   };

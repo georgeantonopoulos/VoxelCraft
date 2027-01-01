@@ -47,6 +47,8 @@ export interface EntityData {
   bodyRef?: React.RefObject<any>;
   /** Made things that are set or hung: from below a beam, on the side of a wall or trunk, or on the ground. */
   held?: 'under' | 'side' | 'ground';
+  /** Nest boxes: when a pair moved in (ms, see nesting.ts). */
+  nest?: number;
   // For GROWN_TREE: when the tree finished growing 
   grownAt?: number;
 }

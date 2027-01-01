@@ -57,6 +57,36 @@ describe('Water under something that hangs over it', () => {
     expect(generateWaterSurfaceMesh(under.density, under.material).positions).toEqual(generateWaterSurfaceMesh(open.density, open.material).positions);
   });
 
+  it('reaches a cell in from water that lies just over the border, and no further', () => {
+    const { density, material } = sea(false);
+    // Land everywhere but in the two rows that belong to the chunk to the west.
+    for (let z = -PAD; z < CHUNK_SIZE_XZ + PAD; z++) for (let x = 0; x < CHUNK_SIZE_XZ + PAD; x++) for (let y = 0; y <= seaY + 4; y++) { density[at(x, y, z)] = 1; material[at(x, y, z)] = MaterialType.STONE; }
+    const { positions } = generateWaterSurfaceMesh(density, material), xs = Array.from(positions).filter((_, i) => i % 3 === 0);
+    expect(xs.length).toBe(2 * (CHUNK_SIZE_XZ + 1));
+    expect(Math.max(...xs)).toBe(1);
+  });
+
+  it('does not run through a corner into a dry pit', () => {
+    const { density, material } = sea(false);
+    for (let z = -PAD; z < CHUNK_SIZE_XZ + PAD; z++) for (let x = -PAD; x < CHUNK_SIZE_XZ + PAD; x++) for (let y = 0; y <= seaY + 4; y++) {
+      const wet = x < 0 && z < 0, pit = x >= 0 && z >= 0 && x < 6 && z < 6, solid = y <= seaY - 3 || !(wet || pit);
+      density[at(x, y, z)] = solid ? 1 : 0; material[at(x, y, z)] = solid ? MaterialType.STONE : wet && y <= seaY ? MaterialType.WATER : MaterialType.AIR;
+    }
+    const xs = Array.from(generateWaterSurfaceMesh(density, material).positions).filter((_, i) => i % 3 === 0);
+    expect(Math.max(...xs)).toBe(1);
+  });
+
+  it('fills shallows too flat to hold water of their own from next door', () => {
+    const { density, material } = sea(false);
+    for (let z = -PAD; z < CHUNK_SIZE_XZ + PAD; z++) for (let x = 0; x < CHUNK_SIZE_XZ + PAD; x++) for (let y = 0; y <= seaY + 4; y++) {
+      const shelf = x < 6, solid = !shelf || y <= seaY;
+      density[at(x, y, z)] = solid ? (shelf && y === seaY ? 0.7 : 1) : 0; material[at(x, y, z)] = solid ? MaterialType.STONE : MaterialType.AIR;
+    }
+    expect(waterBedHeights(density, material)[2]).toBeLessThan(WATER_LEVEL);
+    const xs = Array.from(generateWaterSurfaceMesh(density, material).positions).filter((_, i) => i % 3 === 0);
+    expect(Math.max(...xs)).toBe(7);
+  });
+
   it('leaves the top of the land where there is no water', () => {
     const { density, material } = sea(true);
     expect(waterBedHeights(density, material)[28 + 10 * CHUNK_SIZE_XZ]).toBeGreaterThan(WATER_LEVEL);

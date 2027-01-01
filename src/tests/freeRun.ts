@@ -2,6 +2,7 @@ import { answerCall } from '@features/creatures/wildlife/called';
 import { threatTo, updateFox } from '@features/creatures/wildlife/hunting';
 import { spreadAlarm } from '@features/creatures/wildlife/needs';
 import { updatePack } from '@features/creatures/wildlife/pack';
+import { scoldOwls, updateOwl } from '@features/creatures/wildlife/owl';
 import { updatePike } from '@features/creatures/wildlife/pike';
 import { updateTrout, type Lure } from '@features/creatures/wildlife/trout';
 import { makeAgent, swims, updateBirds, updateBoars, updateButterflies, updateDeer, updateFish, updateHares, type Agent, type Group, type GroupKind, type PlayerInfo, type WildlifeWorld } from '@features/creatures/wildlife/wildlifeSim';
@@ -14,8 +15,8 @@ import { mulberry32 } from './random';
 /** All kinds of animals left to themselves in one made-up wood by a lake, for a day of twenty minutes, with somebody who comes by now and then. */
 
 type Live = (g: Group, dt: number, p: PlayerInfo, w: WildlifeWorld, r: () => number) => void;
-const LIVE: Record<GroupKind, Live> = { deer: updateDeer, hare: updateHares, boar: updateBoars, fox: updateFox, wolf: updatePack, bird: updateBirds, butterfly: updateButterflies, trout: updateTrout, fish: updateFish, pike: updatePike };
-const CAST: [GroupKind, number][] = [['deer', 3], ['hare', 2], ['hare', 1], ['boar', 3], ['fox', 1], ['bird', 5], ['butterfly', 3], ['fish', 5], ['pike', 1], ['trout', 2], ['wolf', 4]];
+const LIVE: Record<GroupKind, Live> = { deer: updateDeer, hare: updateHares, boar: updateBoars, fox: updateFox, wolf: updatePack, bird: updateBirds, owl: updateOwl, butterfly: updateButterflies, trout: updateTrout, fish: updateFish, pike: updatePike };
+const CAST: [GroupKind, number][] = [['deer', 3], ['hare', 2], ['hare', 1], ['boar', 3], ['fox', 1], ['bird', 5], ['owl', 1], ['butterfly', 3], ['fish', 5], ['pike', 1], ['trout', 2], ['wolf', 4]];
 const LAKE = { x: 45, z: -30 };
 
 export interface Kept {
@@ -44,12 +45,13 @@ export const freeRun = (seeds: number, minutes = 20): Record<string, Kept> => {
       // Somebody fishes for twenty seconds every four minutes.
       lure: () => { asked += DT; const a = groups.find((g) => g.kind === 'trout')?.members[0]; if (!a?.home || asked % 240 < 220) line = null; else line ??= { x: a.home.x + 1, z: a.home.z + 1, state: 'lies' }; return line; }, plantSeed: () => {},
       perches: (x: number, z: number, n: number) => { const s = nearest(x, z, 20); return s ? Array.from({ length: n }, (_, i) => ({ x: s.ax + 1 + i * 0.5, y: s.top - 1, z: s.az, tree: 1 })) : []; },
+      roosts: (x: number, z: number, n: number) => { const s = nearest(x, z, 20); return s ? Array.from({ length: n }, (_, i) => ({ x: s.ax + s.r + 0.6, y: s.low + 3.2 + i * 0.4, z: s.az, yaw: 0 })) : []; },
       flower: (x: number, z: number, reach: number, r: () => number) => { const fx = x + (r() - 0.5) * reach, fz = z + (r() - 0.5) * reach, y = world.groundAt(fx, fz) + 0.4; return world.waterAt(fx, fz) === null ? { x: fx, z: fz, kind: 'daisy', head: () => ({ x: fx, y, z: fz }), stands: () => true } : null; },
       prey: (x: number, z: number, reach: number, kind: GroupKind = 'hare') => { let best: Agent | null = null, near = reach; for (const g of groups) if (g.kind === kind) for (const a of g.members) { const d = Math.hypot(a.x - x, a.z - z); if (d < near) { near = d; best = a; } } return best; },
     } satisfies Partial<WildlifeWorld>);
     for (const [kind, n] of CAST) {
       if (kind === 'wolf' && seed % 2) continue; // they are not in every wood
-      const g: Group = { kind, state: kind === 'pike' ? 'lurk' : swims(kind) ? 'swim' : kind === 'bird' || kind === 'butterfly' ? 'fly' : 'graze', timer: 5, tx: 0, ty: 0, tz: 0, members: [] };
+      const g: Group = { kind, state: kind === 'pike' ? 'lurk' : swims(kind) ? 'swim' : kind === 'bird' || kind === 'butterfly' || kind === 'owl' ? 'fly' : 'graze', timer: 5, tx: 0, ty: 0, tz: 0, members: [] };
       for (let tries = 0; g.members.length < n; tries++) {
         const c = g.members[0] ?? (swims(kind) ? { x: LAKE.x + (rand() - 0.5) * 16, z: LAKE.z + (rand() - 0.5) * 16 } : { x: (rand() - 0.5) * 80, z: (rand() - 0.5) * 80 }), x = c.x + (rand() - 0.5) * 6, z = c.z + (rand() - 0.5) * 6;
         if (tries < 500 && (swims(kind) ? world.waterAt(x, z) === null : !isFree(world, x, z, 0.8)) || g.members.some((b) => Math.hypot(b.x - x, b.z - z) < 1)) continue;
@@ -72,6 +74,7 @@ export const freeRun = (seeds: number, minutes = 20): Record<string, Kept> => {
       if (Math.abs(t % 700 - 560) < DT / 2) answerCall(groups, { x: groups[0].members[0].x + 40, z: groups[0].members[0].z }, sky.daylight, 1, rand);
       for (const g of groups) LIVE[g.kind](g, DT, threatTo(g, groups, player), world, rand);
       spreadAlarm(groups, rand);
+      scoldOwls(groups, DT, world, rand);
       for (const g of groups) {
         const k = all[g.kind] ??= { shares: {}, seconds: 0, begun: {}, most: 0, longest: {}, day: 0, dayLain: 0, dusk: 0, duskLain: 0, deeds: new Set() }, c = changes.get(g) ?? { state: '', at: [] };
         if (c.state !== g.state) { k.begun[g.state] = (k.begun[g.state] ?? 0) + 1; c.state = g.state; c.at = c.at.filter((s) => t - s < 1); c.at.push(t); k.most = Math.max(k.most, c.at.length); changes.set(g, c); }
@@ -83,7 +86,7 @@ export const freeRun = (seeds: number, minutes = 20): Record<string, Kept> => {
           if (sky.rain === 0 && sky.sun! > 0.5) { k.day += DT; k.dayLain += lain; } else if (sky.rain === 0 && sky.sun! > -0.05 && sky.sun! < 0.2) { k.dusk += DT; k.duskLain += lain; }
           const w = was.get(a);
           if (w?.state !== state) was.set(a, { state, since: t }); else k.longest[state] = Math.max(k.longest[state] ?? 0, t - w.since);
-          for (const deed of ANIMAL_PAGES[g.kind as keyof typeof ANIMAL_PAGES].deeds) if (!k.deeds.has(deed.id) && deed.when({ state, agent: a })) k.deeds.add(deed.id);
+          for (const deed of ANIMAL_PAGES[g.kind as keyof typeof ANIMAL_PAGES].deeds) if (!k.deeds.has(deed.id) && deed.when({ state, agent: a, scolded: (g.owl?.scolded ?? 0) > 0 })) k.deeds.add(deed.id);
         }
       }
     }

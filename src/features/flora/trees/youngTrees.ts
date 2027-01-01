@@ -1,6 +1,6 @@
 import { heartHere } from '@features/heart/heart';
 import { CHUNK_SIZE_XZ, GEN_VERSION, WATER_LEVEL } from '@/constants';
-import { burntAt } from '@core/graphics/burns';
+import { bareAt, burntAt } from '@core/graphics/burns';
 import { hash01 } from '@core/math/noise';
 import { chunkDataManager } from '@core/terrain/ChunkDataManager';
 import { useLogStore } from '@state/LogStore';
@@ -145,7 +145,7 @@ export class YoungTrees {
     if (!g || !SPREADS.has(type)) return 'hard';
     if (g.y <= WATER_LEVEL + 0.3 || this.world.wet?.(x, z)) return 'wet';
     if (g.slope > 0.8) return 'steep';
-    if (burntAt(x, g.y, z)) return 'burnt';
+    if (bareAt(x, g.y, z)) return 'burnt';
     if (this.world.built(x, z, GARDEN.fromWall)) return 'built';
     if (this.world.trees(x, z, YOUNG.fromTree).length) return 'tree';
     for (const t of this.kept.all) {
@@ -194,7 +194,7 @@ export class YoungTrees {
     if (!SPREADS.has(type)) return false;
     x = snap(x); z = snap(z);
     const g = this.world.ground(x, z);
-    if (!g || !this.holds(type, g) || !this.world.suits(type, x, z) || burntAt(x, g.y, z) || this.world.built(x, z) || this.world.wet?.(x, z)) return false;
+    if (!g || !this.holds(type, g) || !this.world.suits(type, x, z) || bareAt(x, g.y, z) || this.world.built(x, z) || this.world.wet?.(x, z)) return false;
     const near = this.world.trees(x, z, YOUNG.around);
     const sown = this.kept.all.filter((t) => !t.felled && Math.abs(t.x - x) < YOUNG.patch && Math.abs(t.z - z) < YOUNG.patch).map((t) => ({ d: Math.hypot(t.x - x, t.z - z), grown: growth(t, now) >= 1 }));
     if (near.some((d) => d < YOUNG.fromTree) || sown.some(({ d, grown }) => d < (grown ? YOUNG.fromTree : YOUNG.fromYoung))) return false;

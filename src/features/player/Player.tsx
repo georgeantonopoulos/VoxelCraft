@@ -25,6 +25,7 @@ import { hand } from '@features/interaction/logic/pickup';
 import { amongLeaves, paceThroughLeaves } from '@features/flora/logic/foliage';
 import { underLoad } from '@features/interaction/logic/heldLoad';
 import { body as wellbeing } from '@features/body/body';
+import { GLASS, glass } from '@features/spyglass/spyglass';
 import { onLeaves } from '@features/terrain/logic/fallenLeaves';
 import { onPebbles } from '@features/terrain/logic/beaches';
 import { terrainRuntime } from '@features/terrain/logic/TerrainRuntime';
@@ -460,7 +461,7 @@ export const Player = ({ position = [16, 32, 16], yaw = null }: { position?: [nu
     const load = logStore.carried.length && !isFlying ? Math.min(1, logStore.carryLoad() / CARRY_CAPACITY) * (gifted('strongBack') ? GIFT.strongBack : 1) : 0;
     // Cold, hunger and want of air weigh on the body as a load does (features/body).
     const heft = isFlying ? 0 : wellbeing.burden(load);
-    const carryMul = wellbeing.pace(load) * paceThroughLeaves(amongLeaves.thick);
+    const carryMul = wellbeing.pace(load) * paceThroughLeaves(amongLeaves.thick) * (glass.power > 1 && !isFlying ? GLASS.pace : 1);
     // Swimming, not wading: the water carries the body (the same depth as the strokes below).
     const afloat = headInWater || (inWater && seaSurfaceY != null && seaSurfaceY - (pos.y - CAPSULE_HALF_HEIGHT_NORMAL - CAPSULE_RADIUS) > 1.15);
     const swimMul = (afloat && gifted('riverFriend') ? GIFT.swim : 1) * wellbeing.stroke;
