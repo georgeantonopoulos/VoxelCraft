@@ -224,7 +224,9 @@ export const BUILD_FRAGMENT = /* glsl */ `
       // In what slides by, the leeway shrinks with the light: as large by night as by day, no old frame was ever thrown out
       // (stitches on a moonlit bed). What hardly moves keeps it, or things fading in by grain show their dots.
       float slides = clamp(moved * 0.1, 0.0, 1.0);
-      vec3 box = spread * mix(1.6, 1.0, slides) + mix(0.004, 0.0002 + min(mean.x * 0.05, 0.0038), slides);
+      // So does bare sky however slowly it slides: nothing fades in there, and lit leaves passing before the night left streaks on it.
+      float bare = step(0.99999, near) * step(0.02, moved);
+      vec3 box = spread * mix(1.6, 1.0, slides) + mix(0.004, 0.0002 + min(mean.x * 0.05, 0.0038), max(slides, bare));
       vec3 off = (last - mean) / box;
       float far = max(abs(off.x), max(abs(off.y), abs(off.z)));
       if (far > 1.0) last = mean + (last - mean) / far;
