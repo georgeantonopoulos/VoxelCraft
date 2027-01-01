@@ -46,7 +46,7 @@
   transform-origin: 6% 50%;
   transition: transform 260ms cubic-bezier(0.3, 1.6, 0.5, 1);
 }
-.carved-sign img { display: block; width: 100%; filter: brightness(0.74) drop-shadow(0 0.5em 0.7em rgba(0, 0, 0, 0.6)); transition: filter 260ms ease; }
+.carved-sign img { display: block; width: 100%; height: auto; filter: brightness(0.74) drop-shadow(0 0.5em 0.7em rgba(0, 0, 0, 0.6)); transition: filter 260ms ease; }
 .carved-sign-glow {
   position: absolute; inset: 0; opacity: 0; transition: opacity 260ms ease; mix-blend-mode: soft-light;
   background: radial-gradient(ellipse 70% 130% at 34% 40%, #ffd894, rgba(255, 170, 70, 0.55) 55%, transparent);

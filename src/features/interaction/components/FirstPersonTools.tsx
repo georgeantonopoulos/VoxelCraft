@@ -1,3 +1,4 @@
+import { glass } from '@features/spyglass/spyglass';
 import { BREATH, CONCH_SECONDS } from '@core/audio/ambience/ConchSound';
 import { body } from '@features/body/body';
 import { rafts } from '@features/raft/rafts';
@@ -19,8 +20,11 @@ import { RIGHT_HAND_HELD_ITEM_POSES, PICKAXE_POSE, TORCH_POSE } from '@features/
 const HANDFUL_POSE = { xOffset: -0.27, y: -0.25, z: -0.62, scale: 1.05, rot: { x: 0.62 - PICKAXE_POSE.rot.x, y: 0.5 - PICKAXE_POSE.rot.y, z: -PICKAXE_POSE.rot.z } };
 /** The great shell: its worn tip toward the mouth, its own mouth away. */
 const CONCH_POSE = { xOffset: -0.25, y: -0.25, z: -0.78, scale: 1.05, rot: { x: -0.2 - PICKAXE_POSE.rot.x, y: 0.9 - PICKAXE_POSE.rot.y, z: 0.75 - PICKAXE_POSE.rot.z } };
+/** Its far end ahead and up a little. */
+const GLASS_POSE = { xOffset: -0.25, y: -0.24, z: -0.7, scale: 1.05, rot: { x: -1.05 - PICKAXE_POSE.rot.x, y: 0.1 - PICKAXE_POSE.rot.y, z: 0.35 - PICKAXE_POSE.rot.z } };
 const HANGING_POSE = { xOffset: -0.27, y: -0.235, z: -0.72, scale: 0.66, rot: { x: 0.12 - PICKAXE_POSE.rot.x, y: 0.5 - PICKAXE_POSE.rot.y, z: -0.03 - PICKAXE_POSE.rot.z } };
 import { ItemType } from '@/types';
+import { isFlowerItem, isSeed } from '@features/garden/garden';
 import { UniversalTool } from './UniversalTool';
 import { hand } from '../logic/pickup';
 import { HeldLoad } from '../logic/heldLoad';
@@ -44,6 +48,8 @@ const SWING_DURATION = SWING_CONTACT + 0.24;
 
 /** Where a load is held, in the view. */
 const LOAD_HOLD = new THREE.Vector3(0.05, -0.42, -1.1);
+
+const heldAt = new THREE.Vector3();
 
 export const FirstPersonTools: React.FC = () => {
     const { camera, scene, size } = useThree(); // Needed for parenting and responsive logic
@@ -261,6 +267,8 @@ export const FirstPersonTools: React.FC = () => {
     const isDigging = useRef(false);
     const digProgress = useRef(0); // seconds into the swing
     const swingStyle = useRef<'CHOP' | 'DIG' | 'SHOVEL' | 'SMASH' | 'THROW' | 'SAW' | 'EAT' | 'PULL' | 'BLOW'>('DIG');
+    /** How far food is held out, and how low (0..1 each, eased). */
+    const offered = useMemo(() => ({ out: 0, low: 0 }), []);
     const swingOff = useMemo(() => new THREE.Vector3(), []);
     const swingScratch = useMemo(() => ({
         ePose: new THREE.Euler(), eSwing: new THREE.Euler(),
@@ -518,6 +526,19 @@ export const FirstPersonTools: React.FC = () => {
             rotationZ += Math.sin(time * 2) * 0.02;
         }
 
+        const reaching = Math.min(1, delta * 2.6);
+        offered.out += (hand.offer - offered.out) * reaching;
+        offered.low += ((hand.offerLow ? hand.offer : 0) - offered.low) * reaching;
+        if (offered.out > 0.002) {
+            swingOff.x -= 0.43 * offered.out; swingOff.y -= 0.07 * offered.out + 0.1 * offered.low; swingOff.z -= 0.2 * offered.out;
+            swingPitch -= 0.16 * offered.out;
+        }
+
+        if (glass.raised > 0) { // a spyglass on its way to the eye
+            const k = glass.raised * glass.raised * (3 - 2 * glass.raised);
+            swingOff.x -= 0.5 * k; swingOff.y += 0.34 * k; swingOff.z += 0.3 * k;
+        }
+
         impactKick.current = THREE.MathUtils.lerp(impactKick.current, impactKickTarget.current, 1 - Math.pow(0.10, delta * 60));
         impactKickTarget.current = THREE.MathUtils.lerp(impactKickTarget.current, 0.0, 1 - Math.pow(0.02, delta * 60));
         positionZ += impactKick.current * 0.06;
@@ -594,8 +615,8 @@ export const FirstPersonTools: React.FC = () => {
                         })
                     : (shownTool
                         ? (RIGHT_HAND_HELD_ITEM_POSES[shownTool.baseType] ?? RIGHT_HAND_HELD_ITEM_POSES.stick)
-                        // A rope in its coil is held like a stone, a blade like a flint.
-                        : isMade(shownRight) && MADE[shownRight].use === 'hang' ? HANGING_POSE : shownRight === ItemType.CONCH ? CONCH_POSE : shownRight === ItemType.BERRIES ? HANDFUL_POSE : RIGHT_HAND_HELD_ITEM_POSES[isMade(shownRight) ? MADE[shownRight].heldLike : shownRight === ItemType.ROPE ? ItemType.STONE : shownRight === ItemType.BLADE ? ItemType.SHARD : shownRight as ItemType]))
+                        // A rope in its coil is held like a stone.
+                        : isMade(shownRight) && (MADE[shownRight].use === 'hang' || isFlowerItem(shownRight)) ? HANGING_POSE : shownRight === ItemType.SPYGLASS ? GLASS_POSE : shownRight === ItemType.CONCH ? CONCH_POSE : shownRight === ItemType.BERRIES || isSeed(shownRight) ? HANDFUL_POSE : RIGHT_HAND_HELD_ITEM_POSES[isMade(shownRight) ? MADE[shownRight].heldLike : shownRight === ItemType.ROPE ? ItemType.STONE : shownRight as ItemType]))
                 : null;
             if (pose) {
                 const animOffsetY = positionY - (debugPos.current.y + swayY);
@@ -624,7 +645,7 @@ export const FirstPersonTools: React.FC = () => {
                 rightItemRef.current.quaternion.copy(sw.qFinal);
 
                 rightItemRef.current.scale.setScalar(pose.scale);
-                rightItemRef.current.visible = rease > 0.01 && !awaited;
+                rightItemRef.current.visible = rease > 0.01 && !awaited && glass.power === 1;
                 if (awaited && groupRef.current) {
                     groupRef.current.updateMatrix();
                     rightItemRef.current.updateMatrix();
@@ -633,6 +654,9 @@ export const FirstPersonTools: React.FC = () => {
             } else {
                 rightItemRef.current.visible = false;
             }
+            const seen = rightItemRef.current.visible && rease > 0.9 && !carriedLog && typeof shownRight === 'string';
+            hand.at.shows = seen ? shownRight as ItemType : null;
+            if (seen) { const p = rightItemRef.current.getWorldPosition(heldAt); hand.at.x = p.x; hand.at.y = p.y; hand.at.z = p.z; }
         }
 
         // Update Glow Boost decay
@@ -688,6 +712,8 @@ export const FirstPersonTools: React.FC = () => {
                             ? <group position={[0, -0.25, 0.25]} rotation={[0, 0, -Math.PI / 2 + 0.08]}><PieceMesh piece={carriedLog} /></group>
                             // Furniture is held by its top, the legs hanging down.
                             : ruleOf(carriedLog.kind).furniture ? <group position={[-0.5, 0, -0.2]} rotation={[0, 1.35, 0]}><PieceMesh piece={carriedLog} /></group>
+                            // Stairs lie flat across the arms, treads up.
+                            : carriedLog.rise ? <group position={[-0.12, 0, -0.1]} rotation={[0, 1.35, 0]}><group rotation={[-Math.atan2(carriedLog.rise, carriedLog.length), 0, 0]}><PieceMesh piece={carriedLog} /></group></group>
                             : <group rotation={[0, isBoard(carriedLog.kind) ? 1.2 : 0, 0]}><PieceMesh piece={carriedLog} /></group>}
                     </group>
                 )}

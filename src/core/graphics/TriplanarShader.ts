@@ -5,6 +5,7 @@ import { MEADOW_TINT_GLSL } from '@features/terrain/shaders/meadowTint';
 import { BURN_GLSL } from './burns';
 import { BEACH_MAP_GLSL } from '@features/terrain/logic/beachMap';
 import { ROCK_GLSL } from '@features/terrain/shaders/rock';
+import { DRY_EARTH_GLSL } from '@features/terrain/shaders/dryEarth';
 import { BEACH_TINT_GLSL } from '@features/terrain/logic/beaches';
 import { TRACKS_GLSL } from '@features/terrain/logic/tracks';
 import { SWASH_GLSL } from '@features/terrain/shaders/swash';
@@ -193,31 +194,99 @@ export const triplanarFragmentShader = `
   ${ROCK_GLSL}
   // Living rock: the scan is a flat grey face; a cliff is beds laid on beds,
   // split by upright joints, stained where water runs and pale with lichen on top.
+  float speckOf(vec3 p) { return texture(uNoiseTexture, p * 19.0).g - 0.5; }
+  // Broad noise in space that neither repeats nor has seams; one flat sheet of it would draw stripes on some faces.
+  float spread3(vec3 p) { return (surfNoise(p.xy + 5.0) + surfNoise(p.yz + 47.0) + surfNoise(p.zx + 83.0)) / 3.0; }
+  // Rock no daylight reaches was not split by frost but eaten out by water: smooth, set with shallow dishes whose rims are
+  // sharp and pale, clad here and there in folds of flowstone, and with hardly a crack.
+  void wornRock(vec3 p, vec3 face, float dist, inout vec3 col, inout vec3 n, inout float ao) {
+    float grime = texture(uNoiseTexture, p * 0.21 + 0.6).g, near = 1.0 - smoothstep(24.0, 60.0, dist);
+    float broad = spread3(p * 0.35 + 11.0), blots = spread3(p * 1.7 + 71.0);
+    float grey = dot(col, vec3(0.2126, 0.7152, 0.0722));
+    vec3 tone = mix(vec3(0.66, 0.66, 0.65), vec3(0.98, 0.80, 0.56), smoothstep(0.36, 0.64, broad * 0.75 + blots * 0.25));
+    col = mix(vec3(0.15), mix(vec3(grey), col, 0.35), 0.55) * tone * mix(0.78, 1.14, blots);
+    float grain = texture(uNoiseTexture, p * 8.0 + 0.3).g - 0.5, speck = texture(uNoiseTexture, p * 26.0 + 0.7).b - 0.5;
+    col *= 1.0 + (grain * 0.55 + speck * 0.9 * (1.0 - smoothstep(4.0, 14.0, dist))) * near;
+    n = normalize(n + vec3(grain, speck, -grain) * 0.22 * near);
+    float flow = smoothstep(0.55, 0.62, spread3(p * vec3(0.33, 0.16, 0.33) + 37.0)) * (1.0 - smoothstep(0.12, 0.42, abs(face.y)));
+    float dished = (1.0 - flow) * smoothstep(0.40, 0.54, spread3(p * 0.5 + 23.0)) * near;
+    if (dished > 0.01) {
+      // The dishes: which hollow a point lies in, and how far it is to the next.
+      vec3 q = p * vec3(3.3, 4.3, 3.3) + wander(p * 1.7) * 1.6 + wander(p * 9.0 + 3.0) * 0.5
+             + (vec3(texture(uNoiseTexture, p * 1.3).r, texture(uNoiseTexture, p * 1.3 + 0.4).g, texture(uNoiseTexture, p * 1.3 + 0.8).b) - 0.5) * 0.4, base = floor(q - 0.5), to = vec3(0.0);
+      float first = 9.0, second = 9.0;
+      for (int i = 0; i < 8; i++) {
+        vec3 c = base + vec3(float(i & 1), float((i >> 1) & 1), float((i >> 2) & 1));
+        vec3 way = c + 0.5 + (blockHash(c + 48.0) - 0.5) * 0.52 - q;
+        float d = dot(way, way);
+        if (d < first) { second = first; first = d; to = way; } else if (d < second) { second = d; }
+      }
+      // A rim is sharp in one place and worn away in the next: an even net of lines would be a tortoise shell.
+      float edge = sqrt(second) - sqrt(first), kept = smoothstep(0.35, 0.68, blots + grain * 0.25), rim = (1.0 - smoothstep(0.0, mix(0.55, 0.24, kept), edge)) * mix(0.25, 1.0, kept);
+      to -= face * dot(to, face);
+      n = normalize(n + to * smoothstep(0.0, 0.22, edge) * mix(0.55, 1.05, kept) * dished);
+      col *= 1.0 + (rim * 0.20 - (1.0 - smoothstep(0.0, 0.5, sqrt(first))) * 0.22) * dished;
+      ao *= 1.0 - (1.0 - rim) * 0.18 * dished;
+    }
+    if (flow > 0.01) {
+      // Flowstone hangs in folds, one beside the other, that wander a little on their way down.
+      vec2 f = p.xz * 2.6 + vec2(sin(p.y * 1.1 + p.x), cos(p.y * 0.9 + p.z)) * 0.22;
+      float here = surfNoise(f), wide = surfNoise(f * 2.7 + 9.0);
+      vec2 falls = vec2(surfNoise(f + vec2(0.12, 0.0)) - here, surfNoise(f + vec2(0.0, 0.12)) - here) / 0.12
+                 + vec2(surfNoise(f * 2.7 + vec2(9.12, 9.0)) - wide, surfNoise(f * 2.7 + vec2(9.0, 9.12)) - wide) / 0.12 * 0.5;
+      vec3 bend = vec3(falls.x, 0.0, falls.y);
+      bend -= face * dot(bend, face);
+      n = normalize(mix(n, face, flow * 0.6) - bend * 0.5 * flow);
+      vec3 clad = mix(vec3(0.21, 0.135, 0.07), vec3(0.42, 0.34, 0.235), smoothstep(0.25, 0.75, here * 0.65 + wide * 0.35)) * (1.0 + grain * 0.3);
+      col = mix(col, clad, flow * 0.85);
+      ao *= 1.0 - (1.0 - smoothstep(0.2, 0.5, here)) * 0.35 * flow;
+    }
+    // A few of the great joints water has not closed.
+    if (dist < 60.0) broken(p + wander(p) * vec3(0.7, 0.4, 0.7), face, vec3(7.0, 3.6, 6.0), 0.16 * near * (1.0 - flow), near, grime, col, n, ao);
+  }
   void beddedRock(vec3 p, vec3 face, float dist, inout vec3 col, inout vec3 n, inout float ao) {
     float y = bedLevel(p);
     float hard = smoothstep(0.40, 0.60, bedAt(p, y));
     float upright = 1.0 - smoothstep(0.55, 0.9, abs(n.y));
     vec3 tone = bedTone(p, y, hard);
     float near = 1.0 - smoothstep(60.0, 140.0, dist);
-    float stain = rockStain(p) * upright;
-    // Lichen on what the rain and light reach, crumbling at its edges; none in a cave.
-    float crust = texture(uNoiseTexture, p * 0.9).g + (texture(uNoiseTexture, p * 5.3 + 0.21).r - 0.5) * 0.35 + (texture(uNoiseTexture, p * 17.0 + 0.5).g - 0.5) * 0.35;
-    float lichen = smoothstep(0.52, 0.82, crust) * smoothstep(0.1, 0.7, n.y) * near * smoothstep(0.15, 0.5, DAYLIGHT);
-    col *= tone * mix(1.0, 0.55, stain * 0.7);
-    // Broken into blocks along its beds, large ones and, close by, small ones in them.
+    float stain = rockStain(p) * upright, day = smoothstep(0.15, 0.5, DAYLIGHT);
+    col *= tone * mix(1.0, 0.72, stain * 0.7);
     vec3 bent = vec3(p.x, y, p.z);
+    // Grit, drawn out along the beds: what one sees of a whole face from close by.
+    if (dist < 60.0) {
+      float close = 1.0 - smoothstep(24.0, 60.0, dist);
+      vec3 g = vec3(p.x * 0.8, y * 4.6, p.z * 0.8);
+      float leaf = texture(uNoiseTexture, g).r - 0.5, under = texture(uNoiseTexture, g - vec3(0.0, 0.06, 0.0)).r - 0.5;
+      float grain = texture(uNoiseTexture, p * vec3(7.0, 13.0, 7.0) + 0.3).g - 0.5, speck = texture(uNoiseTexture, p * 26.0 + 0.7).b - 0.5;
+      col *= max(1.0 + (leaf * 1.5 + grain * 1.7 + speck * 2.0 * (1.0 - smoothstep(4.0, 16.0, dist))) * close, 0.3);
+      n = normalize(n + vec3(grain * 0.9, (under - leaf) * 1.7 * upright, speck * 0.9) * close);
+    }
+    // Broken into blocks along its beds: great ones, and in places small ones in them.
     if (dist < 110.0) {
       vec3 w1 = wander(p), w2 = wander(p * 6.1 + 2.0);
       float grime = texture(uNoiseTexture, p * 0.21 + 0.6).g;
-      vec3 q = bent + w1 * vec3(0.7, 0.35, 0.7) + w2 * vec3(0.16, 0.10, 0.16);
-      broken(q, face, vec3(2.6, 0.95, 2.3), 0.85 * (1.0 - smoothstep(60.0, 110.0, dist)), grime, col, n, ao);
+      vec3 q = bent + w1 * vec3(0.45, 0.13, 0.45) + w2 * vec3(0.10, 0.07, 0.10);
+      broken(q, face, vec3(4.6, 1.5, 4.0), 1.0 - smoothstep(60.0, 110.0, dist), 1.0 - smoothstep(20.0, 60.0, dist), grime, col, n, ao);
       if (dist < 32.0) {
         vec3 w3 = wander(p * 21.0 + 5.0);
-        float shattered = smoothstep(-0.10, 0.08, wander(p * 0.6 + 9.0).y); // some faces are whole
-        broken(q + w3 * vec3(0.07, 0.035, 0.07), face, vec3(0.62, 0.19, 0.55), 0.7 * mix(0.25, 1.0, shattered) * (1.0 - smoothstep(14.0, 32.0, dist)), grime + 0.1, col, n, ao);
+        float shattered = smoothstep(0.02, 0.14, wander(p * 0.6 + 9.0).y); // most faces are whole
+        if (shattered > 0.01) broken(q + w3 * vec3(0.03, 0.018, 0.03), face, vec3(0.95, 0.31, 0.85), 0.8 * shattered * (1.0 - smoothstep(14.0, 32.0, dist)), 1.0 - smoothstep(6.0, 20.0, dist), grime + 0.1, col, n, ao);
       }
     }
-    col = mix(col, vec3(0.30, 0.31, 0.22), lichen * 0.35);
+    // Where water runs down the rock it is black, with a ragged edge. What is broad here comes from surfNoise: the noise
+    // map repeats every few metres and has seams, and a crisp edge shows both.
+    float dry = smoothstep(0.1, 1.4, p.y - uWaterLevel);
+    if (dry * day * near > 0.01) {
+      vec2 fall = p.xz + p.y * vec2(0.05, -0.04);
+      float run = surfNoise(fall * 0.8 + 61.0) * 0.6 + surfNoise(fall * 2.1 + 17.0) * 0.4 + (texture(uNoiseTexture, p * vec3(1.9, 0.5, 1.9)).r - 0.5) * 0.30 + (texture(uNoiseTexture, p * 9.0).b - 0.5) * 0.12;
+      col *= mix(vec3(1.0), vec3(0.34, 0.33, 0.31), smoothstep(0.63, 0.73, run) * upright * dry * day * near * 0.85);
+      // Lichen on what the light reaches: crusts with a crisp edge, pale grey-green, some of them ochre; none in a cave.
+      float where = spread3(p * 0.45), spot = spread3(p * 5.5) + (texture(uNoiseTexture, p * 3.7 + 0.5).r - 0.5) * 0.60 + (texture(uNoiseTexture, p * 15.0 + 0.1).g - 0.5) * 0.25;
+      float lichen = smoothstep(0.69, 0.75, spot + (where - 0.5) * 0.7 + speckOf(p) * 0.22) * dry * day * near * smoothstep(-0.3, 0.3, n.y);
+      vec3 crust = mix(vec3(0.27, 0.29, 0.22), vec3(0.30, 0.17, 0.05), smoothstep(0.56, 0.62, spread3(p * 0.6 + 29.0)));
+      col = mix(col, crust * (1.0 + 1.9 * speckOf(p)), lichen * 0.68);
+    }
     ao *= 1.0 - (1.0 - hard) * upright * 0.3;
     // Each hard bed overhangs the soft one below: its lip catches the light.
     float lip = (bedAt(p, y + 0.35) - bedAt(p, y - 0.35)) * upright * near;
@@ -250,6 +319,8 @@ export const triplanarFragmentShader = `
   // Loose sand the wind can move.
   float isSand(int c) { return c == 5 || c == 10 ? 1.0 : 0.0; }
   float isSnow(int c) { return c == 6 ? 1.0 : 0.0; }
+
+  ${DRY_EARTH_GLSL}
 
   // Wind ripples: long low waves, small ones riding on them, steep on the lee side. They wander, fork and die out.
   // Returns height 0..1 and slope along the wind.
@@ -569,9 +640,10 @@ export const triplanarFragmentShader = `
       vec2 uvBase = (twd.x > 0.5 ? P.zy : (twd.y > 0.5 ? P.xz : P.xy)) * 0.29;
       // Mip bias keeps only broad colour variation (fine ripples/cracks at 3.5x
       // scale read as giant stripes).
-      vec3 far = texture(uPbrA, vec3(uvBase * uPbrScale[c0] + vec2(0.37, 0.61), float(c0)), 3.0).rgb;
+      float blur = mix(3.0, 5.6, rock); // on rock the blots of the lesser blur read as camouflage
+      vec3 far = texture(uPbrA, vec3(uvBase * uPbrScale[c0] + vec2(0.37, 0.61), float(c0)), blur).rgb;
       if (kLayer1 > 0.001) {
-        vec3 far1 = texture(uPbrA, vec3(uvBase * uPbrScale[c1] + vec2(0.37, 0.61), float(c1)), 3.0).rgb;
+        vec3 far1 = texture(uPbrA, vec3(uvBase * uPbrScale[c1] + vec2(0.37, 0.61), float(c1)), blur).rgb;
         far = mix(far, far1, kLayer1);
       }
       float mixK = smoothstep(0.35, 0.75, nMacro.g) * 0.45;
@@ -580,7 +652,13 @@ export const triplanarFragmentShader = `
 
     if (rock > 0.01) {
       vec3 rc = albedoH.rgb; vec3 rn = Nm; float ra = ao;
-      beddedRock(P, N, sqrt(distSq), rc, rn, ra);
+      float inside = 1.0 - smoothstep(0.08, 0.32, DAYLIGHT);
+      if (inside < 0.99) beddedRock(P, N, sqrt(distSq), rc, rn, ra);
+      if (inside > 0.01) {
+        vec3 ic = albedoH.rgb; vec3 in3 = Nm; float ia = ao;
+        wornRock(P, N, sqrt(distSq), ic, in3, ia);
+        rc = mix(rc, ic, inside); rn = mix(rn, in3, inside); ra = mix(ra, ia, inside);
+      }
       albedoH.rgb = mix(albedoH.rgb, rc, rock);
       Nm = normalize(mix(Nm, rn, rock));
       ao = mix(ao, ra, rock);
@@ -596,6 +674,14 @@ export const triplanarFragmentShader = `
 
     if (snow > 0.01) snowDrifts(P, N.y, sqrt(distSq), snow, Nm, albedoH.rgb, rough, ao);
     if (snow + sand > 0.05 && distSq < 2304.0) footprints(P, sqrt(distSq), snow, sand, Nm, albedoH.rgb, ao);
+
+    // Baked earth round a sleeping hollow: no life has come back, nobody dug there, and it is not a cave's floor below.
+    float earth = (c0 == 3 ? 1.0 - kLayer1 : 0.0) + (c1 == 3 ? kLayer1 : 0.0);
+    if (earth > 0.01) {
+      vec2 bare = bakedAt(P.xz);
+      float dry = earth * bare.y * (1.0 - smoothstep(0.7, 1.0, bare.x)) * smoothstep(0.55, 0.8, N.y) * smoothstep(0.35, 0.7, DAYLIGHT) * step(abs(P.y - groundTexel(ivec2(floor(P.xz))).x), 2.0);
+      if (dry > 0.01) dryEarth(P, sqrt(distSq), dry, bare.x, lifeAt(P.xz), Nm, albedoH.rgb, rough, ao);
+    }
 
     if (vBaked.w > 0.02 && ore > 0.02) {
       vec3 cc = albedoH.rgb; float cr = rough;
@@ -747,8 +833,10 @@ export const triplanarFragmentShader = `
     if (!lowDetail) {
       // Black and grey where a fire has burnt.
       float ember = texture(uNoiseTexture, vWorldPosition * 1.9).r;
-      float burnt = burnAt(vWorldPosition, ember - 0.5);
-      col = mix(col, mix(vec3(0.016, 0.014, 0.012), vec3(0.10, 0.095, 0.09), smoothstep(0.5, 0.75, texture(uNoiseTexture, vWorldPosition * 6.3).g)), burnt * 0.92);
+      vec2 burnt = burnsAt(vWorldPosition, ember - 0.5);
+      // Before a hearth: dry earth, trodden hard.
+      col = mix(col, vec3(0.105, 0.078, 0.052) * mix(0.6, 1.3, texture(uNoiseTexture, vWorldPosition * 4.1).r), max(burnt.x - burnt.y, 0.0) * 0.9);
+      col = mix(col, mix(vec3(0.016, 0.014, 0.012), vec3(0.10, 0.095, 0.09), smoothstep(0.5, 0.75, texture(uNoiseTexture, vWorldPosition * 6.3).g)), burnt.y * 0.92);
     }
     vec3 giLight = getGILight();
     float giSky = clamp(dot(giLight, vec3(0.3333)), 0.0, 1.0); // baked sky light: scales indirect light, the sun has real shadows

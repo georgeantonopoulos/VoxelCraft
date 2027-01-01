@@ -25,11 +25,11 @@ export const SCOOP_RADIUS = 1.05;
 /** Depth of a blow (in soft ground). `openAt` says whether there is air that many metres behind the face. */
 export const biteOf = (power: number, hardness: number, openAt: (depth: number) => boolean): number => {
   if (power <= 0 || hardness <= 0) return 0;
-  const bite = BITE * Math.min(1.4, Math.sqrt(power)), soft = Math.sqrt(hardness), deep = bite * soft;
+  const bite = BITE * Math.min(1.8, Math.sqrt(power)), soft = Math.sqrt(hardness), deep = bite * soft;
   // Hard rock shrinks the ball: pushed in deeper than this it would no longer reach the face, and hollow out a pocket behind it.
   const most = Math.min(1.6, 0.9 * 2 * SCOOP_RADIUS / (2 - soft));
   for (let d = deep; d < deep + CRUST; d += 0.1) if (openAt(d)) return Math.max(bite, Math.min(most, (d + 0.2) / soft));
-  return bite;
+  return Math.min(bite, most);
 };
 
 /** The body's room, seen from the eye: how far a place is outside it (m), so that rock set down never closes on the player. */

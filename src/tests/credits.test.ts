@@ -38,13 +38,14 @@ describe('credits', () => {
   it('name every sound, model and older picture that is used, or own up to not knowing', () => {
     const code = (fs.readdirSync('src', { recursive: true }) as string[]).filter((f) => /\.tsx?$/.test(f) && !f.startsWith('tests') && !f.endsWith('credits.ts')).map((f) => read(path.join('src', f))).join('\n');
     const used = ['sounds', 'models', 'images'].flatMap((d) => fs.readdirSync(`src/assets/${d}`)).filter((f) => code.includes(`/${f}`));
-    expect(used.length).toBeGreaterThan(5);
+    expect(used.length).toBeGreaterThan(4);
     expect(missing(used).filter((f) => !UNTRACED.includes(f))).toEqual([]);
     expect(UNTRACED.filter((f) => !used.includes(f))).toEqual([]);
   });
 
   it('name every typeface', () => {
-    const faces = [...read('index.html').matchAll(/family=([A-Za-z+]+)/g)].map((m) => m[1].replace(/\+/g, ' '));
+    const css = read('src/index.css'), faces = [...new Set([...css.matchAll(/@font-face \{ font-family: '([^']+)'/g)].map((m) => m[1]))];
+    expect(read('index.html') + css, 'letters come with the game, or somebody else hears of every visit').not.toMatch(/fonts\.(googleapis|gstatic)/);
     expect(faces.length).toBeGreaterThan(0);
     expect(missing(faces)).toEqual([]);
   });

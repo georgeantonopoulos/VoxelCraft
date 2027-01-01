@@ -9,6 +9,8 @@ export const MOST_SPRAY = 6000;
 export const FALL = 9.81;
 
 export interface SprayDrop { x: number; y: number; z: number; vx: number; vy: number; vz: number; size: number; at: number;
+  /** Not a drop but a rag of froth, more air than water, `size` metres round. */
+  froth?: boolean;
   /** The drop behind it on the same thread, which left the same place at the same time: its speed, and how thick the water between them is (m). */
   link?: { vx: number; vy: number; vz: number; thick: number } }
 
@@ -32,9 +34,9 @@ export const splashOf = (x: number, y: number, z: number, strength: number, now:
 /** Seconds a drop is in the air. */
 export const aloft = (d: SprayDrop): number => (2 * d.vy) / FALL;
 
-/** The heaviest of them mark the water where they come down. */
+/** The heaviest of them mark the water where they come down. (Froth is large and weighs nothing.) */
 export const landings = (drops: readonly SprayDrop[], now: number, into: Pick<Stirs, 'drop'> = stirs, most = 14): void => {
-  for (const d of [...drops].sort((a, b) => b.size - a.size).slice(0, most)) {
+  for (const d of drops.filter((d) => !d.froth).sort((a, b) => b.size - a.size).slice(0, most)) {
     const t = aloft(d);
     into.drop(d.x + d.vx * t, d.z + d.vz * t, 0.085, 0.006 + d.size * 1.4, d.at - now + t);
   }

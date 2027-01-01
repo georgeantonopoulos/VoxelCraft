@@ -21,6 +21,8 @@ const ROUNDS = [
 const HUNTS = [{ fox: ['fox'], hare: ['hare', 'hare'], hunt: 11 }, { wolf: ['wolf', 'wolf', 'wolf'], deer: ['stag', 'doe'], hunt: 24 }];
 /** Then somebody stands quite still and blows the antler whistle, near deer, and near hares with a fox asleep 30 m from them: long enough to see who stares, and who cannot decide. */
 const QUIET = { hare: ['hare', 'hare'], fox: ['fox'], deer: ['stag', 'doe', 'doe'], quiet: { hare: [16, 16], fox: [30, -12], deer: [-20, 32] }, lasts: 22 };
+/** Two mothers with their young, that play and drink from them. */
+const FAMILIES = { deer: ['doe', 'doe', 'fawn'], boar: ['boar', 'piglet', 'piglet', 'piglet'], calmFor: 24 };
 /** Deer by themselves, one of them with its feet in the water: it shakes itself once it is out, not for as long as it stands there. */
 const WADING = { deer: ['doe', 'doe', 'stag'], shallows: 'doe', lasts: 9 };
 const KINDS = ROUNDS.flatMap((r) => Object.keys(r));
@@ -42,6 +44,8 @@ const inPage = () => {
   const t = window.__vcTest, dbg = window.__vcDebug, life = window.__wildlife, SEA = 4.5, CHUNK = 32;
   /** Of each body: how far chest and rump are from its middle, how wide and how high its ribs are (m). The outer third may brush past: only a real overlap counts. */
   const TRUNK = { deer: [0.5, 0.5, 0.1, 0.8], hare: [0.14, 0.1, 0.04, 0.14], boar: [0.45, 0.5, 0.12, 0.5], fox: [0.3, 0.25, 0.04, 0.3], wolf: [0.42, 0.4, 0.07, 0.55], rootling: [0.02, 0.02, 0.08, 0.45], bird: [0.03, 0.03, 0, 0.05] };
+  /** The young wear their mother's body, smaller (`YOUNG` in wildlife/young.ts). */
+  const SMALL = { fawn: 0.55, piglet: 0.45 };
   const LOOSE = new Set(['terrain', 'flora', 'something']);
   const trees = [];
   for (const k of window.__chunkDataManager.getLoadedKeys()) {
@@ -122,7 +126,7 @@ const inPage = () => {
       const feet = here && row && !free ? row.feet.map(([x, fy, z]) => ({ x, y: fy, z, ground: landUnder(x, fy - (air ?? 0), z) })) : [];
       // What it is in: chest, middle and rump, left and right of the spine.
       let inside = here ? '' : '?';
-      const body = TRUNK[kind], sin = Math.sin(a.yaw), cos = Math.cos(a.yaw);
+      const body = TRUNK[kind]?.map((v) => v * (SMALL[a.species] ?? 1)), sin = Math.sin(a.yaw), cos = Math.cos(a.yaw);
       // A bird about to sit, or just off, touches the bough it sits on.
       const perched = kind === 'bird' && (a.sat || (a.spot && Math.hypot(a.spot.x - a.x, a.spot.y - a.y, a.spot.z - a.z) < 0.7) || (state === 'takeoff' && Math.hypot(a.vx, a.vy, a.vz) < 4));
       if (body && !perched && !(a.air < 0)) {
@@ -195,9 +199,10 @@ const inPage = () => {
       return { slope: +slope(c.x, c.z).toFixed(2), trees: trees.filter((q) => Math.hypot(q.x - c.x, q.z - c.z) < 25).length };
     },
     /** Put them down in a ring, leave them be, run at them: every sample of every one. */
-    async play({ hunt, quiet, lasts, shallows, ...round }, calm, chase) {
+    async play({ hunt, quiet, lasts, calmFor, shallows, ...round }, calm, chase) {
       taken.length = 0;
       if (lasts) { calm = lasts; chase = 0; }
+      if (calmFor) calm = calmFor;
       let wading = shallows ? shallow() : null, waits = wading;
       const start = quiet ? { ...middle } : { x: middle.x + Math.sin(from) * 26, z: middle.z + Math.cos(from) * 26 }, at = (p) => t.teleport(p.x, Math.max(SEA, t.groundAt(p.x, p.z)) + 1.2, p.z);
       const groups = Object.entries(round), list = [];
@@ -216,8 +221,10 @@ const inPage = () => {
       for (let i = 0; i < all.length; i++) while (all[i + 1]?.kind === all[i].kind) all[i].members.push(...all.splice(i + 1, 1)[0].members);
       for (const g of all) { g.hunger = 0; g.leave = 60; }
       const hungry = hunt ? all[0] : null;
+      life.unseen(!!hunt); // (upwind of them, they would smell whoever watches, and leave)
       const r = life.rootling();
       if (r.active) Object.assign(r, { targetX: middle.x - Math.sin(from) * 70, targetZ: middle.z - Math.cos(from) * 70 });
+      for (const g of all) for (const m of g.members) if (m.species === 'fawn' || m.species === 'piglet') Object.assign(m, { mother: g.members[0], playful: 1, hungry: 11 });
       cast = all.flatMap((g) => g.members.map((agent, i) => ({ name: `${g.kind} ${i + 1}`, kind: g.kind, agent, group: g })));
       if (r.active) cast.push({ name: 'rootling', kind: 'rootling', agent: r.agent, group: null });
       at(start); t.lookAt(middle.x, t.groundAt(middle.x, middle.z), middle.z);
@@ -306,8 +313,8 @@ for (const place of places) {
   const where = await page.evaluate((p) => window.__watch.choose(p), place), here = [];
   const wanted = new Set();
   let waded = false, came = null;
-  for (const round of place === 'hunt' ? [...HUNTS, QUIET] : place === 'river' ? [...ROUNDS, WADING] : ROUNDS) {
-    const cast = Object.fromEntries(Object.entries(round).filter(([k]) => ['hunt', 'quiet', 'lasts', 'shallows'].includes(k) || kinds.includes(k) && (k !== 'fish' || place === 'river')));
+  for (const round of place === 'hunt' ? [...HUNTS, QUIET] : place === 'river' ? [...ROUNDS, FAMILIES, WADING] : [...ROUNDS, FAMILIES]) {
+    const cast = Object.fromEntries(Object.entries(round).filter(([k]) => ['hunt', 'quiet', 'lasts', 'calmFor', 'shallows'].includes(k) || kinds.includes(k) && (k !== 'fish' || place === 'river')));
     const who = Object.keys(cast).filter((k) => KINDS.includes(k));
     if (!who.length || (cast.hunt && who.length < 2)) continue;
     who.forEach((k) => wanted.add(k));

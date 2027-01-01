@@ -16,6 +16,8 @@ import note from '@assets/ui/note.webp';
  */
 
 const BOARDS = { 'sign-1': sign1, 'sign-2': sign2, 'sign-3': sign3, board };
+/** How large the pictures are (px): a sign keeps its place before its board has come over a slow line, or the words lie on one another. */
+const SIZES = { 'sign-1': [502, 102], 'sign-2': [502, 102], 'sign-3': [502, 102], board: [469, 104] } as const;
 
 /** What wood sounds like when a finger knocks on it. */
 export const knock = (): void => { window.dispatchEvent(new CustomEvent('vc-audio-gather', { detail: { what: 'stick', fromGround: false } })); };
@@ -28,7 +30,7 @@ export const Sign: React.FC<{
   children: React.ReactNode;
 } & Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, 'children'>> = ({ cut = 'board', note, className = '', children, onClick, ...rest }) => (
   <button type="button" {...rest} className={`carved-sign ${className}`} style={{ ['--wood' as string]: `url(${BOARDS[cut]})` }} onClick={(e) => { knock(); onClick?.(e); }}>
-    <img src={BOARDS[cut]} alt="" draggable={false} />
+    <img src={BOARDS[cut]} alt="" width={SIZES[cut][0]} height={SIZES[cut][1]} draggable={false} />
     <span className="carved-sign-glow" aria-hidden="true" />
     <span className="carved-sign-words">
       <span className="carved-word">{children}</span>

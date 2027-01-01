@@ -125,8 +125,9 @@ export const STONE_FRAGMENT = /* glsl */ `
   void main() {
     csm_FragNormal = normalize((viewMatrix * vec4(vStoneN, 0.0)).xyz);
     float grain = texture(uNoiseTexture, vOnStone * 0.31).b, cloud = texture(uNoiseTexture, vOnStone * 0.052).r;
-    // Bands and a pale vein now and then, as in any stone the sea has cut open.
-    float vein = 1.0 - smoothstep(0.004, 0.03, abs(texture(uNoiseTexture, vOnStone * 0.045 + 0.4).g - 0.56));
+    // A pale vein goes straight through one stone in a few, a little bent, wider and thinner on its way.
+    float bent = texture(uNoiseTexture, vOnStone * 0.05 + 0.4).g - 0.5, wide = texture(uNoiseTexture, vOnStone * 0.12 + 0.7).r;
+    float vein = 1.0 - smoothstep(0.0, 0.004 + 0.022 * smoothstep(0.4, 0.75, wide), abs(fract(dot(vOnStone, vec3(0.082, 0.061, 0.049)) + bent * 0.22) - 0.5));
     vec3 col = vStoneColor * mix(0.78, 1.22, grain) * mix(0.8, 1.2, cloud);
     col = mix(col, col * 1.7 + 0.06, vein * 0.45);
     col *= mix(1.0, 0.52, vWetGi.x);

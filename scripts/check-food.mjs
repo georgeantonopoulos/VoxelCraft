@@ -51,8 +51,10 @@ const parts = {
     const go = (away) => g.run(`await t.goto(${bush.x} + ${away}, ${bush.z}); await t.wait(1500); t.lookAt(${bush.x}, ${bush.y + bush.tall * 0.6}, ${bush.z}); await t.frames(60);`);
     await go(4.5); await g.shot('bush-far');
     await go(1.7); await g.shot('bush');
-    await g.wait(900);
-    ok((await g.run('return __said')).some((s) => s.includes('Blackberries')), 'the game says what the bush is');
+    // Its line waits for the one before it: a flower beside the bush may be new in the field notes.
+    const told = async () => (await g.run('return __said')).some((s) => s.includes('Blackberries'));
+    for (let i = 0; i < 24 && !(await told()); i++) await g.wait(600);
+    ok(await told(), 'the game says what the bush is');
     await g.key('KeyQ', 1200);
     ok(await g.has('berries') === 1, 'Q picks a handful');
     await g.shot('bush-picked');

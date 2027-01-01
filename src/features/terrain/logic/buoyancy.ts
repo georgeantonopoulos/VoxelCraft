@@ -13,7 +13,7 @@ import type { Collider, RigidBody } from '@dimforge/rapier3d-compat';
 export const AGAINST_WATER = {
   log: 0.62, raft: 0.62, fallen_tree: 0.7,
   stick: 0.6, flora: 0.7,
-  stone: 2.5, shard: 2.5, blade: 8.9,
+  stone: 2.5, shard: 2.5,
   /** Stone heads on wooden handles: they would go down, but a tool lost for good is no fun. */
   axe: 0.55, pickaxe: 0.55,
   ...(Object.fromEntries(MADE_ITEMS.map((i) => [i, MADE[i].water])) as Record<MadeItem, number>),

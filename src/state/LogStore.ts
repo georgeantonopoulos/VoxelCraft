@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { loadOf, type PieceKind } from '@features/building/logic/pieces';
+import { loadOf, STAIRS, type PieceKind } from '@features/building/logic/pieces';
 import { GABLE } from '@features/building/logic/gable';
 import { WINDOW } from '@features/building/logic/window';
 
@@ -38,6 +38,8 @@ export interface LogData {
   feet?: [number, number, number, number];
   /** Gables only: their outline (building/logic/gable.ts). */
   peak?: [x: number, left: number, right: number];
+  /** Stairs only: how high they go (m). */
+  rise?: number;
   /** Set on a workbench (the bench's id: its top plank, or the bench itself) waiting to be shaped. */
   onBench?: string;
 }
@@ -52,7 +54,8 @@ export const lastPlaced = { id: '', at: 0, /** Made on the spot (a bench out of 
  */
 export const CARRY_CAPACITY = 6;
 /** What was made to measure for its place has the size it left the bench with again once it is in the arms. */
-const ownSize: Partial<Record<PieceKind, Pick<LogData, 'length' | 'radius' | 'peak'>>> = {
+const ownSize: Partial<Record<PieceKind, Pick<LogData, 'length' | 'radius' | 'peak' | 'rise'>>> = {
+  stairs: { length: STAIRS.own * STAIRS.run, radius: STAIRS.halfWidth, rise: STAIRS.own },
   gable: { length: GABLE.height, radius: GABLE.halfWidth, peak: GABLE.peak },
   window: { length: WINDOW.height, radius: WINDOW.halfWidth },
 };

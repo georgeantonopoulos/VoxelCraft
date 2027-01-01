@@ -133,15 +133,18 @@ const VOICE_GLSL = /* glsl */ `
 `;
 
 /**
- * Real trees dissolve into their cards (farTrees.ts) over a few metres: both read
- * the same noise, so every pixel shows exactly one of them. Needs the air block.
+ * Real trees go over into their cards (farTrees.ts) within a few metres: first the card fills in
+ * behind the leaves, a patch the size of a leaf at a time, then the tree loses leaf after leaf before it.
+ * Nothing here goes by the pixel: leaves in the wind have too short a memory in the built-up
+ * picture to average a grain, and it stood in every wood as a weave. Needs the air block.
  */
 export const TREE_SWAP_BAND = 8;
 export const TREE_SWAP_GLSL = /* glsl */ `
-  // Another pattern every frame, the same for all in it: the built-up picture averages it to a
-  // smooth fade. Standing still it showed as a screen of dots.
-  float swapNoise() { return fract(52.9829189 * fract(dot(gl_FragCoord.xy + 5.588238 * mod(airSky.w, 32.0), vec2(0.06711056, 0.00583715)))); }
-  float treeSwap(float d) { return smoothstep(airEye.w, airEye.w + ${TREE_SWAP_BAND}.0, d); }
+  float swapHash(vec3 p) { p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
+  // For what is half there close by: another grain every frame, with no weave in it.
+  float swapNoise() { return swapHash(vec3(floor(gl_FragCoord.xy), mod(airSky.w, 32.0) * 7.0 + 3.0)); }
+  float cardComes(float d) { return smoothstep(airEye.w, airEye.w + ${TREE_SWAP_BAND / 2}.0, d); }
+  float treeGoes(float d) { return smoothstep(airEye.w + ${TREE_SWAP_BAND / 2}.0, airEye.w + ${TREE_SWAP_BAND}.0, d); }
 `;
 
 /** Bark colour (sRGB) per tree type: what planks, chips and logs cut from it are tinted with. */
@@ -276,7 +279,7 @@ const WOOD_FRAGMENT = /* glsl */ `
   vec3 treeToWorld(vec3 v) { return vec3(vTurn.x * v.x - vTurn.y * v.z, v.y, vTurn.y * v.x + vTurn.x * v.z); }
 
   void main() {
-    if (swapNoise() < treeSwap(vTreeIs.y)) discard;
+    if (vTreeIs.y > airEye.w && swapHash(floor(vPos * 7.0) + 90.0) < treeGoes(vTreeIs.y)) discard;
     vec3 geo = normalize(vWoodNormal);
     vec3 N = geo;
     float broad = texture(uNoiseTexture, vPos * 0.32 + vec3(7.0) + vTreeIs.x * 5.0).r;
@@ -425,9 +428,13 @@ function createWood(type: number, { moss = 1, around = 0, fade = 0, lumina }: Wo
   });
 }
 
+/** The same as in TREE_SWAP_GLSL, where there are no pixels yet. */
+const LEAF_GOES = /* glsl */ `float treeGoes(float d) { return smoothstep(airEye.w + ${TREE_SWAP_BAND / 2}.0, airEye.w + ${TREE_SWAP_BAND}.0, d); }`;
+
 const LEAF_VERTEX = /* glsl */ `
   #define SWAYS
   ${AIR_BLOCK_GLSL}
+  ${LEAF_GOES}
   attribute float aLeafRand;
   attribute float aLeafAo;
   varying vec2 vLeafUv;
@@ -446,8 +453,9 @@ const LEAF_VERTEX = /* glsl */ `
     vec3 here = position, was = position;
     #ifdef LUMINA
       vOpen = leafOpen(aLeafRand, uGrowth);
-      vFresh = 1.0 - smoothstep(0.10, 0.30, uGrowth * 1.28 - aBorn.w / uReach);
-      vFresh = max(vFresh, 0.35 * (1.0 - vOpen)) * (1.0 - smoothstep(0.90, 1.0, uGrowth));
+      // The whole crown keeps its light until the last twig has opened, and turns green together (leaf by leaf it stood in dark patches).
+      float young = 1.0 - smoothstep(0.10, 0.30, uGrowth * 1.28 - aBorn.w / uReach);
+      vFresh = max(mix(0.8, 1.0, young), 0.35 * (1.0 - vOpen)) * (1.0 - smoothstep(0.90, 1.0, uGrowth));
       vPos = position;
       here = grownLeaf(position, aLeafRand, uGrowth);
       was = grownLeaf(position, aLeafRand, uGrowthLast);
@@ -470,7 +478,7 @@ const LEAF_VERTEX = /* glsl */ `
     vStands = vec4((toWorld * vec4(here, 1.0)).xyz - airEye.xyz, winterAt(toWorld[3].xz));
     csm_Position = treeSway(here, 1.0, 1.0, uTime);
     csm_LocalLast = treeSwayLast(was, 1.0, 1.0);
-    if (vLeafIs.w > airEye.w + ${TREE_SWAP_BAND}.0) csm_Position = vec3(0.0, -9999.0, 0.0);
+    if (vLeafIs.w > airEye.w && fract(aLeafRand * 7.31) * 0.998 < treeGoes(vLeafIs.w)) csm_Position = vec3(0.0, -9999.0, 0.0);
   }
 `;
 
@@ -490,6 +498,9 @@ const LEAF_FRAGMENT = /* glsl */ `
   // Sunlight through the leaf (core/render/airAndSun.ts).
   #define LEAF_TRANSMIT (diffuseColor.rgb * vec3(1.5, 1.55, 0.45) * mix(0.45, 1.15, vLeafIs.y) * (1.0 - vSnowed))
   #define LEAF_COVERED vSnowed
+  // Leaves lie every way: some catch the sun along a rib or a fold, most do not. Wet ones shine more.
+  float vGlint;
+  #define LEAF_GLOSS vGlint
   #ifdef LUMINA
     varying float vOpen;
     varying float vFresh;
@@ -498,7 +509,6 @@ const LEAF_FRAGMENT = /* glsl */ `
     uniform highp sampler3D uNoiseTexture;
   #endif
   void main() {
-    if (swapNoise() < treeSwap(vLeafIs.w)) discard;
     #ifdef LUMINA
       if (vOpen < 0.02) discard;
     #endif
@@ -530,6 +540,13 @@ const LEAF_FRAGMENT = /* glsl */ `
     col = mix(col, SNOW_ON_THINGS, vSnowed);
     csm_DiffuseColor = vec4(col, 1.0);
     csm_Roughness = mix(mix(0.58, 0.32, uRain), 0.85, vSnowed);
+    // What is paler than the leaf round it is a rib or a fold; from afar the picture has none left, and little shines.
+    vec4 around = textureLod(uLeafMap, vLeafUv, 5.0);
+    #ifdef GUM_SKIN
+      around.g /= max(around.a, 0.1); // between the gum's leaves its picture is black, not green
+    #endif
+    float rib = smoothstep(0.02, 0.14, leaf.g - around.g);
+    vGlint = max(0.06 + rib * mix(0.15, 0.75, fract(vLeafIs.x * 51.3)) + uRain * 0.35, vSnowed);
     csm_AO = (1.0 - vLeafIs.y) * (1.0 - vSnowed * 0.5);
     csm_FragNormal = normalize((viewMatrix * vec4(mix(vCrownNormal, vec3(0.0, 1.0, 0.0), vSnowed * 0.6), 0.0)).xyz);
     #ifdef LUMINA
@@ -538,8 +555,11 @@ const LEAF_FRAGMENT = /* glsl */ `
       float glow = max(vFresh * 0.42, lit * (0.75 + 0.25 * sin(uTime * 0.9 + vLeafIs.x * 20.0)));
       float shape = smoothstep(0.02, 0.25, dot(leaf.rgb, vec3(0.33))); // its veins and shadows stay
       col = mix(col, col * vec3(1.5, 1.45, 0.8), vFresh); // young leaves are pale and yellowish
-      csm_DiffuseColor.rgb = mix(col, ${LUMINA_LIGHT} * mix(0.25, 0.6, shape), glow * 0.6);
-      csm_Emissive = ${LUMINA_LIGHT} * glow * mix(0.18, 0.75, shape);
+      csm_DiffuseColor.rgb = mix(col, ${LUMINA_LIGHT} * mix(0.25, 0.6, shape), glow * mix(0.6, 0.3, vFresh));
+      // The light sits in some sprays more than in others, at the rim of the crown more than within it: it has depth, and the night shows through.
+      float deep = smoothstep(0.30, 0.72, texture(uNoiseTexture, vPos * 0.16 + 3.0).g) * mix(0.25, 1.0, vLeafIs.y) * mix(0.55, 1.35, fract(vLeafIs.x * 37.1));
+      glow *= mix(1.0, mix(0.10, 1.9, deep * deep), vFresh);
+      csm_Emissive = ${LUMINA_LIGHT} * glow * mix(mix(0.18, 0.75, shape), mix(0.06, 0.95, shape * shape), vFresh);
     #endif
   }
 `;
