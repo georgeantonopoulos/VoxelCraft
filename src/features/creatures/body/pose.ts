@@ -12,7 +12,7 @@ import type { CreatureFile } from './creatureFile';
 const STRIDE = 7;
 
 /** One clip playing: `at` is how far through it is (0..1). */
-interface Playing { name: string; at: number; weight: number; back?: boolean }
+interface Playing { name: string; at: number; weight: number; back?: boolean; between?: readonly [number, number] }
 
 export class Pose {
   /** Bones in animal space, `STRIDE` numbers each. */
@@ -52,15 +52,18 @@ export class Pose {
       target = { name: want, at: gait ? gait.at : start % 1, weight: this.playing.length ? 0 : 1 };
       this.playing.push(target);
     }
+    target.between = between;
     const step = fade > 0 ? dt / fade : 1;
     for (let i = this.playing.length - 1; i >= 0; i--) {
       const p = this.playing[i], c = clips[p.name];
       p.weight = p === target ? Math.min(1, p.weight + step) : p.weight - step;
       if (p.weight <= 0) { this.playing.splice(i, 1); continue; }
       const move = c.stride > 0 ? metres / c.stride : (dt / c.seconds) * rate;
-      if (p !== target || !between) { p.at = (p.at + move) % 1; continue; }
+      // Also while it fades: left to run on, it went through the very frames it was kept from.
+      if (!p.between) { p.at = (p.at + move) % 1; continue; }
       p.at += p.back ? -move : move;
-      if (p.at > between[1]) { p.at = between[1]; p.back = true; } else if (p.at < between[0]) { p.at = between[0]; p.back = false; }
+      const [least, most] = p.between;
+      if (p.at > most) { p.at = most; p.back = true; } else if (p.at < least) { p.at = least; p.back = false; }
     }
     this.blend();
   }

@@ -310,10 +310,10 @@ export const lookFrag = (g: AirGrid, steps: number) => /* glsl */ `
           // A slow sway bends the tongues; then big rents, small ones, and frayed edges.
           k.xz += (textureLod(uNoiseTexture, p * 0.55 - vec3(0.0, uTime * 0.5, 0.0), 0.0).rg - 0.5) * 0.30;
           float torn = textureLod(uNoiseTexture, k, 0.0).r * 0.56 + textureLod(uNoiseTexture, k.zyx * 2.1 + 0.41, 0.0).g * 0.30 + textureLod(uNoiseTexture, k * 2.7 + 0.17, 0.0).b * 0.14;
-          float q = s.y * 1.15 - 0.10 - (torn - 0.35) * 6.8 * smoothstep(0.0, 0.3, s.y);
+          float q = s.y * 1.15 - 0.10 - (torn - ${g.cell < 0.03 ? '0.35) * 6.8' : '0.41) * 4.4'} * smoothstep(0.0, 0.3, s.y);
           float body = smoothstep(0.03, 0.09, q) * smoothstep(0.05, 0.22, s.x);
           if (body > 0.001) {
-            float hot = clamp(q * 0.55 + 0.02, 0.0, 1.0);
+            float hot = clamp(q * ${g.cell < 0.03 ? '0.55 + 0.02' : '0.80 + 0.06'}, 0.0, 1.0);
             vec3 col = mix(vec3(0.85, 0.045, 0.0005), vec3(1.0, 0.17, 0.002), smoothstep(0.0, 0.30, hot));
             col = mix(col, vec3(1.0, 0.40, 0.012), smoothstep(0.22, 0.58, hot));
             col = mix(col, vec3(1.0, 0.64, 0.085), smoothstep(0.52, 0.95, hot));

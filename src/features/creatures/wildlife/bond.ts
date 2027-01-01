@@ -272,6 +272,8 @@ export function updateBond(g: Group, dt: number, c: Company, world: WildlifeWorl
   if (b.mood === 'ridden') {
     const r = c.ridden;
     a.habit = a.trunk = a.watch = a.chews = a.down = undefined; a.head = r ? 0.16 : 0;
+    // How fast it turns is read off the way it goes: the turn it was in when its rider got on stayed, and it leaned and looked aside all the way.
+    a.turnRate = undefined;
     if (!r) { b.mood = 'about'; b.t = 4; b.home = { x: a.x, z: a.z }; a.air = undefined; a.vy = 0; a.vx = a.vz = 0; a.going = undefined; if (b.follows) b.mood = 'along'; return; }
     g.state = 'walk';
     // Told of the frame before: what the rider does in this one is still to come, and without it the animal trails behind.

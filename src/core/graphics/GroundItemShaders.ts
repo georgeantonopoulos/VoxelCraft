@@ -195,7 +195,7 @@ export const STICK_SHADER = {
         if (burnt > 0.003) {
           // Char splits across the grain first, then along it: rows of little pillows, each row with its own steps.
           float round1 = atan(vOwn.z, vOwn.x + 1e-5) * max(length(vOwn.xz), 0.012);
-          vec2 tile = mix(vec2(round1, vOwn.y), vOwn.xz, across) / vec2(0.021, 0.027) + (vec2(broad, fine) - 0.5) * vec2(1.1, 0.7);
+          vec2 tile = mix(vec2(round1, vOwn.y), vOwn.xz, across) / (clamp(length(vOwn.xz) * 0.4, 0.007, 0.021) * vec2(1.0, 1.3)) + (vec2(broad, fine) - 0.5) * vec2(1.1, 0.7);
           float row = floor(tile.x);
           tile.y = tile.y * mix(0.75, 1.3, fract(sin(row * 17.3 + vSeed) * 437.5)) + fract(sin(row * 41.3 + vSeed * 3.1) * 143.7);
           vec2 in1 = abs(fract(tile) - 0.5) * 2.0;
