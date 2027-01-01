@@ -10,6 +10,7 @@
  *
  * World options (passed to ?test=...): --world W  --seed N  --at x,z  --yaw deg
  *   --pitch deg  --time hour|live  --weather clear|gathering|rain|clearing
+ *   --grass asked|both (`GrassField.tsx`)
  *   --hud normal|awake|hidden  --give saw,stick:3  --keep
  * Steps (run in the order given, after ready; `t` is window.__vcTest):
  *   --do "<js>"        e.g. --do "t.look(90, -10)"  --do "await t.key('KeyW', 800)"
@@ -37,7 +38,7 @@ const PORT = 3100;
 // ---- arguments ----
 const argv = process.argv.slice(2);
 const opts = { scenario: 'meadow', query: {}, steps: [], size: [1280, 720], headed: false, url: null, out: null, timeout: 150, keepOpen: false, list: false };
-const QUERY_KEYS = ['which', 'world', 'seed', 'at', 'yaw', 'pitch', 'time', 'weather', 'hud', 'give'];
+const QUERY_KEYS = ['which', 'world', 'seed', 'at', 'yaw', 'pitch', 'time', 'weather', 'hud', 'give', 'grass'];
 for (let i = 0; i < argv.length; i++) {
   const a = argv[i];
   const next = () => {

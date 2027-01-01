@@ -35,32 +35,52 @@ export const troop = (all: Float32Array, stride: number, ball: (i: number, out: 
   return { rows, balls, count, whole };
 };
 
+/** The sides of the view as plain numbers: reading them out of the objects for every thing took longer than the sums. */
+const sides = new Float64Array(24);
+
 /** Copies what `sight` holds to the front of `out`; returns how many. No sight: all of them. */
 export const gather = (troops: Iterable<Troop>, stride: number, sight: THREE.Frustum | null, out: Float32Array, within?: { x: number; z: number; from: number; to: number }): number => {
   let n = 0;
   // Where a thing stands: the last column of its place, or its first numbers.
   const at = stride === 16 ? 12 : 0;
+  if (sight) for (let k = 0; k < 6; k++) { const { normal, constant } = sight.planes[k]; sides[k * 4] = normal.x; sides[k * 4 + 1] = normal.y; sides[k * 4 + 2] = normal.z; sides[k * 4 + 3] = constant; }
   for (const { rows, balls, count, whole } of troops) {
-    if (sight && !sight.intersectsSphere(whole)) continue;
+    // Most troops lie wholly outside or inside: only what crosses a side, or the edge of `within`, is looked at thing by thing.
+    const { x: wx, y: wy, z: wz } = whole.center, wr = whole.radius;
+    let crossed = 0, outside = false;
+    if (sight) {
+      for (let k = 0; k < 24 && !outside; k += 4) {
+        const d = sides[k] * wx + sides[k + 1] * wy + sides[k + 2] * wz + sides[k + 3];
+        if (d < -wr) outside = true;
+        else if (d < wr) crossed |= 1 << (k >> 2);
+      }
+      if (outside) continue;
+    }
+    let near = -1, far = Infinity;
     if (within) {
-      const d = Math.hypot(whole.center.x - within.x, whole.center.z - within.z);
-      if (d - whole.radius > within.to || d + whole.radius < within.from) continue;
+      const d = Math.hypot(wx - within.x, wz - within.z);
+      if (d - wr > within.to || d + wr < within.from) continue;
+      if (d - wr < within.from) near = within.from > 0 ? within.from * within.from : -1;
+      if (d + wr >= within.to) far = within.to * within.to;
+    }
+    if (!crossed && near < 0 && far === Infinity) {
+      if (count * stride === rows.length) out.set(rows, n * stride); else out.set(rows.subarray(0, count * stride), n * stride);
+      n += count;
+      continue;
     }
     for (let i = 0; i < count; i++) {
+      const from = i * stride;
       if (within) {
-        const d = Math.hypot(rows[i * stride + at] - within.x, rows[i * stride + at + 2] - within.z);
-        if (d < within.from || d >= within.to) continue;
+        const dx = rows[from + at] - within.x, dz = rows[from + at + 2] - within.z, d = dx * dx + dz * dz;
+        if (d < near || d >= far) continue;
       }
-      if (sight) {
-        const x = balls[i * 4], y = balls[i * 4 + 1], z = balls[i * 4 + 2], r = balls[i * 4 + 3];
-        let out = false;
-        for (let k = 0; k < 6 && !out; k++) {
-          const { normal, constant } = sight.planes[k];
-          out = normal.x * x + normal.y * y + normal.z * z + constant < -r;
-        }
-        if (out) continue;
+      if (crossed) {
+        const o = i * 4, x = balls[o], y = balls[o + 1], z = balls[o + 2], r = balls[o + 3];
+        let gone = false;
+        for (let k = 0; k < 6 && !gone; k++) gone = (crossed & (1 << k)) !== 0 && sides[k * 4] * x + sides[k * 4 + 1] * y + sides[k * 4 + 2] * z + sides[k * 4 + 3] < -r;
+        if (gone) continue;
       }
-      const from = i * stride, to = n * stride;
+      const to = n * stride;
       for (let k = 0; k < stride; k++) out[to + k] = rows[from + k];
       n++;
     }
@@ -199,6 +219,8 @@ export class Crowds {
   private readonly sight = new THREE.Frustum();
   private readonly turn = new THREE.Matrix4();
   private readonly eye = new THREE.Vector3();
+  /** Told what the eye is about to see, before each picture (never for shadow maps). */
+  readonly before = new Set<(camera: THREE.Camera, sight: THREE.Frustum) => void>();
   /** While shaders are built everything is drawn, wherever it stands. */
   all = false;
 
@@ -225,6 +247,7 @@ export class Crowds {
     this.turn.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     this.sight.setFromProjectionMatrix(this.turn, camera.coordinateSystem);
     this.eye.setFromMatrixPosition(camera.matrixWorld);
+    if (!shadow) this.before.forEach((f) => f(camera, this.sight));
     this.crowds.forEach((crowd) => crowd.fill(this.all ? null : this.sight, shadow, this.eye));
   }
 
