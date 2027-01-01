@@ -102,7 +102,6 @@ const Prototypes: React.FC = React.memo(() => (
     <LuminaLayer data={ONE_FLOWER} collidersEnabled={false} />
     <GroundItemsLayer drySticks={ONE_LYING} jungleSticks={ONE_LYING} rockDataBuckets={ONE_OF_EACH_STONE} largeRockData={ONE_OF_EACH_BOULDER} chunkKey="0,0" corner={BELOW} collidersEnabled={false} />
     <ChunkTreeCards cx={0} cz={0} trees={TREES_BELOW} />
-    <ChunkTreeCards cx={0} cz={0} trees={TREES_BELOW} real={false} />
     <HollowFireflies />
     <Suspense fallback={null}><LumaSwarm dissipating={false} /></Suspense>
     <LuminaTree seed={1} grown />

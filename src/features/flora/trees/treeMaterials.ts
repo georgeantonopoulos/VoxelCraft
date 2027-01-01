@@ -7,6 +7,7 @@ import { SNOW_ON_GLSL, WINTER_GLSL, uWinter } from '@features/terrain/logic/wint
 import { sharedUniforms } from '@core/graphics/SharedUniforms';
 import { TreeType } from '@features/terrain/logic/VegetationConfig';
 import { getLeafTexture } from './leafAtlas';
+import { STANDS_GLSL, uStands } from '@features/terrain/logic/standing';
 import { scanTexture, type WoodSkin } from '@core/graphics/scans';
 
 /**
@@ -138,12 +139,21 @@ const VOICE_GLSL = /* glsl */ `
  * Nothing here goes by the pixel: leaves in the wind have too short a memory in the built-up
  * picture to average a grain, and it stood in every wood as a weave. Needs the air block.
  */
-export const TREE_SWAP_BAND = 8;
+export const TREE_SWAP_BAND = 16;
+/** How far a tree's card has come, for texts that have no pixels yet. Needs the air block. */
+export const CARD_COMES = /* glsl */ `float cardComes(float d) { return smoothstep(airEye.w, airEye.w + ${TREE_SWAP_BAND / 2}.0, d); }`;
+/** How far off a tree counts as standing: while its chunk is still coming it is as good as far away, and the far land's card of it fills the rest. */
+const TREE_AWAY = /* glsl */ `
+  ${STANDS_GLSL}
+  float treeAway(vec2 foot) {
+    float here = standsHere(foot);
+    return here < 1.0 ? max(distance(airEye.xz, foot), airEye.w + ${TREE_SWAP_BAND}.0 * (1.0 - 0.5 * here)) : distance(airEye.xz, foot);
+  }
+`;
 export const TREE_SWAP_GLSL = /* glsl */ `
   float swapHash(vec3 p) { p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
   // For what is half there close by: another grain every frame, with no weave in it.
   float swapNoise() { return swapHash(vec3(floor(gl_FragCoord.xy), mod(airSky.w, 32.0) * 7.0 + 3.0)); }
-  float cardComes(float d) { return smoothstep(airEye.w, airEye.w + ${TREE_SWAP_BAND / 2}.0, d); }
   float treeGoes(float d) { return smoothstep(airEye.w + ${TREE_SWAP_BAND / 2}.0, airEye.w + ${TREE_SWAP_BAND}.0, d); }
 `;
 
@@ -181,6 +191,8 @@ export const getBarkTexture = (name: string, kind: 'color' | 'surface'): THREE.T
 const WOOD_VERTEX = /* glsl */ `
   #define SWAYS
   ${AIR_BLOCK_GLSL}
+  ${TREE_AWAY}
+  uniform float uStays;
   attribute float aBranchDepth;
   attribute vec3 aBranchAxis;
   attribute vec3 aBranchOrigin;
@@ -234,8 +246,10 @@ const WOOD_VERTEX = /* glsl */ `
     csm_Position = treeSway(here, aBranchDepth * aBranchDepth, 0.0, uTime);
     csm_LocalLast = treeSwayLast(was, aBranchDepth * aBranchDepth, 0.0);
     #if defined(USE_INSTANCING) && !defined(LUMINA)
-      vTreeIs.y = distance(airEye.xz, (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xz);
-      if (vTreeIs.y > airEye.w + ${TREE_SWAP_BAND}.0) csm_Position = vec3(0.0, -9999.0, 0.0);
+      vTreeIs.y = treeAway((modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xz);
+      // No card takes the place of a stump or a hollow: it goes with its ground alone.
+      if (uStays > 0.5) vTreeIs.y = airEye.w + ${TREE_SWAP_BAND}.0 * (1.0 - 0.5 * standsHere((modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xz));
+      if (vTreeIs.y >= airEye.w + ${TREE_SWAP_BAND}.0) csm_Position = vec3(0.0, -9999.0, 0.0);
     #else
       vTreeIs.y = 0.0;
     #endif
@@ -388,6 +402,7 @@ const WOOD_FRAGMENT = /* glsl */ `
 type Uniforms = Record<string, THREE.IUniform>;
 
 const motionUniforms = (): Uniforms => ({
+  uStands,
   uTime: sharedUniforms.uTime,
   uTimeLast: sharedUniforms.uTimeLast,
   uTreeHitPos: sharedUniforms.uTreeHitPos,
@@ -396,14 +411,14 @@ const motionUniforms = (): Uniforms => ({
   uBrushLast: sharedUniforms.uBrushLast,
 });
 
-interface WoodOptions { moss?: number; around?: number; fade?: number; lumina?: LuminaUniforms | HeartUniforms }
+interface WoodOptions { moss?: number; around?: number; fade?: number; /** No card takes its place further off. */ stays?: boolean; lumina?: LuminaUniforms | HeartUniforms }
 
 /** Shared by the wood and leaves of one woken tree. */
 export interface LuminaUniforms { uGrowth: THREE.IUniform<number>; uGrowthLast: THREE.IUniform<number>; uReach: THREE.IUniform<number> }
 export interface HeartUniforms extends LuminaUniforms { uLitA: THREE.IUniform<THREE.Vector4>; uLitB: THREE.IUniform<THREE.Vector4>; uShine: THREE.IUniform<number> }
 const glsl = (text: string, lumina?: LuminaUniforms | HeartUniforms): string => (lumina && 'uLitA' in lumina ? '#define HEART\n' : '') + (lumina ? '#define LUMINA\n' : '') + text;
 
-function createWood(type: number, { moss = 1, around = 0, fade = 0, lumina }: WoodOptions): THREE.Material {
+function createWood(type: number, { moss = 1, around = 0, fade = 0, stays = false, lumina }: WoodOptions): THREE.Material {
   const bark = BARK_FILES[type] ?? 'oak';
   const dry = type === TreeType.ACACIA || type === TreeType.PALM || type === TreeType.GUM;
   return litMaterial({
@@ -419,6 +434,7 @@ function createWood(type: number, { moss = 1, around = 0, fade = 0, lumina }: Wo
       uMoss: { value: dry ? moss * 0.15 : moss },
       uAround: { value: around },
       uFade: { value: fade },
+      uStays: { value: stays ? 1 : 0 },
       uRain: sharedUniforms.uRain,
       uWinter,
       ...motionUniforms(),
@@ -434,6 +450,7 @@ const LEAF_GOES = /* glsl */ `float treeGoes(float d) { return smoothstep(airEye
 const LEAF_VERTEX = /* glsl */ `
   #define SWAYS
   ${AIR_BLOCK_GLSL}
+  ${TREE_AWAY}
   ${LEAF_GOES}
   attribute float aLeafRand;
   attribute float aLeafAo;
@@ -470,7 +487,7 @@ const LEAF_VERTEX = /* glsl */ `
       mat4 toWorld = modelMatrix;
     #endif
     #if defined(USE_INSTANCING) && !defined(LUMINA)
-      vLeafIs.w = distance(airEye.xz, toWorld[3].xz);
+      vLeafIs.w = treeAway(toWorld[3].xz);
     #else
       vLeafIs.w = 0.0;
     #endif
@@ -565,10 +582,13 @@ const LEAF_FRAGMENT = /* glsl */ `
 `;
 
 const LEAF_DEPTH_VERTEX = /* glsl */ `
+  ${AIR_BLOCK_GLSL}
+  ${TREE_AWAY}
+  ${LEAF_GOES}
   varying vec2 vLeafUv;
+  attribute float aLeafRand;
   ${TREE_MOTION_GLSL}
   #ifdef LUMINA
-    attribute float aLeafRand;
     ${LUMINA_GLSL}
   #endif
   void main() {
@@ -578,6 +598,11 @@ const LEAF_DEPTH_VERTEX = /* glsl */ `
       here = grownLeaf(position, aLeafRand, uGrowth);
     #endif
     csm_Position = treeSway(here, 1.0, 1.0, uTime);
+    #if defined(USE_INSTANCING) && !defined(LUMINA)
+      // Its shadow goes leaf by leaf too, while that of its card comes.
+      vec4 foot = modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
+      if (fract(aLeafRand * 7.31) * 0.998 < treeGoes(treeAway(foot.xz))) csm_Position = vec3(0.0, -9999.0, 0.0);
+    #endif
   }
 `;
 
@@ -626,4 +651,6 @@ export const createLuminaTreeMaterials = (lumina: LuminaUniforms) => ({ wood: cr
 /** The Heart: dead and grey until its seven roots are lit, then an oak like no other. */
 export const createHeartMaterials = (heart: HeartUniforms) => ({ wood: createWood(TreeType.OAK, { lumina: heart, fade: 0.92, moss: 0.55 }), leaves: createLeaves(TreeType.OAK, heart) });
 /** The Root Hollow stump: long-dead, weathered grey oak, moss in its damp corners. */
-export const getHollowBarkMaterial = () => pooled('hollow', () => createWood(TreeType.OAK, { around: 4, moss: 0.75, fade: 0.75 }));
+export const getHollowBarkMaterial = () => pooled('hollow', () => createWood(TreeType.OAK, { around: 4, moss: 0.75, fade: 0.75, stays: true }));
+/** Bark of a stump left by a felled tree: a tree's, but there is no card of it for further off. */
+export const getStumpBarkMaterial = (type: number) => pooled(`stump:${type}`, () => createWood(type, { stays: true }));

@@ -43,7 +43,7 @@ ctx.onmessage = async (e: MessageEvent) => {
             const start = profileMode ? performance.now() : 0;
             const result = buildGeneratedChunk(cx, cz, modifications);
             if (profileMode) console.log(`[terrain.worker] GENERATE ${cx},${cz}: ${(performance.now() - start).toFixed(1)}ms`);
-            ctx.postMessage({ type: 'GENERATED', payload: result.payload }, result.transfers);
+            ctx.postMessage({ type: 'GENERATED', payload: { ...result.payload, reshaped: modifications.length > 0 } }, result.transfers);
         } else if (type === 'REMESH') {
             const result = buildRemeshedChunk(payload as RemeshRequest);
             ctx.postMessage({ type: 'REMESHED', payload: result.payload }, result.transfers);

@@ -1,3 +1,4 @@
+import { STANDS_GLSL } from '@features/terrain/logic/standing';
 import { WEAR_GLSL } from '@features/terrain/logic/swardWear';
 import { SHADE_GLSL } from '@features/terrain/logic/woodShade';
 import { GROUND_ATLAS_GLSL } from '@features/terrain/logic/groundAtlas';
@@ -49,6 +50,8 @@ export const triplanarFragmentShader = `
   precision highp sampler3D;
   // The air inside a cave seen from outside is dark (core/render/airAndSun.ts).
   #define AIR_LIGHT mix(0.03, 1.0, smoothstep(0.03, 0.45, dot(vBaked.rgb, vec3(0.3333))))
+  // The sky light baked into the ground, for the lighting to take out again where it knows better (core/gpu/litMaterial.ts).
+  #define SKY_BAKED clamp(dot(vBaked.rgb, vec3(0.3333)) * uGIIntensity, 0.0, 1.0)
 
   uniform sampler3D uNoiseTexture;
   ${GROUND_ATLAS_GLSL}
@@ -510,7 +513,14 @@ export const triplanarFragmentShader = `
       return mix(vec3(luma), color, sat);
   }
 
+  #ifdef EDGE
+    ${STANDS_GLSL}
+  #endif
+
   void main() {
+    #ifdef EDGE
+      if (standsGrain(gl_FragCoord.xy) >= standsHere(vWorldPosition.xz)) discard;
+    #endif
     vec3 N = safeNormalize(vWorldNormal);
     float distSq = dot(vWorldPosition - cameraPosition, vWorldPosition - cameraPosition);
     bool lowDetail = distSq > 1024.0; // Beyond 32 units (1 chunk)

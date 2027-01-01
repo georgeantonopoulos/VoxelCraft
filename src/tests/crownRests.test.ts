@@ -3,7 +3,7 @@ import RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import { TreeType } from '@features/terrain/logic/VegetationConfig';
 import { getFelledTrunk } from '@features/flora/trees/felledTrunk';
-import { crownTips, pressCrown } from '@features/flora/logic/crownRests';
+import { crownTips, groundLost, groundUnder, pressCrown } from '@features/flora/logic/crownRests';
 
 const UP = new THREE.Vector3(0, 1, 0);
 
@@ -50,5 +50,21 @@ describe('a felled tree comes to rest on its crown', () => {
       expect(r.rolled, name).toBeLessThan(200); expect(r.went, name).toBeLessThan(2.5); expect(r.high, name).toBeLessThan(3);
       if (type === TreeType.OAK && slope < 0.3) { expect(r.rolled, name).toBeLessThan(75); }
     }
+  });
+});
+
+describe('ground taken away under a tree that lies still', () => {
+  const tips = [new THREE.Vector3(0, 0, 0), new THREE.Vector3(3, 0, 0), new THREE.Vector3(0, 4, 0)];
+  const turn = { x: 0, y: 0, z: 0, w: 1 }, spot = { x: 0, y: 0, z: 0 };
+  const there = () => true;
+  const flat = (v: THREE.Vector3) => (v.y < 0.5 ? 0.5 : null);
+  it('counts only where an end lay on it', () => {
+    const was = groundUnder(tips, flat, turn, spot);
+    expect(was).toEqual([0.5, 0.5, null]);
+    expect(groundLost(tips, was, flat, there, turn, spot)).toBe(false);
+    expect(groundLost(tips, was, (v) => (v.x > 2 ? null : flat(v)), there, turn, spot)).toBe(true);
+    expect(groundLost(tips, null, () => null, there, turn, spot)).toBe(false);
+    // The player has walked off and the land there is not solid any more: nobody dug.
+    expect(groundLost(tips, was, () => null, () => false, turn, spot)).toBe(false);
   });
 });

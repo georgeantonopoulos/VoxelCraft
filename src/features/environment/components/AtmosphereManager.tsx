@@ -16,9 +16,11 @@ import type { Dressed } from '@features/visitors/visitor';
 import { WANDERERS, wandererAt, wanderersFor, type Wanderer } from '@features/environment/logic/wanderers';
 import { BiomeManager } from '@features/terrain/logic/BiomeManager';
 import { canopyAt } from '@features/environment/logic/canopy';
+import { focusOf } from '@core/render/focus';
 import { airBlock } from '@core/render/airBlock';
 import { SUN_ILLUMINANCE, skyRadiance, sunTransmittance } from '@core/render/atmosphereModel';
 import { shaderMaterial } from '@core/render/materials';
+import { BounceKeeper } from '@features/environment/logic/bounceKeeper';
 import { SKY_LOOKUP_GLSL, SkyRenderer, type SkyState } from '@core/render/skyRenderer';
 
 /**
@@ -66,6 +68,9 @@ const SHADOW_DISTANCE = 300;
 
 interface Cascade { half: number; size: number; every: number; ahead: number }
 /** Near, middle, far, and the sky-occlusion map (from straight above). */
+/** Films have time: `most = 1` draws every shadow map for every picture. */
+const pace = { most: Infinity };
+(globalThis as unknown as { __shadowPace?: typeof pace }).__shadowPace = pace;
 const CASCADES: Cascade[] = [
   { half: 11, size: 2048, every: 2, ahead: 0.72 },
   { half: 42, size: 2048, every: 5, ahead: 0.62 },
@@ -197,6 +202,8 @@ export const AtmosphereManager: React.FC<AtmosphereProps> = ({ sunDirection, sun
   const lights = useRef<THREE.Group>(null);
   const targets = useMemo(() => CASCADES.map(() => new THREE.Object3D()), []);
   const sky = useMemo(() => new SkyRenderer(gl), [gl]);
+  const bounce = useMemo(() => new BounceKeeper(), []);
+  useEffect(() => bounce.attend(), [bounce]);
 
   const state = useMemo<SkyState>(() => ({
     sun: new THREE.Vector3(0, 1, 0), moon: new THREE.Vector3(0, -1, 0), moonIlluminance: 0, mie: 1,
@@ -354,10 +361,13 @@ export const AtmosphereManager: React.FC<AtmosphereProps> = ({ sunDirection, sun
     if (t - w.lastEnv > 2.5 || t < w.lastEnv) {
       w.lastEnv = t;
       scene.environment = sky.updateEnvironment(state);
+      bounce.skyHolds(state.ground);
     }
     w.started = true;
-    scene.environmentIntensity = THREE.MathUtils.lerp(1, SKY_LIGHT_CAVE, THREE.MathUtils.smoothstep(undergroundBlend, 0.05, 0.95)) * ambientIntensityMul * (1 - underwaterBlend * 0.35)
-      * THREE.MathUtils.lerp(NIGHT_SHADE, 1, THREE.MathUtils.smoothstep(state.sun.y, -0.25, -0.03));
+    const dimmed = THREE.MathUtils.lerp(1, SKY_LIGHT_CAVE, THREE.MathUtils.smoothstep(undergroundBlend, 0.05, 0.95));
+    const wide = 1 - THREE.MathUtils.smoothstep(state.sun.y, -0.25, -0.03);
+    const skyGain = ambientIntensityMul * (1 - underwaterBlend * 0.35) * THREE.MathUtils.lerp(1, NIGHT_SHADE, wide);
+    scene.environmentIntensity = dimmed * skyGain;
 
     // --- Dome ---
     domeUniforms.uTime.value = t;
@@ -435,7 +445,7 @@ export const AtmosphereManager: React.FC<AtmosphereProps> = ({ sunDirection, sun
         const shadow = light.shadow;
         shadow.autoUpdate = false;
         const fresh = !shadow.map;
-        const due = fresh || jumped || (w.frame + i * 3) % c.every === 0;
+        const due = fresh || jumped || (w.frame + i * 3) % Math.min(c.every, pace.most) === 0;
         if (!due) return;
         const texel = (2 * c.half) / c.size;
         const dir = i === 3 ? w.offset.set(0, 1, 0.0001).normalize() : w.offset.copy(w.snapped);
@@ -455,7 +465,12 @@ export const AtmosphereManager: React.FC<AtmosphereProps> = ({ sunDirection, sun
       });
       airBlock.cascade.fromArray(CASCADES.map((c) => (2 * c.half) / c.size));
     }
-    airBlock.eye.set(camera.position.x, camera.position.y, camera.position.z, airBlock.eye.w);
+    const near = focusOf(camera);
+    airBlock.eye.set(near.x, near.y, near.z, airBlock.eye.w);
+    bounce.update(gl, {
+      at: near, jumped, dt: Math.min(delta, 0.1), dimmed, skyGain, night: wide, way: w.snapped, sun: sharedUniforms.uKeyLight.value, sky: state.ambientTop, ground: state.ground,
+      wide: (group?.children[2] as THREE.DirectionalLight | undefined)?.shadow,
+    });
     waterWaves.update(gl, t);
     w.frame++;
     frameProfiler.end('atmosphere');

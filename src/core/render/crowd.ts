@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { airBlock } from './airBlock';
 
 /**
  * Many alike things, drawn in one go. Every chunk used to draw its own three
@@ -34,22 +35,52 @@ export const troop = (all: Float32Array, stride: number, ball: (i: number, out: 
   return { rows, balls, count, whole };
 };
 
+/** The sides of the view as plain numbers: reading them out of the objects for every thing took longer than the sums. */
+const sides = new Float64Array(24);
+
 /** Copies what `sight` holds to the front of `out`; returns how many. No sight: all of them. */
-export const gather = (troops: Iterable<Troop>, stride: number, sight: THREE.Frustum | null, out: Float32Array): number => {
+export const gather = (troops: Iterable<Troop>, stride: number, sight: THREE.Frustum | null, out: Float32Array, within?: { x: number; z: number; from: number; to: number }): number => {
   let n = 0;
+  // Where a thing stands: the last column of its place, or its first numbers.
+  const at = stride === 16 ? 12 : 0;
+  if (sight) for (let k = 0; k < 6; k++) { const { normal, constant } = sight.planes[k]; sides[k * 4] = normal.x; sides[k * 4 + 1] = normal.y; sides[k * 4 + 2] = normal.z; sides[k * 4 + 3] = constant; }
   for (const { rows, balls, count, whole } of troops) {
-    if (sight && !sight.intersectsSphere(whole)) continue;
-    for (let i = 0; i < count; i++) {
-      if (sight) {
-        const x = balls[i * 4], y = balls[i * 4 + 1], z = balls[i * 4 + 2], r = balls[i * 4 + 3];
-        let out = false;
-        for (let k = 0; k < 6 && !out; k++) {
-          const { normal, constant } = sight.planes[k];
-          out = normal.x * x + normal.y * y + normal.z * z + constant < -r;
-        }
-        if (out) continue;
+    // Most troops lie wholly outside or inside: only what crosses a side, or the edge of `within`, is looked at thing by thing.
+    const { x: wx, y: wy, z: wz } = whole.center, wr = whole.radius;
+    let crossed = 0, outside = false;
+    if (sight) {
+      for (let k = 0; k < 24 && !outside; k += 4) {
+        const d = sides[k] * wx + sides[k + 1] * wy + sides[k + 2] * wz + sides[k + 3];
+        if (d < -wr) outside = true;
+        else if (d < wr) crossed |= 1 << (k >> 2);
       }
-      const from = i * stride, to = n * stride;
+      if (outside) continue;
+    }
+    let near = -1, far = Infinity;
+    if (within) {
+      const d = Math.hypot(wx - within.x, wz - within.z);
+      if (d - wr > within.to || d + wr < within.from) continue;
+      if (d - wr < within.from) near = within.from > 0 ? within.from * within.from : -1;
+      if (d + wr >= within.to) far = within.to * within.to;
+    }
+    if (!crossed && near < 0 && far === Infinity) {
+      if (count * stride === rows.length) out.set(rows, n * stride); else out.set(rows.subarray(0, count * stride), n * stride);
+      n += count;
+      continue;
+    }
+    for (let i = 0; i < count; i++) {
+      const from = i * stride;
+      if (within) {
+        const dx = rows[from + at] - within.x, dz = rows[from + at + 2] - within.z, d = dx * dx + dz * dz;
+        if (d < near || d >= far) continue;
+      }
+      if (crossed) {
+        const o = i * 4, x = balls[o], y = balls[o + 1], z = balls[o + 2], r = balls[o + 3];
+        let gone = false;
+        for (let k = 0; k < 6 && !gone; k++) gone = (crossed & (1 << k)) !== 0 && sides[k * 4] * x + sides[k * 4 + 1] * y + sides[k * 4 + 2] * z + sides[k * 4 + 3] < -r;
+        if (gone) continue;
+      }
+      const to = n * stride;
       for (let k = 0; k < stride; k++) out[to + k] = rows[from + k];
       n++;
     }
@@ -60,7 +91,9 @@ export const gather = (troops: Iterable<Troop>, stride: number, sight: THREE.Fru
 /** How a row is read: a place (`instanceMatrix`, 16 numbers), or numbers with names. */
 export type RowLayout = 'matrix' | { [name: string]: number };
 export interface CrowdPart { geometry: THREE.BufferGeometry; material: THREE.Material; order?: number }
-export interface CrowdKind { layout: RowLayout; parts: CrowdPart[]; /** For `__vcTest.cost()`. */ cost: string; /** Throws and takes no shadow. */ glows?: boolean }
+/** Metres from the player's eye, level: nearer or farther than this none of the kind are drawn. */
+export type Within = () => readonly [number, number];
+export interface CrowdKind { within?: Within; layout: RowLayout; parts: CrowdPart[]; /** For `__vcTest.cost()`. */ cost: string; /** Throws and takes no shadow. */ glows?: boolean }
 
 /** Only the sun's cameras see this layer. */
 export const SHADOW_LAYER = 7;
@@ -110,7 +143,7 @@ class Rank {
   fill(troops: Iterable<Troop>, all: number, sight: THREE.Frustum | null): void {
     if (all > this.room) this.grow(Math.ceil(all * 1.5) + 8);
     if (!this.buffer) return;
-    const n = gather(troops, this.stride, sight, this.buffer.array as Float32Array);
+    const reach = sight && this.kind.within?.(), n = gather(troops, this.stride, sight, this.buffer.array as Float32Array, reach ? { x: airBlock.eye.x, z: airBlock.eye.z, from: reach[0], to: reach[1] } : undefined);
     if (n) {
       this.buffer.clearUpdateRanges();
       this.buffer.addUpdateRange(0, n * this.stride);
@@ -186,6 +219,8 @@ export class Crowds {
   private readonly sight = new THREE.Frustum();
   private readonly turn = new THREE.Matrix4();
   private readonly eye = new THREE.Vector3();
+  /** Told what the eye is about to see, before each picture (never for shadow maps). */
+  readonly before = new Set<(camera: THREE.Camera, sight: THREE.Frustum) => void>();
   /** While shaders are built everything is drawn, wherever it stands. */
   all = false;
 
@@ -212,6 +247,7 @@ export class Crowds {
     this.turn.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     this.sight.setFromProjectionMatrix(this.turn, camera.coordinateSystem);
     this.eye.setFromMatrixPosition(camera.matrixWorld);
+    if (!shadow) this.before.forEach((f) => f(camera, this.sight));
     this.crowds.forEach((crowd) => crowd.fill(this.all ? null : this.sight, shadow, this.eye));
   }
 

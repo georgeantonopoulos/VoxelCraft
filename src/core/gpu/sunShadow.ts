@@ -92,7 +92,9 @@ export class SunShadowNode extends THREE.ShadowBaseNode {
       directionalLightShadows: list(this.lights.map((l) => ({ shadowBias: TSL.float(l.shadow.bias), shadowMapSize: TSL.vec2(l.shadow.mapSize.x, l.shadow.mapSize.y) }))),
     });
     const f = buildGlsl(SUN_SHADOW_GLSL, stage, {}, own.defines.has('SUN_CHEAP') ? { SUN_CHEAP: '1' } : {});
-    reading = { sun: f.sunShadow().toVar(), open: f.skyOpen().toVar() };
+    // What a flat picture of a round thing keeps from itself (farTrees.ts).
+    const kept = own.hooks.SUN_KEPT?.(), keptSky = own.hooks.SKY_KEPT?.();
+    reading = { sun: (kept ? f.sunShadow().mul(kept) : f.sunShadow()).toVar(), open: (keptSky ? f.skyOpen().mul(keptSky) : f.skyOpen()).toVar() };
     this.readings.set(builder, reading);
     return reading;
   }

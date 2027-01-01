@@ -1,3 +1,4 @@
+import { uStands } from '@features/terrain/logic/standing';
 import * as THREE from 'three';
 import { getNoiseTexture } from '@core/memory/sharedResources';
 import { sharedUniforms } from './SharedUniforms';
@@ -115,6 +116,7 @@ export const stoneUniforms = ({ color, seed = 0, instanced = false, zoom = 1, mo
   uMoss: { value: moss },
   uEarthed: { value: earthed },
   uWinter,
+  uStands,
   uGround: { value: groundAtlas.texture },
   uVary: { value: vary ? 1 : 0 },
 });

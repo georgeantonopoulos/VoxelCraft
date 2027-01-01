@@ -1,3 +1,4 @@
+import { drawn } from '@core/render/drawn';
 import { WATER_LEVEL } from '@/constants';
 import React, { useMemo } from 'react';
 import * as THREE from 'three';
@@ -109,7 +110,7 @@ export const SnowFX: React.FC = () => {
     uniforms.uSnowfall.value = Math.sqrt(falling);
     uniforms.uCam.value.copy(state.camera.position);
     const lens = state.camera as THREE.PerspectiveCamera;
-    uniforms.uPixel.value = (2 * Math.tan(THREE.MathUtils.degToRad(lens.fov / 2))) / (state.size.height * state.viewport.dpr);
+    uniforms.uPixel.value = (2 * Math.tan(THREE.MathUtils.degToRad(lens.fov / 2))) / (state.size.height * state.viewport.dpr * drawn.share);
     const top = sharedUniforms.uSkyTop.value, low = sharedUniforms.uSkyBottom.value;
     uniforms.uTint.value.setRGB((top.r + low.r) * 0.5, (top.g + low.g) * 0.5, (top.b + low.b) * 0.5).multiplyScalar(1.9);
     uniforms.uClear.value += ((useWeatherStore.getState().sheltered ? 1 : 0) - uniforms.uClear.value) * Math.min(1, delta * 4);

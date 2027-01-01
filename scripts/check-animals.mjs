@@ -121,7 +121,8 @@ const inPage = () => {
       const free = kind === 'fish' || (kind === 'bird' && !(state === 'ground' && !a.spot?.high));
       const here = Math.abs(chunk(a.x) - chunk(me.x)) < 2 && Math.abs(chunk(a.z) - chunk(me.z)) < 2;
       const air = free ? null : kind === 'bird' ? (Math.abs(a.vy) > 0.2 ? 0.05 : 0) : a.air ?? 0;
-      const y = row && row.y > -9000 ? row.y : a.y;
+      // The number beside the bones is where the grass begins to shade it: lower where the ground is bare (SWARD in creatureBody.ts). The body itself stands higher by that.
+      const bare = 0.17 * (1 - window.__groundAtlas.grass(a.x, a.z)), y = row && row.y > -9000 ? row.y + bare : a.y;
       const ground = here ? landUnder(a.x, y - (air ?? 0), a.z) : null;
       const feet = here && row && !free ? row.feet.map(([x, fy, z]) => ({ x, y: fy, z, ground: landUnder(x, fy - (air ?? 0), z) })) : [];
       // What it is in: chest, middle and rump, left and right of the spine.

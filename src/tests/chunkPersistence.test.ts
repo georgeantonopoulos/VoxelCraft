@@ -52,6 +52,16 @@ describe('ChunkDataManager persistence', () => {
     expect(saved.some((s) => s.mods.some((m) => m.voxelIndex === 5))).toBe(true);
   });
 
+  it('knows land that was dug, before or after it was loaded, from land where a stick was picked up', () => {
+    const mgr = new ChunkDataManager();
+    for (const key of ['0,0', '0,1']) mgr.addChunk(key, makeChunk(key), true);
+    mgr.addChunk('0,2', makeChunk('0,2', { reshaped: true } as Partial<ChunkState>), true);
+    mgr.addChunk('0,3', makeChunk('0,3', { felledStumps: new Float32Array(5) } as Partial<ChunkState>), true);
+    mgr.markDirty('0,0');
+    mgr.markDirty('0,1', [3]);
+    expect(['0,0', '0,1', '0,2', '0,3', '9,9'].map((k) => mgr.isReshaped(k))).toEqual([false, true, true, true, false]);
+  });
+
   it('merging regenerated data keeps player voxels but takes every derived field', () => {
     const mgr = new ChunkDataManager();
     mgr.addChunk('1,2', makeChunk('1,2'));

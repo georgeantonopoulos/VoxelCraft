@@ -276,6 +276,12 @@ export class ChunkDataManager {
     this.queuePersistence(key);
   }
 
+  /** Is the land there another than the seed made: dug, built up, a tree felled, now or before it was loaded? (A stick picked up makes a chunk dirty too.) */
+  isReshaped(key: string): boolean {
+    const entry = this.chunks.get(key);
+    return !!entry && (entry.modifiedVoxels.size > 0 || !!entry.chunk.reshaped || !!entry.chunk.felledStumps?.length);
+  }
+
   /**
    * Apply terrain modifications (dig/build) to a chunk.
    * Automatically marks the chunk as dirty.

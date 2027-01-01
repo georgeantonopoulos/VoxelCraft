@@ -7,7 +7,7 @@ import { useRapier } from '@react-three/rapier';
 import { useStaticBodies, type StaticThing } from '@core/physics/staticBodies';
 import { RockVariant } from '@features/terrain/logic/GroundItemKinds';
 import { litMaterial } from '@core/render/materials';
-import { STICK_SHADER, ROCK_SHADER } from '@core/graphics/GroundItemShaders';
+import { SMALL_THINGS, STICK_SHADER, ROCK_SHADER } from '@core/graphics/GroundItemShaders';
 import { stoneUniforms, woodUniforms, type StoneLook, type WoodLook } from '@core/graphics/scans';
 import {
   createStoneGeometry,
@@ -153,7 +153,7 @@ const GroundItemBatch: React.FC<{ kind: string; geometry: THREE.BufferGeometry; 
   useEffect(() => {
     const rows = data.slice();
     for (let i = 0; i < rows.length; i += 7) { rows[i] += at[0]; rows[i + 1] += at[1]; rows[i + 2] += at[2]; }
-    return crowds.join(`lying:${kind}`, () => ({ layout: LYING, cost: 'stones and sticks', parts: [{ geometry, material: getGroundItemMaterial(look) }] }),
+    return crowds.join(`lying:${kind}`, () => ({ within: () => [0, SMALL_THINGS], layout: LYING, cost: 'stones and sticks', parts: [{ geometry, material: getGroundItemMaterial(look) }] }),
       troop(rows, 7, (i, out, o) => { out[o] = rows[i * 7]; out[o + 1] = rows[i * 7 + 1]; out[o + 2] = rows[i * 7 + 2]; out[o + 3] = LYING_REACH; }));
     // The look goes with the kind.
   }, [kind, geometry, data, at]);

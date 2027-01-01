@@ -9,7 +9,9 @@ import { simulationManager, SimUpdate } from '@features/flora/logic/SimulationMa
 import { useInventoryStore } from '@state/InventoryStore';
 import { useInputStore } from '@/state/InputStore';
 import { useWorldStore, FloraHotspot, GroundHotspot } from '@state/WorldStore';
-import { CHUNK_SIZE_XZ, RENDER_DISTANCE, ISO_LEVEL, LOD_DISTANCE_TREES_REAL } from '@/constants';
+import { focusOf } from '@core/render/focus';
+import { leanTo, standing } from '../logic/standing';
+import { CHUNK_SIZE_XZ, RENDER_DISTANCE, ISO_LEVEL } from '@/constants';
 import { MaterialType, ChunkState, ItemType } from '@/types';
 import { ChunkMesh } from '@features/terrain/components/ChunkMesh';
 import { FarLand } from './FarLand';
@@ -454,8 +456,9 @@ export const VoxelTerrain: React.FC<VoxelTerrainProps> = React.memo(({
   // generate more ahead of the player without increasing total chunk count.
   const hasPrevCamPos = useRef(false);
   const prevCamPos = useRef(new THREE.Vector3());
-  const tmpMoveDir = useRef(new THREE.Vector3());
   const streamForward = useRef(new THREE.Vector3(0, 0, 1));
+  /** On which sides one more row of chunks is loaded. */
+  const ahead = useRef({ x: 0, z: 0 });
   const streamCenter = useRef<{ cx: number; cz: number }>({ cx: 0, cz: 0 });
   const playerChunk = useRef<{ px: number; pz: number }>({ px: 0, pz: 0 });
 
@@ -972,13 +975,20 @@ export const VoxelTerrain: React.FC<VoxelTerrainProps> = React.memo(({
     }
 
     // Use spawnPos for initial load to ensure we have a floor, otherwise use camera
-    const streamX = (!initialLoadTriggered.current && initialSpawnPos) ? initialSpawnPos[0] : camera.position.x;
-    const streamZ = (!initialLoadTriggered.current && initialSpawnPos) ? initialSpawnPos[2] : camera.position.z;
+    const near = focusOf(camera);
+    const streamX = (!initialLoadTriggered.current && initialSpawnPos) ? initialSpawnPos[0] : near.x;
+    const streamZ = (!initialLoadTriggered.current && initialSpawnPos) ? initialSpawnPos[2] : near.z;
     const camCx = streamX / CHUNK_SIZE_XZ;
     const camCz = streamZ / CHUNK_SIZE_XZ;
 
     const px = Math.floor(streamX / CHUNK_SIZE_XZ);
     const pz = Math.floor(streamZ / CHUNK_SIZE_XZ);
+
+    standing.hasFarLand(worldType !== WorldType.SKY_ISLANDS);
+    standing.changed = (key) => chunkDataManager.isReshaped(key);
+    ahead.current.x = streamCenter.current.cx - playerChunk.current.px;
+    ahead.current.z = streamCenter.current.cz - playerChunk.current.pz;
+    standing.step(near, delta, ahead.current);
 
     frameProfiler.begin('terrain-streaming');
     // 1. STREAMING WINDOW & QUEUE UPDATES (Only on chunk crossing)
@@ -994,18 +1004,13 @@ export const VoxelTerrain: React.FC<VoxelTerrainProps> = React.memo(({
 
       // Update movement direction estimate (world-space) for forward-shifted streaming window.
       if (!hasPrevCamPos.current) {
-        prevCamPos.current.copy(camera.position);
+        prevCamPos.current.copy(near);
         hasPrevCamPos.current = true;
       } else {
-        const dx = camera.position.x - prevCamPos.current.x;
-        const dz = camera.position.z - prevCamPos.current.z;
-        const speedSq = dx * dx + dz * dz;
-        // Only update forward vector if we are actually moving (e.g. not in cinematic orbit)
-        if (speedSq > 0.0004 && initialLoadTriggered.current) {
-          tmpMoveDir.current.set(dx, 0, dz).normalize();
-          streamForward.current.lerp(tmpMoveDir.current, 0.25).normalize();
-        }
-        prevCamPos.current.copy(camera.position);
+        const dx = near.x - prevCamPos.current.x;
+        const dz = near.z - prevCamPos.current.z;
+        // Over the same border and back says nothing of the way: it is asked again once some ground is covered.
+        if (!initialLoadTriggered.current || leanTo(streamForward.current, dx, dz)) prevCamPos.current.copy(near);
       }
 
       const neededKeys = new Set<string>();
@@ -1462,11 +1467,14 @@ export const VoxelTerrain: React.FC<VoxelTerrainProps> = React.memo(({
       frameProfiler.trackOperation('chunk-removal');
       const MAX_REMOVALS = 4; // Can be larger now since we batch state updates
       let removedCount = 0;
+      const going: string[] = [];
 
       while (removedCount < MAX_REMOVALS && removeQueue.current.length > 0) {
         const key = removeQueue.current.shift();
         // The player may have walked back before the throttled queue drained.
-        if (key && neededKeysRef.current.has(key)) continue;
+        if (key && neededKeysRef.current.has(key)) { standing.stay(key); continue; }
+        // While it can be seen it first gives way to the far land.
+        if (key && !standing.leave(key)) { going.push(key); continue; }
         if (key && chunkDataRef.current.has(key)) {
           simulationManager.removeChunk(key);
           useWorldStore.getState().clearChunkHotspots(key);
@@ -1483,6 +1491,7 @@ export const VoxelTerrain: React.FC<VoxelTerrainProps> = React.memo(({
           removedCount++;
         }
       }
+      removeQueue.current.push(...going);
     }
 
     frameProfiler.end('terrain-removal');
@@ -1682,7 +1691,7 @@ export const VoxelTerrain: React.FC<VoxelTerrainProps> = React.memo(({
 
         return (
           <React.Fragment key={chunk.key}>
-            <ChunkTreeCards cx={chunk.cx} cz={chunk.cz} trees={chunk.treePositions} real={(chunk.lodLevel ?? 0) <= LOD_DISTANCE_TREES_REAL} />
+            <ChunkTreeCards cx={chunk.cx} cz={chunk.cz} trees={chunk.treePositions} />
             <ChunkMesh
               key={chunk.key}
               chunk={chunk}

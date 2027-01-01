@@ -11,6 +11,9 @@ export const createText = (options: TextOptions): TextMaterial => new TextMateri
 export { createLit, setShadowText } from './litMaterial';
 export { createSun, createAir } from './sunShadow';
 export { beginMotion, sceneMaps } from './motion';
+export { computes, Kept, Kernel, Rows, runKernels } from './compute';
+export { setDetail } from './detail';
+export { timePasses } from './passes';
 
 /** Turns a drawn sky into light for rough and smooth surfaces. */
 export const createSkyLight = (renderer: unknown): THREE.PMREMGenerator => new THREE.PMREMGenerator(renderer as THREE.Renderer);
@@ -114,10 +117,18 @@ export const allBuilt = async (): Promise<void> => {
   while (building.size > 0) await Promise.all(building);
 };
 
+interface Adapter { limits: { maxSampledTexturesPerShaderStage: number } }
+/** The ground reads sixteen maps, all that every chip must allow; nearly all allow more, if asked. Without, the light does not bounce (`bounceFits`). */
+const roomForMaps = async (): Promise<Record<string, number>> => {
+  const gpu = (navigator as unknown as { gpu?: { requestAdapter(o: object): Promise<Adapter | null> } }).gpu;
+  const most = GPU_FORCE_WEBGL ? 0 : (await gpu?.requestAdapter({ powerPreference: 'high-performance' }).catch(() => null))?.limits.maxSampledTexturesPerShaderStage ?? 0;
+  return most >= 24 ? { maxSampledTexturesPerShaderStage: 24 } : {};
+};
+
 /** Everything the game needs from the renderer, in one lazily loaded module. */
 export const createRenderer = async (canvas: HTMLCanvasElement, antialias = false): Promise<THREE.WebGPURenderer> => {
   const renderer = new THREE.WebGPURenderer({
-    canvas, antialias, powerPreference: 'high-performance', forceWebGL: GPU_FORCE_WEBGL,
+    canvas, antialias, powerPreference: 'high-performance', forceWebGL: GPU_FORCE_WEBGL, requiredLimits: await roomForMaps(),
   });
   await renderer.init();
   keepWaitsShort(renderer.backend as unknown as Fallback);

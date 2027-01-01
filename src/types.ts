@@ -122,6 +122,8 @@ export interface ChunkState {
 
   floraPositions?: Float32Array;
   treePositions?: Float32Array;
+  /** Saved digs or builds were already in it when it was made. */
+  reshaped?: boolean;
   /** Stumps of felled trees (stride 5 like treePositions: x, y, z, type, scale; chunk-local). */
   felledStumps?: Float32Array;
   // Pre-computed instance matrices (worker-computed to avoid main-thread loops).

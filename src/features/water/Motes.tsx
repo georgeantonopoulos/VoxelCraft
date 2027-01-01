@@ -1,3 +1,4 @@
+import { drawn } from '@core/render/drawn';
 import React, { useEffect, useMemo } from 'react';
 import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
@@ -108,7 +109,7 @@ export const Motes: React.FC = () => {
       uWent.value[k] -= over; uWentLast.value[k] -= over;
     }
     const lens = state.camera as THREE.PerspectiveCamera;
-    uPixel.value = (2 * Math.tan(THREE.MathUtils.degToRad(lens.fov / 2))) / (state.size.height * state.viewport.dpr);
+    uPixel.value = (2 * Math.tan(THREE.MathUtils.degToRad(lens.fov / 2))) / (state.size.height * state.viewport.dpr * drawn.share);
     const key = sharedUniforms.uKeyLight.value, sky = sharedUniforms.uSkyTop.value, sun = 0.22 * (1 - 0.8 * sharedUniforms.uOvercast.value);
     uTint.value.setRGB(key.r * sun + sky.r * 0.6, key.g * sun + sky.g * 0.6, key.b * sun + sky.b * 0.6);
   });
