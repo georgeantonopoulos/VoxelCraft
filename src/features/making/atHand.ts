@@ -4,6 +4,7 @@ import { useMaterialsStore, type MaterialId } from '@/state/MaterialsStore';
 import { useSettingsStore } from '@state/SettingsStore';
 import { tellInTurn } from '@features/grove/FieldNotes';
 import { playerState } from '@core/player/PlayerState';
+import { EDGE_ITEMS } from '@features/crafting/CraftingData';
 import { hearths } from './fires';
 import { FORAGE, MADE, MAKINGS, isMade, missing, oneOf, type AtHand, type Making } from './makings';
 
@@ -14,7 +15,7 @@ const fireNear = (): boolean => hearths().some((f) => Math.hypot(f.x - playerSta
 /** Pouch and pack as they are now, with what else lies ready (`also`: tied on at the stump, not yet bound). */
 export const atHand = (also: readonly ItemType[] = []): AtHand => {
   const pouch = useMaterialsStore.getState(), pack = useInventoryStore.getState();
-  return { pouch: (id) => pouch[id], pack: (item) => pack.getItemCount(item) + also.filter((i) => i === item).length, edge: pack.shardCount + pack.bladeCount > 0, fire: fireNear() };
+  return { pouch: (id) => pouch[id], pack: (item) => pack.getItemCount(item) + also.filter((i) => i === item).length, edge: EDGE_ITEMS.some((e) => pack.getItemCount(e) > 0), fire: fireNear() };
 };
 
 const touch = (): boolean => useSettingsStore.getState().inputMode === 'touch';
@@ -40,7 +41,7 @@ export const tellOnce = (id: string, text: string): void => {
 
 const nameOf = (m: Making): string => (isMade(m.gives) ? MADE[m.gives].name.toLowerCase() : m.gives === 'hinges' ? 'pair of hinges' : m.gives);
 /** By a fire with copper: what to do with it. */
-export const COPPER_WORDS = (): string => `${touch() ? 'Tap Craft' : 'Press C'} beside a burning fire: copper and a stone make hinges, a blade or a bell`;
+export const COPPER_WORDS = (): string => `${touch() ? 'Tap Craft' : 'Press C'} beside a burning fire: copper and a stone make hinges, a blade or a bell; a bar of bronze makes the hardest blade`;
 
 /** A find goes into the pouch: what it is, and what it makes possible. */
 export const gain = (kind: MaterialId, n = 1): void => {

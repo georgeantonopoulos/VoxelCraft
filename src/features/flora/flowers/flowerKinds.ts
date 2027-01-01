@@ -133,7 +133,7 @@ export const FLOWERS = {
     petals: { count: 0, rings: 0, length: 0, width: 0, open: 0, shut: 0, curl: 0, widest: 0.5, notch: 0, base: [0.045, 0.085, 0.022], tip: [0.13, 0.22, 0.045] },
     disc: { radius: 0, height: 0, colour: [0, 0, 0], rim: [0, 0, 0] },
     leaf: { count: 22, length: 0, width: 0.017 },
-    lands: { THE_GROVE: 0.5, PLAINS: 0.5, JUNGLE: 0.6, SAVANNA: 0.35, MOUNTAINS: 0.3, BEACH: 0.45, DESERT: 0.25, RED_DESERT: 0.25 }, sleeps: 0,
+    lands: { THE_GROVE: 0.6, PLAINS: 0.6, JUNGLE: 0.65, SAVANNA: 0.45, MOUNTAINS: 0.4, BEACH: 0.5, DESERT: 0.3, RED_DESERT: 0.3 }, sleeps: 0,
   },
   bramble: {
     form: 'bramble', edge: true, tall: [0.75, 1.15],

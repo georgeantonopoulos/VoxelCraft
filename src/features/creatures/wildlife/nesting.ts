@@ -1,3 +1,4 @@
+import { NESTS_IN_BOX } from './songbirds';
 import { flown, makeAgent, type Agent, type Group, type PlayerInfo, type WildlifeWorld } from './wildlifeSim';
 
 /**
@@ -118,7 +119,7 @@ export class Nests {
   }
   private bird(x: number, y: number, z: number, does: Doing, left: number, rand: Rand): Bird {
     const a = makeAgent(x, y, z, 0, rand);
-    a.species = 'bird';
+    a.species = NESTS_IN_BOX;
     return { a, does, left, next: 'in', calls: 3 + rand() * 5 };
   }
   /** A pair on its way to a box it has not seen before. */

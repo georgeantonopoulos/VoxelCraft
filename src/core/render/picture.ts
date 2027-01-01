@@ -80,7 +80,7 @@ export class Picture {
     this.passes = {
       ao: pass(AO_FRAGMENT, { ...eye, uRadius: { value: 1.6 } }),
       light: pass(LIGHT_FRAGMENT, {
-        ...eye, uScene: { value: this.scene.texture }, uAo: { value: this.ao.texture }, uAoPower: { value: options.ao },
+        ...eye, uScene: { value: this.scene.texture }, uAo: { value: this.ao.texture }, uMotion: { value: this.scene.textures[1] }, uAoPower: { value: options.ao },
         uSunUv: { value: new THREE.Vector2() }, uShafts: { value: 0 }, uShaftColor: { value: this.sun.shaftColor },
         uWet: { value: 0 }, uSilt: { value: 0 }, uCloudy: { value: 0 }, uEye: { value: new THREE.Vector4() }, uTurn: { value: new THREE.Matrix4() }, uWaves: { value: waterWaves.target.texture },
         uWaterSun: { value: this.water.sun }, uWaterKey: { value: this.water.key }, uWaterSky: { value: this.water.sky },

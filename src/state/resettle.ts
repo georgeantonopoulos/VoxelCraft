@@ -3,6 +3,7 @@ import { ItemType } from '@/types';
 import type { LogData } from './LogStore';
 import { besidePiece } from '@features/building/logic/beside';
 import { kilnsKey } from '@features/kiln/kiln';
+import { hearthsKey } from '@features/hearth/hearth';
 import { settleLogs } from '@features/building/logic/settleLogs';
 import { dryGround } from '@features/player/startSpot';
 import { placeKey, type SavedPlace } from './placePersistence';
@@ -141,13 +142,15 @@ export const resettleWorld = (type: string, seed: number, heightAt: HeightAt, fl
     const logs = Array.isArray(savedLogs) ? savedLogs : savedLogs?.logs ?? [];
     const oldLogs = logs.length > 0 && (Array.isArray(savedLogs) || savedLogs?.gen !== GEN_VERSION);
     const oldObjects = !!objects && objects.gen !== GEN_VERSION;
-    const stood = read<Standing[]>(kilnsKey(seed, type)), kilns = (Array.isArray(stood) ? stood : []).filter((k) => k && Array.isArray(k.p) && k.p.length === 3 && k.p.every(Number.isFinite));
+    const standing = (key: string) => { const stood = read<Standing[]>(key); return (Array.isArray(stood) ? stood : []).filter((k) => k && Array.isArray(k.p) && k.p.length === 3 && k.p.every(Number.isFinite)); };
+    // Kilns and hearths alike.
+    const clay = standing(kilnsKey(seed, type)), kilns = [...clay, ...standing(hearthsKey(seed, type))];
     const oldKilns = kilns.some((k) => k.gen !== GEN_VERSION);
     if (floating || (!oldLogs && !oldObjects && !oldKilns)) return 0;
     const out = resettle({ logs: oldLogs ? logs : [], objects: oldObjects ? objects : { items: [], entities: [] }, place: place && place.gen !== GEN_VERSION ? place : null, kilns: oldKilns ? kilns : [] }, heightAt);
     if (oldLogs) window.localStorage.setItem(logsKey(seed), JSON.stringify({ gen: GEN_VERSION, logs: out.logs }));
     if (oldObjects) window.localStorage.setItem(worldObjectsKey(type, seed), JSON.stringify(out.objects));
-    if (oldKilns) window.localStorage.setItem(kilnsKey(seed, type), JSON.stringify(out.kilns));
+    if (oldKilns) for (const [key, list] of [[kilnsKey, out.kilns.slice(0, clay.length)], [hearthsKey, out.kilns.slice(clay.length)]] as const) if (list.length) window.localStorage.setItem(key(seed, type), JSON.stringify(list));
     if (out.place) window.localStorage.setItem(placeKey(type, seed), JSON.stringify(out.place));
     return out.moved;
   } catch (e) {

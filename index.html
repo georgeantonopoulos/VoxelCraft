@@ -5,9 +5,6 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>The Grove</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Alegreya+Sans:ital,wght@0,400;0,500;0,700;1,400&family=Alegreya:ital,wght@0,400..700;1,400..700&display=swap" rel="stylesheet" />
   <link rel="icon" type="image/png" href="/favicon.png" />
   <style>
     html,
@@ -23,6 +20,35 @@
 
     /* Crosshair and the rest of the UI styles live in src/index.css. */
   </style>
+  <script>
+    // While a new version goes up, a file of it may not be there yet for a few seconds: say so and try again, or the page stays black.
+    (function () {
+      var KEY = 'vc-tries', tries = 0, note = null;
+      try { tries = +sessionStorage.getItem(KEY) || 0; } catch (e) { tries = 9; }
+      function runs() { var root = document.getElementById('root'); return !!root && root.childNodes.length > 0; }
+      addEventListener('error', function (e) {
+        var el = e.target, from = el && (el.tagName === 'SCRIPT' ? el.src : el.tagName === 'LINK' && /stylesheet|modulepreload/.test(el.rel) ? el.href : '');
+        if (note || !from || from.indexOf(location.origin) !== 0 || runs()) return;
+        var again = tries < 6;
+        note = document.createElement('p');
+        note.textContent = again ? 'The forest is still arriving. One moment' : 'The forest could not be reached. Reload the page in a minute';
+        note.style.cssText = 'position:fixed;inset:45% 0 auto;margin:0;text-align:center;color:#d9d2bd;font:italic 20px Alegreya,Georgia,serif';
+        document.documentElement.appendChild(note);
+        if (again) setTimeout(function () {
+          if (runs()) return; // it came after all: never throw anybody out
+          try { sessionStorage.setItem(KEY, tries + 1); } catch (e2) { return; }
+          location.reload();
+        }, 2500 + tries * 1500);
+      }, true);
+      // Once the game is there, however long it took: nothing is said any more, and the next time counts from the start.
+      var watch = setInterval(function () {
+        if (!runs()) return;
+        clearInterval(watch);
+        if (note) note.remove();
+        try { sessionStorage.removeItem(KEY); } catch (e) { /* no storage */ }
+      }, 250);
+    })();
+  </script>
   <script type="importmap">
 {
   "imports": {

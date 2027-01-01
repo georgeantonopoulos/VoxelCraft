@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Burners } from '@features/air/burners';
+import { Burners, chimneyOf } from '@features/air/burners';
 import { FEED, Feeding } from '@features/air/feeding';
 import { freePass, gasPass, lookFrag, pressPass, squeezePass, windPass } from '@features/air/airShaders';
 
@@ -84,6 +84,26 @@ describe('the box of air', () => {
     const g = { nx: 20, ny: 40, nz: 20, across: 5, cell: 0.03 };
     for (const text of [windPass(g), gasPass(g), squeezePass(g), pressPass(g), freePass(g), lookFrag(g, 40)]) {
       expect(text).not.toMatch(/`|undefined|NaN|#include/);
+    }
+  });
+});
+
+describe('a chimney', () => {
+  it('has stone all round its flue, in every column of air and however it is turned', () => {
+    const body = { throat: 0.3, back: -0.26, front: 0.06, from: 0.7 };
+    // Two cells of air to a column: of an open fire, and of the finer box a hearth gets (LiveFire).
+    for (const [cell, thick] of [[0.08, undefined], [0.044, 0.066]] as const)
+    for (let turn = 0; turn < 6.3; turn += 0.35) for (const [ox, oz] of [[0, 0], [0.03, 0.05], [0.04, 0.01]]) {
+      const { at, top } = chimneyOf({ x: 5, y: 10, z: 7 }, turn, body, 3, thick), part = (i: number, j: number) => at(5 + ox + i * cell, 7 + oz + j * cell); let open = 0;
+      expect(top).toBe(13);
+      const n = Math.ceil(0.96 / cell); for (let i = -n; i <= n; i++) for (let j = -n; j <= n; j++) if (part(i, j) === 'flue') {
+        open++;
+        for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]) if (part(i + di, j + dj) === null) {
+          // Nothing said about it: then it lies behind, where the back of the hearth stands.
+          const dx = ox + (i + di) * cell, dz = oz + (j + dj) * cell; expect(dx * Math.sin(turn) + dz * Math.cos(turn)).toBeLessThanOrEqual(body.back + 1e-6); expect(Math.abs(dx * Math.cos(turn) - dz * Math.sin(turn))).toBeLessThan(0.33);
+        }
+      }
+      expect(open).toBeGreaterThan(18);
     }
   });
 });

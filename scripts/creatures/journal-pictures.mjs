@@ -20,6 +20,7 @@ const ANIMALS = {
   fox: { who: 'fox', ahead: 4, turn: 2.0, wide: 1.45, up: 0.32 },
   wolf: { who: 'wolf', ahead: 5, turn: 2.0, wide: 2.1, up: 0.58 },
   bird: { who: 'bird', ahead: 2.5, turn: 2.1, wide: 0.34, up: 0.07, state: 'ground' },
+  owl: { who: 'owl', ahead: 2.5, turn: 2.6, wide: 0.62, up: 0.24, state: 'ground', pose: { sat: true } },
   butterfly: { who: 'butterfly', ahead: 2, turn: 2.6, wide: 0.2, up: 0.02, lift: 0.75, state: 'fly', pose: { sat: true } },
   rootling: { who: 'rootling', ahead: 4, turn: 2.8, wide: 1.4, up: 0.45, state: 'wait' },
 };
@@ -34,7 +35,7 @@ const WHOLE = { fern: 1.1, brittlebush: 1.15, needlegrass: 0.75, bramble: 1.5, s
 const FINDS = { flute: 0.36, comb: 0.32, amber: 0.22, whorl: 0.22, arrowhead: 0.22 };
 /** What lives in the caves, and how wide the picture is. */
 const DARK = { bat: 0.5, glowworm: 0.5 };
-const wanted = args.length ? args : [...Object.keys(ANIMALS), ...Object.keys(DARK), ...Object.keys(WET), ...Object.keys(STREAM), ...FLOWERS, 'stones', 'heart', ...Object.keys(FINDS)];
+const wanted = args.length ? args : [...Object.keys(ANIMALS), ...Object.keys(DARK), ...Object.keys(WET), ...Object.keys(STREAM), ...FLOWERS, 'stones', 'heart', 'frog', ...Object.keys(FINDS)];
 const out = new URL('../../src/assets/journal/', import.meta.url).pathname;
 fs.mkdirSync(out, { recursive: true });
 
@@ -164,6 +165,29 @@ for (const name of wet) {
     return { x: best.x + Math.cos(a) * 0.4, y: best.y + best.tall * 0.4, z: best.z - Math.sin(a) * 0.4 };
   }, name);
   await shoot(name, spot, WET[name]);
+}
+if (wanted.includes('frog')) {
+  await open('pebbles', '&time=9.5');
+  await page.waitForFunction('!!window.__frogs');
+  await shoot('frog', await page.evaluate(async () => {
+    const t = window.__vcTest, p = t.player(), a = (t.camera().yawDeg * Math.PI) / 180;
+    window.__frogs.hold = true;
+    const f = window.__frogs.put(p.x - Math.sin(a) * 0.9, p.z - Math.cos(a) * 0.9, a + 0.95);
+    f.own = 0.3; window.__wildlife.unseen(true);
+    await t.wait(1500);
+    return { x: f.x, y: f.y + 0.026, z: f.z };
+  }), 0.17);
+}
+if (wanted.includes('demoiselle')) {
+  await open('demoiselles', '&time=10.5');
+  await shoot('demoiselle', await page.evaluate(async () => {
+    const t = window.__vcTest, d = window.__demoiselles;
+    d.hold = true; window.__wildlife.unseen(true);
+    const f = await window.__demoiselleHere(0.8);
+    f.yaw = (t.camera().yawDeg * Math.PI) / 180 + 1.25; d.all.splice(1);
+    await t.wait(1500);
+    return { x: f.x, y: f.y + 0.022, z: f.z };
+  }), 0.16);
 }
 if (wanted.includes('trout')) {
   await open('trout', '&time=11');

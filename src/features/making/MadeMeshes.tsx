@@ -17,6 +17,10 @@ import { BerriesMesh, RoastMesh, RodMesh, SkewerMesh } from '@features/food/food
 import { cordMaterial, cordOf, winding } from './cord';
 import { rolledShape } from '@features/rope/ladderShapes';
 import { HOOK, type ForageKind, type MadeItem } from './makings';
+import { crystalShape } from '@features/caves/geodeShape';
+import { geodeMaterial } from '@features/caves/geodeLook';
+import { BladeMesh } from './BladeMesh';
+import { SpyglassMesh } from '@features/spyglass/SpyglassMesh';
 import { NestBoxMesh } from './NestBoxMesh';
 import { WIND_WAY, stirAt } from './wind';
 
@@ -113,6 +117,43 @@ export const ChimeMesh: React.FC = () => {
           <mesh geometry={strands()[i]} material={cordMaterial()} rotation={[0, 0, 0]} castShadow />
           <group position={[0, -long - 0.032, 0]} rotation={[0, i * 1.3, -Math.PI / 2]}><ForageMesh kind="shell" scale={0.78} /></group>
           {i % 2 === 1 && <group position={[0, -long * 0.42, 0.004]} rotation={[0, i * 2.3 + 1, -Math.PI / 2]}><ForageMesh kind="shell" scale={0.6} /></group>}
+        </group>
+      ))}
+    </group>
+  );
+};
+
+// --- The sun-catcher ---------------------------------------------------------
+
+/** Where each of its crystals hangs across, how long its cord is, its own length and width (m), its colour. */
+const DROPS = [[-0.06, 0.09, 0.075, 0.015, 0.3], [0, 0.13, 0.115, 0.021, 0.9], [0.06, 0.06, 0.082, 0.016, 0.62]] as const;
+const drops = once(() => DROPS.map(([, , long, wide, own]) => {
+  // Its point is down; a cord holds it by the root.
+  const g = crystalShape([{ at: [0, 0, 0], lean: [0, -1, 0], long, wide }]), n = g.attributes.position.count;
+  g.setAttribute('aState', new THREE.Float32BufferAttribute(Array.from({ length: n }, () => [own, 0, 1, 1]).flat(), 4));
+  return g;
+}));
+const dropCords = once(() => DROPS.map(([, cord, long, wide]) => mergeGeometries([
+  winding(0.0155, -0.004, 2, 0.002), cordOf([v(0, -0.012, 0), v(0.001, -cord * 0.5, 0.001), v(0, -cord, 0)], 0.0018, 5), winding(wide * 1.02, -cord - long * 0.12, 3, 0.0017),
+])!));
+const dropHanger = once(() => mergeGeometries([-1, 1].map((s) => cordOf([v(s * 0.075, BAR, 0), v(s * 0.035, BAR + 0.055, 0), v(0, HOOK, 0)], 0.0024)))!);
+export const SunCatcherMesh: React.FC = () => {
+  const refs = useRef<(THREE.Group | null)[]>([]);
+  useFrame(({ clock }) => {
+    const t = clock.elapsedTime, first = refs.current[0];
+    if (!first?.parent) return;
+    first.parent.getWorldPosition(at);
+    const stir = stirAt(at.x, at.z);
+    refs.current.forEach((g, i) => g?.rotation.set(Math.sin(t * (2.4 + i * 0.5)) * (0.02 + 0.14 * stir), t * 0.22 * (i === 1 ? -1 : 1) * (0.6 + 0.3 * i) + Math.sin(t * 0.5 + i * 2) * 0.5, Math.sin(t * (2.1 + i * 0.4) + i) * (0.02 + 0.14 * stir)));
+  });
+  return (
+    <group>
+      <group position={[0, BAR, 0]} rotation={[0, 0, Math.PI / 2]}><Bough length={0.19} thick={0.46} /></group>
+      <Cord geometry={dropHanger()} />
+      {DROPS.map(([x, cord], i) => (
+        <group key={i} ref={(g) => { refs.current[i] = g; }} position={[x, BAR, 0]}>
+          <Cord geometry={dropCords()[i]} />
+          <mesh geometry={drops()[i]} material={geodeMaterial()} position={[0, -cord, 0]} castShadow />
         </group>
       ))}
     </group>
@@ -305,6 +346,8 @@ export const BellMesh: React.FC<{ id?: string }> = ({ id = HAND }) => {
 
 /** One mesh for every made thing: a new one will not compile without its entry here. */
 export const MADE_MESHES: Record<MadeItem, React.FC> = {
+  [ItemType.BLADE]: () => <BladeMesh />,
+  [ItemType.BRONZE]: () => <BladeMesh bronze />,
   [ItemType.PITCH]: () => <group position={[0, -0.35, 0]}><TorchModel length={0.6} pitch /></group>,
   [ItemType.MARKER]: () => <MarkerMesh />,
   [ItemType.CHIME]: ChimeMesh,
@@ -318,6 +361,8 @@ export const MADE_MESHES: Record<MadeItem, React.FC> = {
   [ItemType.HANGING]: () => <HangingMesh scale={0.62} />,
   [ItemType.ANTLERS]: () => <AntlersMesh scale={0.6} />,
   [ItemType.NESTBOX]: () => <NestBoxMesh scale={0.75} />,
+  [ItemType.SUNCATCHER]: SunCatcherMesh,
+  [ItemType.SPYGLASS]: SpyglassMesh,
   [ItemType.BELL]: () => <BellMesh />,
   [ItemType.BERRIES]: () => <BerriesMesh />,
   [ItemType.SKEWER]: () => <SkewerMesh />,
