@@ -51,6 +51,18 @@ describe('the quality a computer gets on its first start', () => {
   });
 });
 
+describe('light that bounces', () => {
+  it('comes to old settings wherever there is a sun with shadows, and never undoes a choice', () => {
+    expect(migrate({ qualityPreset: 'high', qualityBy: 'player', shadows: true }, 3)).toMatchObject({ bounce: true, qualityBy: 'player', qualityPreset: 'high' });
+    expect(migrate({ qualityPreset: 'low', shadows: false }, 3).bounce).toBe(false);
+    expect(migrate({ qualityPreset: 'custom', shadows: true, bounce: false }, 3).bounce).toBe(false);
+  });
+  it('is off on the lowest preset', () => {
+    settings().applyPreset('low'); expect(settings().bounce).toBe(false);
+    settings().applyPreset('medium'); expect(settings().bounce).toBe(true);
+  });
+});
+
 describe('settings older than version 2', () => {
   it('a sharpness the player chose counts as their choice', () => {
     expect(migrate({ qualityPreset: 'medium', resolutionScale: 0.75 }, 1).qualityBy).toBe('player');

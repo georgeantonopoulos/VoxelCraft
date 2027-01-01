@@ -20,6 +20,7 @@ import { focusOf } from '@core/render/focus';
 import { airBlock } from '@core/render/airBlock';
 import { SUN_ILLUMINANCE, skyRadiance, sunTransmittance } from '@core/render/atmosphereModel';
 import { shaderMaterial } from '@core/render/materials';
+import { BounceKeeper } from '@features/environment/logic/bounceKeeper';
 import { SKY_LOOKUP_GLSL, SkyRenderer, type SkyState } from '@core/render/skyRenderer';
 
 /**
@@ -201,6 +202,8 @@ export const AtmosphereManager: React.FC<AtmosphereProps> = ({ sunDirection, sun
   const lights = useRef<THREE.Group>(null);
   const targets = useMemo(() => CASCADES.map(() => new THREE.Object3D()), []);
   const sky = useMemo(() => new SkyRenderer(gl), [gl]);
+  const bounce = useMemo(() => new BounceKeeper(), []);
+  useEffect(() => bounce.attend(), [bounce]);
 
   const state = useMemo<SkyState>(() => ({
     sun: new THREE.Vector3(0, 1, 0), moon: new THREE.Vector3(0, -1, 0), moonIlluminance: 0, mie: 1,
@@ -358,10 +361,12 @@ export const AtmosphereManager: React.FC<AtmosphereProps> = ({ sunDirection, sun
     if (t - w.lastEnv > 2.5 || t < w.lastEnv) {
       w.lastEnv = t;
       scene.environment = sky.updateEnvironment(state);
+      bounce.skyHolds(state.ground);
     }
     w.started = true;
-    scene.environmentIntensity = THREE.MathUtils.lerp(1, SKY_LIGHT_CAVE, THREE.MathUtils.smoothstep(undergroundBlend, 0.05, 0.95)) * ambientIntensityMul * (1 - underwaterBlend * 0.35)
-      * THREE.MathUtils.lerp(NIGHT_SHADE, 1, THREE.MathUtils.smoothstep(state.sun.y, -0.25, -0.03));
+    const dimmed = THREE.MathUtils.lerp(1, SKY_LIGHT_CAVE, THREE.MathUtils.smoothstep(undergroundBlend, 0.05, 0.95));
+    const skyGain = ambientIntensityMul * (1 - underwaterBlend * 0.35) * THREE.MathUtils.lerp(NIGHT_SHADE, 1, THREE.MathUtils.smoothstep(state.sun.y, -0.25, -0.03));
+    scene.environmentIntensity = dimmed * skyGain;
 
     // --- Dome ---
     domeUniforms.uTime.value = t;
@@ -461,6 +466,10 @@ export const AtmosphereManager: React.FC<AtmosphereProps> = ({ sunDirection, sun
     }
     const near = focusOf(camera);
     airBlock.eye.set(near.x, near.y, near.z, airBlock.eye.w);
+    bounce.update(gl, {
+      at: near, jumped, dt: Math.min(delta, 0.1), dimmed, skyGain, way: w.snapped, sun: sharedUniforms.uKeyLight.value, sky: state.ambientTop, ground: state.ground,
+      wide: (group?.children[2] as THREE.DirectionalLight | undefined)?.shadow,
+    });
     waterWaves.update(gl, t);
     w.frame++;
     frameProfiler.end('atmosphere');

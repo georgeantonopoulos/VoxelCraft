@@ -102,6 +102,8 @@ export const SettingsMenu: React.FC<SettingsMenuProps> = ({ onRestartWorld }) =>
   const setAo = useSettingsStore(s => s.setAo);
   const godRays = useSettingsStore(s => s.godRays);
   const setGodRays = useSettingsStore(s => s.setGodRays);
+  const bounce = useSettingsStore(s => s.bounce);
+  const setBounce = useSettingsStore(s => s.setBounce);
   const dynamicResolution = useSettingsStore(s => s.dynamicResolution);
   const setDynamicResolution = useSettingsStore(s => s.setDynamicResolution);
 
@@ -178,6 +180,7 @@ export const SettingsMenu: React.FC<SettingsMenuProps> = ({ onRestartWorld }) =>
             <Tick label="Shadows" value={shadows} onChange={setShadows} />
             <Tick label="Shade in corners" value={ao} onChange={setAo} />
             <Tick label="Sun shafts" value={godRays} onChange={setGodRays} />
+            <Tick label="Light thrown back by the land" value={bounce} onChange={setBounce} />
             <Tick label="Glow" value={bloom} onChange={setBloom} />
             <Tick label="Lower sharpness when it gets slow" value={dynamicResolution} onChange={setDynamicResolution} />
           </div>

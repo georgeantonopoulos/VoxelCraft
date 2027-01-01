@@ -15,6 +15,7 @@ interface SettingsState {
   bloom: boolean;
   viewDistance: number; // multiplier for fog far
   godRays: boolean; // screen-space sun shafts
+  bounce: boolean; // light thrown back by the land and by walls (core/render/bounce.ts)
   dynamicResolution: boolean; // scale DPR down under load, back up with headroom
   grassDensity: number; // multiplier on blade grass instance counts (0.35..1.3)
 
@@ -36,6 +37,7 @@ interface SettingsState {
   setAo: (enabled: boolean) => void;
   setBloom: (enabled: boolean) => void;
   setGodRays: (enabled: boolean) => void;
+  setBounce: (enabled: boolean) => void;
   setDynamicResolution: (enabled: boolean) => void;
   setInputMode: (mode: InputMode) => void;
   setMasterVolume: (v: number) => void;
@@ -51,14 +53,14 @@ interface SettingsState {
   applyPreset: (preset: QualityPreset) => void;
 }
 
-type Look = Pick<SettingsState, 'shadows' | 'ao' | 'bloom' | 'godRays' | 'grassDensity' | 'viewDistance'>;
+type Look = Pick<SettingsState, 'shadows' | 'ao' | 'bloom' | 'godRays' | 'bounce' | 'grassDensity' | 'viewDistance'>;
 
 /** What each quality level switches on. Edges are always smoothed and the picture always built up over time. */
 const PRESETS: Record<Exclude<QualityPreset, 'custom'>, Look> = {
-  low: { shadows: false, ao: false, bloom: false, godRays: false, grassDensity: 0.35, viewDistance: 0.6 },
-  medium: { shadows: true, ao: true, bloom: true, godRays: true, grassDensity: 0.6, viewDistance: 0.8 },
-  high: { shadows: true, ao: true, bloom: true, godRays: true, grassDensity: 1.0, viewDistance: 1.0 },
-  ultra: { shadows: true, ao: true, bloom: true, godRays: true, grassDensity: 1.3, viewDistance: 1.25 },
+  low: { shadows: false, ao: false, bloom: false, godRays: false, bounce: false, grassDensity: 0.35, viewDistance: 0.6 },
+  medium: { shadows: true, ao: true, bloom: true, godRays: true, bounce: true, grassDensity: 0.6, viewDistance: 0.8 },
+  high: { shadows: true, ao: true, bloom: true, godRays: true, bounce: true, grassDensity: 1.0, viewDistance: 1.0 },
+  ultra: { shadows: true, ao: true, bloom: true, godRays: true, bounce: true, grassDensity: 1.3, viewDistance: 1.25 },
 };
 
 // Detect initial input mode
@@ -75,7 +77,9 @@ const getInitialInputMode = (): InputMode => {
 
 /** Settings saved by an older version of the game. */
 export const migrateSettings = (persisted: unknown, version: number): SettingsState => {
-  const s = (persisted ?? {}) as Partial<SettingsState>;
+  const given = (persisted ?? {}) as Partial<SettingsState>;
+  const s: Partial<SettingsState> = { ...given, bounce: given.bounce ?? given.shadows ?? true }; // v4: light that bounces, wherever there is a sun with shadows
+  if (version === 3) return s as SettingsState;
   if (version === 2) return { ...s, qualityBy: (s.qualityPreset ?? 'medium') === 'medium' && (s.resolutionScale ?? 1) === 1 ? 'default' : 'player' } as SettingsState;
   const chosen = version < 1 && s.qualityPreset !== 'low' ? 'medium' : s.qualityPreset ?? 'medium';
   const scale = version < 1 ? Math.min(s.resolutionScale ?? 1, 1) : s.resolutionScale ?? 1;
@@ -113,6 +117,7 @@ export const useSettingsStore = create<SettingsState>()(
       setAo: (enabled) => set({ ao: enabled, qualityPreset: 'custom', qualityBy: 'player' }),
       setBloom: (enabled) => set({ bloom: enabled, qualityPreset: 'custom', qualityBy: 'player' }),
       setGodRays: (enabled) => set({ godRays: enabled, qualityPreset: 'custom', qualityBy: 'player' }),
+      setBounce: (enabled) => set({ bounce: enabled, qualityPreset: 'custom', qualityBy: 'player' }),
       // Not a visual-quality knob, so it does not flip the preset to custom.
       setDynamicResolution: (enabled) => set({ dynamicResolution: enabled }),
 
@@ -127,7 +132,7 @@ export const useSettingsStore = create<SettingsState>()(
       // v1: one-time step down to Medium (Ultra/High ran M1 laptops hot). v2: the presets
       // mean something else on the new renderer, so a chosen preset is applied again. v3: who chose
       // was not noted before; anything but plain Medium was the player's doing.
-      version: 3,
+      version: 4,
       migrate: migrateSettings,
       partialize: (state) => ({
         // Persist these fields
@@ -139,6 +144,7 @@ export const useSettingsStore = create<SettingsState>()(
         bloom: state.bloom,
         viewDistance: state.viewDistance,
         godRays: state.godRays,
+        bounce: state.bounce,
         dynamicResolution: state.dynamicResolution,
         grassDensity: state.grassDensity,
         inputMode: state.inputMode,

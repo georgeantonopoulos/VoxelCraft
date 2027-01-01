@@ -4,6 +4,7 @@ import { buildGlsl, type Nd, type Uniforms } from './glsl';
 import { definesOf, stageOf } from './textMaterial';
 import { motionOutput, writeMotion } from './motion';
 import { skyOpenness } from './sunShadow';
+import { readBounce, type BounceReading } from './bounceLight';
 
 /** Options of a lit material written as GLSL text: what three-custom-shader-material takes. */
 export interface LitOptions extends THREE.MeshPhysicalMaterialParameters {
@@ -106,6 +107,30 @@ class WorldLighting extends THREE.PhysicalLightingModel {
     data.reflectedLight.directDiffuse.addAssign(data.lightColor.mul(leaf).mul(back.mul(see).mul(1 / Math.PI)));
   }
 
+  /**
+   * Inside the nets of probes: the sky as far as it is really seen from here, and what the sunlit things around throw
+   * back, instead of one mean colour of the land. Outside them, the plain light as it always was.
+   */
+  private bounce(builder: Nd, net: BounceReading, open: Nd, shade: Nd, leaf: boolean): void {
+    const { iblIrradiance, radiance } = builder.context;
+    const { airShade } = stageOf(builder).scope;
+    const plain: Nd = iblIrradiance.mul(1 / Math.PI).toVar();
+    const sky = plain.sub(net.ground).max(0).mul(net.undim);
+    // The look straight up sees single leaves and boards, the probes the whole of a place: for what faces up the darker one is right.
+    const up: Nd = TSL.normalWorld.y.mul(0.5).add(0.5);
+    const seen: Nd = (TSL.mix(net.sky, net.sky.min(open), up) as Nd).toVar();
+    const through: Nd = shade.sub(TSL.vec3(open)).max(0); // what comes through the leaves
+    // In a wood the sky seen sideways comes through leaves too, and has lost some of its blue to them.
+    const filtered: Nd = TSL.mix(TSL.vec3(1), TSL.vec3(0.95, 1.0, 0.66), open.oneMinus().mul(airShade.x).clamp(0, 1));
+    let now: Nd = sky.mul(leaf ? shade : filtered.mul(seen).add(through)).add(net.light);
+    // Ground carries a coarse sky light of its own, baked into it: the nets know better.
+    const baked: Nd = stageOf(builder).hooks.SKY_BAKED?.();
+    if (baked) now = now.div(baked.max(0.02));
+    iblIrradiance.assign(TSL.mix(plain.mul(shade), now, net.share).mul(Math.PI));
+    const mirror: Nd = open.mul(open), within: Nd = leaf ? mirror : seen.mul(seen).mul(net.undim).div(baked ? baked.max(0.1) : 1);
+    radiance.mulAssign((TSL.mix(mirror, within, net.share) as Nd).mul(leaf ? 0.22 : 1));
+  }
+
   indirect(builder: Nd): void {
     const open = skyOpenness(builder);
     if (open) {
@@ -119,9 +144,11 @@ class WorldLighting extends THREE.PhysicalLightingModel {
       // Inside a crown the sky's blue is filtered to green, and leaves mirror each other more than the sky.
       if (leaf) shade = shade.mul(TSL.mix(TSL.vec3(0.92, 1.0, 0.62), TSL.vec3(1.0), covered));
       shade = shade.toVar();
+      const net = readBounce(builder, stageOf(builder).defines.has('SUN_CHEAP'));
+      if (net) this.bounce(builder, net, open, shade, leaf);
+      else iblIrradiance.mulAssign(shade);
       irradiance.mulAssign(shade);
-      iblIrradiance.mulAssign(shade);
-      radiance.mulAssign(open.mul(open).mul(leaf ? 0.22 : 1));
+      if (!net) radiance.mulAssign(open.mul(open).mul(leaf ? 0.22 : 1));
     }
     (super.indirect as Nd)(builder);
   }

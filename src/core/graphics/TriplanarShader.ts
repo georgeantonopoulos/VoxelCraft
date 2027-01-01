@@ -50,6 +50,8 @@ export const triplanarFragmentShader = `
   precision highp sampler3D;
   // The air inside a cave seen from outside is dark (core/render/airAndSun.ts).
   #define AIR_LIGHT mix(0.03, 1.0, smoothstep(0.03, 0.45, dot(vBaked.rgb, vec3(0.3333))))
+  // The sky light baked into the ground, for the lighting to take out again where it knows better (core/gpu/litMaterial.ts).
+  #define SKY_BAKED clamp(dot(vBaked.rgb, vec3(0.3333)) * uGIIntensity, 0.0, 1.0)
 
   uniform sampler3D uNoiseTexture;
   ${GROUND_ATLAS_GLSL}
