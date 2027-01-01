@@ -163,20 +163,24 @@ export const BUILD_FRAGMENT = /* glsl */ `
     vec2 at = vUv * uSize;            // this pixel on the drawn scene
     ivec2 mid = ivec2(floor(at + uJitter));
     ivec2 most = ivec2(uSize) - 1;
-    vec3 sum = vec3(0.0), mean = vec3(0.0), square = vec3(0.0);
-    float w = 0.0, best = 0.0, near = 1.0;
+    // Drawn smaller than the picture, a pixel of the scene covers several of it (wide: how many, across). Its
+    // colour counts for those its middle fell on, by distance in the picture's own pixels; the others wait for theirs.
+    float wide = max(uOut.y / uSize.y, 1.0);
+    vec3 sum = vec3(0.0), soft = vec3(0.0), mean = vec3(0.0), square = vec3(0.0);
+    float w = 0.0, ws = 0.0, best = 0.0, near = 1.0;
     ivec2 front = mid;
     for (int i = 0; i < 9; i++) {
       ivec2 q = clamp(mid + ivec2(i % 3 - 1, i / 3 - 1), ivec2(0), most);
       vec3 c = toYCoCg(squeeze(texelFetch(uNow, q, 0).rgb));
       vec2 d = vec2(q) + 0.5 - uJitter - at;
-      float k = exp(-dot(d, d) * 2.3);
+      float k = exp(-dot(d, d) * 2.3 * wide * wide), ks = exp(-dot(d, d) * 2.3);
       sum += c * k; w += k; best = max(best, k);
+      soft += c * ks; ws += ks;
       mean += c; square += c * c;
       float z = texelFetch(uDepth, q, 0).r;
       if (z < near) { near = z; front = q; }
     }
-    vec3 now = sum / w;
+    vec3 now = sum / w, whole = soft / ws; // whole: where there is nothing to build on
     mean /= 9.0;
     vec3 spread = sqrt(max(square / 9.0 - mean * mean, vec3(0.0)));
 
@@ -186,7 +190,7 @@ export const BUILD_FRAGMENT = /* glsl */ `
     float flame = clamp(texelFetch(uMotion, clamp(mid, ivec2(0), most), 0).z, 0.0, 1.0);
     vec2 uv = back.xy / back.w * vec2(0.5, -0.5) + 0.5 + motion.xy;
     float moved = length((uv - vUv) * uOut);
-    vec3 result = now;
+    vec3 result = whole;
     float trust = 0.0;
     if (uStart < 0.5 && back.w > 0.0 && uv.x > 0.0 && uv.x < 1.0 && uv.y > 0.0 && uv.y < 1.0) {
       // Sharp read (Catmull-Rom in five taps): a soft one would melt a little more each frame.
@@ -226,7 +230,7 @@ export const BUILD_FRAGMENT = /* glsl */ `
       float slides = clamp(moved * 0.1, 0.0, 1.0);
       // So does bare sky however slowly it slides: nothing fades in there, and lit leaves passing before the night left streaks on it.
       float bare = step(0.99999, near) * step(0.02, moved);
-      vec3 box = spread * mix(1.6, 1.0, slides) + mix(0.004, 0.0002 + min(mean.x * 0.05, 0.0038), max(slides, bare));
+      vec3 box = spread * mix(1.6 * sqrt(wide), 1.0, slides) + mix(0.004, 0.0002 + min(mean.x * 0.05, 0.0038), max(slides, bare));
       vec3 off = (last - mean) / box;
       float far = max(abs(off.x), max(abs(off.y), abs(off.z)));
       if (far > 1.0) last = mean + (last - mean) / far;
@@ -234,10 +238,10 @@ export const BUILD_FRAGMENT = /* glsl */ `
       // The web of light on a bed runs on in every frame: built up over many it was a dull blotch, and whatever passed
       // before it left a string of dark dots, each a glimpse of the true picture.
       float wanders = texelFetch(uNow, front, 0).a;
-      // New samples weigh by how near this pixel they fell.
-      float share = mix(1.0, mix(0.045, 0.11, clamp(moved * 0.08, 0.0, 1.0)) * mix(0.35, 1.0, best), trust);
+      // New samples weigh by how near this pixel they fell. (Fewer fall near it when it is drawn smaller: each counts for more.)
+      float share = mix(1.0, mix(0.045, 0.11, clamp(moved * 0.08, 0.0, 1.0)) * wide * mix(0.35 / (wide * wide), 1.0, best), trust);
       share = max(share, 0.46 * wanders);
-      result = mix(last, now, clamp(share, 0.0, 1.0));
+      result = mix(last, mix(whole, now, trust), clamp(share, 0.0, 1.0));
       trust = min(trust + 0.14, 1.0);
       if (far > 4.0) trust *= 0.7;
     }

@@ -2,6 +2,7 @@ import * as THREE from 'three/webgpu';
 import * as TSL from 'three/tsl';
 import { airBlock } from '@core/render/airBlock';
 import { withStill } from './motion';
+import { drawnShare } from './detail';
 import { buildGlsl, createStage, type Nd, type Stage, type Uniforms } from './glsl';
 
 /** Options of an unlit material written as GLSL text: what `THREE.ShaderMaterial` takes. */
@@ -39,12 +40,12 @@ export const definesOf = (builder: Nd, own: Record<string, unknown> = {}): Recor
   ...(builder.object.isInstancedMesh ? { USE_INSTANCING: '1' } : {}), ...own,
 });
 
-/** Dots (`spriteCloud`) are squares here: the text says how big, this moves the four corners apart. */
+/** Dots (`spriteCloud`) are squares here: the text says how big (in pixels of the finished picture), this moves the four corners apart. */
 const DOT: Record<string, Nd> = { gl_PointSize: TSL.property('float', 'text_gl_PointSize'), gl_PointCoord: TSL.varyingProperty('vec2', 'text_gl_PointCoord') };
 const spread = (position: Nd): void => {
   const corner: Nd = TSL.vec2(TSL.float(TSL.vertexIndex.bitAnd(1)), TSL.float(TSL.vertexIndex.shiftRight(1)));
   DOT.gl_PointCoord.assign(TSL.vec2(corner.x, corner.y.oneMinus()));
-  position.xy.addAssign(corner.mul(2).sub(1).mul(DOT.gl_PointSize).div(TSL.screenSize).mul(position.w));
+  position.xy.addAssign(corner.mul(2).sub(1).mul(DOT.gl_PointSize).mul(drawnShare).div(TSL.screenSize).mul(position.w));
 };
 
 interface Program { vertex: Nd; fragment: Nd }
@@ -60,7 +61,7 @@ const programFor = (o: TextOptions, uniforms: Uniforms): Program => {
       const out = stage.scope[result] ??= TSL.property('vec4', `text_${result}`);
       const dots = o.vertexShader.includes('gl_PointSize');
       if (dots) Object.assign(stage.scope, DOT);
-      buildGlsl(source, stage, uniforms, definesOf(builder, o.defines)).main();
+      buildGlsl(source, stage, uniforms, definesOf(builder, o.defines), result === 'gl_FragColor').main();
       if (dots && result === 'gl_Position') spread(out);
       return out;
     })();

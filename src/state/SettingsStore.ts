@@ -15,7 +15,7 @@ interface SettingsState {
   bloom: boolean;
   viewDistance: number; // multiplier for fog far
   godRays: boolean; // screen-space sun shafts
-  dynamicResolution: boolean; // scale DPR down under load, back up with headroom
+  dynamicResolution: boolean; // draw the scene smaller under load, whole again with headroom; the picture keeps its size
   grassDensity: number; // multiplier on blade grass instance counts (0.35..1.3)
 
   // Audio (0..1)

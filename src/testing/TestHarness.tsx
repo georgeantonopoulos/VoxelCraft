@@ -1,5 +1,7 @@
 import { MADE_ITEMS } from '@features/making/makings';
 import { gpuEngine } from '@core/gpu/gpu';
+import type { PassTimes } from '@core/gpu/passes';
+import { drawn } from '@core/render/drawn';
 import { useEffect } from 'react';
 import { useFrame, useThree, type RootState } from '@react-three/fiber';
 import * as THREE from 'three';
@@ -68,6 +70,10 @@ export interface VcTestApi {
    * (meshes grouped by userData.cost), at a fixed resolution. Uncapped.
    */
   cost: (frames?: number, tries?: CostTries) => Promise<Record<string, unknown>>;
+  /** How long the graphics chip works on each pass of the picture, in ms, by its own clock. `null` where the browser does not offer it (WebGL 2). */
+  passes: (frames?: number) => Promise<PassTimes | null>;
+  /** Hold the sharpness at this share (and stop it from adapting); `canvas`: make the whole picture smaller instead of the scene alone. */
+  sharpness: (share: number, canvas?: boolean) => void;
   /**
    * Runs something and says what the player would have felt: the longest gaps
    * between frames (ms), and which shaders were built on the spot (each one
@@ -181,6 +187,23 @@ async function measureCost(frames = 40, tries?: CostTries): Promise<Record<strin
   root.setDpr(1);
   useSettingsStore.setState({ dynamicResolution: wasDynamic });
   return out;
+}
+
+/** Every pass of `frames` frames, drawn back to back, by the graphics chip's own clock. */
+async function measurePasses(frames = 60): Promise<PassTimes | null> {
+  if (!rootState) return null;
+  const root = rootState(), engine = gpuEngine(), renderer = root.gl as unknown as Parameters<typeof engine.timePasses>[0];
+  // Up to speed first: a chip that has rested runs slowly.
+  for (let i = 0; i < 12; i++) root.advance(root.clock.elapsedTime + 1 / 60, true);
+  return engine.timePasses(renderer, () => root.advance(root.clock.elapsedTime + 1 / 60, true), frames);
+}
+
+/** Holds the sharpness by hand: the scene drawn smaller and the picture built up whole, or (`canvas`) everything smaller. */
+function setSharpness(share: number, canvas = false): void {
+  useSettingsStore.setState({ dynamicResolution: false });
+  const apply = () => { drawn.share = canvas ? 1 : share; rootState?.().setDpr(useSettingsStore.getState().resolutionScale * (canvas ? share : 1)); };
+  apply();
+  window.setTimeout(apply, 100); // after the settings have been heard
 }
 
 type PipelineMaker = (d: { label?: string }) => unknown;
@@ -445,6 +468,8 @@ export const TestHarness: React.FC<HarnessProps> = ({ test, spawn, gameStarted, 
         return +(((frameCount - f0) * 1000) / (performance.now() - t0)).toFixed(1);
       },
       cost: measureCost,
+      passes: measurePasses,
+      sharpness: setSharpness,
       hitches: measureHitches,
       scenarios: () => Object.entries(SCENARIOS).map(([name, s]) => ({ name, description: s.description })),
     };

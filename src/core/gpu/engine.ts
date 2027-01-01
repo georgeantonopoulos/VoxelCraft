@@ -12,6 +12,8 @@ export { createLit, setShadowText } from './litMaterial';
 export { createSun, createAir } from './sunShadow';
 export { beginMotion, sceneMaps } from './motion';
 export { computes, Kept, Kernel, Rows, runKernels } from './compute';
+export { setDetail } from './detail';
+export { timePasses } from './passes';
 
 /** Turns a drawn sky into light for rough and smooth surfaces. */
 export const createSkyLight = (renderer: unknown): THREE.PMREMGenerator => new THREE.PMREMGenerator(renderer as THREE.Renderer);

@@ -275,6 +275,7 @@ const halfFloatTarget = (w: number, h: number, wrapS: THREE.Wrapping = THREE.Cla
     type: THREE.HalfFloatType, format: THREE.RGBAFormat, depthBuffer: false,
     minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter,
   });
+  rt.texture.name = 'sky';
   rt.texture.wrapS = wrapS;
   rt.texture.generateMipmaps = false;
   return rt;

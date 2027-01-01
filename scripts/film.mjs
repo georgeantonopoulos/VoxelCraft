@@ -17,6 +17,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { chromium } from 'playwright-core';
+import { clock } from './clock.mjs';
 
 const argv = process.argv.slice(2), [file, out] = argv;
 const opt = (name, or) => { const i = argv.indexOf(`--${name}`); return i < 0 ? or : argv[i + 1]; };
@@ -26,39 +27,6 @@ const [w, h] = opt('size', '1920x1080').split('x').map(Number);
 const only = opt('only', '').split(',').filter(Boolean);
 const stills = opt('still', '') === '' ? null : opt('still', '').split(',').map(Number);
 fs.mkdirSync(out, { recursive: true });
-
-/** Runs in the page before anything else: a clock that can be stopped and moved by hand. */
-const clock = () => {
-  const real = { now: performance.now.bind(performance), date: Date.now, raf: window.requestAnimationFrame.bind(window), caf: window.cancelAnimationFrame.bind(window), set: window.setTimeout.bind(window), clear: window.clearTimeout.bind(window) };
-  let held = false, now = 0, dateAt = 0, id = 1e9;
-  const frames = new Map(), waits = new Map();
-  performance.now = () => (held ? now : real.now());
-  Date.now = () => (held ? Math.round(dateAt + now) : real.date());
-  window.requestAnimationFrame = (f) => {
-    const n = ++id; frames.set(n, f);
-    if (!held) real.raf((t) => { if (!held && frames.delete(n)) f(t); });
-    return n;
-  };
-  window.cancelAnimationFrame = (n) => { if (!frames.delete(n)) real.caf(n); };
-  window.setTimeout = (f, ms = 0, ...a) => {
-    if (!held || typeof f !== 'function') return real.set(f, ms, ...a);
-    const n = ++id; waits.set(n, { at: now + ms, f: () => f(...a) }); return n;
-  };
-  window.clearTimeout = (n) => { if (!waits.delete(n)) real.clear(n); };
-  window.__clock = {
-    hold() { now = real.now(); dateAt = real.date() - now; held = true; },
-    /** One frame on; then lets workers and promises have their turn. */
-    async step(ms, after) {
-      now += ms;
-      for (const [n, x] of [...waits].sort((a, b) => a[1].at - b[1].at)) if (x.at <= now && waits.delete(n)) x.f();
-      const due = [...frames]; frames.clear();
-      for (const [, f] of due) f(now);
-      const kept = after?.();
-      await new Promise((r) => real.set(r, 0));
-      return kept;
-    },
-  };
-};
 
 const browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--enable-gpu', '--ignore-gpu-blocklist', '--use-angle=metal', '--enable-unsafe-webgpu', '--mute-audio', '--autoplay-policy=no-user-gesture-required'] });
 let failed = 0;
