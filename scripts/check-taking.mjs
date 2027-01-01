@@ -15,10 +15,12 @@ page.on('console', (m) => { if (m.type() === 'error') { errors++; console.log('e
 const run = (body) => page.evaluate(`(async () => { const t = window.__vcTest; ${body} })()`);
 const shot = (name) => page.screenshot({ path: `${out}/${name}.png` });
 const check = (what, ok, more = '') => { if (!ok) failed++; console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}${more ? `  (${more})` : ''}`); };
-const drawn = () => run(`const s = __crowds.stats(), sum = (p) => Object.entries(s).reduce((n, [k, v]) => n + (k.startsWith(p) ? v : 0), 0); return { trees: sum('tree:'), sticks: s['lying:dry'] + s['lying:damp'], stones: sum('lying:rocks') };`);
-/** What the land itself says stands there. */
+// Every tree stands in two crowds, as it looks from near and from far; each draws it only within its own distance.
+const drawn = () => run(`const s = __crowds.stats(), sum = (p) => Object.entries(s).reduce((n, [k, v]) => n + (k.startsWith(p) ? v : 0), 0); return { trees: Object.entries(s).reduce((n, [k, v]) => n + (/^tree:.*:high$/.test(k) ? v : 0), 0), far: Object.entries(s).reduce((n, [k, v]) => n + (/^tree:.*:low$/.test(k) ? v : 0), 0), sticks: s['lying:dry'] + s['lying:damp'], stones: sum('lying:rocks') };`);
+/** What the land itself says stands there: only the chunks that are drawn (3 each way), for it remembers many more. */
 const land = () => run(`
-  let trees = 0; for (const k of __chunkDataManager.getLoadedKeys()) trees += (__chunkDataManager.getChunk(k)?.treePositions?.length ?? 0) / 5; return trees;`);
+  const at = t.player(), cx = Math.floor(at.x / 32), cz = Math.floor(at.z / 32);
+  let trees = 0; for (const k of __chunkDataManager.getLoadedKeys()) { const c = __chunkDataManager.getChunk(k); if (c && Math.max(Math.abs(c.cx - cx), Math.abs(c.cz - cz)) <= 3) trees += (c.treePositions?.length ?? 0) / 5; } return trees;`);
 
 await page.goto(`${url}/?test=meadow&time=14&give=flintaxe`);
 await page.waitForFunction('!!window.__vcTest', null, { timeout: 120000 });
@@ -54,7 +56,7 @@ await page.waitForTimeout(300);
 const down = await drawn(), left = await land();
 await shot('4-felled');
 check('the tree falls', fell, `${blows} blows`);
-check('and stands in no crowd any more', down.trees === standing.trees - 1 && left === stood - 1, `drawn ${standing.trees} -> ${down.trees}, land ${stood} -> ${left}`);
+check('and stands in no crowd any more', down.trees === standing.trees - 1 && down.far === standing.far - 1 && left === stood - 1, `drawn ${standing.trees} -> ${down.trees}, land ${stood} -> ${left}`);
 
 // Away, so that all of it is let go, and back.
 const home = await run('return t.player();');
@@ -64,8 +66,8 @@ await run(`await t.goto(${home.x}, ${home.z}); await t.wait(8000); t.lookAt(${tr
 await shot('6-back');
 const back = await run(`const n = __near(); return Math.hypot(n.x - ${tree.x}, n.z - ${tree.z});`);
 check('it does not stand again when the land is loaded anew', back > 0.01);
-const again = await drawn();
-check('crowds hold what is loaded and nothing left over', again.trees <= down.trees * 1.15 + 5, `${down.trees} -> ${again.trees}`);
+const again = await drawn(), now = await land();
+check('crowds hold what is loaded and nothing left over', again.trees - now === down.trees - left && again.far === again.trees, `drawn ${down.trees} -> ${again.trees}, land ${left} -> ${now}`);
 
 console.log(`errors: ${errors}`);
 await browser.close();
