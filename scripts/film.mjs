@@ -78,6 +78,9 @@ for (const [name, take] of Object.entries(TAKES)) {
       const t = window.__vcTest;
       window.__settings.getState().setQualityPreset('ultra');
       window.__settings.setState({ dynamicResolution: false, resolutionScale: over });
+      // A film has time: every shadow for every picture, and trees stay trees as far as the land near by is whole.
+      if (window.__shadowPace) window.__shadowPace.most = 1;
+      (await import('/src/core/render/airBlock.ts')).airBlock.eye.w = 56;
       await t.wait(2500);
       const run = (body, ...names) => new Function(...names, `return (async () => { ${body} })();`);
       const took = await run(setup ?? '', 't')(t);
