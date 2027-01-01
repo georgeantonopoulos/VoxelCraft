@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
+import { toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { useFrame } from '@react-three/fiber';
 import { CuboidCollider, RigidBody } from '@react-three/rapier';
 import { litMaterial, shaderMaterial } from '@core/render/materials';
@@ -8,7 +9,6 @@ import { STANDING_STONE_SHADER, STICK_SHADER } from '@core/graphics/GroundItemSh
 import { stoneUniforms, woodUniforms } from '@core/graphics/scans';
 import { sharedUniforms } from '@core/graphics/SharedUniforms';
 import { setBurn, updateBurns } from '@core/graphics/burns';
-import { createGroundStickGeometry } from '@core/items/ItemGeometry';
 import { PooledPointLight, type VirtualPointLight } from '@core/graphics/PointLightPool';
 import { Coals, flickerAt } from '@features/interaction/components/Campfire';
 import { FireSound } from '@features/interaction/components/FireSound';
@@ -21,6 +21,23 @@ import { hearthsBuilt, useHearths, type Hearth } from './hearths';
 
 /** Hearths as they stand in the world: stones, a fire of split logs, its light, and the smoke over the chimney. */
 
+/** A split length of firewood, one across and one long: three flat sides and a round one, its ends sawn. */
+const billet = (): THREE.BufferGeometry => {
+  const g = new THREE.CylinderGeometry(1, 1, 1, 22, 10).toNonIndexed(), p = g.attributes.position as THREE.BufferAttribute;
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i), r = Math.hypot(x, z);
+    if (r < 1e-4) continue;
+    const a = Math.atan2(z, x);
+    // Flat where it was split, and no side quite straight.
+    const flat = Math.min(1, 0.70 / Math.max(0.05, Math.cos(a - 0.6)), 0.76 / Math.max(0.05, Math.cos(a - 2.3)));
+    const k = flat * (1 + 0.05 * Math.sin(a * 3 + y * 5) + 0.035 * Math.sin(a * 5 - y * 11 + 1));
+    p.setXYZ(i, x * k, y, z * k);
+  }
+  g.deleteAttribute('uv'); g.deleteAttribute('normal');
+  const smooth = toCreasedNormals(g, 0.7);
+  return smooth;
+};
+
 const looks = (() => {
   let made: { stone: THREE.Material; log: THREE.BufferGeometry; wood: THREE.Material } | null = null;
   return () => (made ??= {
@@ -29,8 +46,8 @@ const looks = (() => {
       vertexShader: STANDING_STONE_SHADER.vertex, fragmentShader: STANDING_STONE_SHADER.fragment,
       uniforms: { ...stoneUniforms({ color: '#8b8578', zoom: 0.9, moss: 0.12 }), uTime: sharedUniforms.uTime },
     }) as THREE.Material,
-    log: createGroundStickGeometry(true),
-    wood: litMaterial({ baseMaterial: THREE.MeshStandardMaterial, metalness: 0, vertexShader: STICK_SHADER.vertex, fragmentShader: STICK_SHADER.fragment, uniforms: woodUniforms({ skin: 'oak', color: '#3c2f22', seed: 4.2, burnt: [-0.05, 0.4, 0.5] }) }) as THREE.Material,
+    log: billet(),
+    wood: litMaterial({ baseMaterial: THREE.MeshStandardMaterial, metalness: 0, vertexShader: STICK_SHADER.vertex, fragmentShader: STICK_SHADER.fragment, uniforms: woodUniforms({ skin: 'oak', color: '#3c2f22', seed: 4.2, burnt: [-2, -1.9, 0.9] }) }) as THREE.Material,
   });
 })();
 
@@ -69,9 +86,10 @@ const Stones: React.FC<{ rounds: number; top: number; look: () => readonly [numb
 };
 
 const LOGS = [
-  { at: [-0.02, 0.10, -0.06], turn: [0, 0.10, Math.PI / 2 + 0.04], thick: 0.062, long: 0.62 },
-  { at: [0.03, 0.10, 0.12], turn: [0, -0.14, Math.PI / 2 - 0.03], thick: 0.055, long: 0.56 },
-  { at: [0.0, 0.20, 0.03], turn: [0, 0.42, Math.PI / 2 + 0.10], thick: 0.050, long: 0.55 },
+  { at: [0.05, 0.11, -0.11], turn: [0.4, 0.06, Math.PI / 2 + 0.03], thick: 0.070, long: 0.60 },
+  { at: [0.09, 0.10, 0.15], turn: [2.1, -0.34, Math.PI / 2 - 0.05], thick: 0.056, long: 0.46 },
+  { at: [-0.15, 0.16, 0.05], turn: [1.0, 0.88, Math.PI / 2 - 0.10], thick: 0.046, long: 0.46 },
+  { at: [0.02, 0.20, 0.0], turn: [0.2, -0.62, Math.PI / 2 + 0.08], thick: 0.043, long: 0.44 },
 ] as const;
 const Wood: React.FC = () => <>{LOGS.map((l, i) => <mesh key={i} geometry={looks().log} material={looks().wood} position={[l.at[0], l.at[1], l.at[2]]} rotation={[l.turn[0], l.turn[1], l.turn[2]]} scale={[l.thick, l.long, l.thick]} castShadow receiveShadow />)}</>;
 
@@ -156,13 +174,13 @@ const BED = { y: 0.12, z: -0.02, radius: 0.32, throat: 0.3 } as const;
 
 const One: React.FC<{ hearth: Hearth }> = ({ hearth }) => {
   const { state: s, at, id } = hearth, on = burning(s), done = finished(s);
-  const light = useRef<VirtualPointLight>(null), slow = useRef(1), glow = useRef(0), fire = useRef<THREE.Group>(null);
+  const light = useRef<VirtualPointLight>(null), heart = useRef<VirtualPointLight>(null), slow = useRef(1), glow = useRef(0), fire = useRef<THREE.Group>(null);
   const look = useMemo(() => () => [glow.current, s.roof] as const, [s]);
-  useEffect(() => { setBurn(id, new THREE.Vector4(at.x, at.y, at.z, 0.9)); return () => setBurn(id, null); }, [id, at]);
+  useEffect(() => { setBurn(id, new THREE.Vector4(at.x, at.y, at.z, -1.5)); return () => setBurn(id, null); }, [id, at]);
   const walled = useMemo(() => {
     const c = Math.cos(hearth.turn), n = Math.sin(hearth.turn);
     return { gas: 0.7, radius: BED.radius, x: at.x + n * BED.z, z: at.z + c * BED.z,
-      chimney: done ? chimneyOf(at, hearth.turn, { throat: BED.throat, back: BODY.inner, front: BODY.back + BODY.deep, from: BODY.lintel }, s.top) : undefined };
+      chimney: done ? chimneyOf(at, hearth.turn, { throat: BED.throat, back: BODY.inner, front: BODY.back + BODY.deep, from: BODY.lintel }, s.top, 0.066) : undefined };
   }, [at, hearth.turn, done, s.top]);
   useEffect(() => () => burners.out(id), [id]);
   const wasOn = useRef(on);
@@ -174,7 +192,9 @@ const One: React.FC<{ hearth: Hearth }> = ({ hearth }) => {
     if (live) { walled.gas = 1.3 * strong; burners.light(id, walled.x, at.y + BED.y, walled.z, walled); } else burners.out(id);
     const own = 1 - burners.share(id);
     if (fire.current) { fire.current.visible = live && own > 0.01; fire.current.scale.set(Math.max(own, 0.01), Math.max(0.3, strong) * Math.max(own, 0.01), Math.max(own, 0.01)); }
-    if (light.current) light.current.intensity = 1.25 * glow.current * flickerAt(clock.elapsedTime + at.x);
+    const lively = glow.current * flickerAt(clock.elapsedTime + at.x);
+    if (light.current) light.current.intensity = 0.30 * lively;
+    if (heart.current) heart.current.intensity = 0.62 * lively;
     if (live !== wasOn.current) { wasOn.current = live; useHearths.setState((v) => ({ version: v.version + 1, list: [...v.list] })); }
     if ((slow.current += delta) > 0.5) { slow.current = 0; updateBurns(camera.position); }
   });
@@ -194,7 +214,9 @@ const One: React.FC<{ hearth: Hearth }> = ({ hearth }) => {
       <group ref={fire}>{on && FLAMES.map((f, i) => <TorchFlame key={i} position={[f.at[0], f.at[1], f.at[2]]} width={f.w} height={f.h} phase={i * 6.17 + 3.1} />)}</group>
       {on && <FireSound />}
       {done && <Smoke hearth={hearth} />}
-      <PooledPointLight ref={light} position={[0, 0.55, BODY.front + 0.42]} color="#ff9a48" intensity={0} distance={11} decay={2} />
+      {/* The flames between their stones, and what of it comes out at the mouth. Nothing in the pool throws shadows: the first must not reach through the walls. */}
+      <PooledPointLight ref={heart} position={[0, 0.48, 0.17]} color="#ff7424" intensity={0} distance={1.05} decay={1} />
+      <PooledPointLight ref={light} position={[0, 0.34, BODY.front + 0.5]} color="#ff8a3c" intensity={0} distance={11} decay={2} />
     </RigidBody>
   );
 };

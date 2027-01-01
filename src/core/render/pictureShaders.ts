@@ -80,6 +80,7 @@ export const LIGHT_FRAGMENT = /* glsl */ `
   varying vec2 vUv;
   uniform sampler2D uScene;
   uniform sampler2D uAo;
+  uniform sampler2D uMotion; // z: how much of it is a flame
   uniform float uAoPower;
   uniform vec2 uSunUv;
   uniform float uShafts;
@@ -105,7 +106,8 @@ export const LIGHT_FRAGMENT = /* glsl */ `
         float k = 1.0 / (0.02 + abs(q.y - z) / z);
         sum += q.x * k; w += k;
       }
-      c *= pow(sum / w, uAoPower);
+      // A flame is not in the corner behind it.
+      c *= mix(pow(sum / w, uAoPower), 1.0, clamp(texelFetch(uMotion, p, 0).z, 0.0, 1.0));
     #endif
     float wanders = 0.0;
     if (uWet > 0.001) {

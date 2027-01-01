@@ -12,15 +12,15 @@ const REDUCE = /* glsl */ `
   varying vec2 vUv;
   uniform sampler2D uScene;
   void main() {
-    float sum = 0.0;
+    float sum = 0.0, all = 0.0;
     for (int y = 0; y < 4; y++) for (int x = 0; x < 4; x++) {
       vec2 o = (vec2(float(x), float(y)) + 0.5) / 4.0 - 0.5;
       vec3 c = texture2D(uScene, vUv + o / vec2(32.0, 18.0)).rgb;
       float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
       l = l >= 0.0 ? min(l, 30.0) : 0.0; // also drops NaN
-      sum += log2(l + 1e-4);
+      sum += log2(l + 1e-4); all += l;
     }
-    gl_FragColor = vec4(sum / 16.0, 0.0, 0.0, 1.0);
+    gl_FragColor = vec4(sum / 16.0, all / 16.0, 0.0, 1.0);
   }
 `;
 
@@ -30,18 +30,19 @@ const ADAPT = /* glsl */ `
   uniform float uBlendUp;
   uniform float uBlendDown;
   void main() {
-    float sum = 0.0, w = 0.0;
+    float sum = 0.0, all = 0.0, w = 0.0;
     for (int y = 0; y < 18; y++) for (int x = 0; x < 32; x++) {
       vec2 uv = (vec2(float(x), float(y)) + 0.5) / vec2(32.0, 18.0);
       vec2 d = (uv - vec2(0.5, 0.58)) * vec2(1.1, 1.3); // first row on top
       float k = exp(-dot(d, d) * 3.2);
-      sum += texture2D(uMap, uv).r * k; w += k;
+      vec2 seen = texture2D(uMap, uv).rg;
+      sum += seen.r * k; all += seen.g * k; w += k;
     }
-    float now = sum / w;
-    float last = texture2D(uLast, vec2(0.5)).r;
+    // y: how far the light there is outdoes what the eye has settled on (stops): a flame in the dark.
+    vec2 now = vec2(sum / w, max(log2(all / w + 1e-4) - sum / w, 0.0)), last = texture2D(uLast, vec2(0.5)).rg;
     // Eyes take longer to open up in the dark than to close in bright light.
-    float blend = now > last ? uBlendUp : uBlendDown;
-    gl_FragColor = vec4(mix(last, now, blend), 0.0, 0.0, 1.0);
+    float blend = now.x > last.x ? uBlendUp : uBlendDown;
+    gl_FragColor = vec4(mix(last, now, blend), 0.0, 1.0);
   }
 `;
 

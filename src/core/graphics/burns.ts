@@ -9,14 +9,14 @@ import * as THREE from 'three';
 const BURNS = 4;
 const places = new Map<string, THREE.Vector4>();
 
-/** xyz the middle of a burn, w its radius (0 = none). */
+/** xyz the middle of a burn, w its radius (0 = none); below 0: the swept floor before a hearth, bare earth, black only in the middle. */
 export const burnUniform = { value: Array.from({ length: BURNS }, () => new THREE.Vector4(0, -9999, 0, 0)) };
 
 export const setBurn = (id: string, at: THREE.Vector4 | null): void => { if (at) places.set(id, at); else places.delete(id); };
 
 /** Whether a fire has burnt this place bare (for what lives there; the shaders draw a ragged edge around it). */
 export const burntAt = (x: number, y: number, z: number): boolean => {
-  for (const b of places.values()) if (Math.abs(y - b.y) < 1.2 && Math.hypot(x - b.x, z - b.z) < b.w * 1.2) return true;
+  for (const b of places.values()) if (Math.abs(y - b.y) < 1.2 && Math.hypot(x - b.x, z - b.z) < Math.abs(b.w) * 1.2) return true;
   return false;
 };
 
@@ -29,13 +29,15 @@ export const updateBurns = (eye: THREE.Vector3): void => {
 /** 1 = burnt bare, 0 = untouched; `ragged` -0.5..0.5 frays the edge. */
 export const BURN_GLSL = /* glsl */ `
   uniform vec4 uBurns[${BURNS}];
-  float burnAt(vec3 p, float ragged) {
-    float most = 0.0;
+  // x: bare, y: black
+  vec2 burnsAt(vec3 p, float ragged) {
+    vec2 most = vec2(0.0);
     for (int i = 0; i < ${BURNS}; i++) {
       vec4 b = uBurns[i];
-      float d = length(p.xz - b.xz) / max(b.w, 0.01) + ragged * 0.5;
-      most = max(most, (1.0 - smoothstep(0.8, 1.2, d)) * step(abs(p.y - b.y), 1.2));
+      float d = length(p.xz - b.xz) / max(abs(b.w), 0.01), near = step(abs(p.y - b.y), 1.2);
+      most = max(most, near * (1.0 - smoothstep(0.8, 1.2, vec2(d, b.w < 0.0 ? d * 2.2 : d) + ragged * 0.5)));
     }
     return most;
   }
+  float burnAt(vec3 p, float ragged) { return burnsAt(p, ragged).x; }
 `;

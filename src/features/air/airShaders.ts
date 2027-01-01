@@ -143,9 +143,9 @@ export const gasPass = (g: AirGrid) => /* glsl */ `
         float in1 = 1.0 - smoothstep(0.55, 1.0, length(a) / uBurner[i].w);
         if (in1 > 0.0) {
           // Gas leaves the wood here now and there then.
-          vec3 k = vec3(p.x, 0.0, p.z) * ${(g.cell * 3.4).toFixed(4)} + vec3(float(i) * 0.31, uStep.z * 0.42, 0.0);
+          vec3 k = vec3(p.x, 0.0, p.z) * ${(g.cell * 1.5).toFixed(4)} + vec3(float(i) * 0.31, uStep.z * 0.20, 0.0);
           float n = textureLod(uNoiseTexture, k, 0.0).r * 0.6 + textureLod(uNoiseTexture, k * 2.7 + 0.2, 0.0).g * 0.4;
-          float much = in1 * smoothstep(0.46, 0.62, n);
+          float much = in1 * smoothstep(0.47, 0.60, n);
           s.y = max(s.y, uGives[i].x * much);
           s.x = max(s.x, min(uGives[i].x, 1.0) * in1 * 0.75);
           s.z = max(s.z, uGives[i].y * in1);
@@ -293,7 +293,7 @@ export const lookFrag = (g: AirGrid, steps: number) => /* glsl */ `
     }
     if (end <= t) discard;
     float grain = fract(52.9829189 * fract(dot(gl_FragCoord.xy + 5.588238 * mod(uTick, 32.0), vec2(0.06711056, 0.00583715))));
-    float fine = ${(g.cell * 0.55).toFixed(4)}, wide = max(${(g.cell * 2.6).toFixed(4)}, (end - t) / ${(steps * 0.6).toFixed(1)}), go = fine;
+    float fine = ${(g.cell * 0.38).toFixed(4)}, wide = max(${(g.cell * 2.6).toFixed(4)}, (end - t) / ${(steps * 0.6).toFixed(1)}), go = fine;
     t += grain * fine * 1.5;
     vec3 light = vec3(0.0);
     float clear = 1.0;
@@ -307,16 +307,19 @@ export const lookFrag = (g: AirGrid, steps: number) => /* glsl */ `
           go = fine;
           // The cells are coarse; what tears at the flame between them climbs with it.
           vec3 k = p * vec3(1.5, 0.52, 1.5) * ${(0.04 / g.cell).toFixed(3)} - vec3(0.0, uTime * 1.05, 0.0);
-          float torn = textureLod(uNoiseTexture, k, 0.0).r * 0.62 + textureLod(uNoiseTexture, k.zyx * 2.1 + 0.41, 0.0).g * 0.38;
-          float q = s.y - (torn - 0.45) * 2.4 * smoothstep(0.0, 0.3, s.y);
-          float body = smoothstep(0.05, 0.13, q) * smoothstep(0.05, 0.22, s.x);
+          // A slow sway bends the tongues; then big rents, small ones, and frayed edges.
+          k.xz += (textureLod(uNoiseTexture, p * 0.55 - vec3(0.0, uTime * 0.5, 0.0), 0.0).rg - 0.5) * 0.30;
+          float torn = textureLod(uNoiseTexture, k, 0.0).r * 0.56 + textureLod(uNoiseTexture, k.zyx * 2.1 + 0.41, 0.0).g * 0.30 + textureLod(uNoiseTexture, k * 2.7 + 0.17, 0.0).b * 0.14;
+          float q = s.y * 1.15 - 0.10 - (torn - 0.35) * 6.8 * smoothstep(0.0, 0.3, s.y);
+          float body = smoothstep(0.03, 0.09, q) * smoothstep(0.05, 0.22, s.x);
           if (body > 0.001) {
-            float hot = clamp(q * 0.85, 0.0, 1.0);
-            vec3 col = mix(vec3(0.80, 0.075, 0.004), vec3(1.0, 0.235, 0.014), smoothstep(0.0, 0.30, hot));
-            col = mix(col, vec3(1.0, 0.43, 0.045), smoothstep(0.22, 0.62, hot));
-            col = mix(col, vec3(1.0, 0.60, 0.13), smoothstep(0.60, 1.0, hot));
-            float hides = 1.0 - exp(-body * 34.0 * go);
-            light += clear * hides * col * mix(0.40, 2.3, hot * hot) * uDay;
+            float hot = clamp(q * 0.55 + 0.02, 0.0, 1.0);
+            vec3 col = mix(vec3(0.85, 0.045, 0.0005), vec3(1.0, 0.17, 0.002), smoothstep(0.0, 0.30, hot));
+            col = mix(col, vec3(1.0, 0.40, 0.012), smoothstep(0.22, 0.58, hot));
+            col = mix(col, vec3(1.0, 0.64, 0.085), smoothstep(0.52, 0.95, hot));
+            // A sheet of glowing soot, thin enough to see the next through it; its heart is many times as bright as its edge.
+            float hides = 1.0 - exp(-body * 42.0 * go);
+            light += clear * hides * col * mix(0.42, 2.5, hot * hot) * uDay;
             clear *= 1.0 - hides;
           }
         }
