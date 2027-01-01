@@ -44,6 +44,9 @@ export const bounceFits = (renderer: unknown): boolean => {
   return !!backend?.isWebGPUBackend && (backend.device?.limits.maxSampledTexturesPerShaderStage ?? 0) > 16;
 };
 
+/** What the settings page asks: a tick that changes nothing is not shown. */
+export const bounceHere = { fits: true };
+
 const SIZE = `vec3(${N}.0, ${H}.0, ${N}.0)`;
 const real = (v: number): string => (Number.isInteger(v) ? `${v}.0` : String(v));
 

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { Bounce, bounceBlock, bounceFits, NET, type BounceWorld } from '@core/render/bounce';
+import { Bounce, bounceBlock, bounceFits, bounceHere, NET, type BounceWorld } from '@core/render/bounce';
 import { chunkDataManager } from '@core/terrain/ChunkDataManager';
 import { terrainRuntime } from '@features/terrain/logic/TerrainRuntime';
 import { TreeGeometryFactory } from '@features/flora/logic/TreeGeometryFactory';
@@ -27,6 +27,10 @@ const THICK: Partial<Record<number, number>> = { [TreeType.OAK]: 0.16, [TreeType
 const REACH = 12;
 /** Seconds the nets are filled faster after a change. */
 const BUSY = 4;
+/** While nobody sees the nets yet, more: until then the light is the plain one. */
+const HASTE_MS = 1.2;
+/** Seconds after which they come in although the world round them is still changing. */
+const PATIENCE = 6;
 /** Of the plain light, what a place without any light keeps at night. */
 const NIGHT_LEAST = 0.5;
 
@@ -51,11 +55,14 @@ export class BounceKeeper {
   private readonly near = new Matter(NET.near);
   private readonly far = new Matter(NET.far);
   private bounce: Bounce | null = null;
-  private readonly lands = new Map<string, Land & { from: unknown; trees: string }>();
+  private readonly lands = new Map<string, Land & { from: unknown; version: number; rows: unknown; trees: string }>();
   private stamps = 0;
   /** Chunks whose voxels, and whose neighbours' trees, have to be looked at again. */
   private readonly changed = new Set<string>();
   private shown = 0;
+  /** How many wide layers must be laid before the nets come in: a whole round of them since the world was taken in. */
+  private enough = Infinity;
+  private waited = 0;
   private sinceTrees = 0;
   private logs: Record<string, LogData> = {};
   private readonly sunLight = new THREE.Color();
@@ -80,7 +87,12 @@ export class BounceKeeper {
 
   /** Listen to the world; gives back what stops it. */
   attend(): () => void {
-    const note = ({ key }: { key: string }) => { this.changed.add(key); };
+    // Most news of a chunk is only new colours or a new body: nothing the nets know of.
+    const note = ({ key }: { key: string }) => {
+      const land = this.lands.get(key), chunk = chunkDataManager.getChunk(key), [cx, cz] = key.split(',').map(Number);
+      if (land && chunk && land.from === terrainRuntime.voxels(cx, cz)?.density && land.version === (chunk.terrainVersion ?? 0) && land.rows === chunk.treePositions) return;
+      this.changed.add(key);
+    };
     const off = (['chunk-ready', 'chunk-updated', 'chunk-generated'] as const).map((e) => chunkDataManager.on(e, note));
     this.takeLogs(useLogStore.getState().logs);
     off.push(useLogStore.subscribe((s) => this.takeLogs(s.logs)));
@@ -125,13 +137,23 @@ export class BounceKeeper {
     return { shapes, told: told.join(';') };
   }
 
+  private asOf(key: string): { version: number; rows: unknown } {
+    const chunk = chunkDataManager.getChunk(key);
+    return { version: chunk?.terrainVersion ?? 0, rows: chunk?.treePositions };
+  }
+
+  /** Land that is no longer there is let go: each chunk holds close to a megabyte. */
+  forgetLand(): void {
+    for (const key of this.lands.keys()) { const [cx, cz] = key.split(',').map(Number); if (!terrainRuntime.voxels(cx, cz)) this.lands.delete(key); }
+  }
+
   private readonly landOf = (cx: number, cz: number): Land | null => {
     const key = keyOf(cx, cz), voxels = terrainRuntime.voxels(cx, cz);
     if (!voxels) { this.lands.delete(key); return null; }
     let land = this.lands.get(key);
     if (!land || land.from !== voxels.density) {
       const { shapes, told } = this.shapesOf(cx, cz);
-      this.lands.set(key, land = { density: voxels.density, material: voxels.material, from: voxels.density, stamp: ++this.stamps, shapes, trees: told });
+      this.lands.set(key, land = { density: voxels.density, material: voxels.material, from: voxels.density, stamp: ++this.stamps, shapes, trees: told, ...this.asOf(key) });
     }
     return land;
   };
@@ -145,6 +167,7 @@ export class BounceKeeper {
     for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) {
       const k = keyOf(cx + dx, cz + dz), land = this.lands.get(k), own = dx === 0 && dz === 0;
       if (!land) continue;
+      if (own) Object.assign(land, this.asOf(k));
       const { shapes, told } = this.shapesOf(cx + dx, cz + dz);
       if (own || told !== land.trees) { land.shapes = shapes; land.trees = told; land.stamp = ++this.stamps; }
     }
@@ -155,17 +178,19 @@ export class BounceKeeper {
     const sunMap = (s.wide?.map as unknown as THREE.RenderTarget | null)?.depthTexture;
     const settings = useSettingsStore.getState(), on = settings.bounce && settings.shadows && bounceFits(renderer) && !!sunMap;
     const { near, far } = bounceBlock;
-    if (!on) { this.shown = near.w = far.w = 0; this.bounce?.forget(); return; }
+    bounceHere.fits = bounceFits(renderer);
+    if (!on) { this.shown = near.w = far.w = 0; this.enough = Infinity; this.waited = 0; this.lands.clear(); this.bounce?.forget(); return; }
     if (debug.layers === 0) { far.w = this.shown * debug.strength; return; }
     const from = performance.now();
     this.bounce ??= new Bounce();
     const gone = this.near.follow(s.at.x, s.at.y, s.at.z), goneFar = this.far.follow(s.at.x, s.at.y, s.at.z);
-    if (gone || goneFar || s.jumped) { this.bounce.forget(); if (gone || goneFar) this.shown = 0; }
+    if (gone || goneFar || s.jumped) { this.bounce.forget(); if (gone || goneFar) { this.shown = 0; this.waited = 0; } this.enough = Infinity; }
     this.takeChanges();
     // Crowns are only known once a tree of that kind was drawn.
-    if ((this.sinceTrees += s.dt) > 3 && this.changed.size === 0) { this.sinceTrees = 0; if (this.lands.size) this.lookAtTrees(); }
-    this.near.work(this.landOf, WORK_MS);
-    this.far.work(this.landOf, WORK_MS / 2);
+    if ((this.sinceTrees += s.dt) > 3) { this.forgetLand(); if (this.changed.size === 0) { this.sinceTrees = 0; this.lookAtTrees(); } }
+    const ms = this.shown === 0 ? HASTE_MS : WORK_MS;
+    this.near.work(this.landOf, ms);
+    this.far.work(this.landOf, ms / 2);
 
     bounceSun.copy(s.way);
     this.sunLight.copy(s.sun).multiplyScalar(s.skyGain);
@@ -176,7 +201,7 @@ export class BounceKeeper {
       sunWay: s.way, sunLight: this.sunLight, skyLight: this.skyLight, ground: this.ground,
     };
     // At first, and after a jump in time, faster: nobody should see the light come in.
-    const { laid } = this.bounce, young = laid[1] < NET.high * 3;
+    const { laid } = this.bounce, young = laid[1] < NET.high * 3 || this.shown === 0;
     // Then a layer every second frame while one walks or something changed, and now and then when all is still.
     this.busy -= s.dt;
     const { middle } = this.near;
@@ -187,7 +212,9 @@ export class BounceKeeper {
 
     near.set((this.near.middle.x) * NET.near, this.near.middle.y * NET.near, this.near.middle.z * NET.near, 0);
     far.set(this.far.middle.x * NET.far, this.far.middle.y * NET.far, this.far.middle.z * NET.far, 0);
-    const ready = laid[1] >= NET.high * 2;
+    this.waited += s.dt;
+    if (this.enough === Infinity && ((this.near.settled && this.far.settled) || this.waited > PATIENCE)) this.enough = laid[1] + NET.high;
+    const ready = laid[1] >= this.enough;
     this.shown = ready || this.shown === 1 ? Math.min(1, this.shown + s.dt) : 0;
     near.w = this.shown; far.w = this.shown * debug.strength;
     bounceBlock.ground.set(this.held.r, this.held.g, this.held.b, 1 / s.dimmed).multiplyScalar(1);

@@ -38,7 +38,7 @@ export const FrameLimiter: React.FC = () => {
     const tick = (t: number) => {
       id = requestAnimationFrame(tick);
       if (!isFilmed() && t - last < (isIdling() ? pausedGap : minGap)) return;
-      const passed = last < 0 ? 0 : (t - last) / 1000;
+      const passed = last < 0 ? 0 : Math.max(0, t - last) / 1000; // a check may set the page's own clock back
       last = t;
       advance(clock.elapsedTime + passed);
     };

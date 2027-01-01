@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useSettingsStore, QualityPreset } from '@/state/SettingsStore';
 import { WorldSeed } from '@core/WorldSeed';
 import { BiomeManager, WorldType } from '@features/terrain/logic/BiomeManager';
+import { bounceHere } from '@core/render/bounce';
 import { audioManager } from '@core/audio/AudioManager';
 import { Paper } from '@ui/grove/Carved';
 import { Credits } from '@ui/grove/Credits';
@@ -180,7 +181,7 @@ export const SettingsMenu: React.FC<SettingsMenuProps> = ({ onRestartWorld }) =>
             <Tick label="Shadows" value={shadows} onChange={setShadows} />
             <Tick label="Shade in corners" value={ao} onChange={setAo} />
             <Tick label="Sun shafts" value={godRays} onChange={setGodRays} />
-            <Tick label="Light thrown back by the land" value={bounce} onChange={setBounce} />
+            {bounceHere.fits && <Tick label="Light thrown back by the land" value={bounce} onChange={setBounce} />}
             <Tick label="Glow" value={bloom} onChange={setBloom} />
             <Tick label="Lower sharpness when it gets slow" value={dynamicResolution} onChange={setDynamicResolution} />
           </div>
