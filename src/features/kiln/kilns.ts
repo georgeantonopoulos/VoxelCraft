@@ -4,15 +4,16 @@ import { GEN_VERSION } from '@/constants';
 import { ItemType } from '@/types';
 import { SavedList } from '@/state/savedList';
 import { useInventoryStore } from '@/state/InventoryStore';
-import { useMaterialsStore } from '@/state/MaterialsStore';
+import { useMaterialsStore, type MaterialId } from '@/state/MaterialsStore';
 import { usePhysicsItemStore } from '@/state/PhysicsItemStore';
 import { useWorldStore } from '@/state/WorldStore';
 import { useLogStore } from '@/state/LogStore';
 import { playerState } from '@core/player/PlayerState';
 import { emitImpact } from '@features/interaction/components/ImpactFX';
 import { gain, inWords, tellOnce } from '@features/making/atHand';
+import { amountOf } from '@features/making/makings';
 import { terrainRuntime } from '@features/terrain/logic/TerrainRuntime';
-import { KILN, KILN_RADIUS, burn, burnsFor, closed, feed, fill, hot, kilnsKey, newKiln, raise, roomForWood, type KilnState } from './kiln';
+import { KILN, KILN_RADIUS, barsFrom, burn, charge, burnsFor, closed, feed, fill, hot, kilnsKey, newKiln, raise, roomForWood, type KilnState } from './kiln';
 
 /**
  * The kilns that stand in the world, saved per world. A kiln begins as a
@@ -25,17 +26,19 @@ const num = (v: unknown, most: number): number => (Number.isFinite(v) ? Math.max
 export const readKiln = (s: Partial<SavedKiln>): SavedKiln | null => (
   typeof s.id === 'string' && Array.isArray(s.p) && s.p.length === 3 && s.p.every(Number.isFinite)
     ? { id: s.id, gen: s.gen ?? 0, p: s.p, turn: Number.isFinite(s.turn) ? s.turn! : 0, built: Math.max(1, Math.round(num(s.built, KILN.rounds))),
-      fuel: num(s.fuel, KILN.most), heat: num(s.heat, 1), sand: Math.floor(num(s.sand, KILN.sand)), melt: num(s.melt, 1), glass: Math.floor(num(s.glass, KILN.sand)) } : null);
+      fuel: num(s.fuel, KILN.most), heat: num(s.heat, 1), sand: Math.floor(num(s.sand, KILN.sand)), melt: num(s.melt, 1), glass: Math.floor(num(s.glass, KILN.sand)), ore: Math.floor(num(s.ore, KILN.bars)), bronze: Math.floor(num(s.bronze, KILN.bars)) } : null);
 const saved = new SavedList<SavedKiln>(kilnsKey, readKiln, 200);
 
 export class Kiln {
   /** Seconds since the last clay was put on, while it still dries. */
   fresh = 1e3;
+  /** When it was said what metal would go in (page time). */
+  offered = -1e9;
   constructor(readonly id: string, /** The ground under its middle. */ readonly at: THREE.Vector3, /** The way its mouth looks, about the upright. */ readonly turn: number, readonly state: KilnState) {}
 }
 
 const note = (text: string): void => { window.dispatchEvent(new CustomEvent('vc-hud-note', { detail: { text: inWords(text) } })); };
-const sound = (kind: 'clay' | 'sand' | 'glass', loudness = 1): void => { window.dispatchEvent(new CustomEvent('vc-audio-woodwork', { detail: { kind, loudness } })); };
+const sound = (kind: 'clay' | 'sand' | 'glass' | 'copper', loudness = 1): void => { window.dispatchEvent(new CustomEvent('vc-audio-woodwork', { detail: { kind, loudness } })); };
 const clods = (at: THREE.Vector3, strength: number): void => emitImpact({ position: at, direction: new THREE.Vector3(0, 1, 0), kind: 'earth', color: '#6b5a45', strength, floorY: at.y - 0.4 });
 
 /** `version` counts what is seen from outside (rounds of wall, coming and going). */
@@ -62,14 +65,14 @@ class Kilns {
   private show(list: readonly Kiln[]): void { useKilns.setState((s) => ({ list, version: s.version + 1 })); }
   private keep(now = false): void {
     const n = (v: number) => +v.toFixed(3);
-    saved.set(this.all.map(({ id, at, turn, state: s }) => ({ id, gen: GEN_VERSION, p: at.toArray().map(n), turn: n(turn), built: s.built, fuel: n(s.fuel), heat: n(s.heat), sand: s.sand, melt: n(s.melt), glass: s.glass })));
+    saved.set(this.all.map(({ id, at, turn, state: s }) => ({ id, gen: GEN_VERSION, p: at.toArray().map(n), turn: n(turn), built: s.built, fuel: n(s.fuel), heat: n(s.heat), sand: s.sand, melt: n(s.melt), glass: s.glass, ore: s.ore, bronze: s.bronze })));
     if (now) saved.write();
   }
 
   bind(seed: number, worldType: string): () => void {
     const release = saved.bind(seed, worldType);
     // Already set on the present land by `resettleWorld` when it was saved on another.
-    this.show(saved.all.map((s) => new Kiln(s.id, new THREE.Vector3(...s.p as [number, number, number]), s.turn, { built: s.built, fuel: s.fuel, heat: s.heat, sand: s.sand, melt: s.melt, glass: s.glass })));
+    this.show(saved.all.map((s) => new Kiln(s.id, new THREE.Vector3(...s.p as [number, number, number]), s.turn, { built: s.built, fuel: s.fuel, heat: s.heat, sand: s.sand, melt: s.melt, glass: s.glass, ore: s.ore, bronze: s.bronze })));
     return () => { this.keep(true); release(); this.show([]); };
   }
 
@@ -124,15 +127,38 @@ class Kilns {
       note(n === 1 ? 'A lump of glass, still warm' : `${n} lumps of glass, still warm`);
       return;
     }
+    if (s.bronze > 0) {
+      const n = s.bronze;
+      s.bronze = 0;
+      this.keep(true);
+      gain('bronze', n);
+      sound('copper');
+      note(`${n === 1 ? 'A bar' : `${n} bars`} of bronze. On the stump, beside the fire, a bar and a stone make a blade`);
+      return;
+    }
     if (hand === ItemType.STICK) {
       if (!roomForWood(s, KILN.stick)) { note('No more wood fits in now'); return; }
       useInventoryStore.getState().removeItem(ItemType.STICK, 1);
       this.fed(kiln, KILN.stick);
       return;
     }
+    const bars = hand === ItemType.BAG && m.sand > 0 ? 0 : barsFrom(s, m.copper, m.tinstone);
+    if (bars > 0) {
+      const what = `${bars * KILN.bar.copper} copper and ${amountOf('tinstone', bars * KILN.bar.tinstone)}`;
+      // Whoever only looked in keeps their copper: it goes in at the second click.
+      if (performance.now() - kiln.offered > OFFERED) { kiln.offered = performance.now(); note(`${this.tells(s, false)}. ${what} would melt into ${bars === 1 ? 'a bar' : `${bars} bars`} of bronze: {use} once more to lay them in`); return; }
+      kiln.offered = -1e9;
+      m.spend('copper', bars * KILN.bar.copper);
+      m.spend('tinstone', bars * KILN.bar.tinstone);
+      charge(s, bars);
+      this.keep(true);
+      sound('copper');
+      note(`${bars * KILN.bar.copper} copper and ${amountOf('tinstone', bars * KILN.bar.tinstone)} lie in the kiln. ${hot(s) ? 'They begin to melt' : s.fuel > 0 ? 'They melt once it is white hot' : 'Feed the fire: sticks, or a log'}`);
+      return;
+    }
     if (hand === ItemType.BAG) {
       const had = m.sand, n = fill(s, had);
-      if (n === 0) { note(had ? 'It is full of sand' : 'The bag holds no sand. Dig some by the water, and it goes in'); return; }
+      if (n === 0) { note(s.ore ? 'There is metal in it. The sand has to wait' : had ? 'It is full of sand' : 'The bag holds no sand. Dig some by the water, and it goes in'); return; }
       m.spend('sand', n);
       this.keep(true);
       sound('sand');
@@ -143,10 +169,15 @@ class Kilns {
   }
 
   /** What one sees looking in. */
-  tells(s: KilnState): string {
+  tells(s: KilnState, wants = true): string {
+    if (s.ore > 0) return s.fuel <= 0 ? 'The fire has gone down to embers. Feed it, or the metal does not melt' : hot(s) ? 'Copper and tin run together. Wait a little' : 'The metal lies in the heat. It is not white hot yet';
     if (s.sand > 0 && s.fuel <= 0) return 'The fire has gone down to embers. Feed it, or the sand does not melt';
+    if (s.sand > 0 && barsFrom({ ...s, sand: 0 }, useMaterialsStore.getState().copper, useMaterialsStore.getState().tinstone) > 0) return 'There is sand in it. The metal has to wait';
     if (s.sand > 0) return hot(s) ? 'The sand glows and runs together. Wait a little' : 'The sand lies in the heat. It is not white hot yet';
-    return s.fuel <= 0 ? 'Embers under the ash. Sticks or a log wake the fire' : 'It burns well. Take the bag in hand to put sand in';
+    const burns = s.fuel <= 0 ? 'Embers under the ash. Sticks or a log wake the fire' : 'It burns well';
+    if (!wants) return burns;
+    const { copper, tinstone } = useMaterialsStore.getState(), { bar } = KILN, sand = s.fuel > 0 ? '. Take the bag in hand to put sand in' : '';
+    return s.sand === 0 && (tinstone > 0 || copper >= bar.copper) ? `${burns}. ${tinstone ? `Bronze takes ${bar.copper} copper to a tinstone: ${bar.copper - copper} more` : 'Copper stays soft without tin. Look for black, heavy stones where water runs'}${sand}` : `${burns}${sand}`;
   }
 
   private fed(kiln: Kiln, seconds: number): void {
@@ -154,8 +185,8 @@ class Kilns {
     feed(s, seconds);
     this.keep(true);
     window.dispatchEvent(new CustomEvent('vc-audio-play', { detail: { soundId: 'wood_hit', options: { pitch: 0.8, volume: 0.35 } } }));
-    note(s.sand > 0 ? (slept ? 'The embers catch. The sand waits for the heat' : 'The fire takes it') : `${slept ? 'The embers catch' : 'The fire takes it'}. Now sand, with the bag in hand`);
-    tellOnce('ash', 'Ash from the wood gets into the sand and helps it melt. That is where the green in the glass is from');
+    note(s.ore > 0 ? (slept ? 'The embers catch. The metal waits for the heat' : 'The fire takes it') : s.sand > 0 ? (slept ? 'The embers catch. The sand waits for the heat' : 'The fire takes it') : `${slept ? 'The embers catch' : 'The fire takes it'}. Now sand with the bag in hand, or copper and tinstone`);
+    if (!s.ore) tellOnce('ash', 'Ash from the wood gets into the sand and helps it melt. That is where the green in the glass is from');
   }
 
   /** Whether a piece in the arms would go into the fire here, and not be set in place. */
@@ -181,6 +212,8 @@ class Kilns {
     sound('clay', 1.2);
     items.spawnItem(ItemType.STONE, [at.x, at.y + 0.5, at.z], [0, 0, 0]);
     if (s.glass) gain('glass', s.glass);
+    if (s.bronze) gain('bronze', s.bronze);
+    if (s.ore) for (const [id, n] of Object.entries(KILN.bar)) useMaterialsStore.getState().add(id as MaterialId, s.ore * n);
     if (s.sand) useMaterialsStore.getState().add('sand', s.sand);
     note(why ?? 'The kiln falls to clods. Its stone is left');
   }
@@ -192,10 +225,12 @@ class Kilns {
       k.fresh += dt;
       const what = burn(k.state, dt);
       if (!what) continue;
-      this.keep(what === 'glass');
+      this.keep(what === 'glass' || what === 'bronze');
       if (k.at.distanceTo(new THREE.Vector3(playerState.x, playerState.y, playerState.z)) > HEARD) continue;
       if (what === 'glass') { note('The glass is ready. {use} the kiln to take it out'); sound('glass', 0.5); }
-      else if (what === 'hot') note(k.state.sand ? 'White hot. The sand begins to melt' : 'White hot. Now sand would melt in it');
+      else if (what === 'bronze') { note('The bronze is ready. {use} the kiln to take it out'); sound('copper', 0.5); }
+      else if (what === 'hot') note(k.state.ore ? 'White hot. Copper and tin begin to melt' : k.state.sand ? 'White hot. The sand begins to melt' : 'White hot. Now sand would melt in it');
+      else if (k.state.ore) note('The kiln burns low before the metal has melted. Feed it');
       else if (k.state.sand) note('The kiln burns low before the sand has melted. Feed it');
     }
     // What burns down in between is written now and then.
@@ -209,5 +244,7 @@ class Kilns {
   }
 }
 
+/** So long an offer to lay the metal in stands (ms). */
+const OFFERED = 9000;
 export const kilns = new Kilns();
 if (typeof window !== 'undefined') (window as unknown as { __kilns?: Kilns }).__kilns = kilns;

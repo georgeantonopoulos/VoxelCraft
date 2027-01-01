@@ -1,5 +1,5 @@
 import { ItemType, CustomTool } from '@/types';
-import { isEdge, SAW_EDGE_SLOTS } from '@features/crafting/CraftingData';
+import { EDGES, hardest, isEdge, SAW_EDGE_SLOTS } from '@features/crafting/CraftingData';
 import { isHook } from '@features/rope/rope';
 
 /** What a digging tool is for: a shovel for soft ground, a pick for rock (`terrain/logic/digging.ts` has the rules). */
@@ -41,8 +41,8 @@ export const getToolCapabilities = (item: ItemType | CustomTool | null | undefin
 
     const tool = item as unknown as CustomTool;
     const attachments = Object.values(tool.attachments);
-    const shards = attachments.filter(t => t === ItemType.SHARD).length;
-    const blades = attachments.filter(t => t === ItemType.BLADE).length;
+    const edges = attachments.filter(isEdge), sum = (what: 'dig' | 'wood' | 'stone') => edges.reduce((n, e) => n + EDGES[e][what], 0);
+    const shards = edges.filter(t => t === ItemType.SHARD).length;
     const stones = attachments.filter(t => t === ItemType.STONE).length;
     const floras = attachments.filter(t => t === ItemType.FLORA).length;
 
@@ -57,17 +57,19 @@ export const getToolCapabilities = (item: ItemType | CustomTool | null | undefin
     return {
         canDig,
         digs: 'rock' as Digs,
-        digPower: canDig ? (shards * 0.5 + blades * 1.1 + stones * 0.4) : 0,
+        digPower: canDig ? sum('dig') + stones * 0.4 : 0,
         canChop,
-        canSmash: stones >= 1 && shards + blades === 0,          // Blunt only
+        canSmash: stones >= 1 && edges.length === 0,          // Blunt only
         canSaw,
         isNormalDig: canDig,
         isLuminaTool: floras > 0,
         luminaCount: floras,
 
         // Damage Logic (All interaction has logic)
-        woodDamage: shards * 2.0 + blades * 4.5 + stones * 0.5,
-        stoneDamage: shards * 1.5 + blades * 3.0 + stones * 1.0,
+        woodDamage: sum('wood') + stones * 0.5,
+        stoneDamage: sum('stone') + stones * 1.0,
+        /** Bronze: it opens what every other edge slips off. */
+        opens: edges.includes(ItemType.BRONZE),
         shatterForce: stones * 2.0 + shards * 0.5
     };
 };
@@ -92,6 +94,6 @@ export const toolDisplayName = (tool: CustomTool | null | undefined): string => 
     else if (parts.some(isEdge)) base = 'spear';
     else if (lumina) return 'Lumina wand';
     else return 'Bound stick';
-    const material = base === 'maul' ? 'Stone' : parts.includes(ItemType.BLADE) && base !== 'saw' ? 'Copper' : 'Flint';
+    const material = base === 'maul' ? 'Stone' : base === 'saw' ? 'Flint' : EDGES[hardest(parts) ?? ItemType.SHARD].of;
     return lumina ? `Lumina ${base}` : `${material} ${base}`;
 };

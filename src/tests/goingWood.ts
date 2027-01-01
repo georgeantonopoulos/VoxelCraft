@@ -26,7 +26,7 @@ export const makeWood = (seed: number, trees = 700): { world: WildlifeWorld; sol
     const k = `${a},${b}`; const c = cells.get(k); if (c) c.push(s); else cells.set(k, [s]);
   }
   const world = {
-    groundAt: height, waterAt: (x: number, z: number) => (height(x, z) < 4.2 ? 4.5 : null), habitat: () => 1, conditions: { daylight: 1, rain: 0 },
+    groundAt: height, waterAt: (x: number, z: number) => (height(x, z) < 4.2 ? 4.5 : null), habitat: () => 1, wind: { x: 0.924, z: 0.382 }, conditions: { daylight: 1, rain: 0 },
     solids: (x: number, z: number, reach: number, out: Solid[]) => {
       out.length = 0;
       for (let a = Math.floor((x - reach) / 8); a <= Math.floor((x + reach) / 8); a++) for (let b = Math.floor((z - reach) / 8); b <= Math.floor((z + reach) / 8); b++) for (const s of cells.get(`${a},${b}`) ?? []) if (!out.includes(s)) out.push(s);

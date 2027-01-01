@@ -38,7 +38,7 @@ export const FishingLine: React.FC = () => {
   useEffect(() => () => tube.geometry.dispose(), [tube]);
 
   const waters = (x: number, z: number): Waters => ({
-    fish: wildlifeInSight.all().some((a) => a.page === 'fish' && Math.hypot(a.agent.x - x, a.agent.z - z) < NEAR),
+    fish: wildlifeInSight.all().some((a) => (a.page === 'fish' || a.page === 'trout') && Math.hypot(a.agent.x - x, a.agent.z - z) < NEAR),
     keen: sharedUniforms.uRain.value > 0.2 || Math.abs(sharedUniforms.uSunDir.value.y) < 0.22,
   });
 
@@ -52,6 +52,7 @@ export const FishingLine: React.FC = () => {
         water('tread', got === 'dry' ? 0 : 0.5);
         if (got === 'early') tellOnce('line-early', 'Nothing on it. Wait until the feather goes under');
         if (got !== 'fish') return;
+        fishing.caught = fishing.lure?.by ?? null; fishing.lure = null;
         water('plunge', 0.7, 0.35);
         addWaterRipple(line.x, line.z, 1.2);
         s.homeFrom.set(line.x, WATER_LEVEL - 0.1, line.z);
@@ -78,6 +79,8 @@ export const FishingLine: React.FC = () => {
     };
     (window as unknown as { __fishing?: unknown }).__fishing = {
       line, look: () => ({ state: line.state, wait: line.wait - line.time, dip: line.dip, x: line.x, y: line.y, z: line.z }),
+      /** The trout that is after it. */
+      lure: () => fishing.lure?.by ?? null,
       /** The next bite comes in so many seconds. */
       soon: (t = 1) => { line.wait = line.time + t; },
     };
@@ -120,6 +123,15 @@ export const FishingLine: React.FC = () => {
     } else if (said === 'pluck') { addWaterRipple(line.x, line.z, 0.3); water('tread', 0.18); }
     else if (said === 'bite') { addWaterRipple(line.x, line.z, 1); water('plunge', 0.5, 0.2); }
     else if (said === 'gone') { addWaterRipple(line.x, line.z, 0.5); tellOnce('line-gone', 'It let go. Another will come'); }
+
+    // What the trout see of it.
+    const state = line.state === 'floating' ? (line.time < 0.35 ? 'falls' : 'lies') : line.state === 'under' ? 'under' : null;
+    if (!state || said === 'gone') fishing.lure = null;
+    if (state && said !== 'gone') {
+      const l = fishing.lure ??= { x: line.x, z: line.z, state };
+      l.x = line.x; l.z = line.z; l.state = state;
+      if (l.by && Math.hypot(l.by.x - l.x, l.by.z - l.z) < 0.75) line.tempt();
+    }
 
     const now = fishing.out();
     rodTip.out = now || (s.home >= 0 && s.home < 1);

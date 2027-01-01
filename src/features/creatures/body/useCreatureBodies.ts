@@ -4,8 +4,10 @@ import { playerState } from '@core/player/PlayerState';
 import { sharedUniforms } from '@core/graphics/SharedUniforms';
 import type { Agent, WildlifeWorld } from '../wildlife/wildlifeSim';
 import { CreatureBody, loadCreatureFile } from './creatureBody';
-import { Pose } from './pose';
+import { groundAtlas } from '@features/terrain/logic/groundAtlas';
+import { Pose, writeBones, type Stand } from './pose';
 import { Walker } from './walker';
+import { madeYoung } from './young';
 import { SPECIES, type Species, type SpeciesName } from './species';
 
 /** Beyond this land has no body for the physics; the height map there may be half a metre off, which feet show. */
@@ -29,6 +31,7 @@ export const useCreatureBodies = () => {
     const poses = new WeakMap<Agent, Pose>();
     const walkers = new WeakMap<Agent, Walker>();
     const settled = new WeakMap<Agent, number>();
+    const stands = new WeakMap<Agent, Stand>();
     const watch = { distance: 0, angle: 0, up: 0 }, other = { distance: 0, angle: 0, up: 0 };
     let time = 0;
 
@@ -38,7 +41,7 @@ export const useCreatureBodies = () => {
       for (const [name, species] of Object.entries(SPECIES) as [SpeciesName, Species][]) {
         Promise.all([loadCreatureFile(species.file), loadColours(species.colours)]).then(([file, colours]) => {
           if (gone) { colours.dispose(); return; }
-          const body = new CreatureBody(file, colours, species.capacity, sharedUniforms, species.look);
+          const body = new CreatureBody(species.young ? madeYoung(file, species.young) : file, colours, species.capacity, sharedUniforms, species.look);
           body.mesh.name = `creature-${name}`;
           ready.set(name, { species, body });
           root.add(body.mesh);
@@ -71,6 +74,7 @@ export const useCreatureBodies = () => {
       settled.set(a, now);
       return now;
     };
+    const turn = new THREE.Euler();
     /** Who stands nearest to it, whatever it is. */
     const nearestTo = (a: Agent, groups: Drawn[]): typeof other => {
       other.distance = 1e9;
@@ -103,14 +107,37 @@ export const useCreatureBodies = () => {
         watch.distance = distance; watch.angle = angle(a, dx, dz); watch.up = playerState.y - a.y - 0.6;
         species.move(pose, { agent: a, state: a.acts ?? g.state, dt, time, speed, watch, other: walker && nearestTo(a, groups), rain, walker });
 
-        if (species.lives === 'water') body.add(pose, { x: a.x, y: a.y, z: a.z, yaw: a.yaw, size, pitch: a.pitch, afloat: true }, distance);
-        else if (species.lives === 'air') body.add(pose, { x: a.x, y: a.y + onGround(a, distance, dt, world), z: a.z, yaw: a.yaw, size, pitch: a.pitch, roll: a.roll, afloat: !a.sat || a.spot?.high }, distance);
-        else if (walker) body.add(pose, walker.carry(pose), distance);
+        if (species.lives === 'water') body.add(pose, { x: a.x, y: a.y, z: a.z, yaw: a.yaw, size, pitch: a.pitch, afloat: true }, distance, a.seed);
+        else if (species.lives === 'air') body.add(pose, { x: a.x, y: a.y + onGround(a, distance, dt, world), z: a.z, yaw: a.yaw, size, pitch: a.pitch, roll: a.roll, afloat: !a.sat || a.spot?.high, bare: 1 - groundAtlas.grass(a.x, a.z) }, distance, a.seed);
+        else if (walker) { const stand = walker.carry(pose); stand.bare = 1 - groundAtlas.grass(a.x, a.z); body.add(pose, stand, distance, a.seed); if (a.bites) stands.set(a, { ...stand }); }
       }
       for (const { body } of ready.values()) body.end();
     };
 
-    return { root, draw, start };
+    /** Where the tip of a bird's beak was drawn this frame, in the world. */
+    const beakOf = (a: Agent, out: THREE.Vector3): THREE.Vector3 | null => {
+      const pose = poses.get(a), head = pose?.place('head'), beak = pose?.place('beak.T'), species = a.species ? ready.get(a.species)?.species : undefined;
+      if (!head || !beak || !species) return null;
+      const [x, y, z] = beak.map((n, i) => n + (n - head[i]) * 0.35), size = species.size[0] + (species.size[1] - species.size[0]) * a.seed;
+      return out.set(x, y, z).multiplyScalar(size).applyEuler(turn.set(-a.pitch, a.yaw, 0, 'YXZ')).add(a as unknown as THREE.Vector3);
+    };
+
+    let bones = new Float32Array(0);
+    const m4 = new THREE.Matrix4(), size3 = new THREE.Vector3();
+    /** Puts a thing between the teeth of whoever carries it, as it was drawn this frame. False: it is not drawn. */
+    const inMouth = (a: Agent, thing: THREE.Object3D): boolean => {
+      const pose = poses.get(a), stand = stands.get(a), at = a.species ? ready.get(a.species)?.species.mouth : undefined;
+      if (!pose || !stand || !at) return false;
+      const { file } = pose, i = pose.bone('b_Head') * 12;
+      if (bones.length < file.bones.length * 12) bones = new Float32Array(file.bones.length * 12);
+      writeBones(file, pose.now, stand, bones, 0);
+      m4.set(bones[i], bones[i + 1], bones[i + 2], bones[i + 3], bones[i + 4], bones[i + 5], bones[i + 6], bones[i + 7], bones[i + 8], bones[i + 9], bones[i + 10], bones[i + 11], 0, 0, 0, 1);
+      m4.decompose(thing.position, thing.quaternion, size3);
+      thing.position.set(...at).applyMatrix4(m4);
+      return true;
+    };
+
+    return { root, draw, start, beakOf, inMouth };
   }, []);
   useEffect(() => bodies.start(), [bodies]);
   return bodies;

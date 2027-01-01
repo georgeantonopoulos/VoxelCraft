@@ -190,7 +190,8 @@ const tube = (m: Mesh, nodes: Node[], voice: number, depth: number, sides: numbe
   const first = m.count, ring = sides + 1, give = Math.max(0, (depth - 1) / 3);
   let dir = nodes[1].p.clone().sub(nodes[0].p).normalize();
   const a = goesOn ? outwardOf(nodes[0].p.x, nodes[0].p.z, dir) : (Math.abs(dir.y) < 0.95 ? UP : new THREE.Vector3(1, 0, 0)).clone().cross(dir).normalize(), b = new THREE.Vector3(), n = new THREE.Vector3(), p = new THREE.Vector3();
-  const around = Math.max(1, Math.round((TAU * nodes[0].r) / TILE));
+  // (Asked of the thickest place: one that comes out of the bole begins thin.)
+  const around = Math.max(1, Math.round((TAU * Math.max(...nodes.map((q) => q.r))) / TILE));
   const sense = goesOn || 1;
   let v = goesOn ? nodes[0].s / TILE : voice * 0.37 + depth * 0.21;
   nodes.forEach((q, i) => {
@@ -275,27 +276,51 @@ const bole = (m: Mesh, segments: Segment[], lines: Segment[], step: number, holl
   // The bark of a strand runs along it and is cut open on the side of the others, where nobody sees.
   const strands = Array.from({ length: VOICES }, (_, v) => lines.filter((g) => g.voice === v));
   const made = new Map<number, number>(), ax = new THREE.Vector3(), rel = new THREE.Vector3();
-  const corner = (id: number, voice: number): number => {
-    const key = id * VOICES + voice, had = made.get(key);
-    if (had !== undefined) return had;
+  interface Lie { s: number; turned: number }
+  /** Where a point lies on a strand: metres along it and the angle round it. `by`: only within a step of there. */
+  const lie = (id: number, voice: number, by?: number): Lie => {
     const q = points[id];
     let best = strands[voice][0], least = Infinity, along = 0;
     for (const g of strands[voice]) {
+      if (by !== undefined && (g.s1 < by - 0.3 || g.s0 > by + 0.3)) continue;
       const px = q.p.x - g.ax, py = q.p.y - g.ay, pz = q.p.z - g.az, t = Math.min(1, Math.max(0, (px * g.dx + py * g.dy + pz * g.dz) / g.ll)), l = Math.hypot(px - g.dx * t, py - g.dy * t, pz - g.dz * t);
       if (l < least) { least = l; best = g; along = t; rel.set(px - g.dx * t, py - g.dy * t, pz - g.dz * t); }
     }
     ax.set(best.dx, best.dy, best.dz).normalize();
     // Angle round the strand, 0 on the side away from the middle of the tree (a root: its ridge).
     const outward = outwardOf(best.ax + best.dx * along, best.az + best.dz * along, ax);
-    const side = ax.clone().cross(outward), turned = Math.atan2(rel.dot(side), rel.dot(outward)), s = best.s0 + (best.s1 - best.s0) * along;
-    const made1 = m.add(q.p, q.n, (turned * 1.0) / TILE, s / TILE, 0, voice, q.open, s);
-    made.set(key, made1);
-    return made1;
+    const side = ax.clone().cross(outward);
+    return { s: best.s0 + (best.s1 - best.s0) * along, turned: Math.atan2(rel.dot(side), rel.dot(outward)) };
   };
+  const lies = new Map<number, Lie>();
+  const lieOf = (id: number, voice: number): Lie => {
+    const key = id * VOICES + voice;
+    let l = lies.get(key);
+    if (!l) lies.set(key, l = lie(id, voice));
+    return l;
+  };
+  const put = (id: number, voice: number, l: Lie, s: number): number => m.add(points[id].p, points[id].n, l.turned / TILE, l.s / TILE, 0, voice, points[id].open, s);
   const face = (a: number, b: number, c: number) => {
     if (a < 0 || b < 0 || c < 0) return;
-    const va = points[a].voice, vb = points[b].voice, vc = points[c].voice, voice = vb === vc ? vb : va;
-    m.idx.push(corner(a, voice), corner(b, voice), corner(c, voice));
+    const va = points[a].voice, vb = points[b].voice, vc = points[c].voice, voice = vb === vc ? vb : va, ids = [a, b, c], own = ids.map((id) => lieOf(id, voice));
+    // Where a limb bends away, or the bark has come all the way round, two ends of it meet in a ridge: one picture is never drawn out from one end to the other.
+    const spread = Math.max(...own.map((l) => l.s)) - Math.min(...own.map((l) => l.s)), wide = Math.max(...own.map((l) => l.turned)) - Math.min(...own.map((l) => l.turned));
+    if (spread < step * 3 && wide < 1.2) {
+      for (let i = 0; i < 3; i++) {
+        const key = ids[i] * VOICES + voice;
+        let at = made.get(key);
+        if (at === undefined) made.set(key, at = put(ids[i], voice, own[i], own[i].s));
+        m.idx.push(at);
+      }
+      return;
+    }
+    const by = own[0];
+    for (let i = 0; i < 3; i++) {
+      const l = spread < step * 3 || i === 0 ? { ...own[i] } : lie(ids[i], voice, by.s);
+      while (l.turned - by.turned > Math.PI) l.turned -= TAU;
+      while (l.turned - by.turned < -Math.PI) l.turned += TAU;
+      m.idx.push(put(ids[i], voice, l, own[i].s));
+    }
   };
   for (let k = 1; k < nz - 1; k++) for (let j = 1; j < ny - 1; j++) for (let i = 1; i < nx - 1; i++) {
     const a = d[at(i, j, k)] < 0;
@@ -370,7 +395,7 @@ export const shapeHeart = (seed: number, land: (x: number, z: number) => number)
     let on = root;
     while (on < nodes.length && nodes[on].s - nodes[root].s < HANDOVER) on++;
     // It comes out of the wood of the bole little by little, not with an edge.
-    const wider = (list: Node[], from: number) => list.map((n) => ({ ...n, r: n.r * (0.8 + 0.26 * smooth(0, HANDOVER, Math.abs(n.s - from))) }));
+    const wider = (list: Node[], from: number) => list.map((n) => ({ ...n, r: n.r * (0.45 + 0.61 * smooth(0, HANDOVER, Math.abs(n.s - from))) }));
     outer.push({ branch: b, root: wider(nodes.slice(0, on + 1), nodes[Math.min(on, nodes.length - 1)].s).reverse(), limb: wider(nodes.slice(back), nodes[back].s) });
     const tip = nodes[2].p;
     roots.push(tip.x, ground(tip.x, tip.z), tip.z);
@@ -379,7 +404,7 @@ export const shapeHeart = (seed: number, land: (x: number, z: number) => number)
   const build = (detail: 'near' | 'far'): Wood => {
     const m = new Mesh(), close = detail === 'near';
     bole(m, segments, lines, close ? 0.17 : 0.42, between);
-    for (const o of outer) { tube(m, o.root, o.branch.voice, 1, close ? 12 : 5, -1); tube(m, o.limb, o.branch.voice, 1, close ? 18 : 7, 1); }
+    for (const o of outer) { tube(m, o.root, o.branch.voice, 1, close ? 18 : 5, -1); tube(m, o.limb, o.branch.voice, 1, close ? 18 : 7, 1); }
     for (const b of branches) {
       if (!close && b.depth > 3) continue;
       const r = b.nodes[0].r;

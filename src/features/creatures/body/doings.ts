@@ -18,12 +18,14 @@ export interface Doings {
   gaze?: { x: number; y: number; z: number };
   /** 0..1 neck stretched out toward what it looks at: to a hand, say. And whether it has something in its mouth. */
   stretch?: number; chews?: boolean;
+  /** It carries a stick crosswise: the mouth stays open round it. */
+  bites?: boolean;
   /** Its small habits are given to it (`habit`): it has none of its own accord. */
   led?: boolean;
   /** A small habit and the seconds into it; it ends when the field goes. */
   habit?: { what: Habit; t: number };
 }
-export type Habit = 'scratch' | 'shake' | 'groom' | 'wash' | 'rub' | 'stretch' | 'greet';
+export type Habit = 'scratch' | 'shake' | 'groom' | 'wash' | 'rub' | 'stretch' | 'greet' | 'suck' | 'box';
 
 export const STAMP = { strikes: 0.42, lasts: 0.6 };
 

@@ -12,9 +12,9 @@ export class TreeGeometryFactory {
     // Cache per (type, variant) so we can keep instancing efficient while allowing a few
     // deterministic jungle templates for variation.
     // Cache per (type, variant, simplified)
-    private static cache: Record<number, Record<number, Record<string, { wood: THREE.BufferGeometry, leaves: THREE.BufferGeometry, collisionData: any[]; perches: Float32Array }>>> = {};
+    private static cache: Record<number, Record<number, Record<string, { wood: THREE.BufferGeometry, leaves: THREE.BufferGeometry, collisionData: any[]; perches: Float32Array; roosts: Float32Array }>>> = {};
 
-    static getTreeGeometry(type: TreeType, variant = 0, simplified = false): { wood: THREE.BufferGeometry, leaves: THREE.BufferGeometry, collisionData: any[]; perches: Float32Array } {
+    static getTreeGeometry(type: TreeType, variant = 0, simplified = false): { wood: THREE.BufferGeometry, leaves: THREE.BufferGeometry, collisionData: any[]; perches: Float32Array; roosts: Float32Array } {
         if (!this.cache[type]) this.cache[type] = {};
         if (!this.cache[type][variant]) this.cache[type][variant] = {};
 
@@ -25,10 +25,10 @@ export class TreeGeometryFactory {
             return this.cache[type][variant][key];
         }
 
-        const { wood, leaves, collisionData, perches } = this.generateTree(type, variant, simplified);
+        const { wood, leaves, collisionData, perches, roosts } = this.generateTree(type, variant, simplified);
         this.ensureLeafRandAttribute(leaves, type, variant);
-        this.cache[type][variant][key] = { wood, leaves, collisionData, perches };
-        return { wood, leaves, collisionData, perches };
+        this.cache[type][variant][key] = { wood, leaves, collisionData, perches, roosts };
+        return { wood, leaves, collisionData, perches, roosts };
     }
 
     private static young = new Map<string, { wood: THREE.BufferGeometry; leaves: THREE.BufferGeometry }>();
@@ -56,6 +56,11 @@ export class TreeGeometryFactory {
     /** Places to sit in a tree that has been drawn (both levels of detail grow the same boughs). */
     static perches(type: TreeType, variant: number): Float32Array | undefined {
         return Object.values(this.cache[type]?.[variant] ?? {})[0]?.perches;
+    }
+
+    /** Stout boughs near the trunk (four numbers each: place, and the way the bough runs). */
+    static roosts(type: TreeType, variant: number): Float32Array | undefined {
+        return Object.values(this.cache[type]?.[variant] ?? {})[0]?.roosts;
     }
 
     /** The solid pieces of a tree that has been drawn: trunk and thick limbs, as cylinders of radius `LIMB_RADIUS` before their own scale. */
@@ -121,7 +126,7 @@ export class TreeGeometryFactory {
         let reach = 0;
         const born = data.wood.born ?? [];
         for (let i = 3; i < born.length; i += 4) reach = Math.max(reach, born[i]);
-        return { reach, wood: packAttributes(wood), leaves: packAttributes(leaves), collisionData: data.collision, perches: data.perches };
+        return { reach, wood: packAttributes(wood), leaves: packAttributes(leaves), collisionData: data.collision, perches: data.perches, roosts: data.roosts };
     }
 }
 

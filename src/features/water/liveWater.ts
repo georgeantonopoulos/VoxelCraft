@@ -95,7 +95,7 @@ const STEP = /* glsl */ `
         vec4 d = uDrops[i];
         float r2 = dot(at - d.xy, at - d.xy) / (d.z * d.z);
         s.x -= d.w * (1.0 - r2) * exp(-r2);
-        churn += min(max(abs(d.w) - 0.025, 0.0) * 22.0, 1.0) * exp(-r2 * 0.7);
+        if (d.z > 0.0) churn += min(max(abs(d.w) - 0.025, 0.0) * 22.0, 1.0) * exp(-r2 * 0.7); // (below 0: a clean ring)
       }
     }
     // Too steep, it breaks: foam, and most of its force is gone.

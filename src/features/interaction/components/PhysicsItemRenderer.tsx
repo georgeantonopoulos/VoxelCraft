@@ -7,7 +7,7 @@ export const PhysicsItemRenderer: React.FC = () => {
 
   return (
     <>
-      {items.map((item) => (
+      {items.map((item) => item.carried ? null : (
         <PhysicsItem key={item.id} item={item} />
       ))}
     </>
