@@ -50,6 +50,15 @@ describe('what stands near and what stands far', () => {
     expect(s.at(16, 16)).toBe(0);
   });
 
+  it('has room for what leaves on one side while more comes on the other', () => {
+    const s = new Standing();
+    around(s);
+    run(s, 2);
+    for (let z = -3; z <= 3; z++) { s.leave(`-3,${z}`); s.come(`4,${z}`, 4, z); s.come(`5,${z}`, 5, z); }
+    s.step({ x: 31, z: 16 }, 1 / 60);
+    expect(s.at(-40, 16)).toBeGreaterThan(0.9); // it goes little by little all the same
+  });
+
   it('starts new ground after a blow where the old one was', () => {
     const s = new Standing();
     const down = s.come('0,0', 0, 0);

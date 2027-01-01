@@ -17,8 +17,8 @@ export const EDGE = {
   /** So much further (m) the way the player is going, where one more row of chunks is loaded, and how fast that turns with them (m/s). */
   ahead: 32, turn: 14,
 } as const;
-/** Chunks along the map; it wraps. */
-const SIZE = 8;
+/** Chunks along the map; it wraps. Well over the seven that are loaded: on a turn rows leave on one side while others come on the other, and none may lie on another's place. */
+const SIZE = 16;
 
 export const STANDS_GLSL = /* glsl */ `
 #ifndef STANDS
